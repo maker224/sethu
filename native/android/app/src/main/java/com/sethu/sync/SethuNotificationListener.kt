@@ -1,18 +1,7 @@
-/*
- * Android notification bridge.
- *
- * With user consent, NotificationListenerService observes every posted
- * notification (including calls and messages) and forwards it to the Sethu
- * daemon's HTTP endpoint on the paired desktop:
- *
- *   http://<desktop-ip>:9702/notify
- *
- * Put the desktop IP in res/values/strings.xml as `sethu_desktop_host`.
- */
 package com.sethu.sync
 
 import android.app.Notification
-import android.os.Build
+import android.content.Context
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import org.json.JSONObject
@@ -21,6 +10,18 @@ import java.net.HttpURLConnection
 import java.net.URL
 
 class SethuNotificationListener : NotificationListenerService() {
+
+    override fun onListenerConnected() {
+        super.onListenerConnected()
+        getSharedPreferences("sethu", Context.MODE_PRIVATE)
+            .edit().putBoolean("listener_connected", true).apply()
+    }
+
+    override fun onListenerDisconnected() {
+        getSharedPreferences("sethu", Context.MODE_PRIVATE)
+            .edit().putBoolean("listener_connected", false).apply()
+        super.onListenerDisconnected()
+    }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val extras = sbn.notification.extras
@@ -52,21 +53,15 @@ class SethuNotificationListener : NotificationListenerService() {
                 connection.doOutput = true
                 connection.connectTimeout = 3000
                 connection.readTimeout = 3000
-                OutputWriter(connection).use { it.write(payload.toString()) }
+                OutputStreamWriter(connection.outputStream, Charsets.UTF_8).use { writer ->
+                    writer.write(payload.toString())
+                    writer.flush()
+                }
                 connection.responseCode
                 connection.disconnect()
             } catch (_: Exception) {
                 // Desktop may be offline; the next notification will retry.
             }
         }.start()
-    }
-
-    private class OutputWriter(connection: HttpURLConnection) : AutoCloseable {
-        private val writer = OutputStreamWriter(connection.outputStream, Charsets.UTF_8)
-        fun write(text: String) {
-            writer.write(text)
-            writer.flush()
-        }
-        override fun close() = writer.close()
     }
 }
