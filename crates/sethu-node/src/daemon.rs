@@ -64,6 +64,13 @@ pub async fn run(
         advertised.clone(),
     ));
     let runtime = Arc::new(Runtime::default());
+    if let Ok(saved_token) = std::fs::read_to_string(&config.mobile_token_path) {
+        let saved_token = saved_token.trim().to_string();
+        if !saved_token.is_empty() {
+            *runtime.mobile_token.lock().await = Some(saved_token);
+            info!("restored pairing token from previous session");
+        }
+    }
     let info = config.device_info.clone();
 
     let (ws, _) = connect_async(&signaling_url)
@@ -485,6 +492,7 @@ async fn http_notify_server(app: Arc<AppState>, runtime: Arc<Runtime>, port: u16
                 let file = app.config.mobile_outbox.join(&token).join(&name);
                 match std::fs::read(&file) {
                     Ok(bytes) => {
+                        info!(name, bytes = bytes.len(), "file downloaded by mobile device");
                         peer::record_history(&app, &sethu_core::transfer::TransferId::random().to_hex(),
                             &name, bytes.len() as u64, "mobile", "outgoing", "Delivered");
                         let header = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/octet-stream\r\n\r\n", bytes.len());

@@ -360,9 +360,10 @@ async fn dispatch(
             let target = dir.join(&name);
             match std::fs::copy(&source, &target) {
                 Ok(_) => {
+                    let size = source.metadata().map(|m| m.len()).unwrap_or(0);
+                    tracing::info!(name, size, "file queued for mobile device");
                     record_history(&app, &sethu_core::transfer::TransferId::random().to_hex(),
-                        &name, source.metadata().map(|m| m.len()).unwrap_or(0),
-                        "mobile", "outgoing", "Delivered");
+                        &name, size, "mobile", "outgoing", "Delivered");
                     Response::ok("File queued for mobile")
                 }
                 Err(e) => Response::error(format!("copy failed: {e}")),
@@ -384,7 +385,7 @@ async fn dispatch(
                 .filter(|value| {
                     let peer = value.get("peer").and_then(Value::as_str).unwrap_or("");
                     let scope = value.get("owner_scope").and_then(Value::as_str).unwrap_or("");
-                    let same_owner = peer == owner; // our own outgoing transfers
+                    let same_owner = peer == owner || peer == "mobile";
                     (same_owner || trusted.contains(peer)) && (scope.is_empty() || scope == owner)
                 })
                 .rev()
