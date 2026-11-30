@@ -72,6 +72,8 @@ class MainActivity : android.app.Activity() {
     private fun desktopHost(): String =
         prefs().getString("desktop_host", getString(R.string.sethu_desktop_host)).orEmpty()
     private fun isPaired() = prefs().getBoolean("paired", false)
+    private fun pairToken() = prefs().getString("token", "").orEmpty()
+    private fun notificationFile() = File(filesDir, "notifications_${pairToken()}.jsonl")
     private fun listenerEnabled() =
         prefs().getBoolean("listener_connected", false) && isNotificationAccessGranted()
 
@@ -352,7 +354,7 @@ class MainActivity : android.app.Activity() {
         val c = content()
         c.addView(title("Live Feed", 22f, textColor, true))
         c.addView(title("Notifications mirrored from your phone", 12f, muted))
-        val lines = try { File(filesDir, "notifications.jsonl").readLines().takeLast(60) } catch (_: Exception) { emptyList() }
+        val lines = try { notificationFile().readLines().takeLast(60) } catch (_: Exception) { emptyList() }
         if (lines.isEmpty()) c.addView(card().apply {
             addView(title("Waiting for notifications", 15f, secondary, true))
             addView(title("Grant access, pair, then send a test notification.", 12f, muted))
@@ -413,7 +415,7 @@ class MainActivity : android.app.Activity() {
     private fun refreshRemoteFiles() {
         Thread {
             val files = try {
-                val connection = URL("http://${desktopHost()}:9702/files").openConnection() as HttpURLConnection
+                val connection = URL("http://${desktopHost()}:9702/files?token=${pairToken()}").openConnection() as HttpURLConnection
                 connection.connectTimeout = 3000; connection.readTimeout = 3000
                 val response = connection.inputStream.bufferedReader().readText()
                 connection.disconnect()
@@ -447,7 +449,7 @@ class MainActivity : android.app.Activity() {
             try {
                 val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@Thread
                 val encoded = java.net.URLEncoder.encode(name, "UTF-8")
-                val connection = URL("http://${desktopHost()}:9702/upload?name=$encoded").openConnection() as HttpURLConnection
+                val connection = URL("http://${desktopHost()}:9702/upload?token=${pairToken()}&name=$encoded").openConnection() as HttpURLConnection
                 connection.requestMethod = "POST"; connection.doOutput = true
                 connection.connectTimeout = 5000; connection.readTimeout = 10000
                 connection.outputStream.use { it.write(bytes) }
@@ -466,7 +468,7 @@ class MainActivity : android.app.Activity() {
             var ok = false
             try {
                 val encoded = java.net.URLEncoder.encode(name, "UTF-8")
-                val connection = URL("http://${desktopHost()}:9702/download?name=$encoded").openConnection() as HttpURLConnection
+                val connection = URL("http://${desktopHost()}:9702/download?token=${pairToken()}&name=$encoded").openConnection() as HttpURLConnection
                 connection.connectTimeout = 5000; connection.readTimeout = 10000
                 val bytes = connection.inputStream.use { it.readBytes() }
                 val dir = File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "Sethu").apply { mkdirs() }
@@ -486,6 +488,7 @@ class MainActivity : android.app.Activity() {
             addView(pill("ISOLATED", success, successTint))
             addView(mono("Desktop: ${desktopHost()}", 11f, secondary))
             addView(mono("Device: ${Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID)}", 11f, secondary))
+            addView(mono("Pairing scope: ${pairToken().ifEmpty { "none" }}", 11f, secondary))
         })
         c.addView(card().apply {
             addView(button("Refresh status") { updateConnection(); renderPage() })
@@ -495,6 +498,15 @@ class MainActivity : android.app.Activity() {
                 })
             }
             addView(button("Restart application", true) { restartApp() })
+            if (isPaired()) {
+                addView(button("Forget pairing and data") {
+                    val token = pairToken()
+                    if (token.isNotEmpty()) File(filesDir, "notifications_$token.jsonl").delete()
+                    prefs().edit().clear().apply()
+                    toast("Pairing and local data removed")
+                    updateConnection(); renderPage()
+                })
+            }
         })
         return shell(c)
     }

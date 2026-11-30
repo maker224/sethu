@@ -33,6 +33,8 @@ pub enum Request {
     PairJoin { code: String },
     Send { path: String },
     SendTo { path: String, peer: String },
+    /// Place a file in the paired mobile device's outbox.
+    SendMobile { path: String },
     /// Tail the daemon's in-memory event log.
     Logs {
         limit: usize,
@@ -333,6 +335,37 @@ async fn dispatch(
                     Response::ok("transfer started to peer")
                 }
                 None => Response::error("peer is no longer connected"),
+            }
+        }
+        Request::SendMobile { path } => {
+            let source = PathBuf::from(path);
+            if !source.is_file() {
+                return Response::error("file does not exist");
+            }
+            let token = std::fs::read_to_string(&app.config.mobile_token_path)
+                .unwrap_or_default()
+                .trim()
+                .to_string();
+            if token.is_empty() {
+                return Response::error("no mobile device paired");
+            }
+            let dir = app.config.mobile_outbox.join(&token);
+            if std::fs::create_dir_all(&dir).is_err() {
+                return Response::error("cannot create mobile outbox");
+            }
+            let name = source
+                .file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| "file".to_string());
+            let target = dir.join(&name);
+            match std::fs::copy(&source, &target) {
+                Ok(_) => {
+                    record_history(&app, &sethu_core::transfer::TransferId::random().to_hex(),
+                        &name, source.metadata().map(|m| m.len()).unwrap_or(0),
+                        "mobile", "outgoing", "Delivered");
+                    Response::ok("File queued for mobile")
+                }
+                Err(e) => Response::error(format!("copy failed: {e}")),
             }
         }
         Request::Logs { limit, filter } => Response::with_data(

@@ -39,7 +39,12 @@ class SethuNotificationListener : NotificationListenerService() {
             else -> "app"
         }
 
+        val token = getSharedPreferences("sethu", Context.MODE_PRIVATE)
+            .getString("token", "").orEmpty()
+        if (token.isEmpty()) return // never sync before pairing succeeds
+
         val payload = JSONObject()
+            .put("token", token)
             .put("category", category)
             .put("app", app)
             .put("title", title)
@@ -48,7 +53,7 @@ class SethuNotificationListener : NotificationListenerService() {
 
         // Keep a local record so the app's Live Feed shows what was forwarded.
         try {
-            File(filesDir, "notifications.jsonl").appendText(payload.toString() + "\n")
+            File(filesDir, "notifications_$token.jsonl").appendText(payload.toString() + "\n")
         } catch (_: Exception) { }
 
         Thread {

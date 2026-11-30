@@ -384,10 +384,10 @@ async fn setup_link(
     Ok(())
 }
 
-/// Tiny HTTP endpoint for mobile/native helpers: POST a notification JSON object.
+/// Token-scoped HTTP endpoint for the paired mobile device.
 async fn http_notify_server(app: Arc<AppState>, runtime: Arc<Runtime>, port: u16) -> Result<()> {
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
-    info!(port, "notification HTTP endpoint listening");
+    info!(port, "mobile HTTP endpoint listening");
     loop {
         let (mut stream, _) = listener.accept().await?;
         let app = app.clone();
@@ -400,136 +400,131 @@ async fn http_notify_server(app: Arc<AppState>, runtime: Arc<Runtime>, port: u16
                     Ok(0) | Err(_) => return,
                     Ok(_) => request.push(byte[0]),
                 }
-                if request.ends_with(b"\r\n\r\n") {
-                    break request.len();
-                }
-                if request.len() > 16_384 {
-                    return;
-                }
+                if request.ends_with(b"\r\n\r\n") { break request.len(); }
+                if request.len() > 16_384 { return; }
             };
             let header = String::from_utf8_lossy(&request[..header_end]).to_string();
             let request_line = header.lines().next().unwrap_or("");
             let path = request_line.split_whitespace().nth(1).unwrap_or("/");
-            let length: usize = header
-                .lines()
-                .find_map(|line| {
-                    let (name, value) = line.split_once(':')?;
-                    if name.eq_ignore_ascii_case("content-length") {
-                        value.trim().parse().ok()
-                    } else {
-                        None
-                    }
-                })
-                .unwrap_or(0);
+            let length: usize = header.lines().find_map(|line| {
+                let (name, value) = line.split_once(':')?;
+                if name.eq_ignore_ascii_case("content-length") { value.trim().parse().ok() } else { None }
+            }).unwrap_or(0);
             let mut body = vec![0u8; length.min(64 * 1024 * 1024)];
-            if length > 0 && stream.read_exact(&mut body).await.is_err() {
-                return;
-            }
+            if length > 0 && stream.read_exact(&mut body).await.is_err() { return; }
 
+            // Pairing exchanges the short-lived room code for a long-lived token.
             if path.starts_with("/pair") {
                 let code = serde_json::from_slice::<Value>(&body)
                     .ok()
                     .and_then(|v| v.get("code").and_then(Value::as_str).map(str::to_string));
                 let expected = runtime.last_code.lock().await.clone();
                 if code.is_some() && code == expected {
-                    let token = format!(
-                        "{:x}{:x}",
-                        SystemTime::now()
-                            .duration_since(UNIX_EPOCH)
-                            .map(|d| d.as_nanos())
-                            .unwrap_or(0),
-                        std::process::id()
-                    );
+                    let token = format!("{:x}{:x}",
+                        SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0),
+                        std::process::id());
                     *runtime.mobile_token.lock().await = Some(token.clone());
-                    respond_json(&mut stream, &json!({"ok": true, "token": token})).await;
+                    let _ = std::fs::write(&app.config.mobile_token_path, &token);
+                    respond_json(&mut stream, "200", &json!({"ok": true, "token": token})).await;
                 } else {
-                    respond_json(&mut stream, &json!({"ok": false, "error": "invalid code"})).await;
+                    respond_json(&mut stream, "401", &json!({"ok": false, "error": "invalid code"})).await;
                 }
                 return;
             }
 
+            // Every other route requires the pairing token.
+            let query_token = query_param(path, "token");
+            let body_token = serde_json::from_slice::<Value>(&body).ok()
+                .and_then(|v| v.get("token").and_then(Value::as_str).map(str::to_string));
+            let supplied = query_token.or(body_token);
+            let current = runtime.mobile_token.lock().await.clone();
+            if current.is_none() || supplied != current {
+                respond_json(&mut stream, "401", &json!({"ok": false, "error": "not paired"})).await;
+                return;
+            }
+            let token = current.unwrap();
+
             if path.starts_with("/upload") {
-                let name = path
-                    .split_once("name=")
-                    .map(|(_, value)| value)
-                    .unwrap_or("mobile-file");
-                let name = crate::config::safe_component(
-                    &urlencoding_decode(name),
-                );
-                let dir = app.config.inbox.join("mobile");
+                let raw_name = query_param(path, "name").unwrap_or_else(|| "mobile-file".to_string());
+                let name = crate::config::safe_component(&urlencoding_decode(&raw_name));
+                let dir = app.config.inbox.join("mobile").join(&token);
                 if std::fs::create_dir_all(&dir).is_err() {
-                    respond_json(&mut stream, &json!({"ok": false, "error": "cannot create inbox"})).await;
+                    respond_json(&mut stream, "500", &json!({"ok": false, "error": "cannot create inbox"})).await;
                     return;
                 }
                 let target = dir.join(&name);
                 if std::fs::write(&target, &body).is_ok() {
+                    peer::record_history(&app, &sethu_core::transfer::TransferId::random().to_hex(),
+                        &name, body.len() as u64, "mobile", "incoming", "Delivered");
                     info!(name, bytes = body.len(), "mobile file received");
-                    respond_json(&mut stream, &json!({"ok": true, "name": name})).await;
+                    respond_json(&mut stream, "200", &json!({"ok": true, "name": name})).await;
                 } else {
-                    respond_json(&mut stream, &json!({"ok": false, "error": "write failed"})).await;
+                    respond_json(&mut stream, "500", &json!({"ok": false, "error": "write failed"})).await;
                 }
                 return;
             }
 
+            // Files placed in the outbox by the computer, scoped to this mobile.
             if path.starts_with("/files") {
+                let dir = app.config.mobile_outbox.join(&token);
                 let mut files = Vec::new();
-                if let Ok(entries) = std::fs::read_dir(app.config.inbox.join("mobile")) {
+                if let Ok(entries) = std::fs::read_dir(&dir) {
                     for entry in entries.flatten() {
                         if let Ok(meta) = entry.metadata() {
-                            files.push(json!({
-                                "name": entry.file_name().to_string_lossy(),
-                                "size": meta.len(),
-                            }));
+                            files.push(json!({"name": entry.file_name().to_string_lossy(), "size": meta.len()}));
                         }
                     }
                 }
-                respond_json(&mut stream, &json!({"ok": true, "files": files})).await;
+                respond_json(&mut stream, "200", &json!({"ok": true, "files": files})).await;
                 return;
             }
 
             if path.starts_with("/download") {
-                let name = path
-                    .split_once("name=")
-                    .map(|(_, value)| value)
-                    .unwrap_or("");
-                let name = crate::config::safe_component(&urlencoding_decode(name));
-                let file = app.config.inbox.join("mobile").join(&name);
+                let raw_name = query_param(path, "name").unwrap_or_default();
+                let name = crate::config::safe_component(&urlencoding_decode(&raw_name));
+                let file = app.config.mobile_outbox.join(&token).join(&name);
                 match std::fs::read(&file) {
                     Ok(bytes) => {
-                        let header = format!(
-                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/octet-stream\r\n\r\n",
-                            bytes.len()
-                        );
+                        peer::record_history(&app, &sethu_core::transfer::TransferId::random().to_hex(),
+                            &name, bytes.len() as u64, "mobile", "outgoing", "Delivered");
+                        let header = format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/octet-stream\r\n\r\n", bytes.len());
                         let mut response = header.into_bytes();
                         response.extend_from_slice(&bytes);
                         let _ = stream.write_all(&response).await;
                     }
-                    Err(_) => {
-                        respond_json(&mut stream, &json!({"ok": false, "error": "not found"})).await;
-                    }
+                    Err(_) => respond_json(&mut stream, "404", &json!({"ok": false, "error": "not found"})).await,
                 }
                 return;
             }
 
+            // Notifications are only accepted from the paired mobile device.
             if let Some(notification) = platform::parse_notification(&String::from_utf8_lossy(&body)) {
                 peer::ingest_local_notification(&app, notification).await;
-                respond_json(&mut stream, &json!({"ok": true})).await;
+                respond_json(&mut stream, "200", &json!({"ok": true})).await;
             } else {
-                respond_json(&mut stream, &json!({"ok": false, "error": "bad notification"})).await;
+                respond_json(&mut stream, "400", &json!({"ok": false, "error": "bad notification"})).await;
             }
         });
     }
 }
 
-async fn respond_json(stream: &mut tokio::net::TcpStream, value: &Value) {
+async fn respond_json(stream: &mut tokio::net::TcpStream, status: &str, value: &Value) {
     let body = serde_json::to_vec(value).unwrap_or_default();
     let header = format!(
-        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
-        body.len()
+        "HTTP/1.1 {} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+        status, body.len()
     );
     let mut response = header.into_bytes();
     response.extend_from_slice(&body);
     let _ = stream.write_all(&response).await;
+}
+
+fn query_param(path: &str, key: &str) -> Option<String> {
+    let query = path.split_once('?')?.1;
+    query.split('&').find_map(|pair| {
+        let (name, value) = pair.split_once('=')?;
+        if name == key { Some(value.to_string()) } else { None }
+    })
 }
 
 fn urlencoding_decode(value: &str) -> String {

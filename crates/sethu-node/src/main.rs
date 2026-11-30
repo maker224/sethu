@@ -55,6 +55,8 @@ enum Commands {
     },
     /// Send a file or folder to every connected peer.
     Send { path: PathBuf },
+    /// Queue a file for the paired mobile device.
+    SendMobile { path: PathBuf },
     /// Inject a notification into the local bridge (for testing/native helpers).
     Notify {
         #[arg(long, default_value = "sethu")]
@@ -115,6 +117,9 @@ async fn main() -> Result<()> {
         },
         Commands::Send { path } => {
             request(json!({"cmd": "send", "path": path.display().to_string()})).await
+        }
+        Commands::SendMobile { path } => {
+            request(json!({"cmd": "send_mobile", "path": path.display().to_string()})).await
         }
         Commands::Notify {
             app,

@@ -40,6 +40,10 @@ pub struct Config {
     pub transfers_log: PathBuf,
     /// Device ids explicitly marked as belonging to the same person.
     pub trusted_path: PathBuf,
+    /// Token issued to the paired mobile device.
+    pub mobile_token_path: PathBuf,
+    /// Files waiting to be picked up by the paired mobile device.
+    pub mobile_outbox: PathBuf,
 }
 
 impl Config {
@@ -62,6 +66,7 @@ impl Config {
         let inbox = root.join("inbox");
         let progress_dir = root.join("progress");
         std::fs::create_dir_all(&inbox)?;
+        std::fs::create_dir_all(root.join("mobile_outbox"))?;
         std::fs::create_dir_all(&progress_dir)?;
 
         let id_path = root.join("device_id");
@@ -100,6 +105,8 @@ impl Config {
             .filter(|p| !p.is_empty())
             .unwrap_or_else(|| "default".to_string());
 
+        let mobile_token_path = root.join("mobile_token");
+        let mobile_outbox = root.join("mobile_outbox");
         Ok(Self {
             profile,
             cert_path: root.join("cert.der"),
@@ -111,6 +118,8 @@ impl Config {
             notifications_out,
             transfers_log,
             trusted_path,
+            mobile_token_path,
+            mobile_outbox,
             inbox,
             progress_dir,
         })
