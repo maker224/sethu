@@ -8,6 +8,7 @@ import org.json.JSONObject
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
+import java.io.File
 
 class SethuNotificationListener : NotificationListenerService() {
 
@@ -44,6 +45,11 @@ class SethuNotificationListener : NotificationListenerService() {
             .put("title", title)
             .put("body", body)
             .put("ts_ms", System.currentTimeMillis())
+
+        // Keep a local record so the app's Live Feed shows what was forwarded.
+        try {
+            File(filesDir, "notifications.jsonl").appendText(payload.toString() + "\n")
+        } catch (_: Exception) { }
 
         Thread {
             try {
