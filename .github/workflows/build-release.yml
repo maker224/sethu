@@ -5,6 +5,11 @@ on:
     tags:
       - "v*"
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to attach packages to
+        required: true
+        default: v0.1.0
 
 permissions:
   contents: write
@@ -182,8 +187,8 @@ jobs:
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name }}
-          name: Sethu ${{ github.ref_name }}
+          tag_name: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          name: Sethu ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
           body: |
             Downloadable builds for your devices.
 
