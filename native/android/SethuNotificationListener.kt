@@ -53,7 +53,8 @@ class SethuNotificationListener : NotificationListenerService() {
 
         Thread {
             try {
-                val host = getString(R.string.sethu_desktop_host)
+                val host = getSharedPreferences("sethu", Context.MODE_PRIVATE)
+                    .getString("desktop_host", getString(R.string.sethu_desktop_host))
                 val connection = URL("http://$host:9702/notify").openConnection() as HttpURLConnection
                 connection.requestMethod = "POST"
                 connection.doOutput = true

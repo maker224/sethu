@@ -15,13 +15,17 @@ import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.widget.Button
+import android.widget.EditText
 import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import androidx.core.app.NotificationCompat
 import org.json.JSONObject
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 
 class MainActivity : android.app.Activity() {
 
@@ -33,6 +37,11 @@ class MainActivity : android.app.Activity() {
     private lateinit var navBar: LinearLayout
     private lateinit var statusText: TextView
     private lateinit var statusPill: TextView
+    private lateinit var grantButton: Button
+    private lateinit var hostInput: EditText
+    private lateinit var pairStatus: TextView
+    private lateinit var connectButton: Button
+    private lateinit var testButton: Button
     private val navButtons = mutableMapOf<Page, TextView>()
 
     private val bg = Color.parseColor("#FBFaf6")
@@ -51,19 +60,35 @@ class MainActivity : android.app.Activity() {
     private val error = Color.parseColor("#D8453A")
     private val errorTint = Color.parseColor("#FBE6E3")
 
+    private fun prefs() = getSharedPreferences("sethu", Context.MODE_PRIVATE)
+    private fun desktopHost(): String =
+        prefs().getString("desktop_host", getString(R.string.sethu_desktop_host)).orEmpty()
+    private fun isPaired() = prefs().getBoolean("paired", false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.decorView.setBackgroundColor(bg)
 
-        root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(bg) }
+        root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(bg)
+        }
         root.addView(brandHeader())
         root.addView(connectionCard())
         root.addView(pairCard())
         root.addView(navigation())
-        pages = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; layoutParams = matchWrap() }
-        root.addView(pages, matchFill())
+
+        // FIX: in a vertical LinearLayout the pages container must fill the
+        // width and take the remaining height. Width 0 made every page blank.
+        pages = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f
+            )
+        }
+        root.addView(pages)
+
         setContentView(root)
-        renderPage()
     }
 
     override fun onResume() {
@@ -80,10 +105,6 @@ class MainActivity : android.app.Activity() {
     private fun matchWrap() = LinearLayout.LayoutParams(
         LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT
     )
-
-    private fun matchFill() = LinearLayout.LayoutParams(0, 0, 1f).apply {
-        weight = 1f
-    }
 
     private fun rounded(fill: Int, stroke: Int = border, radius: Int = 12): GradientDrawable =
         GradientDrawable().apply {
@@ -138,20 +159,20 @@ class MainActivity : android.app.Activity() {
             setOnClickListener { onClick() }
         }
 
+    private fun toast(message: String) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    }
+
     // -----------------------------------------------------------------------
     // Header, status, pairing, navigation
     // -----------------------------------------------------------------------
     private fun brandHeader(): LinearLayout {
         val logo = TextView(this).apply {
-            text = "S"
-            textSize = 22f
-            setTextColor(Color.WHITE)
-            typeface = Typeface.SERIF
-            gravity = Gravity.CENTER
+            text = "S"; textSize = 22f; setTextColor(Color.WHITE)
+            typeface = Typeface.SERIF; gravity = Gravity.CENTER
             background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = dp(10).toFloat()
-                setColor(accent)
+                cornerRadius = dp(10).toFloat(); setColor(accent)
             }
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
         }
@@ -182,30 +203,101 @@ class MainActivity : android.app.Activity() {
     }
 
     private fun updateConnection() {
-        val prefs = getSharedPreferences("sethu", Context.MODE_PRIVATE)
-        val connected = prefs.getBoolean("listener_connected", false) && isListenerEnabled()
-        statusPill.text = if (connected) "CONNECTED" else "NOT CONNECTED"
-        statusPill.background = rounded(if (connected) successTint else errorTint, if (connected) successTint else errorTint, 6)
-        statusPill.setTextColor(if (connected) success else error)
-        statusText.text = if (connected) {
-            "Forwarding all notifications to ${getString(R.string.sethu_desktop_host)}"
-        } else {
-            "Grant notification access to start syncing"
+        val listenerOn = prefs().getBoolean("listener_connected", false) && isListenerEnabled()
+        val paired = isPaired()
+        when {
+            listenerOn && paired -> {
+                statusPill.text = "SYNCING"
+                statusPill.background = rounded(successTint, successTint, 6)
+                statusPill.setTextColor(success)
+                statusText.text = "Notifications → ${desktopHost()}"
+            }
+            listenerOn -> {
+                statusPill.text = "NOT PAIRED"
+                statusPill.background = rounded(warningTint, warningTint, 6)
+                statusPill.setTextColor(warning)
+                statusText.text = "Access granted — connect to your computer below"
+            }
+            else -> {
+                statusPill.text = "ACCESS NEEDED"
+                statusPill.background = rounded(errorTint, errorTint, 6)
+                statusPill.setTextColor(error)
+                statusText.text = "Grant notification access to start syncing"
+            }
         }
+
+        grantButton.visibility = if (listenerOn) View.GONE else View.VISIBLE
+        pairStatus.text = if (paired) "Paired with ${desktopHost()}" else "Not paired yet"
+        pairStatus.setTextColor(if (paired) success else secondary)
+        connectButton.text = if (paired) "Reconnect" else "Connect to computer"
+        testButton.visibility = if (paired) View.VISIBLE else View.GONE
     }
 
     private fun pairCard(): LinearLayout {
         val card = card()
-        card.addView(title("PAIR A DEVICE", 11f, muted))
-        card.addView(title("Computer: ${getString(R.string.sethu_desktop_host)}", 14f, textColor, true))
-        card.addView(mono("Desktop listens on port 9702", 11f, muted))
-        card.addView(button("Grant notification access", true) {
+        card.addView(title("QUICK PAIR", 11f, muted))
+        pairStatus = title("Not paired yet", 14f, secondary, true)
+
+        hostInput = EditText(this).apply {
+            setText(desktopHost())
+            hint = "Computer IP address"
+            textSize = 13f
+            typeface = Typeface.MONOSPACE
+            background = rounded(surface, border, 8)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            layoutParams = matchWrap().apply { setMargins(0, dp(8), 0, dp(6)) }
+        }
+
+        connectButton = button("Connect to computer", true) { connectToComputer() }
+        testButton = button("Send test notification") { postTestNotification() }
+        grantButton = button("Grant notification access") {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-        })
+        }
+
+        card.addView(pairStatus)
+        card.addView(hostInput)
+        card.addView(connectButton)
+        card.addView(testButton)
+        card.addView(grantButton)
         return card
     }
 
-    private fun navigation(): android.widget.HorizontalScrollView {
+    private fun connectToComputer() {
+        val host = hostInput.text.toString().trim().ifEmpty { getString(R.string.sethu_desktop_host) }
+        if (!host.matches(Regex("^[0-9a-zA-Z.:\\-]+$"))) {
+            toast("Enter a valid IP address")
+            return
+        }
+        Thread {
+            var ok = false
+            try {
+                val connection = URL("http://$host:9702/notify").openConnection() as HttpURLConnection
+                connection.requestMethod = "POST"
+                connection.doOutput = true
+                connection.connectTimeout = 3000
+                connection.readTimeout = 3000
+                val body = "{\"category\":\"app\",\"app\":\"sethu.pair\",\"title\":\"Pairing test\",\"body\":\"Connected from Android\"}"
+                connection.outputStream.use { it.write(body.toByteArray()) }
+                ok = connection.responseCode == 200
+                connection.disconnect()
+            } catch (_: Exception) { }
+            runOnUiThread {
+                if (ok) {
+                    prefs().edit()
+                        .putString("desktop_host", host)
+                        .putBoolean("paired", true)
+                        .apply()
+                    toast("Paired with $host")
+                } else {
+                    toast("Could not reach $host:9702 — check IP and firewall")
+                }
+                updateConnection()
+                renderPage()
+            }
+        }.start()
+    }
+
+    private fun navigation(): HorizontalScrollView {
         navBar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val scroll = HorizontalScrollView(this).apply { addView(navBar) }
         for ((tab, label) in listOf(
@@ -214,14 +306,14 @@ class MainActivity : android.app.Activity() {
             Page.TRANSFERS to "Transfers",
             Page.SETTINGS to "Settings"
         )) {
-            val button = TextView(this).apply {
+            val item = TextView(this).apply {
                 text = label
                 textSize = 12f
                 setPadding(dp(12), dp(8), dp(12), dp(8))
                 setOnClickListener { page = tab; renderPage() }
             }
-            navButtons[tab] = button
-            navBar.addView(button)
+            navButtons[tab] = item
+            navBar.addView(item)
         }
         return scroll
     }
@@ -232,12 +324,15 @@ class MainActivity : android.app.Activity() {
             button.setTextColor(if (tab == page) accent else secondary)
         }
         pages.removeAllViews()
-        when (page) {
-            Page.FEED -> pages.addView(feedPage())
-            Page.MACHINES -> pages.addView(machinesPage())
-            Page.TRANSFERS -> pages.addView(transfersPage())
-            Page.SETTINGS -> pages.addView(settingsPage())
+        val view = when (page) {
+            Page.FEED -> feedPage()
+            Page.MACHINES -> machinesPage()
+            Page.TRANSFERS -> transfersPage()
+            Page.SETTINGS -> settingsPage()
         }
+        pages.addView(view, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT
+        ))
     }
 
     private fun pageShell(content: LinearLayout): ScrollView = ScrollView(this).apply {
@@ -256,12 +351,14 @@ class MainActivity : android.app.Activity() {
         content.addView(title("Live Feed", 22f, textColor, true))
         content.addView(title("Notifications mirrored from your phone", 12f, muted))
 
-        val file = File(filesDir, "notifications.jsonl")
-        val lines = if (file.exists()) file.readLines().takeLast(60) else emptyList()
+        val lines = try {
+            File(filesDir, "notifications.jsonl").readLines().takeLast(60)
+        } catch (_: Exception) { emptyList() }
+
         if (lines.isEmpty()) {
             content.addView(card().apply {
                 addView(title("Waiting for notifications", 15f, secondary, true))
-                addView(title("Grant access, then send a test notification below.", 12f, muted))
+                addView(title("Grant access, pair with your computer, then send a test notification.", 12f, muted))
             })
         }
         for (line in lines.reversed()) {
@@ -274,7 +371,7 @@ class MainActivity : android.app.Activity() {
                     "system" -> warning to warningTint
                     else -> accent to accentTint
                 }
-                val entry = card().apply {
+                content.addView(card().apply {
                     addView(LinearLayout(this@MainActivity).apply {
                         orientation = LinearLayout.HORIZONTAL
                         addView(pill(category.uppercase(), pillColor, pillTint))
@@ -283,13 +380,9 @@ class MainActivity : android.app.Activity() {
                     addView(title(item.optString("title", ""), 14f, textColor, true))
                     val body = item.optString("body", "")
                     if (body.isNotEmpty()) addView(title(body, 12f, secondary))
-                }
-                content.addView(entry)
+                })
             } catch (_: Exception) { }
         }
-        content.addView(card().apply {
-            addView(button("Send test notification", true) { postTestNotification(); renderPage() })
-        })
         return pageShell(content)
     }
 
@@ -302,8 +395,8 @@ class MainActivity : android.app.Activity() {
         content.addView(title("Devices in your Sethu network", 12f, muted))
         content.addView(card().apply {
             addView(title("Your computer", 14f, textColor, true))
-            addView(pill("DIRECT", success, successTint))
-            addView(mono(getString(R.string.sethu_desktop_host), 12f, secondary))
+            addView(pill(if (isPaired()) "PAIRED" else "NOT PAIRED", if (isPaired()) success else warning, if (isPaired()) successTint else warningTint))
+            addView(mono(desktopHost(), 12f, secondary))
             addView(mono("TCP 9702 · notification bridge", 11f, muted))
         })
         return pageShell(content)
@@ -331,12 +424,14 @@ class MainActivity : android.app.Activity() {
         content.addView(card().apply {
             addView(title("Session", 13f, textColor, true))
             addView(pill("ISOLATED", success, successTint))
-            addView(mono("Desktop: ${getString(R.string.sethu_desktop_host)}", 11f, secondary))
+            addView(mono("Desktop: ${desktopHost()}", 11f, secondary))
             addView(mono("Device: ${Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID)}", 11f, secondary))
         })
         content.addView(card().apply {
             addView(button("Refresh status") { updateConnection(); renderPage() })
-            addView(button("Send test notification", true) { postTestNotification() })
+            addView(button("Grant notification access") {
+                startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            })
         })
         return pageShell(content)
     }
@@ -368,5 +463,6 @@ class MainActivity : android.app.Activity() {
             .setContentIntent(intent)
             .setAutoCancel(true)
             .build())
+        toast("Test notification sent")
     }
 }
