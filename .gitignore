@@ -25,6 +25,8 @@ native/android/build/
 
 # Build staging
 build/
+native/ios/Sethu.xcodeproj/
+native/ios/build/
 
 # OS noise
 .DS_Store

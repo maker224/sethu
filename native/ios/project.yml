@@ -3,31 +3,25 @@ options:
   bundleIdPrefix: com.sethu
   deploymentTarget:
     iOS: "16.0"
-  xcodeVersion: "16"
-settings:
-  CODE_SIGNING_ALLOWED: NO
-  CODE_SIGNING_REQUIRED: NO
-  PRODUCT_BUNDLE_IDENTIFIER: com.sethu.sync
 
 targets:
   Sethu:
     type: application
     platform: iOS
     sources:
-      - path: App
-    info:
-      properties:
-        UILaunchScreen: {}
-        NSHumanReadableCopyright: MIT
-        CFBundleDisplayName: Sethu
+      - App/AppDelegate.swift
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.sethu.sync
+      GENERATE_INFOPLIST_FILE: "YES"
+      CODE_SIGNING_ALLOWED: "NO"
+      CODE_SIGNING_REQUIRED: "NO"
   SethuNotificationExtension:
     type: app-extension
     platform: iOS
     sources:
-      - path: SethuNotificationService.swift
-    info:
-      properties:
-        CFBundleDisplayName: Sethu Notification
-        NSExtension:
-          NSExtensionPointIdentifier: com.apple.usernotifications.service
-          NSExtensionPrincipalClass: NotificationService
+      - SethuNotificationService.swift
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.sethu.sync.notification
+      GENERATE_INFOPLIST_FILE: "YES"
+      CODE_SIGNING_ALLOWED: "NO"
+      CODE_SIGNING_REQUIRED: "NO"
