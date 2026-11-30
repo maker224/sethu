@@ -147,7 +147,7 @@ Ready-made helpers live under `native/`:
 | Linux | `native/linux` (`sethu-bridge-linux`) | Real D-Bus `org.freedesktop.Notifications.Notify` listener. Set `SETHU_NOTIFICATION_HELPER` to its path. |
 | macOS | `native/macos/SethuNotificationHelper.swift` | Built with `swiftc`; reads Notification Center accessibility elements. Needs Accessibility permission. Best effort — protected/system notifications may be unavailable. |
 | Windows | `native/windows/notification-bridge.ps1` | Tails the NotificationsRuntime operational log. Enable it with `wevtutil sl Microsoft-Windows-NotificationsRuntime/Operational /e:true`. |
-| Android | `native/android/` | `NotificationListenerService` with user consent; forwards every observed notification, including calls and messages, over the HTTP endpoint. |
+| Android | `native/android/` | `NotificationListenerService` with user consent; forwards every observed notification, including calls and messages, over the HTTP endpoint. The app shows **Connected ✓** once access is granted and includes a **Send test notification** button to verify the pipeline. |
 | iOS | `native/ios/SethuNotificationService.swift` | Notification Service Extension. Limited by iOS to notifications owned by its own app. |
 
 All helpers emit the same fields: `category` (`call`, `message`, `app`, `system`,
