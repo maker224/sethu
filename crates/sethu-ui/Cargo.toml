@@ -1,0 +1,16 @@
+[package]
+name = "sethu-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "sethu-ui"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts", "wayland", "x11", "clipboard"] }
+egui = "0.37"
+rfd = "0.17"
+egui_system_font_provider = "0.37"
+serde_json.workspace = true

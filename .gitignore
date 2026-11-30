@@ -1,0 +1,21 @@
+# Rust build output
+target/
+**/target/
+
+# Local logs and runtime state
+*.log
+.sethu/
+notifications.jsonl
+received.jsonl
+transfers.jsonl
+trusted_peers.json
+device_id
+cert.der
+key.der
+progress/
+
+# Compiled native helper binaries (sources are tracked)
+native/macos/sethu-notification-helper
+
+# OS noise
+.DS_Store

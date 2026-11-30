@@ -1,0 +1,452 @@
+//! Long-running Sethu daemon: signaling, QUIC listeners, notification bridge
+//! and local control server.
+
+use crate::{
+    config::{control_addr, Config, NOTIFY_HTTP_PORT},
+    control::{self, Runtime},
+    crypto,
+    peer::{self, AppState},
+    platform,
+    relay,
+};
+use anyhow::{Context, Result};
+use futures_util::{SinkExt, StreamExt};
+use quinn::Endpoint;
+use sethu_core::{
+    identity::DeviceId,
+    signaling::{ClientMessage, PeerDesc, ServerMessage},
+};
+use std::{net::SocketAddr, sync::Arc, time::Duration};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::lookup_host,
+    sync::mpsc,
+    time,
+};
+use tokio_tungstenite::{connect_async, tungstenite::Message as WsMessage};
+use tracing::{info, warn};
+
+pub async fn run(
+    config: Config,
+    signaling_url: String,
+    relay_override: Option<SocketAddr>,
+) -> Result<()> {
+    let (cert, key) = crypto::load_identity(&config.cert_path, &config.key_path, config.device_id)?;
+    let (client_config, server_config) = crypto::quic_configs(cert, key, None)?;
+
+    let direct = Endpoint::server(server_config.clone(), "0.0.0.0:0".parse()?)
+        .context("binding direct QUIC endpoint")?;
+    let relay_ep = Endpoint::server(server_config, "127.0.0.1:0".parse()?)
+        .context("binding relay QUIC endpoint")?;
+    info!(
+        device = %config.device_id,
+        direct = %direct.local_addr()?,
+        relay_quic = %relay_ep.local_addr()?,
+        "QUIC endpoints ready"
+    );
+
+    let relay_only_env = std::env::var("SETHU_RELAY_ONLY")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+    let advertised = if relay_only_env {
+        Vec::new()
+    } else {
+        local_addrs(direct.local_addr()?.port())
+    };
+    let app = Arc::new(AppState::new(
+        config.clone(),
+        signaling_url.clone(),
+        advertised.clone(),
+    ));
+    let runtime = Arc::new(Runtime::default());
+    let info = config.device_info.clone();
+
+    let (ws, _) = connect_async(&signaling_url)
+        .await
+        .with_context(|| format!("connecting to {signaling_url}"))?;
+    let (mut ws_sink, mut ws_source) = ws.split();
+    let (ws_tx, mut ws_rx) = mpsc::unbounded_channel::<ClientMessage>();
+    tokio::spawn(async move {
+        while let Some(msg) = ws_rx.recv().await {
+            let text = serde_json::to_string(&msg).unwrap();
+            if let Err(e) = ws_sink.send(WsMessage::Text(text.into())).await {
+                warn!(error = %e, "signaling send failed");
+                break;
+            }
+        }
+    });
+
+    let addrs = advertised;
+    info!(addrs = ?addrs, "advertising direct candidates");
+    ws_tx.send(ClientMessage::Register {
+        device_id: config.device_id.to_hex(),
+        name: info.name.clone(),
+        os: info.os.to_string().to_lowercase(),
+        addrs,
+    })?;
+
+    let app_accept = app.clone();
+    let info_accept = info.clone();
+    let direct_clone = direct.clone();
+    tokio::spawn(async move {
+        accept_loop(app_accept, direct_clone, false, info_accept).await;
+    });
+    let app_accept = app.clone();
+    let info_accept = info.clone();
+    let relay_accept = relay_ep.clone();
+    tokio::spawn(async move {
+        accept_loop(app_accept, relay_accept, true, info_accept).await;
+    });
+
+    if let Ok(helper) = std::env::var("SETHU_NOTIFICATION_HELPER") {
+        if !helper.trim().is_empty() {
+            info!("starting native notification helper");
+            let app_helper = app.clone();
+            tokio::spawn(async move {
+                platform::watch_helper(helper, move |notification| {
+                    let app = app_helper.clone();
+                    async move {
+                        peer::broadcast_notification(&app, notification).await;
+                    }
+                })
+                .await;
+            });
+        }
+    }
+
+    let app_bridge = app.clone();
+    let bridge_path = config.notifications_in.clone();
+    tokio::spawn(async move {
+        platform::watch_bridge(bridge_path, move |notification| {
+            let app = app_bridge.clone();
+            async move {
+                peer::broadcast_notification(&app, notification).await;
+            }
+        })
+        .await;
+    });
+
+    let app_control = app.clone();
+    let rt_control = runtime.clone();
+    let control_addr = control_addr();
+    tokio::spawn(async move {
+        if let Err(e) = control::serve(app_control, rt_control, ws_tx, control_addr).await {
+            warn!(error = %e, "control server stopped");
+        }
+    });
+
+    let app_http = app.clone();
+    let http_port = std::env::var("SETHU_NOTIFY_HTTP_PORT")
+        .ok()
+        .and_then(|s| s.parse::<u16>().ok())
+        .unwrap_or(NOTIFY_HTTP_PORT);
+    tokio::spawn(async move {
+        if let Err(e) = http_notify_server(app_http, http_port).await {
+            warn!(error = %e, "notification HTTP endpoint stopped");
+        }
+    });
+
+    // Runtime is shared with the control server and the signaling loop.
+    let app_ws = app.clone();
+    let rt_ws = runtime.clone();
+    let info_ws = info.clone();
+    while let Some(item) = ws_source.next().await {
+        let text = match item {
+            Ok(WsMessage::Text(t)) => t.to_string(),
+            Ok(WsMessage::Close(_)) => break,
+            Ok(_) => continue,
+            Err(e) => {
+                warn!(error = %e, "signaling receive failed");
+                break;
+            }
+        };
+        let msg: ServerMessage = match serde_json::from_str(&text) {
+            Ok(m) => m,
+            Err(e) => {
+                warn!(error = %e, "bad signaling message");
+                continue;
+            }
+        };
+        match msg {
+            ServerMessage::Registered {
+                relay_host,
+                relay_port,
+            } => {
+                let addr = match relay_override {
+                    Some(addr) => addr,
+                    None => {
+                        let resolved = {
+                            let target = format!("{relay_host}:{relay_port}");
+                            let lookup = lookup_host(&target).await;
+                            match lookup {
+                                Ok(mut addrs) => addrs.next(),
+                                Err(e) => {
+                                    warn!(error = %e, "could not resolve relay host");
+                                    None
+                                }
+                            }
+                        };
+                        match resolved {
+                            Some(addr) => addr,
+                            None => {
+                                warn!("relay host did not resolve");
+                                continue;
+                            }
+                        }
+                    }
+                };
+                info!(%addr, "relay registered");
+                *rt_ws.relay_addr.lock().await = Some(addr);
+                *rt_ws.signaling_connected.lock().await = true;
+            }
+            ServerMessage::RoomCreated { code } => {
+                info!(%code, "pairing code created");
+                control::resolve_create(&rt_ws, code).await;
+            }
+            ServerMessage::RoomJoined {
+                code: _,
+                peer,
+                initiator,
+            } => {
+                let peer_id = match DeviceId::from_hex(&peer.device_id) {
+                    Ok(id) => id,
+                    Err(e) => {
+                        warn!(error = %e, "peer sent invalid id");
+                        continue;
+                    }
+                };
+                if peer_id == config.device_id {
+                    warn!("ignored attempt to pair this device with itself");
+                    control::resolve_join(
+                        &rt_ws,
+                        Err("a device cannot pair with itself".to_string()),
+                    )
+                    .await;
+                    continue;
+                }
+                info!(peer = %peer_id, name = %peer.name, initiator, "paired");
+                app_ws.expected_peers.lock().await.insert(peer_id);
+                app_ws
+                    .peer_addrs
+                    .lock()
+                    .await
+                    .insert(peer_id.to_hex(), peer.addrs.clone());
+                control::resolve_join(&rt_ws, Ok(())).await;
+
+                let relay_addr = *rt_ws.relay_addr.lock().await;
+                let Some(relay_addr) = relay_addr else {
+                    warn!("no relay address available");
+                    continue;
+                };
+                let app_link = app_ws.clone();
+                let direct_link = direct.clone();
+                let relay_link = relay_ep.clone();
+                let info_link = info_ws.clone();
+                let client_link = client_config.clone();
+                tokio::spawn(async move {
+                    if let Err(e) = setup_link(
+                        app_link,
+                        direct_link,
+                        relay_link,
+                        peer,
+                        peer_id,
+                        initiator,
+                        relay_addr,
+                        info_link,
+                        client_link,
+                    )
+                    .await
+                    {
+                        warn!(error = %e, "failed to establish peer connection");
+                    }
+                });
+            }
+            ServerMessage::PeerLeft {} => {
+                info!("peer left the room");
+                app_ws.peers.lock().await.clear();
+            }
+            ServerMessage::Signal { from, text } => {
+                info!(from, text, "signal");
+            }
+            ServerMessage::Error { message } => {
+                warn!(%message, "signaling error");
+                control::resolve_join(&rt_ws, Err(message)).await;
+            }
+        }
+    }
+
+    *runtime.signaling_connected.lock().await = false;
+    Ok(())
+}
+
+async fn accept_loop(app: Arc<AppState>, endpoint: Endpoint, relayed: bool, info: sethu_core::DeviceInfo) {
+    while let Some(incoming) = endpoint.accept().await {
+        let conn = match incoming.await {
+            Ok(c) => c,
+            Err(e) => {
+                warn!(error = %e, "incoming connection failed");
+                continue;
+            }
+        };
+        let Some(peer_id) = crypto::peer_device_id(&conn) else {
+            warn!("incoming peer had no Sethu identity");
+            conn.close(1u32.into(), b"no identity");
+            continue;
+        };
+        info!(peer = %peer_id, relayed, "incoming QUIC connection");
+        if !app.expected_peers.lock().await.contains(&peer_id) {
+            warn!(peer = %peer_id, "unexpected peer rejected");
+            conn.close(1u32.into(), b"not paired");
+            continue;
+        }
+        tokio::spawn(peer::run_peer(
+            app.clone(),
+            conn,
+            relayed,
+            peer_id,
+            info.clone(),
+        ));
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn setup_link(
+    app: Arc<AppState>,
+    direct: Endpoint,
+    relay_ep: Endpoint,
+    peer_desc: PeerDesc,
+    peer_id: DeviceId,
+    initiator: bool,
+    relay_addr: SocketAddr,
+    info: sethu_core::DeviceInfo,
+    client_config: quinn::ClientConfig,
+) -> Result<()> {
+    let tunnel = relay::open(relay_addr, app.config.device_id, peer_id, relay_ep.local_addr()?).await?;
+    let proxy_addr = tunnel.proxy_addr;
+    app.tunnels.lock().await.insert(peer_id.to_hex(), tunnel);
+
+    if !initiator {
+        // The joiner only listens; its incoming connections arrive on either
+        // endpoint and are dispatched by the accept loops.
+        return Ok(());
+    }
+
+    // Give the joiner a moment to bind its listeners.
+    time::sleep(Duration::from_millis(300)).await;
+    for candidate in &peer_desc.addrs {
+        let Ok(addr) = candidate.parse::<SocketAddr>() else { continue };
+        let attempt = time::timeout(Duration::from_secs(3), async {
+            direct.connect_with(client_config.clone(), addr, "sethu")
+        })
+        .await;
+        let connecting = match attempt {
+            Ok(Ok(connecting)) => connecting,
+            Ok(Err(e)) => {
+                debug_connect_failure(addr, e);
+                continue;
+            }
+            Err(_) => {
+                debug_connect_failure(addr, "timeout");
+                continue;
+            }
+        };
+        match connecting.await {
+            Ok(conn) => {
+                info!(%addr, "direct connection established");
+                tokio::spawn(peer::run_peer(
+                    app.clone(),
+                    conn,
+                    false,
+                    peer_id,
+                    info.clone(),
+                ));
+                return Ok(());
+            }
+            Err(e) => debug_connect_failure(addr, e),
+        }
+    }
+
+    info!("direct path unavailable; falling back to relay");
+    let connecting = time::timeout(Duration::from_secs(20), async {
+        relay_ep.connect_with(client_config, proxy_addr, "sethu")
+    })
+    .await
+    .context("relay connection timed out")?
+    .context("relay connection failed")?;
+    let conn = connecting.await.context("relay handshake failed")?;
+    tokio::spawn(peer::run_peer(app, conn, true, peer_id, info));
+    Ok(())
+}
+
+/// Tiny HTTP endpoint for mobile/native helpers: POST a notification JSON object.
+async fn http_notify_server(app: Arc<AppState>, port: u16) -> Result<()> {
+    let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
+    info!(port, "notification HTTP endpoint listening");
+    loop {
+        let (mut stream, _) = listener.accept().await?;
+        let app = app.clone();
+        tokio::spawn(async move {
+            let mut request = Vec::new();
+            let header_end = loop {
+                let mut byte = [0u8; 1];
+                match stream.read(&mut byte).await {
+                    Ok(0) | Err(_) => return,
+                    Ok(_) => request.push(byte[0]),
+                }
+                if request.ends_with(b"\r\n\r\n") {
+                    break request.len();
+                }
+                if request.len() > 16_384 {
+                    return;
+                }
+            };
+            let header = String::from_utf8_lossy(&request[..header_end]).to_string();
+            let length: usize = header
+                .lines()
+                .find_map(|line| {
+                    let (name, value) = line.split_once(':')?;
+                    if name.eq_ignore_ascii_case("content-length") {
+                        value.trim().parse().ok()
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or(0);
+            let mut body = vec![0u8; length.min(1024 * 1024)];
+            if stream.read_exact(&mut body).await.is_err() {
+                return;
+            }
+            if let Some(notification) = platform::parse_notification(&String::from_utf8_lossy(&body)) {
+                peer::broadcast_notification(&app, notification).await;
+                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok").await;
+            } else {
+                let _ = stream
+                    .write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n")
+                    .await;
+            }
+        });
+    }
+}
+
+fn debug_connect_failure<E: std::fmt::Display>(addr: SocketAddr, error: E) {
+    info!(%addr, error = %error, "direct candidate failed");
+}
+
+fn local_addrs(port: u16) -> Vec<String> {
+    let mut out = vec![format!("127.0.0.1:{port}")];
+    if let Ok(interfaces) = if_addrs::get_if_addrs() {
+        for interface in interfaces {
+            let ip = interface.addr.ip();
+            match ip {
+                std::net::IpAddr::V4(ip) if !ip.is_loopback() && !ip.is_link_local() => {
+                    out.push(format!("{ip}:{port}"));
+                }
+                std::net::IpAddr::V6(ip) if !ip.is_loopback() => {
+                    out.push(format!("[{ip}]:{port}"));
+                }
+                _ => {}
+            }
+        }
+    }
+    out
+}

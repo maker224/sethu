@@ -1,0 +1,20 @@
+[package]
+name = "sethu-signaling"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "sethu-signaling"
+path = "src/main.rs"
+
+[dependencies]
+sethu-core = { path = "../sethu-core" }
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+clap.workspace = true
+futures-util.workspace = true
+tokio-tungstenite.workspace = true
+serde_json.workspace = true
+anyhow = "1"

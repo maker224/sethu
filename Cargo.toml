@@ -1,0 +1,41 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/sethu-core",
+    "crates/sethu-signaling",
+    "crates/sethu-node",
+    "crates/sethu-ui",
+    "native/linux",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+authors = ["Sethu contributors"]
+repository = "https://github.com/sethu/sethu"
+description = "Lightweight device-to-device sync: notifications and resumable file/folder transfer over encrypted P2P with relay fallback"
+
+[workspace.dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+postcard = { version = "1", features = ["alloc"] }
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+clap = { version = "4", features = ["derive"] }
+futures-util = "0.3"
+bytes = "1"
+rand = "0.8"
+crc32fast = "1"
+rcgen = { version = "0.13", features = ["crypto"] }
+quinn = { version = "0.11", default-features = false, features = ["runtime-tokio", "rustls-ring", "ring", "platform-verifier"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+tokio-tungstenite = { version = "0.26", features = ["connect"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
