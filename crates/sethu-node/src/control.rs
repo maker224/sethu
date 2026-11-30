@@ -202,6 +202,7 @@ async fn dispatch(
                     "control_addr": format!("127.0.0.1:{}", control_port()),
                     "direct_addrs": app.direct_addrs,
                     "trusted_peers": app.trusted.lock().await.iter().cloned().collect::<Vec<_>>(),
+                    "mobile_paired": runtime.mobile_token.lock().await.is_some(),
                     "signaling_connected": *runtime.signaling_connected.lock().await,
                     "relay": runtime.relay_addr.lock().await.map(|a| a.to_string()),
                     "last_code": *runtime.last_code.lock().await,
@@ -232,28 +233,45 @@ async fn dispatch(
         Request::Received { limit } => {
             let trusted = app.trusted.lock().await.clone();
             let owner = app.config.device_id.to_hex();
-            match read_last_lines(&app.config.notifications_out, limit) {
-                Ok(lines) => {
-                    let items: Vec<Value> = lines
-                        .iter()
-                        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-                        .filter(|value| {
-                            let from = value.get("from").and_then(Value::as_str).unwrap_or("");
-                            let scope = value.get("owner_scope").and_then(Value::as_str).unwrap_or("");
-                            (trusted.contains(from) || from == owner)
-                                && (scope.is_empty() || scope == owner)
-                        })
-                        .map(|mut value| {
-                            if let Some(map) = value.as_object_mut() {
-                                map.insert("acked".to_string(), Value::Bool(true));
-                            }
-                            value
-                        })
-                        .collect();
-                    Response::with_data("ok", json!(items))
+            let mut lines = read_last_lines(&app.config.notifications_out, limit).unwrap_or_default();
+            if let Some(token) = runtime.mobile_token.lock().await.clone() {
+                let mobile_path = app
+                    .config
+                    .root
+                    .join(format!("received_mobile_{token}.jsonl"));
+                if let Ok(extra) = read_last_lines(&mobile_path, limit) {
+                    lines.extend(extra);
                 }
-                Err(e) => Response::error(format!("reading history: {e}")),
             }
+            let mobile_token = runtime.mobile_token.lock().await.clone();
+            let mut items: Vec<Value> = lines
+                .iter()
+                .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+                .filter(|value| {
+                    let from = value.get("from").and_then(Value::as_str).unwrap_or("");
+                    let scope = value.get("owner_scope").and_then(Value::as_str).unwrap_or("");
+                    let mobile_ok = if from == "mobile" {
+                        value
+                            .get("mobile_token")
+                            .and_then(Value::as_str)
+                            .map(|t| Some(t.to_string()) == mobile_token)
+                            .unwrap_or(false)
+                    } else {
+                        true
+                    };
+                    mobile_ok
+                        && (trusted.contains(from) || from == owner || from == "mobile")
+                        && (scope.is_empty() || scope == owner)
+                })
+                .map(|mut value| {
+                    if let Some(map) = value.as_object_mut() {
+                        map.insert("acked".to_string(), Value::Bool(true));
+                    }
+                    value
+                })
+                .collect();
+            items.sort_by_key(|value| value.get("ts_ms").and_then(Value::as_i64).unwrap_or(0));
+            Response::with_data("ok", json!(items))
         }
         Request::PairCreate => {
             let (tx, rx) = oneshot::channel();
@@ -380,12 +398,13 @@ async fn dispatch(
         Request::History => {
             let trusted = app.trusted.lock().await.clone();
             let owner = app.config.device_id.to_hex();
+            let mobile_paired = runtime.mobile_token.lock().await.is_some();
             let items: Vec<Value> = read_jsonl(&app.config.transfers_log, 200)
                 .into_iter()
                 .filter(|value| {
                     let peer = value.get("peer").and_then(Value::as_str).unwrap_or("");
                     let scope = value.get("owner_scope").and_then(Value::as_str).unwrap_or("");
-                    let same_owner = peer == owner || peer == "mobile";
+                    let same_owner = peer == owner || (peer == "mobile" && mobile_paired);
                     (same_owner || trusted.contains(peer)) && (scope.is_empty() || scope == owner)
                 })
                 .rev()

@@ -88,6 +88,29 @@ pub fn inject(path: &Path, notification: &Notification) -> std::io::Result<()> {
     writeln!(file, "{line}")
 }
 
+/// Append a notification received over the paired mobile endpoint, scoped to its token.
+pub fn record_mobile(
+    config: &Config,
+    token: &str,
+    notification: &Notification,
+) -> std::io::Result<()> {
+    let mut value = serde_json::to_value(notification)
+        .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
+    if let Some(map) = value.as_object_mut() {
+        map.insert("from".to_string(), Value::String("mobile".to_string()));
+        map.insert(
+            "owner_scope".to_string(),
+            Value::String(config.device_id.to_hex()),
+        );
+        map.insert("mobile_token".to_string(), Value::String(token.to_string()));
+    }
+    let path = config
+        .root
+        .join(format!("received_mobile_{token}.jsonl"));
+    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(path)?;
+    writeln!(file, "{}", serde_json::to_string(&value).unwrap())
+}
+
 /// Append a received notification to the local history file.
 pub fn record_received(config: &Config, from: &str, notification: &Notification) -> std::io::Result<()> {
     let mut value = serde_json::to_value(notification)

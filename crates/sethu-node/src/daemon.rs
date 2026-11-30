@@ -505,9 +505,26 @@ async fn http_notify_server(app: Arc<AppState>, runtime: Arc<Runtime>, port: u16
                 return;
             }
 
+            // Mobile forgets the pairing: remove every artifact of this token.
+            if path.starts_with("/unpair") {
+                let _ = std::fs::remove_file(&app.config.mobile_token_path);
+                let _ = std::fs::remove_dir_all(app.config.inbox.join("mobile").join(&token));
+                let _ = std::fs::remove_dir_all(app.config.mobile_outbox.join(&token));
+                let _ = std::fs::remove_file(
+                    app.config.root.join(format!("received_mobile_{token}.jsonl")),
+                );
+                *runtime.mobile_token.lock().await = None;
+                info!(token, "mobile device unpaired");
+                respond_json(&mut stream, "200", &json!({"ok": true})).await;
+                return;
+            }
+
             // Notifications are only accepted from the paired mobile device.
             if let Some(notification) = platform::parse_notification(&String::from_utf8_lossy(&body)) {
-                peer::ingest_local_notification(&app, notification).await;
+                if let Err(e) = platform::record_mobile(&app.config, &token, &notification) {
+                    warn!(error = %e, "failed to record mobile notification");
+                }
+                peer::broadcast_notification(&app, notification).await;
                 respond_json(&mut stream, "200", &json!({"ok": true})).await;
             } else {
                 respond_json(&mut stream, "400", &json!({"ok": false, "error": "bad notification"})).await;

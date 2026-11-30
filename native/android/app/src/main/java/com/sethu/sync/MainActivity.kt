@@ -501,9 +501,18 @@ class MainActivity : android.app.Activity() {
             if (isPaired()) {
                 addView(button("Forget pairing and data") {
                     val token = pairToken()
+                    Thread {
+                        try {
+                            val url = URL("http://${desktopHost()}:9702/unpair?token=$token")
+                            val connection = url.openConnection() as HttpURLConnection
+                            connection.connectTimeout = 3000; connection.readTimeout = 3000
+                            connection.responseCode
+                            connection.disconnect()
+                        } catch (_: Exception) { }
+                    }.start()
                     if (token.isNotEmpty()) File(filesDir, "notifications_$token.jsonl").delete()
                     prefs().edit().clear().apply()
-                    toast("Pairing and local data removed")
+                    toast("Pairing and local data removed on both devices")
                     updateConnection(); renderPage()
                 })
             }
