@@ -114,7 +114,7 @@ pub struct AppState {
     /// Bytes sent so far, keyed by transfer id, for GUI progress reporting.
     pub outgoing_progress: Mutex<HashMap<String, u64>>,
     /// Manifests and source paths kept so a paused transfer can be resumed.
-    pub outgoing_sources: Mutex<HashMap<String, (FileManifest, PathBuf)>>,
+    pub outgoing_sources: Mutex<HashMap<String, (FileManifest, PathBuf, String)>>,
     pub tunnels: Mutex<HashMap<String, RelayTunnel>>,
     pub seen_notifications: Mutex<HashSet<String>>,
     pub transfers: Mutex<Vec<TransferStatus>>,
@@ -567,7 +567,10 @@ pub async fn send_manifest(
         .outgoing_sources
         .lock()
         .await
-        .insert(id_hex.clone(), (manifest.clone(), source.clone()));
+        .insert(
+            id_hex.clone(),
+            (manifest.clone(), source.clone(), peer.id.to_hex()),
+        );
 
     let (tx, rx) = oneshot::channel();
     state.pending_accepts.lock().await.insert(id_hex.clone(), tx);
@@ -671,9 +674,33 @@ fn combined_checksum(root: &Path, manifest: &FileManifest) -> Result<u32> {
     Ok(hasher.finalize())
 }
 
-/// Broadcast a notification to all connected peers.
+/// Record a notification observed on this device and mirror it only to peers
+/// the user marked as their own devices.
+pub async fn ingest_local_notification(state: &Arc<AppState>, notification: Notification) {
+    if !notification.is_syncable() {
+        return;
+    }
+    let mut record = notification.clone();
+    if record.id.is_empty() {
+        record.id = sethu_core::notification::new_event_id();
+    }
+    if let Err(e) = platform::record_received(&state.config, &state.config.device_id.to_hex(), &record) {
+        warn!(error = %e, "failed to record local notification");
+    }
+    broadcast_notification(state, record).await;
+}
+
+/// Broadcast a notification only to trusted peers.
 pub async fn broadcast_notification(state: &Arc<AppState>, notification: Notification) {
-    let peers: Vec<Arc<Peer>> = state.peers.lock().await.values().cloned().collect();
+    let trusted = state.trusted.lock().await.clone();
+    let peers: Vec<Arc<Peer>> = state
+        .peers
+        .lock()
+        .await
+        .values()
+        .filter(|peer| trusted.contains(&peer.id.to_hex()))
+        .cloned()
+        .collect();
     if peers.is_empty() {
         return;
     }

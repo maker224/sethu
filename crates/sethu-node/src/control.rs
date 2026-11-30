@@ -236,7 +236,8 @@ async fn dispatch(
                         .filter(|value| {
                             let from = value.get("from").and_then(Value::as_str).unwrap_or("");
                             let scope = value.get("owner_scope").and_then(Value::as_str).unwrap_or("");
-                            trusted.contains(from) && (scope.is_empty() || scope == owner)
+                            (trusted.contains(from) || from == owner)
+                                && (scope.is_empty() || scope == owner)
                         })
                         .map(|mut value| {
                             if let Some(map) = value.as_object_mut() {
@@ -407,27 +408,18 @@ async fn dispatch(
             );
             app.transfers.lock().await.retain(|t| t.id != id);
             app.outgoing_progress.lock().await.remove(&id);
-            app.outgoing_sources.lock().await.remove(&id);
+            // Keep the manifest/source so `resume_transfer` can restart from
+            // the receiver's persisted byte offset.
             app.incoming.lock().await.remove(&id);
             app.pending_accepts.lock().await.remove(&id);
             Response::ok("transfer cancelled")
         }
         Request::ResumeTransfer { id } => {
             let stored = app.outgoing_sources.lock().await.get(&id).cloned();
-            let Some((manifest, source)) = stored else {
+            let Some((manifest, source, peer_id)) = stored else {
                 return Response::error("only outgoing transfers can be resumed from here");
             };
-            let peer_id = app
-                .transfers
-                .lock()
-                .await
-                .iter()
-                .find(|t| t.id == id)
-                .map(|t| t.peer.clone());
-            let peer = match peer_id {
-                Some(id) => app.peers.lock().await.get(&id).cloned(),
-                None => None,
-            };
+            let peer = app.peers.lock().await.get(&peer_id).cloned();
             match peer {
                 Some(peer) => {
                     tokio::spawn(async move {

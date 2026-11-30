@@ -106,7 +106,7 @@ pub async fn run(
                 platform::watch_helper(helper, move |notification| {
                     let app = app_helper.clone();
                     async move {
-                        peer::broadcast_notification(&app, notification).await;
+                        peer::ingest_local_notification(&app, notification).await;
                     }
                 })
                 .await;
@@ -120,7 +120,7 @@ pub async fn run(
         platform::watch_bridge(bridge_path, move |notification| {
             let app = app_bridge.clone();
             async move {
-                peer::broadcast_notification(&app, notification).await;
+                peer::ingest_local_notification(&app, notification).await;
             }
         })
         .await;
@@ -417,7 +417,7 @@ async fn http_notify_server(app: Arc<AppState>, port: u16) -> Result<()> {
                 return;
             }
             if let Some(notification) = platform::parse_notification(&String::from_utf8_lossy(&body)) {
-                peer::broadcast_notification(&app, notification).await;
+                peer::ingest_local_notification(&app, notification).await;
                 let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok").await;
             } else {
                 let _ = stream

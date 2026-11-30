@@ -1328,7 +1328,7 @@ impl App {
             .filter(|item| {
                 let from = item.get("from").and_then(Value::as_str).unwrap_or("");
                 let scope = item.get("owner_scope").and_then(Value::as_str).unwrap_or("");
-                trusted.contains(from) && (scope.is_empty() || scope == owner)
+                (trusted.contains(from) || from == owner) && (scope.is_empty() || scope == owner)
             })
             .collect();
         let rtt = status.get("peers").and_then(Value::as_array).and_then(|p| p.first())
@@ -1362,21 +1362,42 @@ impl App {
                     let (color, tint) = match category {
                         "call" => (ERROR, ERROR_TINT),
                         "message" => (SUCCESS, SUCCESS_TINT),
+                        "system" => (WARNING, WARNING_TINT),
                         _ => (ACCENT, ACCENT_TINT),
                     };
-                    ui.horizontal(|ui| {
-                        pill(ui, category, color, tint);
-                        mono(ui, item.get("app").and_then(Value::as_str).unwrap_or("app"), 13.5, MUTED);
-                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                            mono(ui, relative_time(item.get("ts_ms").and_then(Value::as_i64).unwrap_or(0)), 13.0, MUTED);
+                    let is_call = category == "call";
+                    let mut item_frame = egui::Frame::new()
+                        .fill(if is_call { ERROR_TINT } else { CARD })
+                        .corner_radius(CornerRadius::same(10))
+                        .stroke(Stroke::new(1.0, if is_call { ERROR } else { SUBTLE }))
+                        .inner_margin(egui::Margin::same(10))
+                        .outer_margin(egui::Margin::symmetric(0, 4));
+                    item_frame.show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            pill(ui, category, color, tint);
+                            let from = item.get("from").and_then(Value::as_str).unwrap_or("");
+                            if from == owner {
+                                pill(ui, "this device", ACCENT, ACCENT_TINT);
+                            } else if !from.is_empty() {
+                                pill(ui, &format!("peer {}", elide(from, 6)), ACCENT, ACCENT_TINT);
+                            }
+                            mono(ui, item.get("app").and_then(Value::as_str).unwrap_or("app"), 13.5, MUTED);
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if item.get("acked").and_then(Value::as_bool) == Some(true) {
+                                    ui.colored_label(SUCCESS, "✓");
+                                }
+                                mono(ui, relative_time(item.get("ts_ms").and_then(Value::as_i64).unwrap_or(0)), 13.0, MUTED);
+                            });
                         });
+                        ui.label(RichText::new(item.get("title").and_then(Value::as_str).unwrap_or("")).font(sans(15.5)).strong());
+                        let body = item.get("body").and_then(Value::as_str).unwrap_or("");
+                        if !body.is_empty() {
+                            ui.label(RichText::new(body).font(sans(14.5)).color(SECONDARY));
+                        }
+                        if let Some(sender) = item.get("sender").and_then(Value::as_str) {
+                            ui.label(RichText::new(format!("from {sender}")).font(sans(12.0)).color(MUTED));
+                        }
                     });
-                    ui.label(RichText::new(item.get("title").and_then(Value::as_str).unwrap_or("")).font(sans(15.5)).strong());
-                    let body = item.get("body").and_then(Value::as_str).unwrap_or("");
-                    if !body.is_empty() {
-                        ui.label(RichText::new(body).font(sans(14.5)).color(SECONDARY));
-                    }
-                    ui.separator();
                 }
             });
             ui.add_space(8.0);
