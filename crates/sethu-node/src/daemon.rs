@@ -16,7 +16,12 @@ use sethu_core::{
     identity::DeviceId,
     signaling::{ClientMessage, PeerDesc, ServerMessage},
 };
-use std::{net::SocketAddr, sync::Arc, time::Duration};
+use serde_json::{json, Value};
+use std::{
+    net::SocketAddr,
+    sync::Arc,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::lookup_host,
@@ -136,12 +141,13 @@ pub async fn run(
     });
 
     let app_http = app.clone();
+    let rt_http = runtime.clone();
     let http_port = std::env::var("SETHU_NOTIFY_HTTP_PORT")
         .ok()
         .and_then(|s| s.parse::<u16>().ok())
         .unwrap_or(NOTIFY_HTTP_PORT);
     tokio::spawn(async move {
-        if let Err(e) = http_notify_server(app_http, http_port).await {
+        if let Err(e) = http_notify_server(app_http, rt_http, http_port).await {
             warn!(error = %e, "notification HTTP endpoint stopped");
         }
     });
@@ -379,12 +385,13 @@ async fn setup_link(
 }
 
 /// Tiny HTTP endpoint for mobile/native helpers: POST a notification JSON object.
-async fn http_notify_server(app: Arc<AppState>, port: u16) -> Result<()> {
+async fn http_notify_server(app: Arc<AppState>, runtime: Arc<Runtime>, port: u16) -> Result<()> {
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", port)).await?;
     info!(port, "notification HTTP endpoint listening");
     loop {
         let (mut stream, _) = listener.accept().await?;
         let app = app.clone();
+        let runtime = runtime.clone();
         tokio::spawn(async move {
             let mut request = Vec::new();
             let header_end = loop {
@@ -401,6 +408,8 @@ async fn http_notify_server(app: Arc<AppState>, port: u16) -> Result<()> {
                 }
             };
             let header = String::from_utf8_lossy(&request[..header_end]).to_string();
+            let request_line = header.lines().next().unwrap_or("");
+            let path = request_line.split_whitespace().nth(1).unwrap_or("/");
             let length: usize = header
                 .lines()
                 .find_map(|line| {
@@ -412,20 +421,135 @@ async fn http_notify_server(app: Arc<AppState>, port: u16) -> Result<()> {
                     }
                 })
                 .unwrap_or(0);
-            let mut body = vec![0u8; length.min(1024 * 1024)];
-            if stream.read_exact(&mut body).await.is_err() {
+            let mut body = vec![0u8; length.min(64 * 1024 * 1024)];
+            if length > 0 && stream.read_exact(&mut body).await.is_err() {
                 return;
             }
+
+            if path.starts_with("/pair") {
+                let code = serde_json::from_slice::<Value>(&body)
+                    .ok()
+                    .and_then(|v| v.get("code").and_then(Value::as_str).map(str::to_string));
+                let expected = runtime.last_code.lock().await.clone();
+                if code.is_some() && code == expected {
+                    let token = format!(
+                        "{:x}{:x}",
+                        SystemTime::now()
+                            .duration_since(UNIX_EPOCH)
+                            .map(|d| d.as_nanos())
+                            .unwrap_or(0),
+                        std::process::id()
+                    );
+                    *runtime.mobile_token.lock().await = Some(token.clone());
+                    respond_json(&mut stream, &json!({"ok": true, "token": token})).await;
+                } else {
+                    respond_json(&mut stream, &json!({"ok": false, "error": "invalid code"})).await;
+                }
+                return;
+            }
+
+            if path.starts_with("/upload") {
+                let name = path
+                    .split_once("name=")
+                    .map(|(_, value)| value)
+                    .unwrap_or("mobile-file");
+                let name = crate::config::safe_component(
+                    &urlencoding_decode(name),
+                );
+                let dir = app.config.inbox.join("mobile");
+                if std::fs::create_dir_all(&dir).is_err() {
+                    respond_json(&mut stream, &json!({"ok": false, "error": "cannot create inbox"})).await;
+                    return;
+                }
+                let target = dir.join(&name);
+                if std::fs::write(&target, &body).is_ok() {
+                    info!(name, bytes = body.len(), "mobile file received");
+                    respond_json(&mut stream, &json!({"ok": true, "name": name})).await;
+                } else {
+                    respond_json(&mut stream, &json!({"ok": false, "error": "write failed"})).await;
+                }
+                return;
+            }
+
+            if path.starts_with("/files") {
+                let mut files = Vec::new();
+                if let Ok(entries) = std::fs::read_dir(app.config.inbox.join("mobile")) {
+                    for entry in entries.flatten() {
+                        if let Ok(meta) = entry.metadata() {
+                            files.push(json!({
+                                "name": entry.file_name().to_string_lossy(),
+                                "size": meta.len(),
+                            }));
+                        }
+                    }
+                }
+                respond_json(&mut stream, &json!({"ok": true, "files": files})).await;
+                return;
+            }
+
+            if path.starts_with("/download") {
+                let name = path
+                    .split_once("name=")
+                    .map(|(_, value)| value)
+                    .unwrap_or("");
+                let name = crate::config::safe_component(&urlencoding_decode(name));
+                let file = app.config.inbox.join("mobile").join(&name);
+                match std::fs::read(&file) {
+                    Ok(bytes) => {
+                        let header = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/octet-stream\r\n\r\n",
+                            bytes.len()
+                        );
+                        let mut response = header.into_bytes();
+                        response.extend_from_slice(&bytes);
+                        let _ = stream.write_all(&response).await;
+                    }
+                    Err(_) => {
+                        respond_json(&mut stream, &json!({"ok": false, "error": "not found"})).await;
+                    }
+                }
+                return;
+            }
+
             if let Some(notification) = platform::parse_notification(&String::from_utf8_lossy(&body)) {
                 peer::ingest_local_notification(&app, notification).await;
-                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok").await;
+                respond_json(&mut stream, &json!({"ok": true})).await;
             } else {
-                let _ = stream
-                    .write_all(b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\n\r\n")
-                    .await;
+                respond_json(&mut stream, &json!({"ok": false, "error": "bad notification"})).await;
             }
         });
     }
+}
+
+async fn respond_json(stream: &mut tokio::net::TcpStream, value: &Value) {
+    let body = serde_json::to_vec(value).unwrap_or_default();
+    let header = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+        body.len()
+    );
+    let mut response = header.into_bytes();
+    response.extend_from_slice(&body);
+    let _ = stream.write_all(&response).await;
+}
+
+fn urlencoding_decode(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let Ok(hex) = std::str::from_utf8(&bytes[i + 1..i + 3]) {
+                if let Ok(byte) = u8::from_str_radix(hex, 16) {
+                    out.push(byte);
+                    i += 3;
+                    continue;
+                }
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 fn debug_connect_failure<E: std::fmt::Display>(addr: SocketAddr, error: E) {

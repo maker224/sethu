@@ -104,6 +104,8 @@ pub struct Runtime {
     pub relay_addr: Mutex<Option<SocketAddr>>,
     pub signaling_connected: Mutex<bool>,
     pub last_code: Mutex<Option<String>>,
+    /// Token issued to a mobile device after it joins a pairing room.
+    pub mobile_token: Mutex<Option<String>>,
 }
 
 pub async fn serve(
