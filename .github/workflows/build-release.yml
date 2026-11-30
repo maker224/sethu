@@ -1,0 +1,197 @@
+name: Build release packages
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  macos-arm64:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+      - name: Build
+        run: cargo build --release --target aarch64-apple-darwin -p sethu-node -p sethu-ui -p sethu-signaling -p sethu-bridge-linux
+      - name: Build Swift notification helper
+        run: swiftc -O -o native/macos/sethu-notification-helper native/macos/SethuNotificationHelper.swift
+      - name: Package app and DMG
+        run: |
+          set -e
+          BIN=target/aarch64-apple-darwin/release
+          APP=build/macos/Sethu.app
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp "$BIN/sethu-ui" "$APP/Contents/MacOS/Sethu"
+          cp "$BIN/sethu" "$BIN/sethu-signaling" "$APP/Contents/Resources/"
+          cp README.md "$APP/Contents/Resources/"
+          cp native/macos/sethu-notification-helper "$APP/Contents/Resources/"
+          cp scripts/*.sh "$APP/Contents/Resources/"
+          cat > "$APP/Contents/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>CFBundleName</key><string>Sethu</string>
+          <key>CFBundleDisplayName</key><string>Sethu</string>
+          <key>CFBundleIdentifier</key><string>com.sethu.sync</string>
+          <key>CFBundleVersion</key><string>0.1.0</string>
+          <key>CFBundleShortVersionString</key><string>0.1.0</string>
+          <key>CFBundleExecutable</key><string>Sethu</string>
+          <key>CFBundlePackageType</key><string>APPL</string>
+          <key>LSMinimumSystemVersion</key><string>11.0</string>
+          <key>NSHighResolutionCapable</key><true/>
+          </dict></plist>
+          PLIST
+          mkdir -p build/releases
+          hdiutil create -volname Sethu -srcfolder "$APP" -ov -format UDZO \
+            build/releases/Sethu-0.1.0-macos-arm64.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-arm64
+          path: build/releases/*.dmg
+
+  macos-intel:
+    runs-on: macos-13
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-apple-darwin
+      - name: Build
+        run: cargo build --release --target x86_64-apple-darwin -p sethu-node -p sethu-ui -p sethu-signaling
+      - name: Package app and DMG
+        run: |
+          set -e
+          BIN=target/x86_64-apple-darwin/release
+          APP=build/macos/Sethu.app
+          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+          cp "$BIN/sethu-ui" "$APP/Contents/MacOS/Sethu"
+          cp "$BIN/sethu" "$BIN/sethu-signaling" "$APP/Contents/Resources/"
+          cp README.md "$APP/Contents/Resources/"
+          mkdir -p build/releases
+          hdiutil create -volname Sethu -srcfolder "$APP" -ov -format UDZO \
+            build/releases/Sethu-0.1.0-macos-intel.dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-intel
+          path: build/releases/*.dmg
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - name: Build
+        run: cargo build --release --target x86_64-pc-windows-msvc -p sethu-node -p sethu-ui -p sethu-signaling
+      - name: Package
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force build/releases, build/windows | Out-Null
+          Copy-Item README.md build/windows/
+          Copy-Item target/x86_64-pc-windows-msvc/release/sethu.exe build/windows/
+          Copy-Item target/x86_64-pc-windows-msvc/release/sethu-ui.exe build/windows/
+          Copy-Item target/x86_64-pc-windows-msvc/release/sethu-signaling.exe build/windows/
+          Copy-Item native/windows/notification-bridge.ps1 build/windows/
+          Compress-Archive -Path build/windows/* -DestinationPath build/releases/Sethu-0.1.0-windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: build/releases/*.zip
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build
+        run: cargo build --release -p sethu-node -p sethu-ui -p sethu-signaling -p sethu-bridge-linux
+      - name: Package
+        run: |
+          mkdir -p build/releases build/linux
+          cp README.md build/linux/
+          cp target/release/sethu target/release/sethu-ui target/release/sethu-signaling target/release/sethu-bridge-linux build/linux/
+          cp scripts/*.sh build/linux/
+          tar -czf build/releases/Sethu-0.1.0-linux-x64.tar.gz -C build/linux .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x64
+          path: build/releases/*.tar.gz
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v3
+      - name: Build APK
+        working-directory: native/android
+        run: gradle :app:assembleDebug --no-daemon
+      - name: Package
+        run: |
+          mkdir -p build/releases
+          cp native/android/app/build/outputs/apk/debug/app-debug.apk \
+             build/releases/Sethu-0.1.0-android.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: build/releases/*.apk
+
+  ios:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install xcodegen
+        run: brew install xcodegen
+      - name: Generate project
+        working-directory: native/ios
+        run: xcodegen generate
+      - name: Archive (unsigned)
+        working-directory: native/ios
+        run: |
+          xcodebuild -project Sethu.xcodeproj -scheme Sethu \
+            -configuration Release -destination generic/platform=iOS \
+            CODE_SIGNING_ALLOWED=NO archive -archivePath build/Sethu.xcarchive
+      - name: Package archive
+        working-directory: native/ios
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/build/releases"
+          ditto -c -k --sequesterRsrc build/Sethu.xcarchive \
+            "$GITHUB_WORKSPACE/build/releases/Sethu-0.1.0-ios-unsigned.xcarchive.zip"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ios-archive
+          path: build/releases/*.zip
+
+  release:
+    needs: [macos-arm64, macos-intel, windows, linux, android, ios]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: Sethu ${{ github.ref_name }}
+          body: |
+            Downloadable builds for your devices.
+
+            - macOS Apple Silicon: `Sethu-0.1.0-macos-arm64.dmg`
+            - macOS Intel: `Sethu-0.1.0-macos-intel.dmg`
+            - Windows: `Sethu-0.1.0-windows-x64.zip`
+            - Linux: `Sethu-0.1.0-linux-x64.tar.gz`
+            - Android: `Sethu-0.1.0-android.apk` (enable notification access after install; set your desktop IP in the app source)
+            - iPhone: `Sethu-0.1.0-ios-unsigned.xcarchive.zip` (unsigned archive — iOS requires your own signing to install)
+          files: dist/**/*
+          fail_on_unmatched_files: false

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Sethu Sync</string>
+    <string name="notification_service_name">Sethu notification sync</string>
+    <!-- IP of the computer running `sethu daemon` on your local network -->
+    <string name="sethu_desktop_host">192.168.0.103</string>
+</resources>
