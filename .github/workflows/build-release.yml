@@ -37,6 +37,7 @@ jobs:
           cp README.md "$APP/Contents/Resources/"
           cp native/macos/sethu-notification-helper "$APP/Contents/Resources/"
           cp scripts/*.sh "$APP/Contents/Resources/"
+          cp assets/macos/Sethu.icns "$APP/Contents/Resources/"
           cat > "$APP/Contents/Info.plist" <<'PLIST'
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -47,11 +48,13 @@ jobs:
           <key>CFBundleVersion</key><string>0.1.0</string>
           <key>CFBundleShortVersionString</key><string>0.1.0</string>
           <key>CFBundleExecutable</key><string>Sethu</string>
+          <key>CFBundleIconFile</key><string>Sethu</string>
           <key>CFBundlePackageType</key><string>APPL</string>
           <key>LSMinimumSystemVersion</key><string>11.0</string>
           <key>NSHighResolutionCapable</key><true/>
           </dict></plist>
           PLIST
+          codesign --force --deep --sign - "$APP"
           mkdir -p build/releases
           hdiutil create -volname Sethu -srcfolder "$APP" -ov -format UDZO \
             build/releases/Sethu-0.1.0-macos-arm64.dmg
@@ -78,6 +81,24 @@ jobs:
           cp "$BIN/sethu-ui" "$APP/Contents/MacOS/Sethu"
           cp "$BIN/sethu" "$BIN/sethu-signaling" "$APP/Contents/Resources/"
           cp README.md "$APP/Contents/Resources/"
+          cp assets/macos/Sethu.icns "$APP/Contents/Resources/"
+          cat > "$APP/Contents/Info.plist" <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+          <key>CFBundleName</key><string>Sethu</string>
+          <key>CFBundleDisplayName</key><string>Sethu</string>
+          <key>CFBundleIdentifier</key><string>com.sethu.sync</string>
+          <key>CFBundleVersion</key><string>0.1.0</string>
+          <key>CFBundleShortVersionString</key><string>0.1.0</string>
+          <key>CFBundleExecutable</key><string>Sethu</string>
+          <key>CFBundleIconFile</key><string>Sethu</string>
+          <key>CFBundlePackageType</key><string>APPL</string>
+          <key>LSMinimumSystemVersion</key><string>11.0</string>
+          <key>NSHighResolutionCapable</key><true/>
+          </dict></plist>
+          PLIST
+          codesign --force --deep --sign - "$APP"
           mkdir -p build/releases
           hdiutil create -volname Sethu -srcfolder "$APP" -ov -format UDZO \
             build/releases/Sethu-0.1.0-macos-intel.dmg
