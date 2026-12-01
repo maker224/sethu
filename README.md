@@ -69,6 +69,40 @@ cargo test --workspace
 
 ---
 
+## Installing the downloaded builds
+
+### macOS
+
+1. Open `Sethu-…-macos-*.dmg` and drag **Sethu.app** into `Applications`.
+2. The build is ad-hoc signed. If macOS blocks it, right-click the app and choose
+   **Open**, or run:
+
+   ```bash
+   xattr -dr com.apple.quarantine /Applications/Sethu.app
+   ```
+
+   Then launch it normally. The daemon and UI start together; the notification
+   helper needs Accessibility permission (System Settings → Privacy & Security).
+
+### Windows
+
+1. Extract `Sethu-…-windows-x64.zip`.
+2. Run `sethu-ui.exe` (it starts the daemon automatically). If SmartScreen warns,
+   click **More info → Run anyway**.
+
+### Linux
+
+```bash
+tar -xzf Sethu-…-linux-x64.tar.gz
+./sethu daemon --signaling ws://your-server:8787 &
+./sethu-ui
+```
+
+### Android
+
+Install the APK, then grant notification access and set your computer's LAN IP
+in the app.
+
 ## Architecture
 
 ```
