@@ -305,6 +305,15 @@ async fn handle_ws(
                         if let Some(pos) = room.members.iter().position(|m| m == &id) {
                             room.members.remove(pos);
                         }
+                        let peers_to_notify: Vec<String> = room
+                            .members
+                            .iter()
+                            .filter(|m| m.as_str() != id)
+                            .cloned()
+                            .collect();
+                        for peer in peers_to_notify {
+                            st.send(&peer, ServerMessage::PeerLeft {});
+                        }
                     }
                 }
             }
@@ -388,7 +397,9 @@ async fn run_relay(socket: UdpSocket, state: Arc<Mutex<State>>) -> std::io::Resu
                 out.extend_from_slice(source_id.as_bytes());
                 out.push(b'|');
                 out.extend_from_slice(parts[2]);
-                socket.send_to(&out, target_addr).await?;
+                if let Err(e) = socket.send_to(&out, target_addr).await {
+                    warn!(error = %e, target = %target_addr, "relay forward failed");
+                }
             }
             _ => {}
         }

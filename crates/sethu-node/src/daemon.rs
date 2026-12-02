@@ -534,10 +534,18 @@ async fn http_notify_server(app: Arc<AppState>, runtime: Arc<Runtime>, port: u16
 }
 
 async fn respond_json(stream: &mut tokio::net::TcpStream, status: &str, value: &Value) {
+    let reason = match status {
+        "200" => "OK",
+        "400" => "Bad Request",
+        "401" => "Unauthorized",
+        "404" => "Not Found",
+        "500" => "Internal Server Error",
+        _ => "OK",
+    };
     let body = serde_json::to_vec(value).unwrap_or_default();
     let header = format!(
-        "HTTP/1.1 {} OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
-        status, body.len()
+        "HTTP/1.1 {} {}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+        status, reason, body.len()
     );
     let mut response = header.into_bytes();
     response.extend_from_slice(&body);

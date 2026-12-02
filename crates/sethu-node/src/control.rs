@@ -415,11 +415,24 @@ async fn dispatch(
                 .collect();
             Response::with_data("ok", json!(items))
         }
-        Request::ClearReceived => match std::fs::write(&app.config.notifications_out, "") {
-            Ok(()) => Response::ok("notification history cleared"),
-            Err(e) => Response::error(format!("clearing history: {e}")),
-        },
+        Request::ClearReceived => {
+            if let Ok(entries) = std::fs::read_dir(&app.config.root) {
+                for entry in entries.flatten() {
+                    let name = entry.file_name().to_string_lossy().to_string();
+                    if name.starts_with("received_mobile_") && name.ends_with(".jsonl") {
+                        let _ = std::fs::remove_file(entry.path());
+                    }
+                }
+            }
+            match std::fs::write(&app.config.notifications_out, "") {
+                Ok(()) => Response::ok("notification history cleared"),
+                Err(e) => Response::error(format!("clearing history: {e}")),
+            }
+        }
         Request::SetTrusted { id, trusted } => {
+            if sethu_core::identity::DeviceId::from_hex(&id).is_err() {
+                return Response::error("invalid device id");
+            }
             app.set_trusted(&id, trusted).await;
             Response::ok(if trusted {
                 "Device marked as yours"
@@ -428,6 +441,9 @@ async fn dispatch(
             })
         }
         Request::ForgetPeer { id } => {
+            if sethu_core::identity::DeviceId::from_hex(&id).is_err() {
+                return Response::error("invalid device id");
+            }
             app.forget(&id).await;
             Response::ok("Peer and its data removed")
         }

@@ -23,6 +23,11 @@ pub fn load_identity(cert_path: &Path, key_path: &Path, id: DeviceId) -> Result<
     if cert_path.exists() && key_path.exists() {
         let cert = std::fs::read(cert_path).context("reading certificate")?;
         let key = std::fs::read(key_path).context("reading private key")?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(key_path, std::fs::Permissions::from_mode(0o600));
+        }
         return Ok((
             CertificateDer::from(cert),
             PrivateKeyDer::Pkcs8(key.into()),
@@ -40,6 +45,12 @@ pub fn load_identity(cert_path: &Path, key_path: &Path, id: DeviceId) -> Result<
 
     std::fs::write(cert_path, cert.der().as_ref())?;
     std::fs::write(key_path, key_pair.serialize_der())?;
+    // Keep the private key private; otherwise other OS users can impersonate us.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(key_path, std::fs::Permissions::from_mode(0o600));
+    }
 
     Ok((
         cert.der().clone(),
