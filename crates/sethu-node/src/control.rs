@@ -110,6 +110,9 @@ pub struct Runtime {
     pub mobile_token: Mutex<Option<String>>,
     /// Port the mobile HTTP endpoint listens on.
     pub http_port: Mutex<u16>,
+    /// When the current pairing code was created (epoch ms). Rooms expire
+    /// after 60s on the signaling server.
+    pub last_code_at: Mutex<Option<i64>>,
 }
 
 pub async fn serve(
@@ -209,6 +212,7 @@ async fn dispatch(
                     "signaling_connected": *runtime.signaling_connected.lock().await,
                     "relay": runtime.relay_addr.lock().await.map(|a| a.to_string()),
                     "last_code": *runtime.last_code.lock().await,
+                    "last_code_at": *runtime.last_code_at.lock().await,
                     "peers": list,
                     "transfers": transfers
                         .iter()
@@ -285,6 +289,7 @@ async fn dispatch(
             match time::timeout(Duration::from_secs(20), rx).await {
                 Ok(Ok(code)) => {
                     *runtime.last_code.lock().await = Some(code.clone());
+                    *runtime.last_code_at.lock().await = Some(sethu_core::notification::now_ms());
                     Response::with_data("pairing code created", json!({"code": code}))
                 }
                 Ok(Err(_)) => Response::error("pairing was cancelled"),

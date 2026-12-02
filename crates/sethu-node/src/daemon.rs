@@ -64,6 +64,18 @@ pub async fn run(
         advertised.clone(),
     ));
     let runtime = Arc::new(Runtime::default());
+    // Mobile notification data is session-scoped: a new daemon session never
+    // displays another session's (or a logged-out device's) notifications.
+    // The pairing itself survives restarts; only the mirrored content is wiped.
+    if let Ok(entries) = std::fs::read_dir(&config.root) {
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().to_string();
+            if name.starts_with("received_mobile_") && name.ends_with(".jsonl") {
+                let _ = std::fs::remove_file(entry.path());
+                info!(file = %name, "cleared mobile notifications from previous session");
+            }
+        }
+    }
     if let Ok(saved_token) = std::fs::read_to_string(&config.mobile_token_path) {
         let saved_token = saved_token.trim().to_string();
         if !saved_token.is_empty() {
@@ -73,29 +85,10 @@ pub async fn run(
     }
     let info = config.device_info.clone();
 
-    let (ws, _) = connect_async(&signaling_url)
-        .await
-        .with_context(|| format!("connecting to {signaling_url}"))?;
-    let (mut ws_sink, mut ws_source) = ws.split();
     let (ws_tx, mut ws_rx) = mpsc::unbounded_channel::<ClientMessage>();
-    tokio::spawn(async move {
-        while let Some(msg) = ws_rx.recv().await {
-            let text = serde_json::to_string(&msg).unwrap();
-            if let Err(e) = ws_sink.send(WsMessage::Text(text.into())).await {
-                warn!(error = %e, "signaling send failed");
-                break;
-            }
-        }
-    });
 
     let addrs = advertised;
     info!(addrs = ?addrs, "advertising direct candidates");
-    ws_tx.send(ClientMessage::Register {
-        device_id: config.device_id.to_hex(),
-        name: info.name.clone(),
-        os: info.os.to_string().to_lowercase(),
-        addrs,
-    })?;
 
     let app_accept = app.clone();
     let info_accept = info.clone();
@@ -141,8 +134,9 @@ pub async fn run(
     let app_control = app.clone();
     let rt_control = runtime.clone();
     let control_addr = control_addr();
+    let ws_tx_control = ws_tx.clone();
     tokio::spawn(async move {
-        if let Err(e) = control::serve(app_control, rt_control, ws_tx, control_addr).await {
+        if let Err(e) = control::serve(app_control, rt_control, ws_tx_control, control_addr).await {
             warn!(error = %e, "control server stopped");
         }
     });
@@ -164,133 +158,203 @@ pub async fn run(
     let app_ws = app.clone();
     let rt_ws = runtime.clone();
     let info_ws = info.clone();
-    while let Some(item) = ws_source.next().await {
-        let text = match item {
-            Ok(WsMessage::Text(t)) => t.to_string(),
-            Ok(WsMessage::Close(_)) => break,
-            Ok(_) => continue,
+    // The signaling connection lives in a reconnect loop: if the server
+    // restarts or the link drops, the daemon retries forever instead of
+    // exiting and taking the control and mobile endpoints down with it.
+    loop {
+        *rt_ws.signaling_connected.lock().await = false;
+        let (ws, _) = match connect_async(&signaling_url).await {
+            Ok(v) => v,
             Err(e) => {
-                warn!(error = %e, "signaling receive failed");
-                break;
-            }
-        };
-        let msg: ServerMessage = match serde_json::from_str(&text) {
-            Ok(m) => m,
-            Err(e) => {
-                warn!(error = %e, "bad signaling message");
+                warn!(error = %e, "signaling connect failed; retrying");
+                time::sleep(Duration::from_secs(2)).await;
                 continue;
             }
         };
-        match msg {
-            ServerMessage::Registered {
-                relay_host,
-                relay_port,
-            } => {
-                let addr = match relay_override {
-                    Some(addr) => addr,
-                    None => {
-                        let resolved = {
-                            let target = format!("{relay_host}:{relay_port}");
-                            let lookup = lookup_host(&target).await;
-                            match lookup {
-                                Ok(mut addrs) => addrs.next(),
-                                Err(e) => {
-                                    warn!(error = %e, "could not resolve relay host");
-                                    None
-                                }
-                            }
-                        };
-                        match resolved {
-                            Some(addr) => addr,
-                            None => {
-                                warn!("relay host did not resolve");
-                                continue;
+        info!(url = %signaling_url, "signaling connected");
+        let (mut ws_sink, mut ws_source) = ws.split();
+        ws_tx
+            .send(ClientMessage::Register {
+                device_id: config.device_id.to_hex(),
+                name: info_ws.name.clone(),
+                os: info_ws.os.to_string().to_lowercase(),
+                addrs: addrs.clone(),
+            })
+            .ok();
+
+        loop {
+            tokio::select! {
+                maybe_out = ws_rx.recv() => {
+                    match maybe_out {
+                        Some(msg) => {
+                            let text = serde_json::to_string(&msg).unwrap();
+                            if let Err(e) = ws_sink.send(WsMessage::Text(text.into())).await {
+                                warn!(error = %e, "signaling send failed");
+                                break;
                             }
                         }
+                        None => break,
                     }
-                };
-                info!(%addr, "relay registered");
-                *rt_ws.relay_addr.lock().await = Some(addr);
-                *rt_ws.signaling_connected.lock().await = true;
-            }
-            ServerMessage::RoomCreated { code } => {
-                info!(%code, "pairing code created");
-                control::resolve_create(&rt_ws, code).await;
-            }
-            ServerMessage::RoomJoined {
-                code: _,
-                peer,
-                initiator,
-            } => {
-                let peer_id = match DeviceId::from_hex(&peer.device_id) {
-                    Ok(id) => id,
-                    Err(e) => {
-                        warn!(error = %e, "peer sent invalid id");
-                        continue;
-                    }
-                };
-                if peer_id == config.device_id {
-                    warn!("ignored attempt to pair this device with itself");
-                    control::resolve_join(
+                }
+                item = ws_source.next() => {
+                    let text = match item {
+                        Some(Ok(WsMessage::Text(t))) => t.to_string(),
+                        Some(Ok(WsMessage::Close(_))) => {
+                            warn!("signaling closed the connection");
+                            break;
+                        }
+                        Some(Ok(_)) => continue,
+                        Some(Err(e)) => {
+                            warn!(error = %e, "signaling receive failed");
+                            break;
+                        }
+                        None => break,
+                    };
+                    let msg: ServerMessage = match serde_json::from_str(&text) {
+                        Ok(m) => m,
+                        Err(e) => {
+                            warn!(error = %e, "bad signaling message");
+                            continue;
+                        }
+                    };
+                    handle_signaling(
+                        msg,
+                        &config,
+                        &app_ws,
                         &rt_ws,
-                        Err("a device cannot pair with itself".to_string()),
+                        &info_ws,
+                        relay_override,
+                        &direct,
+                        &relay_ep,
+                        &client_config,
                     )
                     .await;
-                    continue;
                 }
-                info!(peer = %peer_id, name = %peer.name, initiator, "paired");
-                app_ws.expected_peers.lock().await.insert(peer_id);
-                app_ws
-                    .peer_addrs
-                    .lock()
-                    .await
-                    .insert(peer_id.to_hex(), peer.addrs.clone());
-                control::resolve_join(&rt_ws, Ok(())).await;
-
-                let relay_addr = *rt_ws.relay_addr.lock().await;
-                let Some(relay_addr) = relay_addr else {
-                    warn!("no relay address available");
-                    continue;
-                };
-                let app_link = app_ws.clone();
-                let direct_link = direct.clone();
-                let relay_link = relay_ep.clone();
-                let info_link = info_ws.clone();
-                let client_link = client_config.clone();
-                tokio::spawn(async move {
-                    if let Err(e) = setup_link(
-                        app_link,
-                        direct_link,
-                        relay_link,
-                        peer,
-                        peer_id,
-                        initiator,
-                        relay_addr,
-                        info_link,
-                        client_link,
-                    )
-                    .await
-                    {
-                        warn!(error = %e, "failed to establish peer connection");
-                    }
-                });
-            }
-            ServerMessage::PeerLeft {} => {
-                info!("peer left the room");
-                app_ws.peers.lock().await.clear();
-            }
-            ServerMessage::Signal { from, text } => {
-                info!(from, text, "signal");
-            }
-            ServerMessage::Error { message } => {
-                warn!(%message, "signaling error");
-                control::resolve_join(&rt_ws, Err(message)).await;
             }
         }
-    }
 
-    *runtime.signaling_connected.lock().await = false;
-    Ok(())
+        warn!("signaling disconnected; reconnecting");
+        time::sleep(Duration::from_secs(2)).await;
+    }
+}
+#[allow(clippy::too_many_arguments)]
+async fn handle_signaling(
+    msg: ServerMessage,
+    config: &Config,
+    app_ws: &Arc<AppState>,
+    rt_ws: &Arc<Runtime>,
+    info_ws: &sethu_core::DeviceInfo,
+    relay_override: Option<SocketAddr>,
+    direct: &Endpoint,
+    relay_ep: &Endpoint,
+    client_config: &quinn::ClientConfig,
+) {
+    match msg {
+        ServerMessage::Registered {
+            relay_host,
+            relay_port,
+        } => {
+            let addr = match relay_override {
+                Some(addr) => addr,
+                None => {
+                    let resolved = {
+                        let target = format!("{relay_host}:{relay_port}");
+                        let lookup = lookup_host(&target).await;
+                        match lookup {
+                            Ok(mut addrs) => addrs.next(),
+                            Err(e) => {
+                                warn!(error = %e, "could not resolve relay host");
+                                None
+                            }
+                        }
+                    };
+                    match resolved {
+                        Some(addr) => addr,
+                        None => {
+                            warn!("relay host did not resolve");
+                            return;
+                        }
+                    }
+                }
+            };
+            info!(%addr, "relay registered");
+            *rt_ws.relay_addr.lock().await = Some(addr);
+            *rt_ws.signaling_connected.lock().await = true;
+        }
+        ServerMessage::RoomCreated { code } => {
+            info!(%code, "pairing code created");
+            control::resolve_create(&rt_ws, code).await;
+        }
+        ServerMessage::RoomJoined {
+            code: _,
+            peer,
+            initiator,
+        } => {
+            let peer_id = match DeviceId::from_hex(&peer.device_id) {
+                Ok(id) => id,
+                Err(e) => {
+                    warn!(error = %e, "peer sent invalid id");
+                    return;
+                }
+            };
+            if peer_id == config.device_id {
+                warn!("ignored attempt to pair this device with itself");
+                control::resolve_join(
+                    &rt_ws,
+                    Err("a device cannot pair with itself".to_string()),
+                )
+                .await;
+                return;
+            }
+            info!(peer = %peer_id, name = %peer.name, initiator, "paired");
+            app_ws.expected_peers.lock().await.insert(peer_id);
+            app_ws
+                .peer_addrs
+                .lock()
+                .await
+                .insert(peer_id.to_hex(), peer.addrs.clone());
+            control::resolve_join(&rt_ws, Ok(())).await;
+
+            let relay_addr = *rt_ws.relay_addr.lock().await;
+            let Some(relay_addr) = relay_addr else {
+                warn!("no relay address available");
+                return;
+            };
+            let app_link = app_ws.clone();
+            let direct_link = direct.clone();
+            let relay_link = relay_ep.clone();
+            let info_link = info_ws.clone();
+            let client_link = client_config.clone();
+            tokio::spawn(async move {
+                if let Err(e) = setup_link(
+                    app_link,
+                    direct_link,
+                    relay_link,
+                    peer,
+                    peer_id,
+                    initiator,
+                    relay_addr,
+                    info_link,
+                    client_link,
+                )
+                .await
+                {
+                    warn!(error = %e, "failed to establish peer connection");
+                }
+            });
+        }
+        ServerMessage::PeerLeft {} => {
+            info!("peer left the room");
+            app_ws.peers.lock().await.clear();
+        }
+        ServerMessage::Signal { from, text } => {
+            info!(from, text, "signal");
+        }
+        ServerMessage::Error { message } => {
+            warn!(%message, "signaling error");
+            control::resolve_join(&rt_ws, Err(message)).await;
+        }
+    }
 }
 
 async fn accept_loop(app: Arc<AppState>, endpoint: Endpoint, relayed: bool, info: sethu_core::DeviceInfo) {
@@ -431,6 +495,17 @@ async fn http_notify_server(app: Arc<AppState>, runtime: Arc<Runtime>, port: u16
                     let token = format!("{:x}{:x}",
                         SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0),
                         std::process::id());
+                    // A fresh pairing supersedes any previous one: wipe the old
+                    // token's mirrored data so it can never surface again.
+                    let _ = std::fs::remove_file(&app.config.mobile_token_path);
+                    if let Ok(entries) = std::fs::read_dir(&app.config.root) {
+                        for entry in entries.flatten() {
+                            let name = entry.file_name().to_string_lossy().to_string();
+                            if name.starts_with("received_mobile_") && name.ends_with(".jsonl") {
+                                let _ = std::fs::remove_file(entry.path());
+                            }
+                        }
+                    }
                     *runtime.mobile_token.lock().await = Some(token.clone());
                     let _ = std::fs::write(&app.config.mobile_token_path, &token);
                     respond_json(&mut stream, "200", &json!({"ok": true, "token": token})).await;
@@ -514,6 +589,22 @@ async fn http_notify_server(app: Arc<AppState>, runtime: Arc<Runtime>, port: u16
                 let _ = std::fs::remove_file(
                     app.config.root.join(format!("received_mobile_{token}.jsonl")),
                 );
+                // Scrub the transfer log of every mobile-scoped record.
+                if let Ok(text) = std::fs::read_to_string(&app.config.transfers_log) {
+                    let kept: Vec<&str> = text
+                        .lines()
+                        .filter(|line| {
+                            serde_json::from_str::<Value>(line)
+                                .ok()
+                                .and_then(|v| {
+                                    v.get("peer").and_then(Value::as_str).map(str::to_string)
+                                })
+                                .as_deref()
+                                != Some("mobile")
+                        })
+                        .collect();
+                    let _ = std::fs::write(&app.config.transfers_log, kept.join("\n"));
+                }
                 *runtime.mobile_token.lock().await = None;
                 info!(token, "mobile device unpaired");
                 respond_json(&mut stream, "200", &json!({"ok": true})).await;

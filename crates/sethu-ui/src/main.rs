@@ -35,6 +35,13 @@ fn pill(label: &str, color: Hsla, tint: Hsla) -> Div {
         .text_color(color)
         .child(SharedString::from(label.to_string()))
 }
+fn now_ms() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
 fn file_ext(name: &str) -> String {
     std::path::Path::new(name)
         .extension()
@@ -273,17 +280,30 @@ impl AppView {
             .unwrap_or(Value::Null)
     }
 
-    fn choose_and_send(&mut self, peer: Option<String>) {
-        let picked = rfd::FileDialog::new()
-            .pick_file()
-            .or_else(|| rfd::FileDialog::new().pick_folder());
-        if let Some(path) = picked {
-            let payload = match peer {
-                Some(id) => json!({"cmd": "send_to", "path": path.display().to_string(), "peer": id}),
-                None => json!({"cmd": "send", "path": path.display().to_string()}),
+    fn choose_and_send(&mut self, peer: Option<String>, cx: &Context<Self>) {
+        // The native panel runs a modal loop; awaiting it here (instead of
+        // blocking inside the click listener) keeps the view borrow free so
+        // the poll task can never collide with it.
+        cx.spawn(async move |this, cx| {
+            let picked = match rfd::AsyncFileDialog::new().pick_file().await {
+                Some(handle) => Some(handle),
+                None => rfd::AsyncFileDialog::new().pick_folder().await,
             };
-            self.act(payload, "Transfer started");
-        }
+            if let Some(handle) = picked {
+                let path = handle.path().to_path_buf();
+                let payload = match &peer {
+                    Some(id) => {
+                        json!({"cmd": "send_to", "path": path.display().to_string(), "peer": id})
+                    }
+                    None => json!({"cmd": "send", "path": path.display().to_string()}),
+                };
+                let _ = this.update(cx, |view, cx| {
+                    view.act(payload, "Transfer started");
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
     }
 
     fn copy_text(&mut self, text: &str, message: &str, cx: &Context<Self>) {
@@ -499,11 +519,26 @@ impl AppView {
             .and_then(Value::as_str)
             .unwrap_or("")
             .to_string();
+        let created_at = self
+            .status()
+            .get("last_code_at")
+            .and_then(Value::as_i64)
+            .unwrap_or(0);
+        // The signaling server drops pairing rooms after 60 seconds.
+        let remaining = 60 - (now_ms() - created_at) / 1000;
+        let live = code.len() == 6 && created_at > 0 && remaining > 0;
 
-        let display = if code.len() == 6 {
+        let display = if live {
             format!("{} {}", &code[..3], &code[3..])
         } else {
             "— — —".to_string()
+        };
+        let validity = if live {
+            format!("Expires in {remaining}s")
+        } else if code.len() == 6 {
+            "Code expired — tap New code".to_string()
+        } else {
+            "Create a code, then enter it on the phone".to_string()
         };
 
         div()
@@ -530,8 +565,8 @@ impl AppView {
             .child(
                 div()
                     .text_size(px(11.0))
-                    .text_color(muted_c())
-                    .child("Enter this code on the other device"),
+                    .text_color(if live { success() } else { muted_c() })
+                    .child(SharedString::from(validity)),
             )
             .child(
                 div()
@@ -723,8 +758,8 @@ impl AppView {
                     Button::new("send-files-header")
                         .small()
                         .label("Send files")
-                        .on_click(cx.listener(|this, _, _, _| {
-                            this.choose_and_send(None);
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.choose_and_send(None, cx);
                         })),
                 )
                 .child(
@@ -797,8 +832,8 @@ impl AppView {
                 .gap_1()
                 .cursor_pointer()
                 .hover(|this| this.bg(c(0xF4F8FF)))
-                .on_click(cx.listener(|this, _, _, _| {
-                    this.choose_and_send(None);
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.choose_and_send(None, cx);
                 }))
                 .child(
                     div()
@@ -1431,8 +1466,8 @@ impl AppView {
                     Button::new(SharedString::from(format!("send-file-{id_send}")))
                         .small()
                         .label("Send file")
-                        .on_click(cx.listener(move |this, _, _, _| {
-                            this.choose_and_send(Some(id_send.clone()));
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.choose_and_send(Some(id_send.clone()), cx);
                         })),
                 );
             }
