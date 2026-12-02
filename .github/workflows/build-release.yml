@@ -38,6 +38,8 @@ jobs:
           cp native/macos/sethu-notification-helper "$APP/Contents/Resources/"
           cp scripts/*.sh "$APP/Contents/Resources/"
           cp assets/macos/Sethu.icns "$APP/Contents/Resources/"
+          install -m 0755 packaging/macos/install.command "build/macos/Install Sethu.command"
+          install -m 0644 packaging/macos/README.txt "build/macos/README.txt"
           cat > "$APP/Contents/Info.plist" <<'PLIST'
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
