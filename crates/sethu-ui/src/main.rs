@@ -5,12 +5,13 @@ use std::{
 };
 
 use gpui::{
-    Bounds, div, prelude::*, px, relative, rgb, App, Context, FontWeight, Hsla, IntoElement,
-    Render, SharedString, Window, WindowBounds, WindowOptions,
+    Bounds, div, prelude::*, px, relative, rgb, App, ClipboardItem, Context, FontWeight, Hsla,
+    IntoElement, Render, SharedString, Window, WindowBounds, WindowOptions,
 };
 use gpui_platform::application;
 use gpui_component::{
-    button::Button, input::OtpInput, input::OtpState, Root, button::ButtonVariants as _,
+    button::Button, input::Input, input::InputState, input::OtpInput, input::OtpState, Root,
+    button::ButtonVariants as _, Disableable as _, Sizable as _,
 };
 use serde_json::{json, Value};
 
@@ -20,6 +21,37 @@ use serde_json::{json, Value};
 
 fn c(hex: u32) -> Hsla {
     rgb(hex).into()
+}
+fn pill(label: &str, color: Hsla, tint: Hsla) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .rounded(px(999.0))
+        .px_2()
+        .py(px(2.0))
+        .bg(tint)
+        .text_size(px(10.0))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(color)
+        .child(SharedString::from(label.to_string()))
+}
+fn file_ext(name: &str) -> String {
+    std::path::Path::new(name)
+        .extension()
+        .map(|e| e.to_string_lossy().to_uppercase())
+        .filter(|e| !e.is_empty() && e.len() <= 5)
+        .unwrap_or_else(|| "FILE".into())
+}
+fn format_bytes(v: f64) -> String {
+    if v >= 1_073_741_824.0 {
+        format!("{:.1} GiB", v / 1_073_741_824.0)
+    } else if v >= 1_048_576.0 {
+        format!("{:.1} MiB", v / 1_048_576.0)
+    } else if v >= 1024.0 {
+        format!("{:.0} KiB", v / 1024.0)
+    } else {
+        format!("{:.0} B", v)
+    }
 }
 fn bg() -> Hsla {
     c(0xFBFAF6)
@@ -183,6 +215,7 @@ struct AppView {
     snapshot: Option<Snapshot>,
     tab: Tab,
     code: gpui::Entity<OtpState>,
+    search: gpui::Entity<InputState>,
     toast: Option<(String, Instant)>,
     started: Instant,
 }
@@ -190,6 +223,7 @@ struct AppView {
 impl AppView {
     fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let code = cx.new(|cx| OtpState::new(6, window, cx));
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder("Search devices…"));
 
         cx.spawn(async move |this, cx| {
             loop {
@@ -215,6 +249,7 @@ impl AppView {
             snapshot: None,
             tab: Tab::Transfers,
             code,
+            search,
             toast: None,
             started: Instant::now(),
         }
@@ -238,6 +273,23 @@ impl AppView {
             .unwrap_or(Value::Null)
     }
 
+    fn choose_and_send(&mut self, peer: Option<String>) {
+        let picked = rfd::FileDialog::new()
+            .pick_file()
+            .or_else(|| rfd::FileDialog::new().pick_folder());
+        if let Some(path) = picked {
+            let payload = match peer {
+                Some(id) => json!({"cmd": "send_to", "path": path.display().to_string(), "peer": id}),
+                None => json!({"cmd": "send", "path": path.display().to_string()}),
+            };
+            self.act(payload, "Transfer started");
+        }
+    }
+
+    fn copy_text(&mut self, text: &str, message: &str, cx: &Context<Self>) {
+        cx.write_to_clipboard(ClipboardItem::new_string(text.to_string()));
+        self.toast(message);
+    }
 }
 
 impl Render for AppView {
@@ -481,13 +533,49 @@ impl AppView {
                     .text_color(muted_c())
                     .child("Enter this code on the other device"),
             )
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        Button::new("pair-new")
+                            .small()
+                            .label("New code")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.act(json!({"cmd": "pair_create"}), "Pairing code created");
+                                cx.notify();
+                            })),
+                    )
+                    .child(
+                        Button::new("pair-copy")
+                            .small()
+                            .label("Copy")
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                let code = this
+                                    .status()
+                                    .get("last_code")
+                                    .and_then(Value::as_str)
+                                    .unwrap_or("")
+                                    .to_string();
+                                if code.is_empty() {
+                                    this.toast("No active code");
+                                } else {
+                                    this.copy_text(&code, "Code copied", cx);
+                                }
+                            })),
+                    ),
+            )
             .child(OtpInput::new(&self.code).groups(2))
             .child(
                 Button::new("pair-join")
+                    .small()
                     .label("Join pairing room")
+                    .disabled(self.code.read(cx).value().chars().count() != 6)
                     .on_click(cx.listener(|this, _, _, cx| {
                         let code = this.code.read(cx).value().to_string();
                         this.act(json!({"cmd": "pair_join", "code": code}), "Joining room…");
+                        cx.notify();
                     })),
             )
     }
@@ -632,6 +720,14 @@ impl AppView {
                 )
                 .child(div().flex_1())
                 .child(
+                    Button::new("send-files-header")
+                        .small()
+                        .label("Send files")
+                        .on_click(cx.listener(|this, _, _, _| {
+                            this.choose_and_send(None);
+                        })),
+                )
+                .child(
                     div()
                         .flex()
                         .items_center()
@@ -656,9 +752,9 @@ impl AppView {
 
     fn page(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         match self.tab {
-            Tab::Transfers => self.transfers_view().into_any_element(),
-            Tab::Machines => self.machines_view().into_any_element(),
-            Tab::Feed => self.feed_view().into_any_element(),
+            Tab::Transfers => self.transfers_view(cx).into_any_element(),
+            Tab::Machines => self.machines_view(cx).into_any_element(),
+            Tab::Feed => self.feed_view(cx).into_any_element(),
             Tab::Network => self.network_view().into_any_element(),
             Tab::Settings => self.settings_view(cx).into_any_element(),
         }
@@ -667,8 +763,13 @@ impl AppView {
     // -----------------------------------------------------------------------
     // Transfers view
     // -----------------------------------------------------------------------
-    fn transfers_view(&self) -> impl IntoElement {
+    fn transfers_view(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let status = self.status();
+        let peers = status
+            .get("peers")
+            .and_then(Value::as_array)
+            .cloned()
+            .unwrap_or_default();
         let transfers = status
             .get("transfers")
             .and_then(Value::as_array)
@@ -684,6 +785,7 @@ impl AppView {
 
         view = view.child(
             div()
+                .id("drop-zone")
                 .rounded(px(14.0))
                 .border_1()
                 .border_color(accent())
@@ -693,12 +795,17 @@ impl AppView {
                 .flex_col()
                 .items_center()
                 .gap_1()
+                .cursor_pointer()
+                .hover(|this| this.bg(c(0xF4F8FF)))
+                .on_click(cx.listener(|this, _, _, _| {
+                    this.choose_and_send(None);
+                }))
                 .child(
                     div()
                         .text_size(px(15.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(c(0x1B1D22))
-                        .child("Drop files here to send"),
+                        .child("Click to choose files to send"),
                 )
                 .child(
                     div()
@@ -726,6 +833,13 @@ impl AppView {
         }
 
         for transfer in transfers {
+            let id = transfer
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let rid = id.clone();
+            let pid = id.clone();
             let name = transfer
                 .get("name")
                 .and_then(Value::as_str)
@@ -741,6 +855,20 @@ impl AppView {
                 .and_then(Value::as_f64)
                 .unwrap_or(0.0) as f32;
             let size = transfer.get("size").and_then(Value::as_u64).unwrap_or(0);
+            let peer_id = transfer.get("peer").and_then(Value::as_str).unwrap_or("");
+            let relayed = transfer.get("relayed").and_then(Value::as_bool) == Some(true);
+            let peer_name = peers
+                .iter()
+                .find(|p| p.get("id").and_then(Value::as_str) == Some(peer_id))
+                .and_then(|p| p.get("name"))
+                .and_then(Value::as_str)
+                .map(str::to_string)
+                .unwrap_or_else(|| elide(peer_id, 10));
+            let action = if direction == "outgoing" {
+                "Sending to"
+            } else {
+                "Receiving from"
+            };
 
             view = view.child(
                 card()
@@ -749,6 +877,7 @@ impl AppView {
                             .flex()
                             .items_center()
                             .gap_2()
+                            .child(pill(&file_ext(&name), accent(), accent_tint()))
                             .child(
                                 div()
                                     .text_size(px(13.5))
@@ -756,18 +885,46 @@ impl AppView {
                                     .text_color(c(0x1B1D22))
                                     .child(SharedString::from(name)),
                             )
+                            .child(div().flex_1())
+                            .child(pill(
+                                if relayed { "Relayed" } else { "Direct" },
+                                if relayed { warning() } else { success() },
+                                if relayed { warning_tint() } else { success_tint() },
+                            ))
                             .child(
-                                div()
-                                    .text_size(px(11.0))
-                                    .text_color(muted_c())
-                                    .child(SharedString::from(direction)),
+                                Button::new(SharedString::from(format!("resume-x-{rid}")))
+                                    .small()
+                                    .label("Resume")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.act(
+                                            json!({"cmd": "resume_transfer", "id": rid}),
+                                            "Transfer resumed",
+                                        );
+                                        cx.notify();
+                                    })),
                             )
                             .child(
-                                div()
-                                    .text_size(px(11.0))
-                                    .text_color(muted_c())
-                                    .child(format!("{:.1} MiB", size as f64 / 1_048_576.0)),
+                                Button::new(SharedString::from(format!("pause-x-{pid}")))
+                                    .small()
+                                    .label("Pause")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.act(
+                                            json!({"cmd": "cancel_transfer", "id": pid}),
+                                            "Transfer paused",
+                                        );
+                                        cx.notify();
+                                    })),
                             ),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.0))
+                            .text_color(c(0x5B5F68))
+                            .child(SharedString::from(format!(
+                                "{action} {peer_name} · {} / {}",
+                                format_bytes(size as f64 * progress.clamp(0.0, 1.0) as f64),
+                                format_bytes(size as f64)
+                            ))),
                     )
                     .child(
                         div()
@@ -825,6 +982,15 @@ impl AppView {
                 .unwrap_or("Waiting")
                 .to_string();
             let size = entry.get("size").and_then(Value::as_u64).unwrap_or(0);
+            let ts = entry.get("ts_ms").and_then(Value::as_i64).unwrap_or(0);
+            let id = entry
+                .get("id")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_string();
+            let rid = id.clone();
+            let fid = id.clone();
+            let fname = name.clone();
             let (tint, text) = match status_text.as_str() {
                 "Delivered" => (success_tint(), success()),
                 "Failed" => (error_tint(), error()),
@@ -833,34 +999,98 @@ impl AppView {
             view = view.child(
                 card()
                     .child(
-                        div().flex().items_center().gap_2().child(
-                            div()
-                                .text_size(px(12.5))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(c(0x1B1D22))
-                                .child(SharedString::from(name)),
-                        ),
-                    )
-                    .child(
-                        div().flex().items_center().gap_2().child(
-                            div()
-                                .text_size(px(10.5))
-                                .text_color(muted_c())
-                                .child(format!("{:.1} MiB", size as f64 / 1_048_576.0)),
-                        ),
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(pill(&file_ext(&name), accent(), accent_tint()))
+                            .child(
+                                div()
+                                    .text_size(px(12.5))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(c(0x1B1D22))
+                                    .child(SharedString::from(name)),
+                            )
+                            .child(div().flex_1())
+                            .child(
+                                div()
+                                    .text_size(px(10.5))
+                                    .text_color(muted_c())
+                                    .child(SharedString::from(relative_time(ts))),
+                            )
+                            .child(pill(&status_text, text, tint)),
                     )
                     .child(
                         div()
                             .flex()
                             .items_center()
-                            .gap_1()
-                            .child(div().size(px(6.0)).rounded_full().bg(tint))
+                            .gap_2()
                             .child(
                                 div()
-                                    .text_size(px(11.0))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(text)
-                                    .child(SharedString::from(status_text)),
+                                    .text_size(px(10.5))
+                                    .text_color(muted_c())
+                                    .child(SharedString::from(format_bytes(size as f64))),
+                            )
+                            .child(div().flex_1()),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                Button::new(SharedString::from(format!("retry-x-{rid}")))
+                                    .small()
+                                    .label("Retry")
+                                    .disabled(status_text != "Failed")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.act(
+                                            json!({"cmd": "resume_transfer", "id": rid}),
+                                            "Retrying transfer",
+                                        );
+                                        cx.notify();
+                                    })),
+                            )
+                            .child(
+                                Button::new(SharedString::from(format!("finder-x-{fid}")))
+                                    .small()
+                                    .label("Show in Finder")
+                                    .disabled(status_text != "Delivered")
+                                    .on_click(cx.listener(move |this, _, _, _| {
+                                        let inbox_path = this
+                                            .snapshot
+                                            .as_ref()
+                                            .map(|s| s.inbox.clone())
+                                            .unwrap_or_default()
+                                            .iter()
+                                            .find(|f| {
+                                                f.get("name").and_then(Value::as_str)
+                                                    == Some(fname.as_str())
+                                            })
+                                            .and_then(|f| {
+                                                f.get("path").and_then(Value::as_str)
+                                            })
+                                            .map(str::to_string);
+                                        match inbox_path {
+                                            Some(p) => {
+                                                #[cfg(target_os = "macos")]
+                                                {
+                                                    let _ = std::process::Command::new("open")
+                                                        .arg("-R")
+                                                        .arg(&p)
+                                                        .spawn();
+                                                }
+                                                #[cfg(not(target_os = "macos"))]
+                                                {
+                                                    let _ = p;
+                                                    this.toast("File is in the local inbox folder");
+                                                }
+                                            }
+                                            None => {
+                                                this.toast("File is on the paired device");
+                                            }
+                                        }
+                                    })),
                             ),
                     ),
             );
@@ -1009,8 +1239,18 @@ impl AppView {
     // -----------------------------------------------------------------------
     // Machines view
     // -----------------------------------------------------------------------
-    fn machines_view(&self) -> impl IntoElement {
+    fn machines_view(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let status = self.status();
+        let trusted: Vec<String> = status
+            .get("trusted_peers")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
         let mut devices: Vec<Value> = status
             .get("peers")
             .and_then(Value::as_array)
@@ -1027,14 +1267,45 @@ impl AppView {
         });
         devices.insert(0, local);
 
+        let filter = self.search.read(cx).value().to_lowercase();
+        if !filter.is_empty() {
+            devices.retain(|d| {
+                d.get("name")
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_lowercase()
+                    .contains(&filter)
+            });
+        }
+
         let mut view = div().flex().flex_col().gap_3();
         view = view.child(
             div()
-                .text_size(px(22.0))
-                .font_weight(FontWeight::BOLD)
-                .text_color(c(0x1B1D22))
-                .child("Machines"),
+                .flex()
+                .items_center()
+                .gap_3()
+                .child(
+                    div()
+                        .text_size(px(12.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(muted_c())
+                        .child("DEVICES"),
+                )
+                .child(
+                    div().flex_1().max_w(px(280.0)).child(
+                        Input::new(&self.search).small(),
+                    ),
+                ),
         );
+
+        if devices.is_empty() {
+            view = view.child(card().child(
+                div()
+                    .text_size(px(12.5))
+                    .text_color(muted_c())
+                    .child("No devices match"),
+            ));
+        }
 
         for device in devices {
             let name = device
@@ -1047,6 +1318,18 @@ impl AppView {
                 .and_then(Value::as_str)
                 .unwrap_or("")
                 .to_string();
+            let os = device
+                .get("os")
+                .and_then(Value::as_str)
+                .unwrap_or("—")
+                .to_string();
+            let is_local = device.get("local").and_then(Value::as_bool) == Some(true);
+            let is_trusted = is_local || trusted.contains(&device_id);
+            let id_copy = device_id.clone();
+            let id_send = device_id.clone();
+            let id_trust = device_id.clone();
+            let id_untrust = device_id.clone();
+            let id_forget = device_id.clone();
             let relayed = device.get("relayed").and_then(Value::as_bool) == Some(true);
             let rtt = device.get("rtt_ms").and_then(Value::as_u64).unwrap_or(0);
             let address = device
@@ -1057,48 +1340,157 @@ impl AppView {
                 .unwrap_or("—")
                 .to_string();
 
-            view = view.child(
-                card()
-                    .child(
-                        div().flex().items_center().gap_2().child(
+            let mut device_card = card()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
                             div()
                                 .text_size(px(14.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(c(0x1B1D22))
-                                .child(SharedString::from(name)),
+                                .child(SharedString::from(elide(&name, 26))),
+                        )
+                        .child(div().flex_1())
+                        .child(pill("Online", success(), success_tint()))
+                        .child(pill(
+                            if is_local || is_trusted {
+                                "YOUR DEVICE"
+                            } else {
+                                "OTHER PERSON"
+                            },
+                            if is_local || is_trusted {
+                                accent()
+                            } else {
+                                warning()
+                            },
+                            if is_local || is_trusted {
+                                accent_tint()
+                            } else {
+                                warning_tint()
+                            },
+                        )),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_size(px(10.5))
+                                .text_color(muted_c())
+                                .child(SharedString::from(device_id.clone())),
+                        )
+                        .child(div().flex_1())
+                        .child(
+                            Button::new(SharedString::from(format!("copy-id-{id_copy}")))
+                                .xsmall()
+                                .label("Copy ID")
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.copy_text(&id_copy.clone(), "Device ID copied", cx);
+                                    cx.notify();
+                                })),
                         ),
-                    )
+                );
+
+            fn kv(label: &str, value: String) -> Div {
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .py(px(1.0))
                     .child(
                         div()
-                            .text_size(px(11.0))
+                            .text_size(px(12.0))
                             .text_color(muted_c())
-                            .child(SharedString::from(device_id)),
+                            .child(SharedString::from(label)),
                     )
                     .child(
                         div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .text_size(px(11.0))
-                                    .text_color(if relayed { warning() } else { success() })
-                                    .child(if relayed { "UDP Relay" } else { "Direct QUIC" }),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(10.5))
-                                    .text_color(muted_c())
-                                    .child(format!("{rtt} ms")),
-                            ),
+                            .text_size(px(12.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(c(0x1B1D22))
+                            .child(SharedString::from(value)),
                     )
-                    .child(
-                        div()
-                            .text_size(px(11.0))
-                            .text_color(muted_c())
-                            .child(SharedString::from(address)),
-                    ),
-            );
+            }
+            device_card = device_card
+                .child(kv("OS", os))
+                .child(kv("Address", address))
+                .child(kv(
+                    "Transport",
+                    if relayed { "UDP Relay" } else { "Direct QUIC" }.into(),
+                ))
+                .child(kv("RTT", format!("{rtt} ms")));
+
+            let mut actions = div().flex().items_center().flex_wrap().gap_2();
+            if !is_local && is_trusted {
+                actions = actions.child(
+                    Button::new(SharedString::from(format!("send-file-{id_send}")))
+                        .small()
+                        .label("Send file")
+                        .on_click(cx.listener(move |this, _, _, _| {
+                            this.choose_and_send(Some(id_send.clone()));
+                        })),
+                );
+            }
+            if !is_local {
+                if !is_trusted {
+                    actions = actions.child(
+                        Button::new(SharedString::from(format!("trust-b-{id_trust}")))
+                            .small()
+                            .label("Trust as my device")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.act(
+                                    json!({"cmd": "set_trusted", "id": id_trust, "trusted": true}),
+                                    "Device marked as yours",
+                                );
+                                cx.notify();
+                            })),
+                    );
+                } else {
+                    actions = actions.child(
+                        Button::new(SharedString::from(format!("untrust-b-{id_untrust}")))
+                            .small()
+                            .label("Untrust")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.act(
+                                    json!({
+                                        "cmd": "set_trusted", "id": id_untrust, "trusted": false
+                                    }),
+                                    "Device untrusted — its data is hidden",
+                                );
+                                cx.notify();
+                            })),
+                    );
+                }
+                actions = actions.child(
+                    Button::new(SharedString::from(format!("forget-b-{id_forget}")))
+                        .small()
+                        .label("Forget")
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.act(
+                                json!({"cmd": "forget_peer", "id": id_forget}),
+                                "Peer and its data removed",
+                            );
+                            cx.notify();
+                        })),
+                );
+            }
+
+            device_card = device_card.child(actions);
+            if !is_local && !is_trusted {
+                device_card = device_card.child(
+                    div()
+                        .text_size(px(11.0))
+                        .text_color(muted_c())
+                        .child("Only devices you mark as yours can sync notifications or files."),
+                );
+            }
+
+            view = view.child(device_card);
         }
 
         view
@@ -1107,7 +1499,7 @@ impl AppView {
     // -----------------------------------------------------------------------
     // Feed view
     // -----------------------------------------------------------------------
-    fn feed_view(&self) -> impl IntoElement {
+    fn feed_view(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let status = self.status();
         let trusted: HashSet<String> = status
             .get("trusted_peers")
@@ -1139,16 +1531,147 @@ impl AppView {
                 .gap_2()
                 .child(
                     div()
-                        .text_size(px(22.0))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(c(0x1B1D22))
-                        .child("Live Feed"),
+                        .text_size(px(12.0))
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(muted_c())
+                        .child("INCOMING NOTIFICATIONS"),
                 )
+                .child(div().flex_1())
                 .child(
                     div()
                         .text_size(px(11.0))
                         .text_color(c(0xD8453A))
                         .child("● LIVE"),
+                ),
+        );
+
+        // Session / isolation card
+        let profile = status
+            .get("profile")
+            .and_then(Value::as_str)
+            .unwrap_or("default");
+        let state_root = status
+            .get("state_root")
+            .and_then(Value::as_str)
+            .unwrap_or("—");
+        let scope = status
+            .get("owner_scope")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| {
+                status
+                    .get("device_id")
+                    .and_then(Value::as_str)
+                    .unwrap_or("—")
+            })
+            .to_string();
+        let trusted_count = trusted.len();
+        view = view.child(
+            card()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            div()
+                                .text_size(px(13.5))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(c(0x1B1D22))
+                                .child("Session"),
+                        )
+                        .child(div().flex_1())
+                        .child(pill("ISOLATED", success(), success_tint())),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .py(px(1.0))
+                        .child(
+                            div()
+                                .text_size(px(12.0))
+                                .text_color(muted_c())
+                                .child("Profile"),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(12.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(c(0x1B1D22))
+                                .child(SharedString::from(profile)),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .py(px(1.0))
+                        .child(
+                            div()
+                                .text_size(px(12.0))
+                                .text_color(muted_c())
+                                .child("Trusted devices"),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(12.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(c(0x1B1D22))
+                                .child(SharedString::from(trusted_count.to_string())),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .py(px(1.0))
+                        .child(
+                            div()
+                                .text_size(px(12.0))
+                                .text_color(muted_c())
+                                .child("State"),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(11.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(c(0x1B1D22))
+                                .child(SharedString::from(elide(state_root, 34))),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .py(px(1.0))
+                        .child(
+                            div()
+                                .text_size(px(12.0))
+                                .text_color(muted_c())
+                                .child("Owner scope / device ID"),
+                        )
+                        .child(
+                            div().flex().items_center().gap_2().child(
+                                Button::new("copy-scope")
+                                    .xsmall()
+                                    .label("Copy")
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.copy_text(&scope.clone(), "Device ID copied", cx);
+                                        cx.notify();
+                                    })),
+                            ),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_size(px(11.0))
+                        .text_color(muted_c())
+                        .child("This session has its own identity, certificate, trusted devices, notifications and inbox. Other sessions cannot see it."),
                 ),
         );
 
@@ -1253,18 +1776,14 @@ impl AppView {
         let mut view = div().flex().flex_col().gap_3();
         view = view.child(
             div()
-                .text_size(px(22.0))
-                .font_weight(FontWeight::BOLD)
-                .text_color(c(0x1B1D22))
-                .child("Network & Logs"),
-        );
-
-        view = view.child(
-            div()
                 .flex()
                 .gap_3()
                 .child(stat_tile("Latency", &format!("{avg_rtt} ms")))
-                .child(stat_tile("Peers Reachable", &peers.len().to_string())),
+                .child(stat_tile("Peers Reachable", &peers.len().to_string()))
+                .child(stat_tile(
+                    "Trusted",
+                    &trusted_count_label(&status),
+                )),
         );
 
         for line in logs.iter().rev().take(40) {
@@ -1278,6 +1797,14 @@ impl AppView {
 
         view
     }
+}
+
+fn trusted_count_label(status: &Value) -> String {
+    status
+        .get("trusted_peers")
+        .and_then(Value::as_array)
+        .map(|a| a.len().to_string())
+        .unwrap_or_else(|| "0".into())
 }
 
 fn stat_tile(label: &str, value: &str) -> impl IntoElement {
