@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Sethu
+GenericName=Device Sync
+Comment=Local peer-to-peer notification mirroring and file transfer
+Exec=sethu-ui
+Icon=sethu
+Terminal=false
+Categories=Network;Utility;
+Keywords=sync;transfer;notifications;
