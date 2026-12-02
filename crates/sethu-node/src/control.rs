@@ -108,6 +108,8 @@ pub struct Runtime {
     pub last_code: Mutex<Option<String>>,
     /// Token issued to a mobile device after it joins a pairing room.
     pub mobile_token: Mutex<Option<String>>,
+    /// Port the mobile HTTP endpoint listens on.
+    pub http_port: Mutex<u16>,
 }
 
 pub async fn serve(
@@ -200,6 +202,7 @@ async fn dispatch(
                     "cert_san": app.cert_san,
                     "signaling_url": app.signaling_url,
                     "control_addr": format!("127.0.0.1:{}", control_port()),
+                    "http_port": *runtime.http_port.lock().await,
                     "direct_addrs": app.direct_addrs,
                     "trusted_peers": app.trusted.lock().await.iter().cloned().collect::<Vec<_>>(),
                     "mobile_paired": runtime.mobile_token.lock().await.is_some(),

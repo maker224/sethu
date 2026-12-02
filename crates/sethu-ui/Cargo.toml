@@ -9,8 +9,7 @@ name = "sethu-ui"
 path = "src/main.rs"
 
 [dependencies]
-eframe = { version = "0.37", default-features = false, features = ["glow", "default_fonts", "wayland", "x11", "clipboard"] }
-egui = "0.37"
-rfd = "0.17"
-egui_system_font_provider = "0.37"
+mhr-gpui = "0.2"
+mhr-gpui-platform = { version = "0.2", features = ["font-kit"] }
+mhr-gpui-kit-component = "0.8"
 serde_json.workspace = true

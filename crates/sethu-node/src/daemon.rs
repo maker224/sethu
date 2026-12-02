@@ -153,6 +153,7 @@ pub async fn run(
         .ok()
         .and_then(|s| s.parse::<u16>().ok())
         .unwrap_or(NOTIFY_HTTP_PORT);
+    *runtime.http_port.lock().await = http_port;
     tokio::spawn(async move {
         if let Err(e) = http_notify_server(app_http, rt_http, http_port).await {
             warn!(error = %e, "notification HTTP endpoint stopped");
