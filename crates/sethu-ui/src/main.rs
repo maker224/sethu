@@ -254,6 +254,9 @@ struct AppView {
     search: gpui::Entity<InputState>,
     toast: Option<(String, Instant)>,
     started: Instant,
+    /// A native file panel is currently on screen; swallows duplicate
+    /// invocations so the panel can never open twice.
+    picker_open: bool,
 }
 
 impl AppView {
@@ -288,6 +291,7 @@ impl AppView {
             search,
             toast: None,
             started: Instant::now(),
+            picker_open: false,
         }
     }
 
@@ -310,27 +314,39 @@ impl AppView {
     }
 
     fn choose_and_send(&mut self, peer: Option<String>, cx: &Context<Self>) {
-        // The native panel runs a modal loop; awaiting it here (instead of
-        // blocking inside the click listener) keeps the view borrow free so
-        // the poll task can never collide with it.
+        // One click opens exactly one native panel: the dialog is awaited
+        // outside the click listener (its modal loop must not hold the view
+        // borrow), duplicates are swallowed by the guard, and cancelling
+        // simply does nothing — no follow-up folder panel.
+        if self.picker_open {
+            return;
+        }
+        self.picker_open = true;
         cx.spawn(async move |this, cx| {
-            let picked = match rfd::AsyncFileDialog::new().pick_file().await {
-                Some(handle) => Some(handle),
-                None => rfd::AsyncFileDialog::new().pick_folder().await,
+            let picked = rfd::AsyncFileDialog::new().pick_file().await;
+            let result = match picked {
+                Some(handle) => {
+                    let path = handle.path().to_path_buf();
+                    let payload = match &peer {
+                        Some(id) => {
+                            json!({"cmd": "send_to", "path": path.display().to_string(), "peer": id})
+                        }
+                        None => json!({"cmd": "send", "path": path.display().to_string()}),
+                    };
+                    // Blocking socket I/O stays off the main thread.
+                    Some(cx.background_executor().spawn(async move { call(payload) }).await)
+                }
+                None => None,
             };
-            if let Some(handle) = picked {
-                let path = handle.path().to_path_buf();
-                let payload = match &peer {
-                    Some(id) => {
-                        json!({"cmd": "send_to", "path": path.display().to_string(), "peer": id})
-                    }
-                    None => json!({"cmd": "send", "path": path.display().to_string()}),
-                };
-                let _ = this.update(cx, |view, cx| {
-                    view.act(payload, "Transfer started");
-                    cx.notify();
-                });
-            }
+            let _ = this.update(cx, |view, cx| {
+                view.picker_open = false;
+                match result {
+                    Some(Ok(_)) => view.toast("Transfer started"),
+                    Some(Err(e)) => view.toast(e),
+                    None => {}
+                }
+                cx.notify();
+            });
         })
         .detach();
     }
