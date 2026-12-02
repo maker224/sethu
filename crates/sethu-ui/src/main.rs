@@ -16,6 +16,8 @@ use gpui_component::{
 };
 use serde_json::{json, Value};
 
+mod dock_icon;
+
 // ---------------------------------------------------------------------------
 // Design tokens
 // ---------------------------------------------------------------------------
@@ -1918,6 +1920,8 @@ fn stat_tile(label: &str, value: &str) -> impl IntoElement {
 
 fn main() {
     application().with_assets(AllAssets).run(|cx: &mut App| {
+        // Must run after the platform installs its NSApplication subclass.
+        dock_icon::apply_dock_icon();
         gpui_component::init(cx);
         let bounds = Bounds::centered(None, gpui::size(px(1180.0), px(760.0)), cx);
         cx.open_window(

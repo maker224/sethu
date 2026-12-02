@@ -9,10 +9,13 @@ on:
       tag:
         description: Release tag to attach packages to
         required: true
-        default: v0.1.0
+        default: v0.1.1
 
 permissions:
   contents: write
+
+env:
+  RAW_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
 
 jobs:
   macos-arm64:
@@ -29,6 +32,7 @@ jobs:
       - name: Package app and DMG
         run: |
           set -e
+          VERSION="${RAW_TAG#v}"
           BIN=target/aarch64-apple-darwin/release
           APP=build/macos/Sethu.app
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -47,8 +51,8 @@ jobs:
           <key>CFBundleName</key><string>Sethu</string>
           <key>CFBundleDisplayName</key><string>Sethu</string>
           <key>CFBundleIdentifier</key><string>com.sethu.sync</string>
-          <key>CFBundleVersion</key><string>0.1.0</string>
-          <key>CFBundleShortVersionString</key><string>0.1.0</string>
+          <key>CFBundleVersion</key><string>0.1.1</string>
+          <key>CFBundleShortVersionString</key><string>0.1.1</string>
           <key>CFBundleExecutable</key><string>Sethu</string>
           <key>CFBundleIconFile</key><string>Sethu</string>
           <key>CFBundlePackageType</key><string>APPL</string>
@@ -60,7 +64,7 @@ jobs:
           mkdir -p build/releases
           ln -sfn /Applications build/macos/Applications
           hdiutil create -volname Sethu -srcfolder "$APP" -ov -format UDZO \
-            build/releases/Sethu-0.1.0-macos-arm64.dmg
+            build/releases/Sethu-${VERSION}-macos-arm64.dmg
       - uses: actions/upload-artifact@v4
         with:
           name: macos-arm64
@@ -78,6 +82,7 @@ jobs:
       - name: Package app and DMG
         run: |
           set -e
+          VERSION="${RAW_TAG#v}"
           BIN=target/x86_64-apple-darwin/release
           APP=build/macos/Sethu.app
           mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
@@ -92,8 +97,8 @@ jobs:
           <key>CFBundleName</key><string>Sethu</string>
           <key>CFBundleDisplayName</key><string>Sethu</string>
           <key>CFBundleIdentifier</key><string>com.sethu.sync</string>
-          <key>CFBundleVersion</key><string>0.1.0</string>
-          <key>CFBundleShortVersionString</key><string>0.1.0</string>
+          <key>CFBundleVersion</key><string>0.1.1</string>
+          <key>CFBundleShortVersionString</key><string>0.1.1</string>
           <key>CFBundleExecutable</key><string>Sethu</string>
           <key>CFBundleIconFile</key><string>Sethu</string>
           <key>CFBundlePackageType</key><string>APPL</string>
@@ -105,7 +110,7 @@ jobs:
           mkdir -p build/releases
           ln -sfn /Applications build/macos/Applications
           hdiutil create -volname Sethu -srcfolder "$APP" -ov -format UDZO \
-            build/releases/Sethu-0.1.0-macos-intel.dmg
+            build/releases/Sethu-${VERSION}-macos-intel.dmg
       - uses: actions/upload-artifact@v4
         with:
           name: macos-intel
@@ -123,13 +128,14 @@ jobs:
       - name: Package
         shell: pwsh
         run: |
+          $VERSION = $env:RAW_TAG -replace '^v', ''
           New-Item -ItemType Directory -Force build/releases, build/windows | Out-Null
           Copy-Item README.md build/windows/
           Copy-Item target/x86_64-pc-windows-msvc/release/sethu.exe build/windows/
           Copy-Item target/x86_64-pc-windows-msvc/release/sethu-ui.exe build/windows/
           Copy-Item target/x86_64-pc-windows-msvc/release/sethu-signaling.exe build/windows/
           Copy-Item native/windows/notification-bridge.ps1 build/windows/
-          Compress-Archive -Path build/windows/* -DestinationPath build/releases/Sethu-0.1.0-windows-x64.zip
+          Compress-Archive -Path build/windows/* -DestinationPath build/releases/Sethu-${VERSION}-windows-x64.zip
       - uses: actions/upload-artifact@v4
         with:
           name: windows-x64
@@ -148,7 +154,7 @@ jobs:
           cp README.md build/linux/
           cp target/release/sethu target/release/sethu-ui target/release/sethu-signaling target/release/sethu-bridge-linux build/linux/
           cp scripts/*.sh build/linux/
-          tar -czf build/releases/Sethu-0.1.0-linux-x64.tar.gz -C build/linux .
+          tar -czf build/releases/Sethu-${VERSION}-linux-x64.tar.gz -C build/linux .
       - uses: actions/upload-artifact@v4
         with:
           name: linux-x64
@@ -171,7 +177,7 @@ jobs:
         run: |
           mkdir -p build/releases
           cp native/android/app/build/outputs/apk/debug/app-debug.apk \
-             build/releases/Sethu-0.1.0-android.apk
+             build/releases/Sethu-${VERSION}-android.apk
       - uses: actions/upload-artifact@v4
         with:
           name: android-apk
@@ -197,7 +203,7 @@ jobs:
         run: |
           mkdir -p "$GITHUB_WORKSPACE/build/releases"
           ditto -c -k --sequesterRsrc build/Sethu.xcarchive \
-            "$GITHUB_WORKSPACE/build/releases/Sethu-0.1.0-ios-unsigned.xcarchive.zip"
+            "$GITHUB_WORKSPACE/build/releases/Sethu-${VERSION}-ios-unsigned.xcarchive.zip"
       - uses: actions/upload-artifact@v4
         with:
           name: ios-archive
@@ -218,11 +224,11 @@ jobs:
           body: |
             Downloadable builds for your devices.
 
-            - macOS Apple Silicon: `Sethu-0.1.0-macos-arm64.dmg`
-            - macOS Intel: `Sethu-0.1.0-macos-intel.dmg`
-            - Windows: `Sethu-0.1.0-windows-x64.zip`
-            - Linux: `Sethu-0.1.0-linux-x64.tar.gz`
-            - Android: `Sethu-0.1.0-android.apk` (enable notification access after install; set your desktop IP in the app source)
-            - iPhone: `Sethu-0.1.0-ios-unsigned.xcarchive.zip` (unsigned archive — iOS requires your own signing to install)
+            - macOS Apple Silicon: `Sethu-0.1.1-macos-arm64.dmg`
+            - macOS Intel: `Sethu-0.1.1-macos-intel.dmg`
+            - Windows: `Sethu-0.1.1-windows-x64.zip`
+            - Linux: `Sethu-0.1.1-linux-x64.tar.gz`
+            - Android: `Sethu-0.1.1-android.apk` (enable notification access after install; set your desktop IP in the app source)
+            - iPhone: `Sethu-0.1.1-ios-unsigned.xcarchive.zip` (unsigned archive — iOS requires your own signing to install)
           files: dist/**/*
           fail_on_unmatched_files: false
