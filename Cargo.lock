@@ -6304,6 +6304,7 @@ name = "sethu-ui"
 version = "0.1.0"
 dependencies = [
  "mhr-gpui",
+ "mhr-gpui-kit-assets",
  "mhr-gpui-kit-component",
  "mhr-gpui-platform",
  "rfd",

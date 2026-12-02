@@ -12,5 +12,6 @@ path = "src/main.rs"
 mhr-gpui = "0.2"
 mhr-gpui-platform = { version = "0.2", features = ["font-kit"] }
 mhr-gpui-kit-component = "0.8"
+mhr-gpui-kit-assets = "0.8"
 rfd = "0.17"
 serde_json.workspace = true

@@ -8,10 +8,11 @@ use gpui::{
     Bounds, div, prelude::*, px, relative, rgb, App, ClipboardItem, Context, FontWeight, Hsla,
     IntoElement, Render, SharedString, Window, WindowBounds, WindowOptions,
 };
+use gpui_kit_assets::{AllAssets, IconName};
 use gpui_platform::application;
 use gpui_component::{
-    button::Button, input::Input, input::InputState, input::OtpInput, input::OtpState, Root,
-    button::ButtonVariants as _, Disableable as _, Sizable as _,
+    button::Button, input::Input, input::InputState, input::OtpInput, input::OtpState, Icon,
+    Root, button::ButtonVariants as _, Disableable as _, Sizable as _,
 };
 use serde_json::{json, Value};
 
@@ -35,6 +36,32 @@ fn pill(label: &str, color: Hsla, tint: Hsla) -> Div {
         .text_color(color)
         .child(SharedString::from(label.to_string()))
 }
+fn serif_title(text: impl Into<SharedString>) -> Div {
+    div()
+        .font_family("New York")
+        .text_size(px(26.0))
+        .font_weight(FontWeight::BOLD)
+        .text_color(c(0x1B1D22))
+        .child(text.into())
+}
+
+fn mono_text(text: impl Into<SharedString>) -> Div {
+    div()
+        .font_family("Menlo")
+        .text_size(px(11.0))
+        .text_color(muted_c())
+        .child(text.into())
+}
+
+fn category_icon(category: &str) -> IconName {
+    match category {
+        "call" => IconName::Bell,
+        "message" => IconName::User,
+        "system" => IconName::Settings,
+        _ => IconName::Globe,
+    }
+}
+
 fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -417,7 +444,8 @@ impl AppView {
                 Button::new("pair-device")
                     .primary()
                     .label("Pair device")
-                    .on_click(cx.listener(|this, _, _, _| {
+                    .icon(IconName::Plus)
+                                        .on_click(cx.listener(|this, _, _, _| {
                         this.act(json!({"cmd": "pair_create"}), "Pairing code created");
                     })),
             )
@@ -468,27 +496,25 @@ impl AppView {
             .unwrap_or(0);
 
         let nav = [
-            (Tab::Transfers, "File Transfers", transfer_count),
-            (Tab::Machines, "Machines", peer_count),
-            (Tab::Feed, "Live Feed", feed_count),
-            (Tab::Network, "Network & Logs", 0),
-            (Tab::Settings, "Settings", 0),
+            (Tab::Transfers, "File Transfers", IconName::Replace, transfer_count),
+            (Tab::Machines, "Machines", IconName::Cpu, peer_count),
+            (Tab::Feed, "Live Feed", IconName::Inbox, feed_count),
+            (Tab::Network, "Network & Logs", IconName::Network, 0),
+            (Tab::Settings, "Settings", IconName::Settings, 0),
         ];
 
         let mut container = div().flex().flex_col().gap_1();
-        for (tab, label, count) in nav {
+        for (tab, label, icon, count) in nav {
             let active = self.tab == tab;
-            let text = if count > 0 {
-                format!("{label}  {count}")
-            } else {
-                label.to_string()
-            };
             container = container.child(
                 div()
                     .id(SharedString::from(format!("nav-{label}")))
                     .px_3()
                     .py_2()
                     .rounded(px(8.0))
+                    .flex()
+                    .items_center()
+                    .gap_2()
                     .text_size(px(13.0))
                     .font_weight(if active {
                         FontWeight::SEMIBOLD
@@ -506,7 +532,15 @@ impl AppView {
                         this.tab = tab;
                         cx.notify();
                     }))
-                    .child(SharedString::from(text)),
+                    .child(IconName::from(icon))
+                    .child(SharedString::from(label))
+                    .children((count > 0).then(|| {
+                        div()
+                            .flex_1()
+                            .text_size(px(11.0))
+                            .text_color(if active { accent() } else { muted_c() })
+                            .child(SharedString::from(count.to_string()))
+                    })),
             );
         }
         container
@@ -557,9 +591,10 @@ impl AppView {
             )
             .child(
                 div()
-                    .text_size(px(22.0))
-                    
-                    .text_color(c(0x2F5BFF))
+                    .text_size(px(24.0))
+                    .font_family("Menlo")
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(accent())
                     .child(SharedString::from(display)),
             )
             .child(
@@ -577,7 +612,8 @@ impl AppView {
                         Button::new("pair-new")
                             .small()
                             .label("New code")
-                            .on_click(cx.listener(|this, _, _, cx| {
+                    .icon(IconName::RotateCw)
+                                                .on_click(cx.listener(|this, _, _, cx| {
                                 this.act(json!({"cmd": "pair_create"}), "Pairing code created");
                                 cx.notify();
                             })),
@@ -586,7 +622,8 @@ impl AppView {
                         Button::new("pair-copy")
                             .small()
                             .label("Copy")
-                            .on_click(cx.listener(|this, _, _, cx| {
+                    .icon(IconName::Copy)
+                                                .on_click(cx.listener(|this, _, _, cx| {
                                 let code = this
                                     .status()
                                     .get("last_code")
@@ -606,7 +643,8 @@ impl AppView {
                 Button::new("pair-join")
                     .small()
                     .label("Join pairing room")
-                    .disabled(self.code.read(cx).value().chars().count() != 6)
+                    .icon(IconName::ArrowRight)
+                                        .disabled(self.code.read(cx).value().chars().count() != 6)
                     .on_click(cx.listener(|this, _, _, cx| {
                         let code = this.code.read(cx).value().to_string();
                         this.act(json!({"cmd": "pair_join", "code": code}), "Joining room…");
@@ -740,13 +778,7 @@ impl AppView {
             .pt_4()
             .pb_3()
             .child(
-                div().flex().items_center().gap_2().child(
-                    div()
-                        .text_size(px(22.0))
-                        .font_weight(FontWeight::BOLD)
-                        .text_color(c(0x1B1D22))
-                        .child(title),
-                )
+                div().flex().items_center().gap_2().child(serif_title(title))
                 .child(
                     div()
                         .text_size(px(12.0))
@@ -758,7 +790,8 @@ impl AppView {
                     Button::new("send-files-header")
                         .small()
                         .label("Send files")
-                        .on_click(cx.listener(|this, _, _, cx| {
+                    .icon(IconName::ArrowRight)
+                                            .on_click(cx.listener(|this, _, _, cx| {
                             this.choose_and_send(None, cx);
                         })),
                 )
@@ -829,12 +862,17 @@ impl AppView {
                 .flex()
                 .flex_col()
                 .items_center()
-                .gap_1()
+                .gap_2()
                 .cursor_pointer()
                 .hover(|this| this.bg(c(0xF4F8FF)))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.choose_and_send(None, cx);
                 }))
+                .child(
+                    Icon::new(IconName::FileText)
+                        .with_size(px(28.0))
+                        .text_color(accent()),
+                )
                 .child(
                     div()
                         .text_size(px(15.0))
@@ -930,7 +968,8 @@ impl AppView {
                                 Button::new(SharedString::from(format!("resume-x-{rid}")))
                                     .small()
                                     .label("Resume")
-                                    .on_click(cx.listener(move |this, _, _, cx| {
+                    .icon(IconName::Play)
+                                                        .on_click(cx.listener(move |this, _, _, cx| {
                                         this.act(
                                             json!({"cmd": "resume_transfer", "id": rid}),
                                             "Transfer resumed",
@@ -942,7 +981,8 @@ impl AppView {
                                 Button::new(SharedString::from(format!("pause-x-{pid}")))
                                     .small()
                                     .label("Pause")
-                                    .on_click(cx.listener(move |this, _, _, cx| {
+                    .icon(IconName::Pause)
+                                                        .on_click(cx.listener(move |this, _, _, cx| {
                                         this.act(
                                             json!({"cmd": "cancel_transfer", "id": pid}),
                                             "Transfer paused",
@@ -1077,7 +1117,8 @@ impl AppView {
                                 Button::new(SharedString::from(format!("retry-x-{rid}")))
                                     .small()
                                     .label("Retry")
-                                    .disabled(status_text != "Failed")
+                    .icon(IconName::RotateCw)
+                                                        .disabled(status_text != "Failed")
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         this.act(
                                             json!({"cmd": "resume_transfer", "id": rid}),
@@ -1090,7 +1131,8 @@ impl AppView {
                                 Button::new(SharedString::from(format!("finder-x-{fid}")))
                                     .small()
                                     .label("Show in Finder")
-                                    .disabled(status_text != "Delivered")
+                    .icon(IconName::Folder)
+                                                        .disabled(status_text != "Delivered")
                                     .on_click(cx.listener(move |this, _, _, _| {
                                         let inbox_path = this
                                             .snapshot
@@ -1224,7 +1266,8 @@ impl AppView {
                     div().flex().items_center().gap_2().child(
                         Button::new("clear-received")
                             .label("Clear received notifications")
-                            .on_click(cx.listener(|this, _, _, cx| {
+                    .icon(IconName::Close)
+                                                .on_click(cx.listener(|this, _, _, cx| {
                                 this.act(json!({"cmd": "clear_received"}), "Received notifications cleared");
                                 cx.notify();
                             })),
@@ -1234,7 +1277,8 @@ impl AppView {
                     div().flex().items_center().gap_2().child(
                         Button::new("test-notify")
                             .label("Send test notification to feed")
-                            .on_click(cx.listener(|this, _, _, cx| {
+                    .icon(IconName::Bell)
+                                                .on_click(cx.listener(|this, _, _, cx| {
                                 this.act(
                                     json!({
                                         "cmd": "notify",
@@ -1328,7 +1372,9 @@ impl AppView {
                 )
                 .child(
                     div().flex_1().max_w(px(280.0)).child(
-                        Input::new(&self.search).small(),
+                        Input::new(&self.search)
+                            .small()
+                            .prefix(Icon::new(IconName::Search)),
                     ),
                 ),
         );
@@ -1382,6 +1428,11 @@ impl AppView {
                         .items_center()
                         .gap_2()
                         .child(
+                            Icon::new(IconName::Cpu)
+                                .with_size(gpui_component::Size::Large)
+                                .text_color(accent()),
+                        )
+                        .child(
                             div()
                                 .text_size(px(14.0))
                                 .font_weight(FontWeight::SEMIBOLD)
@@ -1413,18 +1464,14 @@ impl AppView {
                         .flex()
                         .items_center()
                         .gap_2()
-                        .child(
-                            div()
-                                .text_size(px(10.5))
-                                .text_color(muted_c())
-                                .child(SharedString::from(device_id.clone())),
-                        )
+                        .child(mono_text(SharedString::from(device_id.clone())))
                         .child(div().flex_1())
                         .child(
                             Button::new(SharedString::from(format!("copy-id-{id_copy}")))
                                 .xsmall()
                                 .label("Copy ID")
-                                .on_click(cx.listener(move |this, _, _, cx| {
+                    .icon(IconName::Copy)
+                                                    .on_click(cx.listener(move |this, _, _, cx| {
                                     this.copy_text(&id_copy.clone(), "Device ID copied", cx);
                                     cx.notify();
                                 })),
@@ -1477,7 +1524,8 @@ impl AppView {
                         Button::new(SharedString::from(format!("trust-b-{id_trust}")))
                             .small()
                             .label("Trust as my device")
-                            .on_click(cx.listener(move |this, _, _, cx| {
+                    .icon(IconName::Check)
+                                                .on_click(cx.listener(move |this, _, _, cx| {
                                 this.act(
                                     json!({"cmd": "set_trusted", "id": id_trust, "trusted": true}),
                                     "Device marked as yours",
@@ -1490,7 +1538,8 @@ impl AppView {
                         Button::new(SharedString::from(format!("untrust-b-{id_untrust}")))
                             .small()
                             .label("Untrust")
-                            .on_click(cx.listener(move |this, _, _, cx| {
+                    .icon(IconName::EyeOff)
+                                                .on_click(cx.listener(move |this, _, _, cx| {
                                 this.act(
                                     json!({
                                         "cmd": "set_trusted", "id": id_untrust, "trusted": false
@@ -1505,7 +1554,8 @@ impl AppView {
                     Button::new(SharedString::from(format!("forget-b-{id_forget}")))
                         .small()
                         .label("Forget")
-                        .on_click(cx.listener(move |this, _, _, cx| {
+                    .icon(IconName::Delete)
+                                            .on_click(cx.listener(move |this, _, _, cx| {
                             this.act(
                                 json!({"cmd": "forget_peer", "id": id_forget}),
                                 "Peer and its data removed",
@@ -1608,6 +1658,11 @@ impl AppView {
                         .flex()
                         .items_center()
                         .gap_2()
+                        .child(
+                            Icon::new(IconName::CircleUser)
+                                .with_size(gpui_component::Size::Large)
+                                .text_color(accent()),
+                        )
                         .child(
                             div()
                                 .text_size(px(13.5))
@@ -1749,6 +1804,7 @@ impl AppView {
                             .flex()
                             .items_center()
                             .gap_2()
+                            .child(Icon::new(category_icon(category)).text_color(color))
                             .child(
                                 div()
                                     .text_size(px(11.0))
@@ -1861,7 +1917,7 @@ fn stat_tile(label: &str, value: &str) -> impl IntoElement {
 }
 
 fn main() {
-    application().run(|cx: &mut App| {
+    application().with_assets(AllAssets).run(|cx: &mut App| {
         gpui_component::init(cx);
         let bounds = Bounds::centered(None, gpui::size(px(1180.0), px(760.0)), cx);
         cx.open_window(
