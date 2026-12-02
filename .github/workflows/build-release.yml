@@ -156,10 +156,15 @@ jobs:
         run: cargo build --release -p sethu-node -p sethu-ui -p sethu-signaling -p sethu-bridge-linux
       - name: Package
         run: |
+          VERSION="${RAW_TAG#v}"
           mkdir -p build/releases build/linux
           cp README.md build/linux/
           cp target/release/sethu target/release/sethu-ui target/release/sethu-signaling target/release/sethu-bridge-linux build/linux/
           cp scripts/*.sh build/linux/
+          cp packaging/linux/sethu.desktop build/linux/sethu.desktop
+          mkdir -p build/linux/icons
+          cp assets/linux/sethu.png build/linux/icons/sethu.png
+          cp assets/linux/sethu-256.png build/linux/icons/sethu-256.png
           tar -czf build/releases/Sethu-${VERSION}-linux-x64.tar.gz -C build/linux .
       - uses: actions/upload-artifact@v4
         with:
@@ -181,6 +186,7 @@ jobs:
         run: gradle :app:assembleDebug --no-daemon
       - name: Package
         run: |
+          VERSION="${RAW_TAG#v}"
           mkdir -p build/releases
           cp native/android/app/build/outputs/apk/debug/app-debug.apk \
              build/releases/Sethu-${VERSION}-android.apk
@@ -207,6 +213,7 @@ jobs:
       - name: Package archive
         working-directory: native/ios
         run: |
+          VERSION="${RAW_TAG#v}"
           mkdir -p "$GITHUB_WORKSPACE/build/releases"
           ditto -c -k --sequesterRsrc build/Sethu.xcarchive \
             "$GITHUB_WORKSPACE/build/releases/Sethu-${VERSION}-ios-unsigned.xcarchive.zip"
