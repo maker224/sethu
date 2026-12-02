@@ -56,6 +56,7 @@ jobs:
           PLIST
           codesign --force --deep --sign - "$APP"
           mkdir -p build/releases
+          ln -sfn /Applications build/macos/Applications
           hdiutil create -volname Sethu -srcfolder "$APP" -ov -format UDZO \
             build/releases/Sethu-0.1.0-macos-arm64.dmg
       - uses: actions/upload-artifact@v4
@@ -100,6 +101,7 @@ jobs:
           PLIST
           codesign --force --deep --sign - "$APP"
           mkdir -p build/releases
+          ln -sfn /Applications build/macos/Applications
           hdiutil create -volname Sethu -srcfolder "$APP" -ov -format UDZO \
             build/releases/Sethu-0.1.0-macos-intel.dmg
       - uses: actions/upload-artifact@v4
