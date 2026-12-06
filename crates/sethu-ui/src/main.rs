@@ -216,6 +216,7 @@ enum Tab {
     Feed,
     Network,
     Settings,
+    Help,
 }
 
 fn elide(text: &str, max: usize) -> String {
@@ -536,6 +537,7 @@ impl AppView {
             (Tab::Feed, "Live Feed", IconName::Inbox, feed_count),
             (Tab::Network, "Network & Logs", IconName::Network, 0),
             (Tab::Settings, "Settings", IconName::Settings, 0),
+            (Tab::Help, "Help", IconName::BookOpen, 0),
         ];
 
         let mut container = div().flex().flex_col().gap_1();
@@ -856,6 +858,7 @@ impl AppView {
             Tab::Feed => ("Live Feed", "Notifications mirrored from paired devices"),
             Tab::Network => ("Network & Logs", "Daemon telemetry and transport state"),
             Tab::Settings => ("Settings", "Application and daemon configuration"),
+            Tab::Help => ("Help", "How the app works on every platform"),
         };
 
         let connected = self
@@ -933,6 +936,7 @@ impl AppView {
             Tab::Feed => self.feed_view(cx).into_any_element(),
             Tab::Network => self.network_view().into_any_element(),
             Tab::Settings => self.settings_view(cx).into_any_element(),
+            Tab::Help => self.help_view(cx).into_any_element(),
         }
     }
 
@@ -1280,6 +1284,104 @@ impl AppView {
                     ),
             );
         }
+
+        view
+    }
+
+    // -----------------------------------------------------------------------
+    // Help view
+    // -----------------------------------------------------------------------
+    fn help_view(&mut self, _cx: &mut Context<Self>) -> impl IntoElement {
+        fn platform_card(name: &str, icon: IconName, lines: Vec<&str>) -> Div {
+            let mut box_ = card()
+                .gap_2()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            Icon::new(icon)
+                                .with_size(gpui_component::Size::Large)
+                                .text_color(accent()),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(14.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(c(0x1B1D22))
+                                .child(SharedString::from(name)),
+                        ),
+                );
+            for line in lines {
+                box_ = box_.child(
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(c(0x5B5F68))
+                        .child(SharedString::from(line)),
+                );
+            }
+            box_
+        }
+
+        let mut view = div().flex().flex_col().gap_3().max_w(px(640.0));
+
+        view = view.child(platform_card(
+            "Desktop — macOS / Windows / Linux (this app)",
+            IconName::Cpu,
+            vec![
+                "Launch the app: the pairing page opens first. Nothing is reachable until your devices are paired.",
+                "Create a code here (New code) and enter it in the phone app within 60 seconds — or type a code from the other device and press Join pairing room.",
+                "Inside, Live Feed mirrors every notification your phone sends: calls, messages, apps, system — no category filtering.",
+                "File Transfers: click the drop zone or Send files to pick a file; it moves straight over the local network (QUIC, relay fallback), resumable and CRC-checked.",
+                "Machines lists paired desktops — mark a device as yours to sync with it, or forget it to wipe its data.",
+                "Unlink device (red, sidebar) removes the pairing and every mirrored file and notification from both sides.",
+            ],
+        ));
+
+        view = view.child(platform_card(
+            "Android phone",
+            IconName::Globe,
+            vec![
+                "Install Sethu-0.1.x-android.apk, then open the app.",
+                "Grant notification access when Android asks — that is what lets Sethu mirror your notifications.",
+                "Set the desktop IP shown in the desktop app (Settings → Local IP), then pair with the code from the desktop's pairing page.",
+                "Every notification that lands on the phone (calls, SMS, WhatsApp, anything) is mirrored to the desktop's Live Feed.",
+                "Send files from the phone's send screen; files the desktop sends appear in the phone's inbox and can be opened or shared from there.",
+            ],
+        ));
+
+        view = view.child(platform_card(
+            "iPhone",
+            IconName::Bell,
+            vec![
+                "The iOS build ships as an unsigned archive: sign it with your own Apple ID (Xcode, AltStore or similar) to install it.",
+                "Pair with the desktop using the same 6-digit code flow.",
+                "File transfer works: send files from the phone to the desktop and download the desktop's shared files.",
+                "Limitation: iOS does not allow reading other apps' notifications, so the Live Feed mirroring is Android-only. Desktop-to-desktop mirroring works everywhere.",
+            ],
+        ));
+
+        view = view.child(platform_card(
+            "Desktop to desktop",
+            IconName::Network,
+            vec![
+                "Run the app on both machines on the same network.",
+                "Create a code on one, join with it from the other (Pair with a code from the other device).",
+                "Each machine then appears under Machines — trust it once, and notifications mirror both ways between trusted desktops.",
+            ],
+        ));
+
+        view = view.child(platform_card(
+            "Privacy model",
+            IconName::EyeOff,
+            vec![
+                "Every device pairs with a 6-digit code that expires in 60 seconds; pairing issues a long-lived token stored per device.",
+                "Untrusted devices cannot send or receive anything, and cannot see your data.",
+                "Notifications are session-scoped: mirrored content is wiped at every daemon restart, and unlinking purges everything on both sides.",
+                "All traffic is TLS 1.3 over your local network (direct QUIC, relay only as fallback). Nothing touches a cloud.",
+            ],
+        ));
 
         view
     }
