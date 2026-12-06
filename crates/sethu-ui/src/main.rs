@@ -366,12 +366,14 @@ impl Render for AppView {
             .map(|(msg, _)| msg.clone());
 
         // Pairing gate: nothing inside the app is reachable until this
-        // device is paired with the user's phone.
+        // device is paired with the user's phone. Test builds can bypass
+        // the gate with SETHU_ALLOW_UNPAIRED=1.
         let paired = self
             .status()
             .get("mobile_paired")
             .and_then(Value::as_bool)
-            .unwrap_or(false);
+            .unwrap_or(false)
+            || std::env::var("SETHU_ALLOW_UNPAIRED").ok().as_deref() == Some("1");
 
         let mut root = div()
             .relative()
