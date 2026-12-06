@@ -357,6 +357,36 @@ async fn handle_signaling(
     }
 }
 
+/// Remove every artifact of a mobile pairing: token file, mirrored
+/// notifications, inbox/outbox folders and transfer-log entries.
+pub async fn purge_mobile_pairing(
+    app: &Arc<AppState>,
+    runtime: &Arc<control::Runtime>,
+    token: &str,
+) {
+    let _ = std::fs::remove_file(&app.config.mobile_token_path);
+    let _ = std::fs::remove_dir_all(app.config.inbox.join("mobile").join(token));
+    let _ = std::fs::remove_dir_all(app.config.mobile_outbox.join(token));
+    let _ = std::fs::remove_file(app.config.root.join(format!("received_mobile_{token}.jsonl")));
+    // Scrub the transfer log of every mobile-scoped record.
+    if let Ok(text) = std::fs::read_to_string(&app.config.transfers_log) {
+        let kept: Vec<&str> = text
+            .lines()
+            .filter(|line| {
+                serde_json::from_str::<Value>(line)
+                    .ok()
+                    .and_then(|v| v.get("peer").and_then(Value::as_str).map(str::to_string))
+                    .as_deref()
+                    != Some("mobile")
+            })
+            .collect();
+        let _ = std::fs::write(&app.config.transfers_log, kept.join("\n"));
+    }
+    *runtime.mobile_token.lock().await = None;
+    *runtime.last_code.lock().await = None;
+    *runtime.last_code_at.lock().await = None;
+}
+
 async fn accept_loop(app: Arc<AppState>, endpoint: Endpoint, relayed: bool, info: sethu_core::DeviceInfo) {
     while let Some(incoming) = endpoint.accept().await {
         let conn = match incoming.await {
@@ -583,29 +613,7 @@ async fn http_notify_server(app: Arc<AppState>, runtime: Arc<Runtime>, port: u16
 
             // Mobile forgets the pairing: remove every artifact of this token.
             if path.starts_with("/unpair") {
-                let _ = std::fs::remove_file(&app.config.mobile_token_path);
-                let _ = std::fs::remove_dir_all(app.config.inbox.join("mobile").join(&token));
-                let _ = std::fs::remove_dir_all(app.config.mobile_outbox.join(&token));
-                let _ = std::fs::remove_file(
-                    app.config.root.join(format!("received_mobile_{token}.jsonl")),
-                );
-                // Scrub the transfer log of every mobile-scoped record.
-                if let Ok(text) = std::fs::read_to_string(&app.config.transfers_log) {
-                    let kept: Vec<&str> = text
-                        .lines()
-                        .filter(|line| {
-                            serde_json::from_str::<Value>(line)
-                                .ok()
-                                .and_then(|v| {
-                                    v.get("peer").and_then(Value::as_str).map(str::to_string)
-                                })
-                                .as_deref()
-                                != Some("mobile")
-                        })
-                        .collect();
-                    let _ = std::fs::write(&app.config.transfers_log, kept.join("\n"));
-                }
-                *runtime.mobile_token.lock().await = None;
+                crate::daemon::purge_mobile_pairing(&app, &runtime, &token).await;
                 info!(token, "mobile device unpaired");
                 respond_json(&mut stream, "200", &json!({"ok": true})).await;
                 return;

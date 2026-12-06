@@ -6,13 +6,13 @@ use std::{
 
 use gpui::{
     Bounds, div, prelude::*, px, relative, rgb, App, ClipboardItem, Context, FontWeight, Hsla,
-    IntoElement, Render, SharedString, Window, WindowBounds, WindowOptions,
+    IntoElement, Render, SharedString, TextAlign, Window, WindowBounds, WindowOptions,
 };
 use gpui_kit_assets::{AllAssets, IconName};
 use gpui_platform::application;
 use gpui_component::{
     button::Button, input::Input, input::InputState, input::OtpInput, input::OtpState, Icon,
-    Root, button::ButtonVariants as _, Disableable as _, Sizable as _,
+    Root, Disableable as _, Sizable as _,
 };
 use serde_json::{json, Value};
 
@@ -216,6 +216,7 @@ enum Tab {
     Feed,
     Network,
     Settings,
+    Help,
 }
 
 fn elide(text: &str, max: usize) -> String {
@@ -286,7 +287,7 @@ impl AppView {
 
         Self {
             snapshot: None,
-            tab: Tab::Transfers,
+            tab: Tab::Feed,
             code,
             search,
             toast: None,
@@ -365,6 +366,16 @@ impl Render for AppView {
             .filter(|(_, at)| at.elapsed() < Duration::from_secs(3))
             .map(|(msg, _)| msg.clone());
 
+        // Pairing gate: nothing inside the app is reachable until this
+        // device is paired with the user's phone. Test builds can bypass
+        // the gate with SETHU_ALLOW_UNPAIRED=1.
+        let paired = self
+            .status()
+            .get("mobile_paired")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+            || std::env::var("SETHU_ALLOW_UNPAIRED").ok().as_deref() == Some("1");
+
         let mut root = div()
             .relative()
             .size_full()
@@ -373,8 +384,12 @@ impl Render for AppView {
             .text_color(rgb(0x1B1D22))
 ;
 
-        root = root.child(self.sidebar(cx));
-        root = root.child(self.main_panel(cx));
+        if !paired {
+            root = root.child(self.pairing_page(cx));
+        } else {
+            root = root.child(self.sidebar(cx));
+            root = root.child(self.main_panel(cx));
+        }
 
         if let Some(message) = toast {
             root = root.child(
@@ -459,15 +474,6 @@ impl AppView {
                 ),
             )
             .child(
-                Button::new("pair-device")
-                    .primary()
-                    .label("Pair device")
-                    .icon(IconName::Plus)
-                                        .on_click(cx.listener(|this, _, _, _| {
-                        this.act(json!({"cmd": "pair_create"}), "Pairing code created");
-                    })),
-            )
-            .child(
                 div()
                     .rounded(px(12.0))
                     .border_1()
@@ -490,7 +496,19 @@ impl AppView {
                     ),
             )
             .child(self.nav_buttons(cx))
-            .child(self.quick_pair(cx))
+            .child(div().flex_1())
+            .child(
+                Button::new("unlink-device")
+                    .label("Unlink device")
+                    .icon(IconName::Delete)
+                    .bg(error_tint())
+                    .text_color(error())
+                    .border_color(error())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.act(json!({"cmd": "unpair"}), "Device unlinked");
+                        cx.notify();
+                    })),
+            )
             .child(self.status_footer())
     }
 
@@ -519,6 +537,7 @@ impl AppView {
             (Tab::Feed, "Live Feed", IconName::Inbox, feed_count),
             (Tab::Network, "Network & Logs", IconName::Network, 0),
             (Tab::Settings, "Settings", IconName::Settings, 0),
+            (Tab::Help, "Help", IconName::BookOpen, 0),
         ];
 
         let mut container = div().flex().flex_col().gap_1();
@@ -564,7 +583,7 @@ impl AppView {
         container
     }
 
-    fn quick_pair(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn pairing_page(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let code = self
             .status()
             .get("last_code")
@@ -590,84 +609,157 @@ impl AppView {
         } else if code.len() == 6 {
             "Code expired — tap New code".to_string()
         } else {
-            "Create a code, then enter it on the phone".to_string()
+            "No code yet".to_string()
         };
+        let connected = self
+            .snapshot
+            .as_ref()
+            .and_then(|s| s.error.as_ref())
+            .is_none();
 
         div()
-            .rounded(px(12.0))
-            .border_1()
-            .border_color(border_c())
-            .bg(surface())
-            .p_3()
-            .gap_2()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(bg())
             .child(
                 div()
-                    .text_size(px(11.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(muted_c())
-                    .child("QUICK PAIR"),
-            )
-            .child(
-                div()
-                    .text_size(px(24.0))
-                    .font_family("Menlo")
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(accent())
-                    .child(SharedString::from(display)),
-            )
-            .child(
-                div()
-                    .text_size(px(11.0))
-                    .text_color(if live { success() } else { muted_c() })
-                    .child(SharedString::from(validity)),
-            )
-            .child(
-                div()
+                    .w(px(460.0))
                     .flex()
+                    .flex_col()
                     .items_center()
-                    .gap_2()
+                    .gap_4()
                     .child(
-                        Button::new("pair-new")
-                            .small()
-                            .label("New code")
-                    .icon(IconName::RotateCw)
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                this.act(json!({"cmd": "pair_create"}), "Pairing code created");
-                                cx.notify();
-                            })),
+                        div()
+                            .size(px(64.0))
+                            .rounded(px(16.0))
+                            .bg(accent())
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_color(rgb(0xFFFFFF))
+                            .text_size(px(32.0))
+                            .font_weight(FontWeight::BOLD)
+                            .child("S"),
                     )
                     .child(
-                        Button::new("pair-copy")
-                            .small()
-                            .label("Copy")
-                    .icon(IconName::Copy)
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                let code = this
-                                    .status()
-                                    .get("last_code")
-                                    .and_then(Value::as_str)
-                                    .unwrap_or("")
-                                    .to_string();
-                                if code.is_empty() {
-                                    this.toast("No active code");
-                                } else {
-                                    this.copy_text(&code, "Code copied", cx);
-                                }
-                            })),
+                        div()
+                            .font_family("New York")
+                            .text_size(px(28.0))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(c(0x1B1D22))
+                            .child("Pair your devices"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(13.0))
+                            .text_color(secondary_c())
+                            .text_align(TextAlign::Center)
+                            .child("Sethu mirrors every call, message and app notification from your phone, and moves files between your devices. Everything stays on your local network."),
+                    )
+                    .child(
+                        // Create a code on this device
+                        card()
+                            .w_full()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_size(px(11.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(muted_c())
+                                    .child("THIS DEVICE CREATES THE CODE"),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(
+                                        div()
+                                            .text_size(px(34.0))
+                                            .font_family("Menlo")
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(if live { accent() } else { muted_c() })
+                                            .child(SharedString::from(display)),
+                                    )
+                                    .child(
+                                        Button::new("pair-new")
+                                            .small()
+                                            .label("New code")
+                                            .icon(IconName::RotateCw)
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.act(
+                                                    json!({"cmd": "pair_create"}),
+                                                    "Pairing code created",
+                                                );
+                                                cx.notify();
+                                            })),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.0))
+                                    .text_color(if live { success() } else { muted_c() })
+                                    .child(SharedString::from(validity)),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.0))
+                                    .text_color(muted_c())
+                                    .child("Open the phone app and enter this code"),
+                            ),
+                    )
+                    .child(
+                        // Enter a code from the other device
+                        card()
+                            .w_full()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_size(px(11.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(muted_c())
+                                    .child("PAIR WITH A CODE FROM THE OTHER DEVICE"),
+                            )
+                            .child(OtpInput::new(&self.code).groups(2))
+                            .child(
+                                Button::new("pair-join")
+                                    .label("Join pairing room")
+                                    .icon(IconName::ArrowRight)
+                                    .disabled(self.code.read(cx).value().chars().count() != 6)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let code = this.code.read(cx).value().to_string();
+                                        this.act(
+                                            json!({"cmd": "pair_join", "code": code}),
+                                            "Joining room…",
+                                        );
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_size(px(11.0))
+                                    .text_color(if connected { success() } else { error() })
+                                    .child("●"),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.0))
+                                    .text_color(muted_c())
+                                    .child(if connected {
+                                        "Connected to the local daemon"
+                                    } else {
+                                        "Connecting to the daemon…"
+                                    }),
+                            ),
                     ),
-            )
-            .child(OtpInput::new(&self.code).groups(2))
-            .child(
-                Button::new("pair-join")
-                    .small()
-                    .label("Join pairing room")
-                    .icon(IconName::ArrowRight)
-                                        .disabled(self.code.read(cx).value().chars().count() != 6)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        let code = this.code.read(cx).value().to_string();
-                        this.act(json!({"cmd": "pair_join", "code": code}), "Joining room…");
-                        cx.notify();
-                    })),
             )
     }
 
@@ -766,6 +858,7 @@ impl AppView {
             Tab::Feed => ("Live Feed", "Notifications mirrored from paired devices"),
             Tab::Network => ("Network & Logs", "Daemon telemetry and transport state"),
             Tab::Settings => ("Settings", "Application and daemon configuration"),
+            Tab::Help => ("Help", "How the app works on every platform"),
         };
 
         let connected = self
@@ -843,6 +936,7 @@ impl AppView {
             Tab::Feed => self.feed_view(cx).into_any_element(),
             Tab::Network => self.network_view().into_any_element(),
             Tab::Settings => self.settings_view(cx).into_any_element(),
+            Tab::Help => self.help_view(cx).into_any_element(),
         }
     }
 
@@ -1190,6 +1284,104 @@ impl AppView {
                     ),
             );
         }
+
+        view
+    }
+
+    // -----------------------------------------------------------------------
+    // Help view
+    // -----------------------------------------------------------------------
+    fn help_view(&mut self, _cx: &mut Context<Self>) -> impl IntoElement {
+        fn platform_card(name: &str, icon: IconName, lines: Vec<&str>) -> Div {
+            let mut box_ = card()
+                .gap_2()
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(
+                            Icon::new(icon)
+                                .with_size(gpui_component::Size::Large)
+                                .text_color(accent()),
+                        )
+                        .child(
+                            div()
+                                .text_size(px(14.0))
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(c(0x1B1D22))
+                                .child(SharedString::from(name)),
+                        ),
+                );
+            for line in lines {
+                box_ = box_.child(
+                    div()
+                        .text_size(px(12.0))
+                        .text_color(c(0x5B5F68))
+                        .child(SharedString::from(line)),
+                );
+            }
+            box_
+        }
+
+        let mut view = div().flex().flex_col().gap_3().max_w(px(640.0));
+
+        view = view.child(platform_card(
+            "Desktop — macOS / Windows / Linux (this app)",
+            IconName::Cpu,
+            vec![
+                "Launch the app: the pairing page opens first. Nothing is reachable until your devices are paired.",
+                "Create a code here (New code) and enter it in the phone app within 60 seconds — or type a code from the other device and press Join pairing room.",
+                "Inside, Live Feed mirrors every notification your phone sends: calls, messages, apps, system — no category filtering.",
+                "File Transfers: click the drop zone or Send files to pick a file; it moves straight over the local network (QUIC, relay fallback), resumable and CRC-checked.",
+                "Machines lists paired desktops — mark a device as yours to sync with it, or forget it to wipe its data.",
+                "Unlink device (red, sidebar) removes the pairing and every mirrored file and notification from both sides.",
+            ],
+        ));
+
+        view = view.child(platform_card(
+            "Android phone",
+            IconName::Globe,
+            vec![
+                "Install Sethu-0.1.x-android.apk, then open the app.",
+                "Grant notification access when Android asks — that is what lets Sethu mirror your notifications.",
+                "Set the desktop IP shown in the desktop app (Settings → Local IP), then pair with the code from the desktop's pairing page.",
+                "Every notification that lands on the phone (calls, SMS, WhatsApp, anything) is mirrored to the desktop's Live Feed.",
+                "Send files from the phone's send screen; files the desktop sends appear in the phone's inbox and can be opened or shared from there.",
+            ],
+        ));
+
+        view = view.child(platform_card(
+            "iPhone",
+            IconName::Bell,
+            vec![
+                "The iOS build ships as an unsigned archive: sign it with your own Apple ID (Xcode, AltStore or similar) to install it.",
+                "Pair with the desktop using the same 6-digit code flow.",
+                "File transfer works: send files from the phone to the desktop and download the desktop's shared files.",
+                "Limitation: iOS does not allow reading other apps' notifications, so the Live Feed mirroring is Android-only. Desktop-to-desktop mirroring works everywhere.",
+            ],
+        ));
+
+        view = view.child(platform_card(
+            "Desktop to desktop",
+            IconName::Network,
+            vec![
+                "Run the app on both machines on the same network.",
+                "Create a code on one, join with it from the other (Pair with a code from the other device).",
+                "Each machine then appears under Machines — trust it once, and notifications mirror both ways between trusted desktops.",
+            ],
+        ));
+
+        view = view.child(platform_card(
+            "Privacy model",
+            IconName::EyeOff,
+            vec![
+                "Every device pairs with a 6-digit code that expires in 60 seconds; pairing issues a long-lived token stored per device.",
+                "Untrusted devices cannot send or receive anything, and cannot see your data.",
+                "Notifications are session-scoped: mirrored content is wiped at every daemon restart, and unlinking purges everything on both sides.",
+                "All traffic is TLS 1.3 over your local network (direct QUIC, relay only as fallback). Nothing touches a cloud.",
+            ],
+        ));
 
         view
     }
