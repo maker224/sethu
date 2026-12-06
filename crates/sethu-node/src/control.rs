@@ -48,6 +48,9 @@ pub enum Request {
     ClearReceived,
     SetTrusted { id: String, trusted: bool },
     ForgetPeer { id: String },
+    /// Desktop-initiated unlink: purge every artifact of the current
+    /// mobile pairing.
+    Unpair,
     CancelTransfer { id: String },
     ResumeTransfer { id: String },
     Notify {
@@ -454,6 +457,16 @@ async fn dispatch(
             }
             app.forget(&id).await;
             Response::ok("Peer and its data removed")
+        }
+        Request::Unpair => {
+            let token = runtime.mobile_token.lock().await.clone();
+            match token {
+                Some(token) => {
+                    crate::daemon::purge_mobile_pairing(&app, &runtime, &token).await;
+                    Response::ok("Device unlinked — pairing data removed from both sides")
+                }
+                None => Response::error("No device is currently paired"),
+            }
         }
         Request::CancelTransfer { id } => {
             let transfer = app

@@ -6,13 +6,13 @@ use std::{
 
 use gpui::{
     Bounds, div, prelude::*, px, relative, rgb, App, ClipboardItem, Context, FontWeight, Hsla,
-    IntoElement, Render, SharedString, Window, WindowBounds, WindowOptions,
+    IntoElement, Render, SharedString, TextAlign, Window, WindowBounds, WindowOptions,
 };
 use gpui_kit_assets::{AllAssets, IconName};
 use gpui_platform::application;
 use gpui_component::{
     button::Button, input::Input, input::InputState, input::OtpInput, input::OtpState, Icon,
-    Root, button::ButtonVariants as _, Disableable as _, Sizable as _,
+    Root, Disableable as _, Sizable as _,
 };
 use serde_json::{json, Value};
 
@@ -286,7 +286,7 @@ impl AppView {
 
         Self {
             snapshot: None,
-            tab: Tab::Transfers,
+            tab: Tab::Feed,
             code,
             search,
             toast: None,
@@ -365,6 +365,14 @@ impl Render for AppView {
             .filter(|(_, at)| at.elapsed() < Duration::from_secs(3))
             .map(|(msg, _)| msg.clone());
 
+        // Pairing gate: nothing inside the app is reachable until this
+        // device is paired with the user's phone.
+        let paired = self
+            .status()
+            .get("mobile_paired")
+            .and_then(Value::as_bool)
+            .unwrap_or(false);
+
         let mut root = div()
             .relative()
             .size_full()
@@ -373,8 +381,12 @@ impl Render for AppView {
             .text_color(rgb(0x1B1D22))
 ;
 
-        root = root.child(self.sidebar(cx));
-        root = root.child(self.main_panel(cx));
+        if !paired {
+            root = root.child(self.pairing_page(cx));
+        } else {
+            root = root.child(self.sidebar(cx));
+            root = root.child(self.main_panel(cx));
+        }
 
         if let Some(message) = toast {
             root = root.child(
@@ -459,15 +471,6 @@ impl AppView {
                 ),
             )
             .child(
-                Button::new("pair-device")
-                    .primary()
-                    .label("Pair device")
-                    .icon(IconName::Plus)
-                                        .on_click(cx.listener(|this, _, _, _| {
-                        this.act(json!({"cmd": "pair_create"}), "Pairing code created");
-                    })),
-            )
-            .child(
                 div()
                     .rounded(px(12.0))
                     .border_1()
@@ -490,7 +493,19 @@ impl AppView {
                     ),
             )
             .child(self.nav_buttons(cx))
-            .child(self.quick_pair(cx))
+            .child(div().flex_1())
+            .child(
+                Button::new("unlink-device")
+                    .label("Unlink device")
+                    .icon(IconName::Delete)
+                    .bg(error_tint())
+                    .text_color(error())
+                    .border_color(error())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.act(json!({"cmd": "unpair"}), "Device unlinked");
+                        cx.notify();
+                    })),
+            )
             .child(self.status_footer())
     }
 
@@ -564,7 +579,7 @@ impl AppView {
         container
     }
 
-    fn quick_pair(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn pairing_page(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let code = self
             .status()
             .get("last_code")
@@ -590,84 +605,157 @@ impl AppView {
         } else if code.len() == 6 {
             "Code expired — tap New code".to_string()
         } else {
-            "Create a code, then enter it on the phone".to_string()
+            "No code yet".to_string()
         };
+        let connected = self
+            .snapshot
+            .as_ref()
+            .and_then(|s| s.error.as_ref())
+            .is_none();
 
         div()
-            .rounded(px(12.0))
-            .border_1()
-            .border_color(border_c())
-            .bg(surface())
-            .p_3()
-            .gap_2()
+            .size_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .bg(bg())
             .child(
                 div()
-                    .text_size(px(11.0))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(muted_c())
-                    .child("QUICK PAIR"),
-            )
-            .child(
-                div()
-                    .text_size(px(24.0))
-                    .font_family("Menlo")
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(accent())
-                    .child(SharedString::from(display)),
-            )
-            .child(
-                div()
-                    .text_size(px(11.0))
-                    .text_color(if live { success() } else { muted_c() })
-                    .child(SharedString::from(validity)),
-            )
-            .child(
-                div()
+                    .w(px(460.0))
                     .flex()
+                    .flex_col()
                     .items_center()
-                    .gap_2()
+                    .gap_4()
                     .child(
-                        Button::new("pair-new")
-                            .small()
-                            .label("New code")
-                    .icon(IconName::RotateCw)
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                this.act(json!({"cmd": "pair_create"}), "Pairing code created");
-                                cx.notify();
-                            })),
+                        div()
+                            .size(px(64.0))
+                            .rounded(px(16.0))
+                            .bg(accent())
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_color(rgb(0xFFFFFF))
+                            .text_size(px(32.0))
+                            .font_weight(FontWeight::BOLD)
+                            .child("S"),
                     )
                     .child(
-                        Button::new("pair-copy")
-                            .small()
-                            .label("Copy")
-                    .icon(IconName::Copy)
-                                                .on_click(cx.listener(|this, _, _, cx| {
-                                let code = this
-                                    .status()
-                                    .get("last_code")
-                                    .and_then(Value::as_str)
-                                    .unwrap_or("")
-                                    .to_string();
-                                if code.is_empty() {
-                                    this.toast("No active code");
-                                } else {
-                                    this.copy_text(&code, "Code copied", cx);
-                                }
-                            })),
+                        div()
+                            .font_family("New York")
+                            .text_size(px(28.0))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(c(0x1B1D22))
+                            .child("Pair your devices"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(13.0))
+                            .text_color(secondary_c())
+                            .text_align(TextAlign::Center)
+                            .child("Sethu mirrors every call, message and app notification from your phone, and moves files between your devices. Everything stays on your local network."),
+                    )
+                    .child(
+                        // Create a code on this device
+                        card()
+                            .w_full()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_size(px(11.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(muted_c())
+                                    .child("THIS DEVICE CREATES THE CODE"),
+                            )
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .justify_between()
+                                    .child(
+                                        div()
+                                            .text_size(px(34.0))
+                                            .font_family("Menlo")
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(if live { accent() } else { muted_c() })
+                                            .child(SharedString::from(display)),
+                                    )
+                                    .child(
+                                        Button::new("pair-new")
+                                            .small()
+                                            .label("New code")
+                                            .icon(IconName::RotateCw)
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.act(
+                                                    json!({"cmd": "pair_create"}),
+                                                    "Pairing code created",
+                                                );
+                                                cx.notify();
+                                            })),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.0))
+                                    .text_color(if live { success() } else { muted_c() })
+                                    .child(SharedString::from(validity)),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.0))
+                                    .text_color(muted_c())
+                                    .child("Open the phone app and enter this code"),
+                            ),
+                    )
+                    .child(
+                        // Enter a code from the other device
+                        card()
+                            .w_full()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_size(px(11.0))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(muted_c())
+                                    .child("PAIR WITH A CODE FROM THE OTHER DEVICE"),
+                            )
+                            .child(OtpInput::new(&self.code).groups(2))
+                            .child(
+                                Button::new("pair-join")
+                                    .label("Join pairing room")
+                                    .icon(IconName::ArrowRight)
+                                    .disabled(self.code.read(cx).value().chars().count() != 6)
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        let code = this.code.read(cx).value().to_string();
+                                        this.act(
+                                            json!({"cmd": "pair_join", "code": code}),
+                                            "Joining room…",
+                                        );
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_size(px(11.0))
+                                    .text_color(if connected { success() } else { error() })
+                                    .child("●"),
+                            )
+                            .child(
+                                div()
+                                    .text_size(px(11.0))
+                                    .text_color(muted_c())
+                                    .child(if connected {
+                                        "Connected to the local daemon"
+                                    } else {
+                                        "Connecting to the daemon…"
+                                    }),
+                            ),
                     ),
-            )
-            .child(OtpInput::new(&self.code).groups(2))
-            .child(
-                Button::new("pair-join")
-                    .small()
-                    .label("Join pairing room")
-                    .icon(IconName::ArrowRight)
-                                        .disabled(self.code.read(cx).value().chars().count() != 6)
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        let code = this.code.read(cx).value().to_string();
-                        this.act(json!({"cmd": "pair_join", "code": code}), "Joining room…");
-                        cx.notify();
-                    })),
             )
     }
 
