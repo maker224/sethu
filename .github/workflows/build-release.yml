@@ -9,7 +9,7 @@ on:
       tag:
         description: Release tag to attach packages to
         required: true
-        default: v0.1.4
+        default: v0.1.5
 
 permissions:
   contents: write
@@ -253,11 +253,11 @@ jobs:
           body: |
             Downloadable builds for your devices.
 
-            - macOS Apple Silicon: `Sethu-0.1.4-macos-arm64.dmg`
-            - macOS Intel: `Sethu-0.1.4-macos-intel.dmg`
-            - Windows: `Sethu-0.1.4-windows-x64.zip`
-            - Linux: `Sethu-0.1.4-linux-x64.tar.gz`
-            - Android: `Sethu-0.1.4-android.apk` (enable notification access after install; set your desktop IP in the app source)
-            - iPhone: `Sethu-0.1.4-ios-unsigned.xcarchive.zip` (unsigned archive — iOS requires your own signing to install)
+            - macOS Apple Silicon: `Sethu-0.1.5-macos-arm64.dmg`
+            - macOS Intel: `Sethu-0.1.5-macos-intel.dmg`
+            - Windows: `Sethu-0.1.5-windows-x64.zip`
+            - Linux: `Sethu-0.1.5-linux-x64.tar.gz`
+            - Android: `Sethu-0.1.5-android.apk` (enable notification access after install; set your desktop IP in the app source)
+            - iPhone: `Sethu-0.1.5-ios-unsigned.xcarchive.zip` (unsigned archive — iOS requires your own signing to install)
           files: dist/**/*
           fail_on_unmatched_files: false
