@@ -3,6 +3,7 @@
 mod config;
 mod control;
 mod crypto;
+mod mcp;
 mod daemon;
 mod peer;
 mod platform;
@@ -57,6 +58,8 @@ enum Commands {
     Send { path: PathBuf },
     /// Queue a file for the paired mobile device.
     SendMobile { path: PathBuf },
+    /// Run a Model Context Protocol server over stdio (for agents/assistants).
+    Mcp,
     /// Inject a notification into the local bridge (for testing/native helpers).
     Notify {
         #[arg(long, default_value = "sethu")]
@@ -109,6 +112,7 @@ async fn main() -> Result<()> {
             println!("inbox     : {}", config.inbox.display());
             Ok(())
         }
+        Commands::Mcp => mcp::serve(),
         Commands::Status => request(json!({"cmd": "status"})).await,
         Commands::Peers => request(json!({"cmd": "peers"})).await,
         Commands::Pair { action } => match action {

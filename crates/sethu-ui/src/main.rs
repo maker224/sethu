@@ -5,8 +5,9 @@ use std::{
 };
 
 use gpui::{
-    Bounds, div, prelude::*, px, relative, rgb, App, ClipboardItem, Context, FontWeight, Hsla,
-    IntoElement, Render, SharedString, TextAlign, Window, WindowBounds, WindowOptions,
+    Bounds, div, prelude::*, px, relative, rgb, App, ClipboardItem, Context, ExternalPaths,
+    FontWeight, Hsla, IntoElement, Render, SharedString, TextAlign, Window, WindowBounds,
+    WindowOptions,
 };
 use gpui_kit_assets::{AllAssets, IconName};
 use gpui_platform::application;
@@ -312,6 +313,11 @@ impl AppView {
             .as_ref()
             .map(|s| s.status.clone())
             .unwrap_or(Value::Null)
+    }
+
+    fn send_path(&mut self, path: &std::path::Path) {
+        let payload = json!({"cmd": "send", "path": path.display().to_string()});
+        self.act(payload, "Transfer started");
     }
 
     fn choose_and_send(&mut self, peer: Option<String>, cx: &Context<Self>) {
@@ -962,6 +968,7 @@ impl AppView {
             .unwrap_or_default();
 
         let mut view = div().flex().flex_col().gap_3();
+        let drop_view = cx.entity();
 
         view = view.child(
             div()
@@ -977,9 +984,20 @@ impl AppView {
                 .gap_2()
                 .cursor_pointer()
                 .hover(|this| this.bg(c(0xF4F8FF)))
+                .drag_over::<ExternalPaths>(|this, _, _, _| {
+                    this.bg(c(0xDCE7FF)).border_color(accent())
+                })
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.choose_and_send(None, cx);
                 }))
+                .on_drop::<ExternalPaths>(move |paths, _window, cx| {
+                    drop_view.update(cx, |view, cx| {
+                        for path in &paths.0 {
+                            view.send_path(path);
+                        }
+                        cx.notify();
+                    });
+                })
                 .child(
                     Icon::new(IconName::FileText)
                         .with_size(px(28.0))
@@ -990,7 +1008,7 @@ impl AppView {
                         .text_size(px(15.0))
                         .font_weight(FontWeight::SEMIBOLD)
                         .text_color(c(0x1B1D22))
-                        .child("Click to choose files to send"),
+                        .child("Click to choose files to send — or drag them here"),
                 )
                 .child(
                     div()
