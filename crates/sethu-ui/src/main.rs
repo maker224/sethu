@@ -65,6 +65,51 @@ fn category_icon(category: &str) -> IconName {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn dirs_helper_file() -> Option<std::path::PathBuf> {
+    let home = std::env::var("HOME").ok()?;
+    let path = std::path::PathBuf::from(home).join(".sethu").join("helper");
+    let content = std::fs::read_to_string(&path).ok()?;
+    let trimmed = content.trim().to_string();
+    if trimmed.is_empty() { None } else { Some(std::path::PathBuf::from(trimmed)) }
+}
+
+#[cfg(target_os = "macos")]
+fn install_notification_helper() -> Result<std::path::PathBuf, String> {
+    // Locate the helper: next to this binary in the app bundle, else the
+    // repo layout used during development.
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let candidates = [
+        exe.parent()
+            .map(|d| d.join("../Resources/sethu-notification-helper"))
+            .map(|p| p.canonicalize().unwrap_or(p)),
+        Some(exe.parent().unwrap().join("sethu-notification-helper")),
+        Some(std::path::PathBuf::from(
+            "../../native/macos/sethu-notification-helper",
+        )),
+    ];
+    let source = candidates
+        .into_iter()
+        .flatten()
+        .find(|p| p.exists())
+        .ok_or("helper binary not found — build it with: swiftc -O -o native/macos/sethu-notification-helper native/macos/SethuNotificationHelper.swift")?;
+
+    let home = std::env::var("HOME").map_err(|e| e.to_string())?;
+    let bin_dir = std::path::PathBuf::from(&home).join(".sethu").join("bin");
+    std::fs::create_dir_all(&bin_dir).map_err(|e| e.to_string())?;
+    let dest = bin_dir.join("sethu-notification-helper");
+    std::fs::copy(&source, &dest).map_err(|e| format!("copying helper: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let _ = std::fs::set_permissions(&dest, std::fs::Permissions::from_mode(0o755));
+    }
+    let state_file = std::path::PathBuf::from(home).join(".sethu").join("helper");
+    std::fs::write(&state_file, dest.display().to_string())
+        .map_err(|e| format!("recording helper path: {e}"))?;
+    Ok(dest)
+}
+
 fn now_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -1629,6 +1674,78 @@ impl AppView {
                     ),
                 ),
         );
+
+        // macOS notification helper installer: mirror banners even without a
+        // phone, by reading Notification Center via the accessibility bridge.
+        #[cfg(target_os = "macos")]
+        {
+            let helper_configured = std::env::var("SETHU_NOTIFICATION_HELPER")
+                .ok()
+                .filter(|p| !p.trim().is_empty())
+                .is_some()
+                || dirs_helper_file().is_some();
+            let helper_status = if helper_configured {
+                "Enabled — restart the daemon to pick up changes"
+            } else {
+                "Not installed"
+            };
+            view = view.child(
+                card()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_size(px(11.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(muted_c())
+                            .child("NOTIFICATION HELPER (MACOS)"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(11.0))
+                            .text_color(if helper_configured { success() } else { warning() })
+                            .child(SharedString::from(helper_status)),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.0))
+                            .text_color(c(0x5B5F68))
+                            .child("Mirrors your Mac's own banners into the feed (no phone needed). After installing, allow the helper under System Settings → Privacy & Security → Accessibility, then restart the daemon."),
+                    )
+                    .child(
+                        div().flex().items_center().gap_2().child(
+                            Button::new("helper-install")
+                                .small()
+                                .label(if helper_configured { "Reinstall" } else { "Install helper" })
+                                .icon(IconName::Folder)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    match install_notification_helper() {
+                                        Ok(path) => {
+                                            this.toast(SharedString::from(format!(
+                                                "Helper installed — grant Accessibility, then restart the daemon: {}",
+                                                path.display()
+                                            )));
+                                        }
+                                        Err(e) => this.toast(SharedString::from(e)),
+                                    }
+                                    cx.notify();
+                                })),
+                        ),
+                    )
+                    .child(
+                        div().flex().items_center().gap_2().child(
+                            Button::new("helper-open-a11y")
+                                .small()
+                                .label("Open Accessibility settings")
+                                .on_click(cx.listener(|this, _, _, _| {
+                                    let _ = std::process::Command::new("open")
+                                        .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility")
+                                        .spawn();
+                                    this.toast("System Settings opened");
+                                })),
+                        ),
+                    ),
+            );
+        }
 
         view = view.child(
             card()

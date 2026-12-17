@@ -103,9 +103,20 @@ pub async fn run(
         accept_loop(app_accept, relay_accept, true, info_accept).await;
     });
 
-    if let Ok(helper) = std::env::var("SETHU_NOTIFICATION_HELPER") {
-        if !helper.trim().is_empty() {
-            info!("starting native notification helper");
+    let helper_path = std::env::var("SETHU_NOTIFICATION_HELPER")
+        .ok()
+        .filter(|p| !p.trim().is_empty())
+        .or_else(|| {
+            // Installed helper: the Settings view writes the chosen path to
+            // the state root so the daemon picks it up on every start.
+            std::fs::read_to_string(config.root.join("helper"))
+                .ok()
+                .map(|s| s.trim().to_string())
+                .filter(|p| !p.is_empty())
+        });
+    if let Some(helper) = helper_path {
+        if std::path::Path::new(&helper).exists() {
+            info!(helper = %helper, "starting native notification helper");
             let app_helper = app.clone();
             tokio::spawn(async move {
                 platform::watch_helper(helper, move |notification| {
@@ -116,6 +127,8 @@ pub async fn run(
                 })
                 .await;
             });
+        } else {
+            warn!(helper = %helper, "configured notification helper not found");
         }
     }
 
