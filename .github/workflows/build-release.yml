@@ -61,6 +61,30 @@ jobs:
           </dict></plist>
           PLIST
           codesign --force --deep --sign - "$APP"
+          # Optional Developer ID signing + notarization: runs only when all
+          # four secrets exist (APPLE_DEVELOPER_ID_P12, APPLE_DEVELOPER_ID_P12_PASSWORD,
+          # APPLE_ID, APPLE_APP_SPECIFIC_PASSWORD, APPLE_TEAM_ID). Ad-hoc build
+          # otherwise.
+          if [ -n "${{ secrets.APPLE_DEVELOPER_ID_P12 }}" ] && [ -n "${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}" ] && [ -n "${{ secrets.APPLE_ID }}" ] && [ -n "${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}" ] && [ -n "${{ secrets.APPLE_TEAM_ID }}" ]; then
+            KEYCHAIN=build.keychain
+            security create-keychain -p sethu-ci "$KEYCHAIN" || true
+            security default-keychain -s "$KEYCHAIN"
+            security unlock-keychain -p sethu-ci "$KEYCHAIN"
+            echo "${{ secrets.APPLE_DEVELOPER_ID_P12 }}" | base64 --decode > identity.p12
+            security import identity.p12 -k "$KEYCHAIN" -P "${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}" -T /usr/bin/codesign -T /usr/bin/security
+            security set-key-partition-list -S apple-tool:,apple: -k sethu-ci "$KEYCHAIN" >/dev/null
+            SIGN_ID=$(security find-identity -v -p codesigning "$KEYCHAIN" | grep "Developer ID Application" | head -1 | sed -E 's/.*"(.*)"/\1/')
+            echo "signing with: $SIGN_ID"
+            codesign --force --deep --options runtime --sign "$SIGN_ID" "$APP"
+            xcrun notarytool store-credentials sethu-notary \
+              --apple-id "${{ secrets.APPLE_ID }}" \
+              --password "${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}" \
+              --team-id "${{ secrets.APPLE_TEAM_ID }}"
+            zip -q -r app.zip "$APP"
+            xcrun notarytool submit app.zip --keychain-profile sethu-notary --wait
+            xcrun stapler staple "$APP"
+            rm -f identity.p12 app.zip
+          fi
           mkdir -p build/releases
           # Stage a real install volume: the app, the Applications drag
           # target, and the installer helper together.
@@ -115,6 +139,26 @@ jobs:
           </dict></plist>
           PLIST
           codesign --force --deep --sign - "$APP"
+          # Optional Developer ID signing + notarization (see arm64 job).
+          if [ -n "${{ secrets.APPLE_DEVELOPER_ID_P12 }}" ] && [ -n "${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}" ] && [ -n "${{ secrets.APPLE_ID }}" ] && [ -n "${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}" ] && [ -n "${{ secrets.APPLE_TEAM_ID }}" ]; then
+            KEYCHAIN=build.keychain
+            security create-keychain -p sethu-ci "$KEYCHAIN" || true
+            security default-keychain -s "$KEYCHAIN"
+            security unlock-keychain -p sethu-ci "$KEYCHAIN"
+            echo "${{ secrets.APPLE_DEVELOPER_ID_P12 }}" | base64 --decode > identity.p12
+            security import identity.p12 -k "$KEYCHAIN" -P "${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}" -T /usr/bin/codesign -T /usr/bin/security
+            security set-key-partition-list -S apple-tool:,apple: -k sethu-ci "$KEYCHAIN" >/dev/null
+            SIGN_ID=$(security find-identity -v -p codesigning "$KEYCHAIN" | grep "Developer ID Application" | head -1 | sed -E 's/.*"(.*)"/\1/')
+            codesign --force --deep --options runtime --sign "$SIGN_ID" "$APP"
+            xcrun notarytool store-credentials sethu-notary \
+              --apple-id "${{ secrets.APPLE_ID }}" \
+              --password "${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}" \
+              --team-id "${{ secrets.APPLE_TEAM_ID }}"
+            zip -q -r app.zip "$APP"
+            xcrun notarytool submit app.zip --keychain-profile sethu-notary --wait
+            xcrun stapler staple "$APP"
+            rm -f identity.p12 app.zip
+          fi
           mkdir -p build/releases
           # Stage a real install volume: the app, the Applications drag
           # target, and the installer helper together.
