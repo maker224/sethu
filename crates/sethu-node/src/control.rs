@@ -327,7 +327,12 @@ async fn dispatch(
                 .cloned()
                 .collect();
             if peers.is_empty() {
-                return Response::error("no trusted devices connected — mark a device as yours in Machines first");
+                let mobile_paired = runtime.mobile_token.lock().await.is_some();
+                return Response::error(if mobile_paired {
+                    "No desktop device is connected. Desktop files go to paired desktops (Machines); for your phone, use the phone app's send screen instead."
+                } else {
+                    "Nothing is paired yet — pair your phone or another desktop from the pairing screen first."
+                });
             }
             for peer in peers {
                 let app = app.clone();
@@ -435,10 +440,20 @@ async fn dispatch(
                     }
                 }
             }
-            match std::fs::write(&app.config.notifications_out, "") {
-                Ok(()) => Response::ok("notification history cleared"),
-                Err(e) => Response::error(format!("clearing history: {e}")),
-            }
+            let notifications = match std::fs::write(&app.config.notifications_out, "") {
+                Ok(()) => true,
+                Err(e) => {
+                    return Response::error(format!("clearing notifications: {e}"));
+                }
+            };
+            // Transfer records reference cleared notifications; wipe them too
+            // so the Recent list matches the cleared state.
+            let transfers = std::fs::write(&app.config.transfers_log, "").is_ok();
+            Response::ok(match (notifications, transfers) {
+                (true, true) => "notifications and transfer history cleared",
+                (true, false) => "notifications cleared (transfer log could not be written)",
+                _ => "notification history cleared",
+            })
         }
         Request::SetTrusted { id, trusted } => {
             if sethu_core::identity::DeviceId::from_hex(&id).is_err() {

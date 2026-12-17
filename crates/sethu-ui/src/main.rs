@@ -261,6 +261,10 @@ struct AppView {
     picker_open: bool,
     /// Guards the OTP auto-join so it fires once per completed code.
     otp_joining: bool,
+    /// How many Recent-transfer entries to render (Show older grows it).
+    history_shown: usize,
+    /// Per-transfer throughput sampling: id -> (last progress, last sample, smoothed bytes/s)
+    transfer_rates: std::collections::HashMap<String, (f64, Instant, f64)>,
 }
 
 impl AppView {
@@ -297,6 +301,8 @@ impl AppView {
             started: Instant::now(),
             picker_open: false,
             otp_joining: false,
+            history_shown: 12,
+            transfer_rates: std::collections::HashMap::new(),
         }
     }
 
@@ -1064,6 +1070,40 @@ impl AppView {
             ));
         }
 
+        // Throughput sampling: (progress delta * size) / dt, smoothed EMA.
+        let now = Instant::now();
+        let mut rates: std::collections::HashMap<String, f64> = std::collections::HashMap::new();
+        for transfer in transfers.iter() {
+            let tid = transfer.get("id").and_then(Value::as_str).unwrap_or("");
+            let progress = transfer
+                .get("progress")
+                .and_then(Value::as_f64)
+                .unwrap_or(0.0)
+                .clamp(0.0, 1.0);
+            let size = transfer.get("size").and_then(Value::as_u64).unwrap_or(0) as f64;
+            let sample = self
+                .transfer_rates
+                .entry(tid.to_string())
+                .or_insert((progress, now, 0.0));
+            let (prev_progress, prev_time, prev_rate) = *sample;
+            let dt = now.duration_since(prev_time).as_secs_f64();
+            let rate = if dt > 0.25 {
+                let instant = ((progress - prev_progress).max(0.0) * size) / dt;
+                if prev_rate == 0.0 { instant } else { prev_rate * 0.7 + instant * 0.3 }
+            } else {
+                prev_rate
+            };
+            *sample = (progress, now, rate);
+            rates.insert(tid.to_string(), rate);
+        }
+        // Drop samples for finished transfers.
+        let live_ids: std::collections::HashSet<String> = transfers
+            .iter()
+            .filter_map(|t| t.get("id").and_then(Value::as_str).map(str::to_string))
+            .collect();
+        self.transfer_rates
+            .retain(|id, _| live_ids.contains(id));
+
         for transfer in transfers {
             let id = transfer
                 .get("id")
@@ -1182,7 +1222,22 @@ impl AppView {
                         div()
                             .text_size(px(10.5))
                             .text_color(muted_c())
-                            .child(format!("{:.0}%", progress * 100.0)),
+                            .child(SharedString::from({
+                                let rate = rates.get(&id).copied().unwrap_or(0.0);
+                                let remaining = (size as f64 * (1.0 - progress.clamp(0.0, 1.0) as f64))
+                                    .max(0.0);
+                                if rate > 1024.0 && remaining > 0.0 {
+                                    let secs = (remaining / rate) as u64;
+                                    let left = if secs < 90 {
+                                        format!("{}s left", secs)
+                                    } else {
+                                        format!("{}m {}s left", secs / 60, secs % 60)
+                                    };
+                                    format!("{:.1} MiB/s · {}", rate / 1_048_576.0, left)
+                                } else {
+                                    format!("{:.0}%", progress * 100.0)
+                                }
+                            })),
                     ),
             );
         }
@@ -1195,7 +1250,13 @@ impl AppView {
                 .child("RECENT"),
         );
 
-        let recent: Vec<Value> = history.iter().rev().take(12).cloned().collect();
+        let recent: Vec<Value> = history
+            .iter()
+            .rev()
+            .take(self.history_shown)
+            .cloned()
+            .collect();
+        let hidden = history.len().saturating_sub(self.history_shown);
         if recent.is_empty() {
             view = view.child(card().child(
                 div()
@@ -1329,6 +1390,23 @@ impl AppView {
                                     })),
                             ),
                     ),
+            );
+        }
+
+        if hidden > 0 {
+            view = view.child(
+                div().flex().justify_center().child(
+                    Button::new("show-older")
+                        .small()
+                        .label(SharedString::from(format!(
+                            "Show {} older transfers",
+                            hidden.min(24)
+                        )))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.history_shown += 24;
+                            cx.notify();
+                        })),
+                ),
             );
         }
 
