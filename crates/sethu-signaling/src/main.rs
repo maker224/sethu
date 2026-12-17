@@ -22,7 +22,7 @@ use tokio::{
     sync::{mpsc, Mutex},
 };
 use tokio_tungstenite::accept_async;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 type Outbound = mpsc::UnboundedSender<ServerMessage>;
 
@@ -392,8 +392,9 @@ async fn run_relay(socket: UdpSocket, state: Arc<Mutex<State>>) -> std::io::Resu
                     socket.send_to(b"REGISTERED", from).await?;
                 }
             }
-            b"FORWARD" if parts.len() == 3 => {
+            b"FORWARD" if parts.len() == 4 => {
                 let Ok(target) = std::str::from_utf8(parts[1]) else { continue };
+                let Ok(declared_source) = std::str::from_utf8(parts[2]) else { continue };
                 let target_addr = {
                     let mut st = state.lock().await;
                     st.relay_clients
@@ -404,20 +405,27 @@ async fn run_relay(socket: UdpSocket, state: Arc<Mutex<State>>) -> std::io::Resu
                         })
                 };
                 let Some(target_addr) = target_addr else { continue };
-                let source_id = {
+                // Anti-spoof: the declared source identity must match the
+                // socket this datagram actually arrived on. Two devices
+                // behind one NAT share an IP, so identity-by-address was
+                // ambiguous — identity now travels in the packet.
+                let source_ok = {
                     let st = state.lock().await;
                     st.relay_clients
-                        .iter()
-                        .find(|(_, (addr, _))| *addr == from)
-                        .map(|(id, _)| id.clone())
+                        .get(declared_source)
+                        .is_some_and(|(addr, _)| *addr == from)
                 };
-                let Some(source_id) = source_id else { continue };
+                if !source_ok {
+                    debug!(declared = %declared_source, peer = %from, "relay forward rejected: identity does not match socket");
+                    continue;
+                }
+                let source_id = declared_source.to_string();
 
-                let mut out = Vec::with_capacity(10 + source_id.len() + parts[2].len());
+                let mut out = Vec::with_capacity(10 + source_id.len() + parts[3].len());
                 out.extend_from_slice(b"DELIVER|");
                 out.extend_from_slice(source_id.as_bytes());
                 out.push(b'|');
-                out.extend_from_slice(parts[2]);
+                out.extend_from_slice(parts[3]);
                 if let Err(e) = socket.send_to(&out, target_addr).await {
                     warn!(error = %e, target = %target_addr, "relay forward failed");
                 }

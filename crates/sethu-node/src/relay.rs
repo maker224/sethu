@@ -80,9 +80,15 @@ pub async fn open(
                             }
                         }
                     } else if from == quic_local {
-                        let mut out = Vec::with_capacity(9 + target.len() + len);
+                        // FORWARD|<target>|<source>|<datagram> — the sender's
+                        // identity travels with the datagram so the relay
+                        // never has to guess it from the socket address.
+                        let me_hex = me.to_hex();
+                        let mut out = Vec::with_capacity(11 + target.len() + me_hex.len() + len);
                         out.extend_from_slice(b"FORWARD|");
                         out.extend_from_slice(target.as_bytes());
+                        out.push(b'|');
+                        out.extend_from_slice(me_hex.as_bytes());
                         out.push(b'|');
                         out.extend_from_slice(&buf[..len]);
                         if let Err(e) = socket.send_to(&out, relay).await {
