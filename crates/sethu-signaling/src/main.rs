@@ -178,6 +178,27 @@ async fn handle_ws(
                 os,
                 addrs,
             } => {
+                {
+                    let st = state.lock().await;
+                    if st.sinks.contains_key(&id) {
+                        // A live session already claims this identity: a
+                        // second registration would silently hijack the
+                        // victim's socket, room events and pairing. Reject
+                        // the newcomer; the legitimate device keeps its
+                        // session. Legit reconnects after a crash work
+                        // because the dead socket is cleaned up on
+                        // disconnect first.
+                        drop(st);
+                        info!(%addr, device = %id, "registration rejected: identity already live");
+                        send_error(
+                            &tx,
+                            "this device id is already connected from another session; quit the other app or wait for it to drop, then retry",
+                        );
+                        // Dropping out of the loop ends this connection; the
+                        // spawner task winds down with the socket.
+                        break;
+                    }
+                }
                 info!(%addr, device = %id, name = %name, os = %os, "registered");
                 let mut st = state.lock().await;
                 st.devices.insert(

@@ -259,6 +259,8 @@ struct AppView {
     /// A native file panel is currently on screen; swallows duplicate
     /// invocations so the panel can never open twice.
     picker_open: bool,
+    /// Guards the OTP auto-join so it fires once per completed code.
+    otp_joining: bool,
 }
 
 impl AppView {
@@ -294,6 +296,7 @@ impl AppView {
             toast: None,
             started: Instant::now(),
             picker_open: false,
+            otp_joining: false,
         }
     }
 
@@ -622,6 +625,32 @@ impl AppView {
             .as_ref()
             .and_then(|s| s.error.as_ref())
             .is_none();
+
+        // Typing the 6th digit joins the room automatically — the Join
+        // button stays for manual retry after a bad code.
+        let otp_len = self.code.read(cx).value().chars().count();
+        if otp_len == 6 && !self.otp_joining {
+            self.otp_joining = true;
+            let code = self.code.read(cx).value().to_string();
+            let payload = json!({"cmd": "pair_join", "code": code});
+            cx.spawn(async move |this, cx| {
+                let result = cx
+                    .background_executor()
+                    .spawn(async move { call(payload) })
+                    .await;
+                let _ = this.update(cx, |view, cx| {
+                    view.otp_joining = false;
+                    match result {
+                        Ok(_) => view.toast("Joined pairing room"),
+                        Err(e) => view.toast(e),
+                    }
+                    cx.notify();
+                });
+            })
+            .detach();
+        } else if otp_len < 6 && self.otp_joining {
+            self.otp_joining = false;
+        }
 
         div()
             .size_full()
