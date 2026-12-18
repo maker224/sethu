@@ -500,20 +500,36 @@ class MainActivity : android.app.Activity() {
             addView(button("Restart application", true) { restartApp() })
             if (isPaired()) {
                 addView(button("Forget pairing and data") {
+                    // Capture before clearing prefs: the background request
+                    // needs the real host and token. (Reading desktopHost()
+                    // after prefs.clear() used to fall back to the default
+                    // host and the computer never learned about the unpair.)
                     val token = pairToken()
-                    Thread {
-                        try {
-                            val url = URL("http://${desktopHost()}:9702/unpair?token=$token")
-                            val connection = url.openConnection() as HttpURLConnection
-                            connection.connectTimeout = 3000; connection.readTimeout = 3000
-                            connection.responseCode
-                            connection.disconnect()
-                        } catch (_: Exception) { }
-                    }.start()
+                    val host = desktopHost()
                     if (token.isNotEmpty()) File(filesDir, "notifications_$token.jsonl").delete()
+                    DeliveryQueue.clear(this@MainActivity)
                     prefs().edit().clear().apply()
-                    toast("Pairing and local data removed on both devices")
                     updateConnection(); renderPage()
+                    Thread {
+                        var removedOnComputer = false
+                        if (token.isNotEmpty()) {
+                            try {
+                                val url = URL("http://$host:9702/unpair?token=$token")
+                                val connection = url.openConnection() as HttpURLConnection
+                                connection.requestMethod = "GET"
+                                connection.connectTimeout = 3000; connection.readTimeout = 3000
+                                removedOnComputer = connection.responseCode == 200
+                                connection.disconnect()
+                            } catch (_: Exception) {
+                            }
+                        }
+                        runOnUiThread {
+                            toast(
+                                if (removedOnComputer) "Pairing and data removed on both devices"
+                                else "Pairing removed on this phone — the computer could not be reached; unlink there too"
+                            )
+                        }
+                    }.start()
                 })
             }
         })

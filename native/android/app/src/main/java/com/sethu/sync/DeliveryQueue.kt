@@ -22,9 +22,21 @@ import java.util.concurrent.atomic.AtomicBoolean
 object DeliveryQueue {
     private const val MAX_PAYLOAD = 64 * 1024
     private val draining = AtomicBoolean(false)
-    private var backoffMs = 1000L
+    @Volatile private var backoffMs = 1000L
+    /** Bumped by clear(); a running drain loop stops when it changes. */
+    private val generation = java.util.concurrent.atomic.AtomicLong(0)
 
     private fun outboxFile(context: Context): File = File(context.filesDir, "outbox.jsonl")
+
+    /** Drop every queued entry (used by Forget pairing): nothing survives locally. */
+    fun clear(context: Context) {
+        generation.incrementAndGet()
+        backoffMs = 1000L
+        try {
+            outboxFile(context).delete()
+        } catch (_: Exception) {
+        }
+    }
 
     /** Persist first — delivery is attempted after the entry is safely on disk. */
     fun enqueue(context: Context, payload: JSONObject) {
@@ -61,7 +73,10 @@ object DeliveryQueue {
 
     private fun drainLoop(context: Context) {
         val file = outboxFile(context)
+        val gen = generation.get()
         while (true) {
+            // Pairing was forgotten mid-flight: stop without touching the new state.
+            if (generation.get() != gen) return
             val pending = readPending(file)
             if (pending.isEmpty()) {
                 backoffMs = 1000L
@@ -72,9 +87,11 @@ object DeliveryQueue {
                 .orEmpty()
             var allFailed = true
             for (entry in pending) {
+                if (generation.get() != gen) return
                 val status = post(host, entry)
                 if (status == 200) {
                     allFailed = false
+                    if (generation.get() != gen) return
                     removeFrom(file, entry)
                     backoffMs = 1000L
                 } else {
