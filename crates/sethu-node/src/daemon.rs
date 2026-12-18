@@ -195,6 +195,43 @@ pub async fn run(
             })
             .ok();
 
+        // Restart resilience: re-introduce trusted desktops that are not
+        // already linked. Both sides dial, RoomJoined dedupes.
+        {
+            let trusted = app_ws.trusted.lock().await.clone();
+            let connected = app_ws.peers.lock().await;
+            let my_hex = config.device_id.to_hex();
+            let to_dial: Vec<String> = trusted
+                .into_iter()
+                .filter(|hex| *hex != my_hex && !connected.contains_key(hex.as_str()))
+                .collect();
+            drop(connected);
+            let count = to_dial.len();
+            for hex in to_dial {
+                ws_tx.send(ClientMessage::Dial { device_id: hex }).ok();
+            }
+            if count > 0 {
+                info!(count, "dialing trusted desktops to re-establish links");
+            }
+        }
+        // Re-dial shortly after, in case the other side was still
+        // re-registering when the first pass ran.
+        {
+            let ws_tx_dial = ws_tx.clone();
+            let app_dial = app_ws.clone();
+            tokio::spawn(async move {
+                time::sleep(Duration::from_secs(4)).await;
+                let trusted = app_dial.trusted.lock().await.clone();
+                let connected = app_dial.peers.lock().await;
+                let my_hex = app_dial.config.device_id.to_hex();
+                for hex in trusted {
+                    if hex != my_hex && !connected.contains_key(hex.as_str()) {
+                        ws_tx_dial.send(ClientMessage::Dial { device_id: hex }).ok();
+                    }
+                }
+            });
+        }
+
         loop {
             tokio::select! {
                 maybe_out = ws_rx.recv() => {
@@ -319,6 +356,14 @@ async fn handle_signaling(
                 .await;
                 return;
             }
+            if app_ws.peers.lock().await.contains_key(&peer_id.to_hex())
+                || !app_ws.pending_links.lock().await.insert(peer_id)
+            {
+                // Both sides dial each other after a restart; the first
+                // link wins and duplicates are ignored.
+                control::resolve_join(&rt_ws, Ok(())).await;
+                return;
+            }
             info!(peer = %peer_id, name = %peer.name, initiator, "paired");
             app_ws.expected_peers.lock().await.insert(peer_id);
             app_ws
@@ -334,6 +379,7 @@ async fn handle_signaling(
                 return;
             };
             let app_link = app_ws.clone();
+            let app_done = app_ws.clone();
             let direct_link = direct.clone();
             let relay_link = relay_ep.clone();
             let info_link = info_ws.clone();
@@ -354,6 +400,7 @@ async fn handle_signaling(
                 {
                     warn!(error = %e, "failed to establish peer connection");
                 }
+                app_done.pending_links.lock().await.remove(&peer_id);
             });
         }
         ServerMessage::PeerLeft {} => {

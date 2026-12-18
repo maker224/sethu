@@ -17,6 +17,9 @@ pub enum ClientMessage {
     },
     CreateRoom,
     JoinRoom { code: String },
+    /// Ask the server to re-introduce a known peer (restart resilience):
+    /// both sides receive RoomJoined as if a room had been joined.
+    Dial { device_id: String },
     /// Opaque application-level hint forwarded to the peer, e.g. a retry flag.
     Signal { code: String, text: String },
     LeaveRoom { code: String },

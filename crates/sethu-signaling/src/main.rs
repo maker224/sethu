@@ -46,12 +46,20 @@ struct Room {
 }
 
 const ROOM_TTL: Duration = Duration::from_secs(60);
+/// A connection silent this long is treated as dead when its identity tries
+/// to re-register; a live impostor attacking an active device is still
+/// rejected because the victim keeps exchanging messages.
+const STALE_GRACE: Duration = Duration::from_secs(10);
 
 #[derive(Default)]
 struct State {
     rooms: HashMap<String, Room>,
     /// Device id -> outbound channel owned by that connection's writer task.
     sinks: HashMap<String, Outbound>,
+    /// Device id -> last inbound message on that connection. A registration
+    /// for an identity whose connection has been silent this long is treated
+    /// as stale and evicted, so abrupt client deaths never wedge the id.
+    last_activity: HashMap<String, Instant>,
     /// Device id -> advertised descriptor (name, OS, candidate addresses).
     devices: HashMap<String, PeerDesc>,
     /// Device id -> (relay socket address, last seen).
@@ -59,6 +67,18 @@ struct State {
 }
 
 impl State {
+    /// True when a registered identity has been silent for longer than the
+    /// grace window — i.e. its connection was most likely dropped abruptly
+    /// and the server never saw the close.
+    fn connection_is_stale(&self, device_id: &str) -> bool {
+        self.sinks
+            .contains_key(device_id)
+            && self
+                .last_activity
+                .get(device_id)
+                .is_none_or(|seen| seen.elapsed() > STALE_GRACE)
+    }
+
     fn send(&self, device_id: &str, msg: ServerMessage) {
         match self.sinks.get(device_id) {
             Some(tx) => {
@@ -72,6 +92,7 @@ impl State {
 
     fn remove_device(&mut self, device_id: &str) -> Vec<String> {
         self.sinks.remove(device_id);
+        self.last_activity.remove(device_id);
         self.devices.remove(device_id);
         self.relay_clients.remove(device_id);
         let mut peers_to_notify = Vec::new();
@@ -163,6 +184,9 @@ async fn handle_ws(
             Message::Close(_) => break,
             Message::Ping(_) | Message::Pong(_) | Message::Binary(_) | Message::Frame(_) => continue,
         };
+        if let Some(id) = device_id.clone() {
+            state.lock().await.last_activity.insert(id, Instant::now());
+        }
         let msg: ClientMessage = match serde_json::from_str(&text) {
             Ok(m) => m,
             Err(e) => {
@@ -178,27 +202,46 @@ async fn handle_ws(
                 os,
                 addrs,
             } => {
+                // Identities are 32-char lowercase hex (DeviceId). Anything
+                // else pollutes state and lets clients occupy arbitrary
+                // identity strings.
+                if id.len() != 32 || !id.chars().all(|c| c.is_ascii_hexdigit()) {
+                    info!(%addr, "registration rejected: invalid device id format");
+                    send_error(
+                        &tx,
+                        "invalid device id: expected 32 hex characters",
+                    );
+                    break;
+                }
                 {
-                    let st = state.lock().await;
+                    let mut st = state.lock().await;
                     if st.sinks.contains_key(&id) {
-                        // A live session already claims this identity: a
-                        // second registration would silently hijack the
-                        // victim's socket, room events and pairing. Reject
-                        // the newcomer; the legitimate device keeps its
-                        // session. Legit reconnects after a crash work
-                        // because the dead socket is cleaned up on
-                        // disconnect first.
-                        drop(st);
-                        info!(%addr, device = %id, "registration rejected: identity already live");
-                        send_error(
-                            &tx,
-                            "this device id is already connected from another session; quit the other app or wait for it to drop, then retry",
-                        );
-                        // Dropping out of the loop ends this connection; the
-                        // spawner task winds down with the socket.
-                        break;
+                        if st.connection_is_stale(&id) {
+                            // The previous connection went silent: it died
+                            // abruptly (kill, network drop) and never got a
+                            // clean close. Evict it so the legitimate client
+                            // can reconnect.
+                            info!(%addr, device = %id, "evicting stale session for identity");
+                            st.remove_device(&id);
+                        } else {
+                            // A live session already claims this identity: a
+                            // second registration would silently hijack the
+                            // victim's socket, room events and pairing.
+                            drop(st);
+                            info!(%addr, device = %id, "registration rejected: identity already live");
+                            send_error(
+                                &tx,
+                                "this device id is already connected from another session; quit the other app or wait for it to drop, then retry",
+                            );
+                            break;
+                        }
                     }
                 }
+                state
+                    .lock()
+                    .await
+                    .last_activity
+                    .insert(id.clone(), Instant::now());
                 info!(%addr, device = %id, name = %name, os = %os, "registered");
                 let mut st = state.lock().await;
                 st.devices.insert(
@@ -301,6 +344,47 @@ async fn handle_ws(
                     );
                 }
             }
+            ClientMessage::Dial { device_id: target } => {
+                // Restart resilience: re-introduce a known peer without a
+                // pairing room. Both sides get RoomJoined exactly like a
+                // room join, so the normal link setup runs.
+                let Some(id) = device_id.clone() else {
+                    send_error(&tx, "register first");
+                    continue;
+                };
+                if target == id {
+                    send_error(&tx, "a device cannot dial itself");
+                    continue;
+                }
+                let (peer_desc, my_desc) = {
+                    let st = state.lock().await;
+                    (
+                        st.devices.get(&target).cloned(),
+                        st.devices.get(&id).cloned(),
+                    )
+                };
+                let (Some(peer_desc), Some(my_desc)) = (peer_desc, my_desc) else {
+                    send_error(&tx, "that device is not currently online");
+                    continue;
+                };
+                let st = state.lock().await;
+                st.send(
+                    &id,
+                    ServerMessage::RoomJoined {
+                        code: "dial".into(),
+                        peer: peer_desc,
+                        initiator: true,
+                    },
+                );
+                st.send(
+                    &target,
+                    ServerMessage::RoomJoined {
+                        code: "dial".into(),
+                        peer: my_desc,
+                        initiator: false,
+                    },
+                );
+            }
             ClientMessage::Signal { code, text } => {
                 let Some(id) = device_id.clone() else { continue };
                 let peer = {
@@ -386,6 +470,10 @@ async fn run_relay(socket: UdpSocket, state: Arc<Mutex<State>>) -> std::io::Resu
         match parts[0] {
             b"REGISTER" => {
                 if let Ok(id) = std::str::from_utf8(parts[1]) {
+                    if id.len() != 32 || !id.chars().all(|c| c.is_ascii_hexdigit()) {
+                        debug!(peer = %from, "relay REGISTER rejected: invalid device id format");
+                        continue;
+                    }
                     let mut st = state.lock().await;
                     st.relay_clients.insert(id.to_string(), (from, Instant::now()));
                     info!(device = id, peer = %from, "relay registered");

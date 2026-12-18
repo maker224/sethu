@@ -109,6 +109,8 @@ pub struct AppState {
     pub cert_san: String,
     pub peers: Mutex<HashMap<String, Arc<Peer>>>,
     pub expected_peers: Mutex<HashSet<DeviceId>>,
+    /// Links currently being established (dedupes the both-sides-dial race).
+    pub pending_links: Mutex<HashSet<DeviceId>>,
     pub pending_accepts: Mutex<HashMap<String, oneshot::Sender<u64>>>,
     pub incoming: Mutex<HashMap<String, IncomingTransfer>>,
     /// Bytes sent so far, keyed by transfer id, for GUI progress reporting.
@@ -128,6 +130,13 @@ impl AppState {
             .and_then(|text| serde_json::from_str::<Vec<String>>(&text).ok())
             .map(|ids| ids.into_iter().collect())
             .unwrap_or_default();
+        // Trusted desktops are always allowed to connect back to us — this
+        // is what makes peer links survive daemon restarts (the room that
+        // originally paired them is long gone).
+        let expected_peers: HashSet<DeviceId> = trusted
+            .iter()
+            .filter_map(|hex| DeviceId::from_hex(hex).ok())
+            .collect();
         Self {
             config,
             signaling_url,
@@ -136,7 +145,8 @@ impl AppState {
             peer_addrs: Mutex::new(HashMap::new()),
             trusted: Mutex::new(trusted),
             peers: Mutex::new(HashMap::new()),
-            expected_peers: Mutex::new(HashSet::new()),
+            expected_peers: Mutex::new(expected_peers),
+            pending_links: Mutex::new(HashSet::new()),
             pending_accepts: Mutex::new(HashMap::new()),
             incoming: Mutex::new(HashMap::new()),
             outgoing_progress: Mutex::new(HashMap::new()),
