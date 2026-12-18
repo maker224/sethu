@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{collections::{HashMap, HashSet}, net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
 use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::{TcpListener, TcpStream},
     sync::{mpsc, oneshot, Mutex},
     time,
@@ -148,7 +148,33 @@ async fn handle_connection(
     let (read, mut write) = stream.into_split();
     let mut reader = BufReader::new(read);
     let mut line = String::new();
-    if reader.read_line(&mut line).await? == 0 {
+    // A request line is one small JSON object. Cap it, give a slow client a
+    // bounded wait, and answer (rather than hang up silently) on non-UTF-8
+    // or over-long input.
+    const MAX_CONTROL_LINE: u64 = 1024 * 1024;
+    const CONTROL_READ_TIMEOUT: Duration = Duration::from_secs(10);
+    let read = time::timeout(
+        CONTROL_READ_TIMEOUT,
+        (&mut reader).take(MAX_CONTROL_LINE).read_line(&mut line),
+    )
+    .await;
+    match read {
+        Err(_) => {
+            let response = Response::error("timed out waiting for a request line");
+            let _ = write_line(&mut write, &response).await;
+            return Ok(());
+        }
+        Ok(Err(e)) => {
+            let response = Response::error(format!("bad request: {e}"));
+            let _ = write_line(&mut write, &response).await;
+            return Ok(());
+        }
+        Ok(Ok(0)) => return Ok(()),
+        Ok(Ok(_)) => {}
+    }
+    if !line.ends_with('\n') && line.len() as u64 >= MAX_CONTROL_LINE {
+        let response = Response::error("bad request: request line too long");
+        let _ = write_line(&mut write, &response).await;
         return Ok(());
     }
     let request: Request = match serde_json::from_str(line.trim()) {
