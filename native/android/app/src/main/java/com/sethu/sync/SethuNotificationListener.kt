@@ -34,7 +34,7 @@ class SethuNotificationListener : NotificationListenerService() {
         val app = sbn.packageName
         // Real categories when the source app provides them (calls, messages),
         // heuristics otherwise — so every kind is mirrored with the right label.
-        val category = when (sbn.category) {
+        val category = when (sbn.notification.category) {
             Notification.CATEGORY_CALL -> "call"
             Notification.CATEGORY_EMAIL, Notification.CATEGORY_MESSAGE -> "message"
             Notification.CATEGORY_SYSTEM -> "system"
