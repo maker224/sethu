@@ -281,6 +281,23 @@ async fn dispatch(
                 })
                 .collect();
             items.sort_by_key(|value| value.get("ts_ms").and_then(Value::as_i64).unwrap_or(0));
+            // DeliveryQueue retries until acked, so the same notification can
+            // legitimately arrive more than once across daemon restarts.
+            // Show each notification once: the newest record wins.
+            let mut kept_ids: HashSet<String> = HashSet::new();
+            items.reverse();
+            items.retain(|value| {
+                let id = value
+                    .get("id")
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                    .unwrap_or_default();
+                if id.is_empty() {
+                    return true;
+                }
+                kept_ids.insert(id)
+            });
+            items.reverse();
             Response::with_data("ok", json!(items))
         }
         Request::PairCreate => {
