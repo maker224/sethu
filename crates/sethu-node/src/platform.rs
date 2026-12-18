@@ -138,8 +138,23 @@ where
     F: FnMut(Notification) -> Fut + Send + 'static,
     Fut: std::future::Future<Output = ()> + Send + 'static,
 {
+    // Respawn with backoff so a crashed helper comes back on its own.
+    let mut backoff = 1u64;
+    loop {
+        spawn_helper_session(&command, &mut on_event).await;
+        warn!(command = %command, backoff_s = backoff, "notification helper exited; respawning");
+        tokio::time::sleep(Duration::from_secs(backoff)).await;
+        backoff = (backoff * 2).min(60);
+    }
+}
+
+async fn spawn_helper_session<F, Fut>(command: &str, on_event: &mut F)
+where
+    F: FnMut(Notification) -> Fut + Send + 'static,
+    Fut: std::future::Future<Output = ()> + Send + 'static,
+{
     #[cfg(windows)]
-    let mut child = match tokio::process::Command::new("cmd").args(["/C", &command]).stdout(std::process::Stdio::piped()).spawn() {
+    let mut child = match tokio::process::Command::new("cmd").args(["/C", command]).stdout(std::process::Stdio::piped()).spawn() {
         Ok(child) => child,
         Err(e) => {
             warn!(error = %e, "failed to start notification helper");
@@ -147,7 +162,7 @@ where
         }
     };
     #[cfg(not(windows))]
-    let mut child = match tokio::process::Command::new("sh").args(["-c", &command]).stdout(std::process::Stdio::piped()).spawn() {
+    let mut child = match tokio::process::Command::new("sh").args(["-c", command]).stdout(std::process::Stdio::piped()).spawn() {
         Ok(child) => child,
         Err(e) => {
             warn!(error = %e, "failed to start notification helper");
@@ -173,7 +188,7 @@ where
         }
     }
     let _ = child.wait().await;
-    warn!("notification helper exited");
+    warn!("notification helper session ended");
 }
 
 /// Poll the bridge file for new lines forever.

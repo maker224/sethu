@@ -176,6 +176,7 @@ async fn handle_ws(
     });
 
     let mut device_id: Option<String> = None;
+    let mut recent_creates: Vec<Instant> = Vec::new();
 
     while let Some(item) = source.next().await {
         use tokio_tungstenite::tungstenite::Message;
@@ -268,6 +269,17 @@ async fn handle_ws(
                     send_error(&tx, "register first");
                     continue;
                 };
+                // Per-connection rate limit: rooms expire in 60s, so a client
+                // has no reason to create more than a handful in that window.
+                {
+                    let now = Instant::now();
+                    recent_creates.retain(|t| now.duration_since(*t) < Duration::from_secs(60));
+                    if recent_creates.len() >= 5 {
+                        send_error(&tx, "too many pairing codes created; wait a minute");
+                        continue;
+                    }
+                    recent_creates.push(now);
+                }
                 let code = {
                     let mut st = state.lock().await;
                     loop {

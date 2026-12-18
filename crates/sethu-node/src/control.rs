@@ -546,6 +546,15 @@ async fn dispatch(
             category,
             sender,
         } => {
+            // Guard the pipeline from oversized payloads.
+            const MAX_NOTIFY: usize = 64 * 1024;
+            if app_name.len() + title.len() + body.len() > MAX_NOTIFY {
+                return Response::error(format!(
+                    "notification too large ({} bytes; limit {})",
+                    app_name.len() + title.len() + body.len(),
+                    MAX_NOTIFY
+                ));
+            }
             let bridge_path = app.config.notifications_in.clone();
             let category = match category.to_lowercase().as_str() {
                 "call" => NotificationCategory::Call,

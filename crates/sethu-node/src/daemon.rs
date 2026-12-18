@@ -680,6 +680,11 @@ async fn http_notify_server(app: Arc<AppState>, runtime: Arc<Runtime>, port: u16
             }
 
             // Notifications are only accepted from the paired mobile device.
+            // Same payload guard as the control endpoint.
+            if body.len() > 64 * 1024 {
+                respond_json(&mut stream, "413", &json!({"ok": false, "error": "notification too large"})).await;
+                return;
+            }
             if let Some(notification) = platform::parse_notification(&String::from_utf8_lossy(&body)) {
                 if let Err(e) = platform::record_mobile(&app.config, &token, &notification) {
                     warn!(error = %e, "failed to record mobile notification");
@@ -699,6 +704,7 @@ async fn respond_json(stream: &mut tokio::net::TcpStream, status: &str, value: &
         "400" => "Bad Request",
         "401" => "Unauthorized",
         "404" => "Not Found",
+        "413" => "Payload Too Large",
         "500" => "Internal Server Error",
         _ => "OK",
     };
