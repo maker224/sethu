@@ -575,6 +575,18 @@ async fn http_notify_server(app: Arc<AppState>, runtime: Arc<Runtime>, port: u16
             let mut body = vec![0u8; length.min(64 * 1024 * 1024)];
             if length > 0 && stream.read_exact(&mut body).await.is_err() { return; }
 
+            // If the client sent more than it declared, the leftover would be
+            // misread as the next request. Answer 400 instead of resetting.
+            {
+                let mut extra = [0u8; 1024];
+                if let Ok(n) = stream.try_read(&mut extra) {
+                    if n > 0 {
+                        respond_json(&mut stream, "400", &json!({"ok": false, "error": "request body longer than Content-Length"})).await;
+                        return;
+                    }
+                }
+            }
+
             // Pairing exchanges the short-lived room code for a long-lived token.
             if path.starts_with("/pair") {
                 let code = serde_json::from_slice::<Value>(&body)
