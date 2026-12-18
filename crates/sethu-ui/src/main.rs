@@ -369,6 +369,41 @@ impl AppView {
             .unwrap_or(Value::Null)
     }
 
+    /// True when at least one device is synced: the paired phone (mobile
+    /// files) or a connected, trusted desktop (send to all / send to).
+    fn has_sync_target(&self) -> bool {
+        let status = self.status();
+        if status
+            .get("mobile_paired")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        {
+            return true;
+        }
+        let trusted: HashSet<String> = status
+            .get("trusted_peers")
+            .and_then(Value::as_array)
+            .map(|a| {
+                a.iter()
+                    .filter_map(Value::as_str)
+                    .map(str::to_string)
+                    .collect()
+            })
+            .unwrap_or_default();
+        status
+            .get("peers")
+            .and_then(Value::as_array)
+            .map(|peers| {
+                peers.iter().any(|p| {
+                    p.get("id")
+                        .and_then(Value::as_str)
+                        .map(|id| trusted.contains(id))
+                        .unwrap_or(false)
+                })
+            })
+            .unwrap_or(false)
+    }
+
     fn send_path(&mut self, path: &std::path::Path) {
         let payload = json!({"cmd": "send", "path": path.display().to_string()});
         self.act(payload, "Transfer started");
@@ -988,6 +1023,7 @@ impl AppView {
                         .small()
                         .label("Send files")
                     .icon(IconName::ArrowRight)
+                                            .disabled(!self.has_sync_target())
                                             .on_click(cx.listener(|this, _, _, cx| {
                             this.choose_and_send(None, cx);
                         })),
@@ -1048,9 +1084,55 @@ impl AppView {
             .unwrap_or_default();
 
         let mut view = div().flex().flex_col().gap_3();
-        let drop_view = cx.entity();
+        let synced = self.has_sync_target();
 
-        view = view.child(
+        if !synced {
+            // No synced device: uploading is not offered at all.
+            view = view.child(
+                div()
+                    .rounded(px(14.0))
+                    .border_1()
+                    .border_color(border_c())
+                    .bg(surface())
+                    .p_5()
+                    .flex()
+                    .flex_col()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        Icon::new(IconName::Frame)
+                            .with_size(px(28.0))
+                            .text_color(muted_c()),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(15.0))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(c(0x1B1D22))
+                            .child("Sync a device to send files"),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(12.0))
+                            .text_color(secondary_c())
+                            .text_align(TextAlign::Center)
+                            .child("Pair your phone or mark a desktop as yours in Machines first — files never leave this device until a sync target exists."),
+                    )
+                    .child(
+                        Button::new("go-sync")
+                            .small()
+                            .label("Go to Machines")
+                            .icon(IconName::Cpu)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.tab = Tab::Machines;
+                                cx.notify();
+                            })),
+                    ),
+            );
+        } else {
+            let drop_view = cx.entity();
+
+            view = view.child(
             div()
                 .id("drop-zone")
                 .rounded(px(14.0))
@@ -1096,7 +1178,8 @@ impl AppView {
                         .text_color(muted_c())
                         .child("Transfers stay local, peer-to-peer — nothing touches a cloud"),
                 ),
-        );
+            );
+        }
 
         view = view.child(
             div()
