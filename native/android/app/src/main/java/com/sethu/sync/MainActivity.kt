@@ -1,11 +1,16 @@
 package com.sethu.sync
 
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.ComponentName
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -13,6 +18,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.provider.MediaStore
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
@@ -45,10 +51,22 @@ class MainActivity : android.app.Activity() {
     private lateinit var hostInput: EditText
     private lateinit var codeInput: EditText
     private lateinit var pairStatus: TextView
+    private lateinit var pairTitle: TextView
+    private lateinit var tabsRow: LinearLayout
     private lateinit var connectButton: Button
     private lateinit var testButton: Button
     private lateinit var createTab: TextView
     private lateinit var joinTab: TextView
+    private val requestPostNotifications = 55
+    private val requestLegacyStorage = 54
+
+    /** Refreshes the UI when the delivery queue discovers the computer unlinked us. */
+    private val unlinkReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            updateConnection()
+            renderPage()
+        }
+    }
     private lateinit var transferFiles: LinearLayout
     private val navButtons = mutableMapOf<Page, TextView>()
 
@@ -100,8 +118,22 @@ class MainActivity : android.app.Activity() {
 
     override fun onResume() {
         super.onResume()
+        val filter = IntentFilter("com.sethu.sync.UNLINKED")
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(unlinkReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(unlinkReceiver, filter)
+        }
         updateConnection()
         renderPage()
+    }
+
+    override fun onPause() {
+        super.onPause()
+        try {
+            unregisterReceiver(unlinkReceiver)
+        } catch (_: Exception) {
+        }
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -197,11 +229,17 @@ class MainActivity : android.app.Activity() {
     private fun updateConnection() {
         val access = listenerEnabled()
         val paired = isPaired()
+        val unlinked = !paired && prefs().getBoolean("unlinked_notice", false)
         when {
             access && paired -> {
                 statusPill.text = "SYNCING"
                 statusPill.background = rounded(successTint, successTint, 6); statusPill.setTextColor(success)
                 statusText.text = "Notifications → ${desktopHost()}"
+            }
+            access && unlinked -> {
+                statusPill.text = "UNLINKED"
+                statusPill.background = rounded(warningTint, warningTint, 6); statusPill.setTextColor(warning)
+                statusText.text = "Unlinked from the computer — pair again"
             }
             access -> {
                 statusPill.text = "NOT PAIRED"
@@ -218,12 +256,13 @@ class MainActivity : android.app.Activity() {
         pairStatus.text = if (paired) "Paired with ${desktopHost()}" else "Not paired yet"
         pairStatus.setTextColor(if (paired) success else secondary)
         testButton.visibility = if (paired) View.VISIBLE else View.GONE
-        connectButton.text = if (paired) "Reconnect" else "Connect"
+        updatePairMode()
     }
 
     private fun pairCard(): LinearLayout {
         val card = card()
-        card.addView(title("QUICK PAIR", 11f, muted))
+        pairTitle = title("QUICK PAIR", 11f, muted)
+        card.addView(pairTitle)
         pairStatus = title("Not paired yet", 14f, secondary, true)
 
         createTab = TextView(this).apply {
@@ -234,10 +273,11 @@ class MainActivity : android.app.Activity() {
             text = "Join code"; textSize = 12f; setPadding(dp(10), dp(6), dp(10), dp(6))
             setOnClickListener { createMode = false; updatePairMode() }
         }
-        card.addView(LinearLayout(this).apply {
+        tabsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(createTab); addView(joinTab)
-        })
+        }
+        card.addView(tabsRow)
 
         codeInput = EditText(this).apply {
             hint = "6-digit code"; textSize = 16f; typeface = Typeface.MONOSPACE
@@ -251,8 +291,8 @@ class MainActivity : android.app.Activity() {
             setPadding(dp(10), dp(8), dp(10), dp(8))
             layoutParams = matchWrap().apply { setMargins(0, dp(6), 0, 0) }
         }
-        connectButton = button("Connect", true) { connect() }
-        testButton = button("Send test notification") { postTestNotification() }
+        connectButton = button("Connect", true) { if (isPaired()) checkConnection() else connect() }
+        testButton = button("Send test notification") { requestTestNotification() }
         grantButton = button("Grant notification access") {
             startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
         }
@@ -267,12 +307,18 @@ class MainActivity : android.app.Activity() {
     }
 
     private fun updatePairMode() {
+        val paired = isPaired()
+        // Once paired the pairing card collapses to "Paired with <host>" +
+        // the test button; the code/host fields and tabs are not shown.
+        pairTitle.visibility = if (paired) View.GONE else View.VISIBLE
+        tabsRow.visibility = if (paired) View.GONE else View.VISIBLE
         createTab.background = rounded(if (createMode) accentTint else surface, if (createMode) accent else border, 8)
         createTab.setTextColor(if (createMode) accent else secondary)
         joinTab.background = rounded(if (!createMode) accentTint else surface, if (!createMode) accent else border, 8)
         joinTab.setTextColor(if (!createMode) accent else secondary)
-        codeInput.visibility = if (createMode) View.GONE else View.VISIBLE
-        hostInput.visibility = if (createMode) View.GONE else View.VISIBLE
+        codeInput.visibility = if (paired || createMode) View.GONE else View.VISIBLE
+        hostInput.visibility = if (paired || createMode) View.GONE else View.VISIBLE
+        connectButton.visibility = if (paired) View.GONE else View.VISIBLE
         connectButton.text = if (createMode) "Create code on computer first" else "Connect"
     }
 
@@ -298,7 +344,9 @@ class MainActivity : android.app.Activity() {
             runOnUiThread {
                 if (token != null) {
                     prefs().edit().putString("desktop_host", host)
-                        .putString("token", token).putBoolean("paired", true).apply()
+                        .putString("token", token).putBoolean("paired", true)
+                        .remove("unlinked_notice").apply()
+                    codeInput.setText("")
                     toast("Paired with $host")
                 } else {
                     toast("Invalid code or unreachable computer")
@@ -306,6 +354,53 @@ class MainActivity : android.app.Activity() {
                 updateConnection(); renderPage()
             }
         }.start()
+    }
+
+    /** The computer is reachable and the pairing is valid: ping it. */
+    private fun checkConnection() {
+        if (!isPaired()) {
+            toast("Not paired yet — pair below")
+            updateConnection()
+            renderPage()
+            return
+        }
+        val host = desktopHost()
+        val token = pairToken()
+        Thread {
+            try {
+                val connection = URL("http://$host:9702/files?token=$token").openConnection() as HttpURLConnection
+                connection.connectTimeout = 3000; connection.readTimeout = 3000
+                val code = connection.responseCode
+                connection.disconnect()
+                runOnUiThread {
+                    when (code) {
+                        200 -> toast("Connected to $host")
+                        401 -> {
+                            handleUnauthorized()
+                            toast("Unlinked on the computer — pair again")
+                        }
+                        else -> toast("Computer answered $code at $host")
+                    }
+                }
+            } catch (_: Exception) {
+                runOnUiThread { toast("Computer unreachable at $host") }
+            }
+        }.start()
+    }
+
+    /** The computer no longer accepts our token (unlinked there): drop the pairing locally. */
+    private fun handleUnauthorized() {
+        val token = pairToken()
+        if (token.isNotEmpty()) File(filesDir, "notifications_$token.jsonl").delete()
+        codeInput.setText("")
+        DeliveryQueue.clear(this)
+        prefs().edit()
+            .remove("token")
+            .remove("paired")
+            .putBoolean("unlinked_notice", true)
+            .apply()
+        updateConnection()
+        renderPage()
     }
 
     private fun navigation(): HorizontalScrollView {
@@ -402,6 +497,10 @@ class MainActivity : android.app.Activity() {
         c.addView(title("Send files to your computer and pull files back", 12f, muted))
         c.addView(card().apply {
             addView(button("Send file to computer", true) {
+                if (!isPaired()) {
+                    toast("Pair with your computer first")
+                    return@button
+                }
                 val intent = Intent(Intent.ACTION_GET_CONTENT).apply { type = "*/*" }
                 startActivityForResult(intent, 42)
             })
@@ -413,6 +512,13 @@ class MainActivity : android.app.Activity() {
     }
 
     private fun refreshRemoteFiles() {
+        if (!isPaired()) {
+            transferFiles.removeAllViews()
+            transferFiles.addView(card().apply {
+                addView(title("Not paired yet — pair above to browse files", 13f, secondary))
+            })
+            return
+        }
         Thread {
             val files = try {
                 val connection = URL("http://${desktopHost()}:9702/files?token=${pairToken()}").openConnection() as HttpURLConnection
@@ -433,7 +539,7 @@ class MainActivity : android.app.Activity() {
                         val name = item.optString("name")
                         transferFiles.addView(card().apply {
                             addView(title(name, 13f, textColor, true))
-                            addView(mono("${item.optLong("size") / 1024} KB", 11f, muted))
+                            addView(mono(formatSize(item.optLong("size")), 11f, muted))
                             addView(button("Download") { downloadFile(name) })
                         })
                     }
@@ -443,9 +549,14 @@ class MainActivity : android.app.Activity() {
     }
 
     private fun uploadFile(uri: Uri) {
+        if (!isPaired()) {
+            toast("Pair with your computer first")
+            return
+        }
         val name = uri.lastPathSegment?.substringAfterLast('/') ?: "mobile-file"
         Thread {
             var ok = false
+            var unauthorized = false
             try {
                 val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@Thread
                 val encoded = java.net.URLEncoder.encode(name, "UTF-8")
@@ -453,12 +564,19 @@ class MainActivity : android.app.Activity() {
                 connection.requestMethod = "POST"; connection.doOutput = true
                 connection.connectTimeout = 5000; connection.readTimeout = 10000
                 connection.outputStream.use { it.write(bytes) }
-                ok = connection.responseCode == 200
+                val code = connection.responseCode
+                ok = code == 200
+                unauthorized = code == 401
                 connection.disconnect()
             } catch (_: Exception) { }
             runOnUiThread {
-                toast(if (ok) "File sent to computer" else "Upload failed")
-                refreshRemoteFiles()
+                if (unauthorized) {
+                    handleUnauthorized()
+                    toast("Unlinked on the computer — pair again")
+                } else {
+                    toast(if (ok) "File sent to computer" else "Upload failed")
+                    refreshRemoteFiles()
+                }
             }
         }.start()
     }
@@ -466,18 +584,85 @@ class MainActivity : android.app.Activity() {
     private fun downloadFile(name: String) {
         Thread {
             var ok = false
+            var unauthorized = false
+            var savedTo: String? = null
             try {
                 val encoded = java.net.URLEncoder.encode(name, "UTF-8")
                 val connection = URL("http://${desktopHost()}:9702/download?token=${pairToken()}&name=$encoded").openConnection() as HttpURLConnection
                 connection.connectTimeout = 5000; connection.readTimeout = 10000
-                val bytes = connection.inputStream.use { it.readBytes() }
-                val dir = File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "Sethu").apply { mkdirs() }
-                FileOutputStream(File(dir, name)).use { it.write(bytes) }
-                ok = true
-                connection.disconnect()
+                val code = connection.responseCode
+                if (code == 401) {
+                    unauthorized = true
+                    connection.disconnect()
+                } else {
+                    val bytes = connection.inputStream.use { it.readBytes() }
+                    connection.disconnect()
+                    savedTo = saveToPublicDownloads(name, bytes)
+                    ok = savedTo != null
+                }
             } catch (_: Exception) { }
-            runOnUiThread { toast(if (ok) "Saved to Sethu downloads" else "Download failed") }
+            runOnUiThread {
+                when {
+                    unauthorized -> {
+                        handleUnauthorized()
+                        toast("Unlinked on the computer — pair again")
+                    }
+                    ok -> toast("Saved to $savedTo")
+                    else -> toast("Download failed")
+                }
+            }
         }.start()
+    }
+
+    /** Save into the public Downloads/Sethu folder (visible in the Files app). */
+    private fun saveToPublicDownloads(name: String, bytes: ByteArray): String? {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                    put(MediaStore.MediaColumns.MIME_TYPE, mimeTypeOf(name))
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Sethu")
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val resolver = contentResolver
+                val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null
+                resolver.openOutputStream(uri)?.use { it.write(bytes) }
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+                "Downloads/Sethu/$name"
+            } else {
+                if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED) {
+                    val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "Sethu").apply { mkdirs() }
+                    File(dir, name).writeBytes(bytes)
+                    "Downloads/Sethu/$name"
+                } else {
+                    // No storage permission on Android 9 and below: keep the old app-private location.
+                    val dir = File(getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), "Sethu").apply { mkdirs() }
+                    File(dir, name).writeBytes(bytes)
+                    "app storage (grant storage permission to save to Downloads)"
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun mimeTypeOf(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
+        "txt", "md", "log" -> "text/plain"
+        "pdf" -> "application/pdf"
+        "jpg", "jpeg" -> "image/jpeg"
+        "png" -> "image/png"
+        "mp4" -> "video/mp4"
+        "mp3" -> "audio/mpeg"
+        "zip" -> "application/zip"
+        else -> "application/octet-stream"
+    }
+
+    private fun formatSize(bytes: Long): String = when {
+        bytes < 1024 -> "$bytes B"
+        bytes < 1024L * 1024L -> String.format("%.1f KB", bytes / 1024.0)
+        else -> String.format("%.1f MB", bytes / (1024.0 * 1024.0))
     }
 
     private fun settingsPage(): ScrollView {
@@ -491,7 +676,7 @@ class MainActivity : android.app.Activity() {
             addView(mono("Pairing scope: ${pairToken().ifEmpty { "none" }}", 11f, secondary))
         })
         c.addView(card().apply {
-            addView(button("Refresh status") { updateConnection(); renderPage() })
+            addView(button("Refresh status") { checkConnection(); updateConnection(); renderPage() })
             if (!listenerEnabled()) {
                 addView(button("Grant notification access") {
                     startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
@@ -508,7 +693,16 @@ class MainActivity : android.app.Activity() {
                     val host = desktopHost()
                     if (token.isNotEmpty()) File(filesDir, "notifications_$token.jsonl").delete()
                     DeliveryQueue.clear(this@MainActivity)
-                    prefs().edit().clear().apply()
+                    // Clear only the pairing keys: the listener_connected flag
+                    // is set by the system-bound service and is not re-created
+                    // until the service rebinds, so wiping it would make the
+                    // UI show "ACCESS NEEDED" while access is still granted.
+                    prefs().edit()
+                        .remove("token")
+                        .remove("paired")
+                        .remove("unlinked_notice")
+                        .apply()
+                    codeInput.setText("")
                     updateConnection(); renderPage()
                     Thread {
                         var removedOnComputer = false
@@ -551,8 +745,37 @@ class MainActivity : android.app.Activity() {
         return flat.split(":").contains(expected)
     }
 
+    private fun requestTestNotification() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), requestPostNotifications)
+            return
+        }
+        postTestNotification()
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == requestPostNotifications) {
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                postTestNotification()
+            } else {
+                toast("Allow notifications to run the test")
+            }
+        }
+    }
+
     private fun postTestNotification() {
         val manager = getSystemService(NotificationManager::class.java)
+        if (!manager.areNotificationsEnabled()) {
+            toast("Notifications are blocked for Sethu — enable them in system settings")
+            return
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(NotificationChannel("sethu_test", "Sethu test", NotificationManager.IMPORTANCE_DEFAULT))
         }

@@ -3,6 +3,9 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val appVersionName: String = (project.findProperty("versionName") as String?)
+    ?.takeIf { it.isNotBlank() } ?: "0.1.8"
+
 android {
     namespace = "com.sethu.sync"
     compileSdk = 35
@@ -11,8 +14,8 @@ android {
         applicationId = "com.sethu.sync"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = appVersionName
     }
 
     buildTypes {

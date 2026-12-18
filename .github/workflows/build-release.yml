@@ -243,7 +243,7 @@ jobs:
         run: echo "ANDROID_HOME=${ANDROID_HOME:-/usr/local/lib/android/sdk}" >> $GITHUB_ENV
       - name: Build APK
         working-directory: native/android
-        run: gradle :app:assembleDebug --no-daemon
+        run: gradle :app:assembleDebug --no-daemon -PversionName=${RAW_TAG#v}
       - name: Package
         run: |
           VERSION="${RAW_TAG#v}"

@@ -86,6 +86,7 @@ object DeliveryQueue {
                 .getString("desktop_host", context.getString(R.string.sethu_desktop_host))
                 .orEmpty()
             var allFailed = true
+            var unpairedByComputer = false
             for (entry in pending) {
                 if (generation.get() != gen) return
                 val status = post(host, entry)
@@ -94,15 +95,64 @@ object DeliveryQueue {
                     if (generation.get() != gen) return
                     removeFrom(file, entry)
                     backoffMs = 1000L
+                } else if (status == 401) {
+                    // The computer revoked this pairing (Unlink device there).
+                    // Retrying can never succeed: stop, clear local state and
+                    // tell the user to pair again.
+                    unpairedByComputer = true
+                    break
                 } else {
                     // Stop at the first failure so order is preserved.
                     break
                 }
             }
+            if (unpairedByComputer) {
+                markUnlinked(context)
+                return
+            }
             if (allFailed) {
                 backoffMs = (backoffMs * 2).coerceAtMost(60_000L)
                 Thread.sleep(backoffMs)
             }
+        }
+    }
+
+    /**
+     * The computer answered 401: it no longer knows this phone (Unlink device
+     * on the Mac). Clear the pairing and queued data so nothing keeps retrying
+     * forever, and notify the user + any open activity.
+     */
+    private fun markUnlinked(context: Context) {
+        generation.incrementAndGet()
+        try {
+            outboxFile(context).delete()
+        } catch (_: Exception) {
+        }
+        val prefs = context.getSharedPreferences("sethu", Context.MODE_PRIVATE)
+        val token = prefs.getString("token", "").orEmpty()
+        if (token.isNotEmpty()) {
+            try {
+                File(context.filesDir, "notifications_$token.jsonl").delete()
+            } catch (_: Exception) {
+            }
+        }
+        prefs.edit()
+            .remove("token")
+            .remove("paired")
+            .putBoolean("unlinked_notice", true)
+            .apply()
+        try {
+            context.sendBroadcast(
+                android.content.Intent("com.sethu.sync.UNLINKED").setPackage(context.packageName)
+            )
+        } catch (_: Exception) {
+        }
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            android.widget.Toast.makeText(
+                context,
+                "Unlinked from the computer — pair again to sync",
+                android.widget.Toast.LENGTH_LONG
+            ).show()
         }
     }
 
