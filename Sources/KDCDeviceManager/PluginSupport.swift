@@ -33,6 +33,11 @@ public enum PluginEvent: Sendable, Equatable {
     case shareTransferUpdated(deviceId: String, transfer: ShareTransfer)
     case shareTextReceived(deviceId: String, text: String)
     case shareURLReceived(deviceId: String, url: URL)
+    case notificationReceived(deviceId: String, notification: DeviceNotification)
+    case notificationCancelled(deviceId: String, notificationId: String)
+    case notificationActivated(deviceId: String, notificationId: String, action: String)
+    case notificationReplySent(deviceId: String, requestReplyId: String, message: String)
+    case notificationSent(deviceId: String, notification: DeviceNotification)
 
     public var deviceId: String {
         switch self {
@@ -44,7 +49,12 @@ public enum PluginEvent: Sendable, Equatable {
              .connectivityUpdated(let deviceId, _),
              .shareTransferUpdated(let deviceId, _),
              .shareTextReceived(let deviceId, _),
-             .shareURLReceived(let deviceId, _):
+             .shareURLReceived(let deviceId, _),
+             .notificationReceived(let deviceId, _),
+             .notificationCancelled(let deviceId, _),
+             .notificationActivated(let deviceId, _, _),
+             .notificationReplySent(let deviceId, _, _),
+             .notificationSent(let deviceId, _):
             return deviceId
         }
     }

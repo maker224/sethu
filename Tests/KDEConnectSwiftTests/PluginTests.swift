@@ -466,7 +466,9 @@ extension PluginTests {
             PacketTypes.ping,
             PacketTypes.battery, PacketTypes.batteryRequest,
             PacketTypes.clipboard, PacketTypes.clipboardConnect,
-            PacketTypes.connectivityReport, PacketTypes.connectivityReportRequest
+            PacketTypes.connectivityReport, PacketTypes.connectivityReportRequest,
+            PacketTypes.notification, PacketTypes.notificationAction,
+            PacketTypes.notificationReply, PacketTypes.notificationRequest
         ]
         let remoteCaps = Capabilities(incoming: Array(allTypes), outgoing: Array(allTypes))
         let remoteDeviceIdentity = try DeviceIdentity(
@@ -519,10 +521,13 @@ extension PluginTests {
         let batteryPlugin = BatteryPlugin(provider: provider, pollInterval: 0)
         let clipboardPlugin = ClipboardPlugin(clipboard: clipboard, pollInterval: 0)
         let connectivityPlugin = ConnectivityReportPlugin(now: { Date(timeIntervalSince1970: 1_000) })
+        let presenter = MockNotificationPresenter()
+        let notificationPlugin = NotificationPlugin(presenter: presenter, now: { Date(timeIntervalSince1970: 1_000) })
         await manager.registerPlugin(pingPlugin)
         await manager.registerPlugin(batteryPlugin)
         await manager.registerPlugin(clipboardPlugin)
         await manager.registerPlugin(connectivityPlugin)
+        await manager.registerPlugin(notificationPlugin)
         try await manager.start()
 
         await manager.recordDiscoveredDevice(DiscoveredDevice(
@@ -554,12 +559,12 @@ extension PluginTests {
         let managed = try XCTUnwrap(connectedDevice)
         XCTAssertEqual(
             Set(managed.availablePlugins.map(\.id)),
-            ["ping", "battery", "clipboard", "connectivity_report"]
+            ["ping", "battery", "clipboard", "connectivity_report", "notifications"]
         )
 
         // Plugins announce themselves on connect.
         var initialTypes = Set<String>()
-        for _ in 0..<4 {
+        for _ in 0..<5 {
             if let packet = try peerLink.readNextPacket() {
                 initialTypes.insert(packet.type)
             }
@@ -568,7 +573,8 @@ extension PluginTests {
             PacketTypes.battery,
             PacketTypes.batteryRequest,
             PacketTypes.clipboardConnect,
-            PacketTypes.connectivityReportRequest
+            PacketTypes.connectivityReportRequest,
+            PacketTypes.notificationRequest
         ])
         // Peer -> manager: ping.
         try peerLink.send(try NetworkPacket(type: PacketTypes.ping, body: ["message": .string("ping from peer")]))
@@ -627,6 +633,29 @@ extension PluginTests {
         }
         XCTAssertEqual(clipboardReceived, "from peer")
         XCTAssertEqual(clipboard.readString(), "from peer")
+
+        // Peer -> manager: notification receive + cancel.
+        let notification = DeviceNotification(
+            id: "n1", deviceId: remoteId, appName: "Chat", title: "Alice", text: "Hello",
+            actions: ["Reply"], requestReplyId: "reply-1"
+        )
+        try peerLink.send(try NetworkPacket(type: PacketTypes.notification, body: notification.body))
+        var activeNotifications: [DeviceNotification] = []
+        while Date() < deadline {
+            activeNotifications = await manager.device(remoteId)?.pluginState.notifications ?? []
+            if activeNotifications.contains(where: { $0.id == "n1" }) { break }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertEqual(activeNotifications.first?.title, "Alice")
+        XCTAssertEqual(presenter.presented.count, 1)
+        try peerLink.send(try NetworkPacket(type: PacketTypes.notification, body: ["id": .string("n1"), "isCancel": .bool(true)]))
+        while Date() < deadline {
+            activeNotifications = await manager.device(remoteId)?.pluginState.notifications ?? []
+            if activeNotifications.isEmpty { break }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertTrue(activeNotifications.isEmpty)
+        XCTAssertEqual(presenter.dismissed.last?.notificationId, "n1")
 
         // Disable ping for this device: subsequent ping is not routed/notified.
         try await manager.setPluginEnabled(false, pluginId: "ping", deviceId: remoteId)

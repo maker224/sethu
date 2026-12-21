@@ -330,6 +330,16 @@ public actor DeviceManager {
                 device.pluginState.lastSharedText = text
             case .shareURLReceived(_, let url):
                 device.pluginState.lastSharedURL = url
+            case .notificationReceived(_, let notification), .notificationSent(_, let notification):
+                if let index = device.pluginState.notifications.firstIndex(where: { $0.id == notification.id && $0.deviceId == notification.deviceId }) {
+                    device.pluginState.notifications[index] = notification
+                } else {
+                    device.pluginState.notifications.append(notification)
+                }
+            case .notificationCancelled(_, let notificationId):
+                device.pluginState.notifications.removeAll { $0.id == notificationId && $0.deviceId == deviceId }
+            case .notificationActivated, .notificationReplySent:
+                break
             }
             devices[deviceId] = device
         }

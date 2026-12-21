@@ -193,6 +193,22 @@ realistically implement (see section 4 for constraints).
   re-broadcast on network changes; manual add-by-IP parses IPv4/IPv6/host[:port],
   sends a unicast UDP identity trigger and probes TCP reachability; stale devices are
   pruned after 180 s. Discovery events are exposed as an `AsyncStream`.
+- **Task 10 implementation notes (`Sources/KDCPlugins/NotificationPlugin.swift`)**:
+  `DeviceNotification` parses/encodes `kdeconnect.notification` bodies (id, appName,
+  title, text, ticker, time ms string, isClearable, silent, onlyOnce, groupName,
+  payloadHash, conversation messages, actions, requestReplyId). The plugin maintains
+  active notifications per device, presents them through injectable
+  `NotificationPresenting` (`SystemNotificationPresenter` uses UserNotifications with
+  reply text-input action and action categories; delegate routes reply/action taps),
+  handles isCancel and `notification.request` cancel, sends
+  `kdeconnect.notification.reply` and `notification.action`, dismisses locally while
+  sending `notification.request {cancel}`, requests notification sync on connect when
+  supported, and publishes `PluginEvent`s updating `DevicePluginState.notifications`.
+  `sendLocalNotification(...)` broadcasts local/test notifications as
+  `kdeconnect.notification`. Automatic capture of other macOS apps' notifications is
+  limited (no public API; needs a helper or Notification Center DB with Full Disk
+  Access), so the plugin exposes manual/test sends and a presenter/hook for a future
+  bridge. AppModel registers the plugin with the system presenter.
 - **Task 9 implementation notes (`Sources/KDCPlugins/SharePlugin.swift`)**: Share &
   Receive plugin handles `kdeconnect.share.request` for files, text and URLs and
   `kdeconnect.share.request.update` batch metadata. Filenames go through

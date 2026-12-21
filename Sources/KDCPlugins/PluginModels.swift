@@ -172,6 +172,150 @@ public struct ShareTransfer: Sendable, Equatable, Identifiable {
     }
 }
 
+public struct NotificationMessage: Sendable, Equatable {
+    public let sender: String
+    public let content: String
+
+    public init(sender: String, content: String) {
+        self.sender = sender
+        self.content = content
+    }
+}
+
+public struct DeviceNotification: Sendable, Equatable, Identifiable {
+    public let id: String
+    public let deviceId: String
+    public var appName: String
+    public var title: String
+    public var text: String
+    public var ticker: String?
+    public var time: Date?
+    public var isClearable: Bool
+    public var silent: Bool
+    public var onlyOnce: Bool?
+    public var groupName: String?
+    public var payloadHash: String?
+    public var conversation: [NotificationMessage]
+    public var actions: [String]
+    public var requestReplyId: String?
+    public var isLocal: Bool
+
+    public init(
+        id: String,
+        deviceId: String,
+        appName: String = "",
+        title: String = "",
+        text: String = "",
+        ticker: String? = nil,
+        time: Date? = nil,
+        isClearable: Bool = true,
+        silent: Bool = false,
+        onlyOnce: Bool? = nil,
+        groupName: String? = nil,
+        payloadHash: String? = nil,
+        conversation: [NotificationMessage] = [],
+        actions: [String] = [],
+        requestReplyId: String? = nil,
+        isLocal: Bool = false
+    ) {
+        self.id = id
+        self.deviceId = deviceId
+        self.appName = appName
+        self.title = title
+        self.text = text
+        self.ticker = ticker
+        self.time = time
+        self.isClearable = isClearable
+        self.silent = silent
+        self.onlyOnce = onlyOnce
+        self.groupName = groupName
+        self.payloadHash = payloadHash
+        self.conversation = conversation
+        self.actions = actions
+        self.requestReplyId = requestReplyId
+        self.isLocal = isLocal
+    }
+
+    public init?(body: [String: JSONValue], deviceId: String, now: Date = Date()) {
+        guard let id = body["id"]?.stringValue, !id.isEmpty else { return nil }
+        let appName = body["appName"]?.stringValue ?? ""
+        let title = body["title"]?.stringValue ?? ""
+        let text = body["text"]?.stringValue ?? ""
+        let ticker = body["ticker"]?.stringValue
+        let time: Date?
+        if let millis = body["time"]?.intValue {
+            time = Date(timeIntervalSince1970: Double(millis) / 1000.0)
+        } else {
+            time = nil
+        }
+        let isClearable = body["isClearable"]?.boolValue ?? true
+        let silent = body["silent"]?.boolValue ?? false
+        let onlyOnce = body["onlyOnce"]?.boolValue
+        let groupName = body["groupName"]?.stringValue
+        let payloadHash = body["payloadHash"]?.stringValue
+        var conversation: [NotificationMessage] = []
+        if let entries = body["conversation"]?.arrayValue {
+            for entry in entries {
+                guard case .object(let message) = entry,
+                      let sender = message["sender"]?.stringValue,
+                      let content = message["content"]?.stringValue else { continue }
+                conversation.append(NotificationMessage(sender: sender, content: content))
+            }
+        }
+        let actions = body["actions"]?.arrayValue?.compactMap(\.stringValue) ?? []
+        let requestReplyId = body["requestReplyId"]?.stringValue
+        self.init(
+            id: id,
+            deviceId: deviceId,
+            appName: appName,
+            title: title,
+            text: text,
+            ticker: ticker,
+            time: time,
+            isClearable: isClearable,
+            silent: silent,
+            onlyOnce: onlyOnce,
+            groupName: groupName,
+            payloadHash: payloadHash,
+            conversation: conversation,
+            actions: actions,
+            requestReplyId: requestReplyId,
+            isLocal: false
+        )
+    }
+
+    public var body: [String: JSONValue] {
+        var result: [String: JSONValue] = [
+            "id": .string(id),
+            "appName": .string(appName),
+            "title": .string(title),
+            "text": .string(text),
+            "isClearable": .bool(isClearable),
+            "silent": .bool(silent)
+        ]
+        let tickerValue = ticker ?? "\(title): \(text)"
+        result["ticker"] = .string(tickerValue)
+        if let time {
+            result["time"] = .string(String(Int64((time.timeIntervalSince1970 * 1000).rounded())))
+        }
+        if let onlyOnce { result["onlyOnce"] = .bool(onlyOnce) }
+        if let groupName { result["groupName"] = .string(groupName) }
+        if let payloadHash { result["payloadHash"] = .string(payloadHash) }
+        if !actions.isEmpty {
+            result["actions"] = .array(actions.map(JSONValue.string))
+        }
+        if let requestReplyId {
+            result["requestReplyId"] = .string(requestReplyId)
+        }
+        if !conversation.isEmpty {
+            result["conversation"] = .array(conversation.map { message in
+                .object(["sender": .string(message.sender), "content": .string(message.content)])
+            })
+        }
+        return result
+    }
+}
+
 public struct DevicePluginState: Sendable, Equatable {
     public var battery: BatteryState?
     public var connectivity: ConnectivityReport?
@@ -180,8 +324,10 @@ public struct DevicePluginState: Sendable, Equatable {
     public var shareTransfers: [ShareTransfer]
     public var lastSharedText: String?
     public var lastSharedURL: URL?
+    public var notifications: [DeviceNotification]
 
     public init() {
         self.shareTransfers = []
+        self.notifications = []
     }
 }

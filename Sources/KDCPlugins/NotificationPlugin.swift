@@ -1,0 +1,417 @@
+import Foundation
+import UserNotifications
+
+public enum NotificationPluginError: Error, Equatable, Sendable {
+    case notActivated
+    case notificationNotFound(String)
+    case notRepliable(String)
+}
+
+public protocol NotificationPresenting: Sendable {
+    func present(
+        _ notification: DeviceNotification,
+        deviceId: String,
+        onReply: @escaping @Sendable (String) -> Void,
+        onAction: @escaping @Sendable (String) -> Void
+    ) async
+    func dismiss(notificationId: String, deviceId: String) async
+}
+
+/// Native macOS notification presenter backed by UserNotifications. Replies and
+/// action taps from the notification UI invoke the stored callbacks.
+public final class SystemNotificationPresenter: NSObject, NotificationPresenting, UNUserNotificationCenterDelegate, @unchecked Sendable {
+    private let lock = NSLock()
+    private var replyHandlers: [String: @Sendable (String) -> Void] = [:]
+    private var actionHandlers: [String: @Sendable (String) -> Void] = [:]
+    private var authorizationChecked = false
+
+    public override init() {
+        super.init()
+        UNUserNotificationCenter.current().delegate = self
+    }
+
+    private func identifier(deviceId: String, notificationId: String) -> String {
+        "\(deviceId):\(notificationId)"
+    }
+
+    public func present(
+        _ notification: DeviceNotification,
+        deviceId: String,
+        onReply: @escaping @Sendable (String) -> Void,
+        onAction: @escaping @Sendable (String) -> Void
+    ) async {
+        let center = UNUserNotificationCenter.current()
+        if !authorizationChecked {
+            authorizationChecked = true
+            let settings = await center.notificationSettings()
+            if settings.authorizationStatus == .notDetermined {
+                _ = try? await center.requestAuthorization(options: [.alert, .sound])
+            }
+        }
+        let identifier = identifier(deviceId: deviceId, notificationId: notification.id)
+        lock.withLock {
+            replyHandlers[identifier] = onReply
+            actionHandlers[identifier] = onAction
+        }
+
+        let content = UNMutableNotificationContent()
+        content.title = notification.title.isEmpty ? notification.appName : notification.title
+        content.subtitle = notification.appName
+        content.body = notification.text
+        if !notification.silent {
+            content.sound = .default
+        }
+        content.userInfo = ["deviceId": deviceId, "notificationId": notification.id]
+
+        var actions: [UNNotificationAction] = []
+        if notification.requestReplyId != nil {
+            actions.append(UNTextInputNotificationAction(
+                identifier: "kdc.reply",
+                title: "Reply",
+                options: [],
+                textInputButtonTitle: "Send",
+                textInputPlaceholder: "Reply"
+            ))
+        }
+        for action in notification.actions.prefix(4) {
+            actions.append(UNNotificationAction(
+                identifier: "kdc.action.\(action)",
+                title: action,
+                options: []
+            ))
+        }
+        if !actions.isEmpty {
+            let categoryIdentifier = "kdc.category.\(identifier)"
+            center.setNotificationCategories([
+                UNNotificationCategory(
+                    identifier: categoryIdentifier,
+                    actions: actions,
+                    intentIdentifiers: [],
+                    options: []
+                )
+            ])
+            content.categoryIdentifier = categoryIdentifier
+        }
+
+        let request = UNNotificationRequest(identifier: identifier, content: content, trigger: nil)
+        try? await center.add(request)
+    }
+
+    public func dismiss(notificationId: String, deviceId: String) async {
+        let identifier = identifier(deviceId: deviceId, notificationId: notificationId)
+        lock.withLock {
+            replyHandlers.removeValue(forKey: identifier)
+            actionHandlers.removeValue(forKey: identifier)
+        }
+        let center = UNUserNotificationCenter.current()
+        center.removeDeliveredNotifications(withIdentifiers: [identifier])
+        center.removePendingNotificationRequests(withIdentifiers: [identifier])
+    }
+
+    public func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification,
+        withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
+    ) {
+        completionHandler([.banner, .sound])
+    }
+
+    public func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse,
+        withCompletionHandler completionHandler: @escaping () -> Void
+    ) {
+        let userInfo = response.notification.request.content.userInfo
+        guard let deviceId = userInfo["deviceId"] as? String,
+              let notificationId = userInfo["notificationId"] as? String else {
+            completionHandler()
+            return
+        }
+        let identifier = identifier(deviceId: deviceId, notificationId: notificationId)
+        if let textResponse = response as? UNTextInputNotificationResponse {
+            let handler = lock.withLock { replyHandlers[identifier] }
+            handler?(textResponse.userText)
+        } else if response.actionIdentifier != UNNotificationDefaultActionIdentifier,
+                  response.actionIdentifier != UNNotificationDismissActionIdentifier {
+            let action: String
+            if response.actionIdentifier.hasPrefix("kdc.action.") {
+                action = String(response.actionIdentifier.dropFirst("kdc.action.".count))
+            } else {
+                action = response.actionIdentifier
+            }
+            let handler = lock.withLock { actionHandlers[identifier] }
+            handler?(action)
+        }
+        completionHandler()
+    }
+}
+
+/// Notification sync plugin: receives phone notifications, presents them as
+/// native notifications/feed, dismisses/cancels, sends replies and actions, and
+/// can broadcast local/test notifications to the peer.
+public final class NotificationPlugin: PacketPlugin, @unchecked Sendable {
+    public let descriptor = PluginDescriptor(
+        id: "notifications",
+        name: "Notification sync",
+        incomingPacketTypes: [
+            PacketTypes.notification,
+            PacketTypes.notificationAction,
+            PacketTypes.notificationReply,
+            PacketTypes.notificationRequest
+        ],
+        outgoingPacketTypes: [
+            PacketTypes.notification,
+            PacketTypes.notificationAction,
+            PacketTypes.notificationReply,
+            PacketTypes.notificationRequest
+        ]
+    )
+
+    private let presenter: any NotificationPresenting
+    private let now: @Sendable () -> Date
+    private let lock = NSLock()
+    private var context: PluginContext?
+    private var active: [String: [String: DeviceNotification]] = [:]
+
+    public init(
+        presenter: any NotificationPresenting = SystemNotificationPresenter(),
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
+        self.presenter = presenter
+        self.now = now
+    }
+
+    public var activeNotifications: [DeviceNotification] {
+        lock.withLock {
+            active.values.flatMap { $0.values }.sorted { lhs, rhs in
+                (lhs.time ?? .distantPast) > (rhs.time ?? .distantPast)
+            }
+        }
+    }
+
+    public func notification(deviceId: String, id: String) -> DeviceNotification? {
+        lock.withLock { active[deviceId]?[id] }
+    }
+
+    public func activate(context: PluginContext) async {
+        lock.withLock { self.context = context }
+    }
+
+    public func deactivate() async {
+        lock.withLock {
+            context = nil
+            active.removeAll()
+        }
+    }
+
+    public func deviceConnected(deviceId: String, peerCapabilities: Capabilities) async {
+        guard peerCapabilities.incoming.contains(PacketTypes.notificationRequest) else { return }
+        if let packet = try? NetworkPacket(
+            type: PacketTypes.notificationRequest,
+            body: ["request": .bool(true)]
+        ) {
+            await send(packet, to: deviceId)
+        }
+    }
+
+    public func handlePacket(_ packet: NetworkPacket, from deviceId: String) async {
+        switch packet.type {
+        case PacketTypes.notification:
+            await handleNotification(packet, deviceId: deviceId)
+        case PacketTypes.notificationAction:
+            if let key = packet.body["key"]?.stringValue,
+               let action = packet.body["action"]?.stringValue {
+                let currentContext = lock.withLock { context }
+                await currentContext?.publish(.notificationActivated(
+                    deviceId: deviceId,
+                    notificationId: key,
+                    action: action
+                ))
+            }
+        case PacketTypes.notificationReply:
+            break
+        case PacketTypes.notificationRequest:
+            if let cancelId = packet.body["cancel"]?.stringValue {
+                await removeNotification(
+                    id: cancelId,
+                    deviceId: deviceId,
+                    dismissPresenter: true,
+                    publish: true
+                )
+            }
+        default:
+            break
+        }
+    }
+
+    private func handleNotification(_ packet: NetworkPacket, deviceId: String) async {
+        guard let id = packet.body["id"]?.stringValue, !id.isEmpty else { return }
+        if packet.body["isCancel"]?.boolValue == true {
+            await removeNotification(
+                id: id,
+                deviceId: deviceId,
+                dismissPresenter: true,
+                publish: true
+            )
+            return
+        }
+        guard let notification = DeviceNotification(body: packet.body, deviceId: deviceId, now: now()) else {
+            return
+        }
+
+        lock.withLock {
+            var deviceNotifications = active[deviceId] ?? [:]
+            deviceNotifications[notification.id] = notification
+            active[deviceId] = deviceNotifications
+        }
+        let currentContext = lock.withLock { context }
+        await currentContext?.publish(.notificationReceived(deviceId: deviceId, notification: notification))
+
+        let notificationId = notification.id
+        await presenter.present(
+            notification,
+            deviceId: deviceId,
+            onReply: { [weak self] message in
+                Task {
+                    try? await self?.reply(notificationId: notificationId, deviceId: deviceId, message: message)
+                }
+            },
+            onAction: { [weak self] action in
+                Task {
+                    try? await self?.activateAction(notificationId: notificationId, deviceId: deviceId, action: action)
+                }
+            }
+        )
+    }
+
+    private func removeNotification(
+        id: String,
+        deviceId: String,
+        dismissPresenter: Bool,
+        publish: Bool
+    ) async {
+        let removed: DeviceNotification? = lock.withLock {
+            guard var deviceNotifications = active[deviceId] else { return nil }
+            let existing = deviceNotifications.removeValue(forKey: id)
+            if deviceNotifications.isEmpty {
+                active.removeValue(forKey: deviceId)
+            } else {
+                active[deviceId] = deviceNotifications
+            }
+            return existing
+        }
+        if dismissPresenter {
+            await presenter.dismiss(notificationId: id, deviceId: deviceId)
+        }
+        if publish, removed != nil || true {
+            let currentContext = lock.withLock { context }
+            await currentContext?.publish(.notificationCancelled(deviceId: deviceId, notificationId: id))
+        }
+    }
+
+    /// Sends `kdeconnect.notification.reply` for a repliable notification.
+    public func reply(notificationId: String, deviceId: String, message: String) async throws {
+        guard let notification = notification(deviceId: deviceId, id: notificationId) else {
+            throw NotificationPluginError.notificationNotFound(notificationId)
+        }
+        guard let replyId = notification.requestReplyId, !replyId.isEmpty else {
+            throw NotificationPluginError.notRepliable(notificationId)
+        }
+        guard let currentContext = lock.withLock({ context }) else {
+            throw NotificationPluginError.notActivated
+        }
+        let packet = try NetworkPacket(
+            type: PacketTypes.notificationReply,
+            body: ["requestReplyId": .string(replyId), "message": .string(message)]
+        )
+        try await currentContext.sendPacket(packet, deviceId)
+        await currentContext.publish(.notificationReplySent(
+            deviceId: deviceId,
+            requestReplyId: replyId,
+            message: message
+        ))
+    }
+
+    /// Sends `kdeconnect.notification.action` for a notification action button.
+    public func activateAction(notificationId: String, deviceId: String, action: String) async throws {
+        guard notification(deviceId: deviceId, id: notificationId) != nil else {
+            throw NotificationPluginError.notificationNotFound(notificationId)
+        }
+        guard let currentContext = lock.withLock({ context }) else {
+            throw NotificationPluginError.notActivated
+        }
+        let packet = try NetworkPacket(
+            type: PacketTypes.notificationAction,
+            body: ["key": .string(notificationId), "action": .string(action)]
+        )
+        try await currentContext.sendPacket(packet, deviceId)
+        await currentContext.publish(.notificationActivated(
+            deviceId: deviceId,
+            notificationId: notificationId,
+            action: action
+        ))
+    }
+
+    /// Dismisses a notification locally and asks the peer to cancel it.
+    public func dismiss(notificationId: String, deviceId: String) async throws {
+        guard let currentContext = lock.withLock({ context }) else {
+            throw NotificationPluginError.notActivated
+        }
+        let packet = try NetworkPacket(
+            type: PacketTypes.notificationRequest,
+            body: ["cancel": .string(notificationId)]
+        )
+        try await currentContext.sendPacket(packet, deviceId)
+        await removeNotification(
+            id: notificationId,
+            deviceId: deviceId,
+            dismissPresenter: true,
+            publish: true
+        )
+    }
+
+    /// Broadcasts a local/test notification to the peer (`kdeconnect.notification`).
+    /// Automatic capture of other macOS apps' notifications is limited without a
+    /// helper/Full Disk Access; this method backs manual/test sends and future
+    /// local-notification bridges.
+    @discardableResult
+    public func sendLocalNotification(
+        id: String? = nil,
+        appName: String,
+        title: String,
+        text: String,
+        ticker: String? = nil,
+        isClearable: Bool = true,
+        silent: Bool = false,
+        actions: [String] = [],
+        requestReplyId: String? = nil,
+        to deviceId: String
+    ) async throws -> DeviceNotification {
+        guard let currentContext = lock.withLock({ context }) else {
+            throw NotificationPluginError.notActivated
+        }
+        let notification = DeviceNotification(
+            id: id ?? UUID().uuidString,
+            deviceId: deviceId,
+            appName: appName,
+            title: title,
+            text: text,
+            ticker: ticker ?? "\(title): \(text)",
+            time: now(),
+            isClearable: isClearable,
+            silent: silent,
+            actions: actions,
+            requestReplyId: requestReplyId,
+            isLocal: true
+        )
+        let packet = try NetworkPacket(type: PacketTypes.notification, body: notification.body)
+        try await currentContext.sendPacket(packet, deviceId)
+        await currentContext.publish(.notificationSent(deviceId: deviceId, notification: notification))
+        return notification
+    }
+
+    private func send(_ packet: NetworkPacket, to deviceId: String) async {
+        guard let currentContext = lock.withLock({ context }) else { return }
+        try? await currentContext.sendPacket(packet, deviceId)
+    }
+}

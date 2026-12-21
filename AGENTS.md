@@ -125,6 +125,11 @@ project. Re-read it at the start of every session and after any context compacti
   filenames/destination, size limits, progress events, cancellation; payload context
   closures; live-tested official<->Swift file hashes/text/URL against official KDE
   Connect 26.08.2) is complete.
-- Awaiting user approval before starting Task 10 (Notification sync).
+- Task 10 (Notification sync plugin: DeviceNotification model, receive/present,
+  cancel/dismiss, reply/action packets, notification.request sync, sendLocalNotification
+  manual/test send, injectable system presenter; macOS auto-capture limitation
+  documented; manager integration + 73/73 tests) is complete.
+- Awaiting user approval before starting Task 11 (Find My Phone, Find This Device,
+  Lock Device).
 - Update this section after each task completes, and always mark tasks done in Flowlist
   first (Flowlist is the source of truth for task state).
