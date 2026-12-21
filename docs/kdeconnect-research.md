@@ -193,6 +193,22 @@ realistically implement (see section 4 for constraints).
   re-broadcast on network changes; manual add-by-IP parses IPv4/IPv6/host[:port],
   sends a unicast UDP identity trigger and probes TCP reachability; stale devices are
   pruned after 180 s. Discovery events are exposed as an `AsyncStream`.
+- **Task 6 implementation notes (`Sources/KDCPairing`)**: `PairedDevice` stores
+  deviceId/name/type/protocol/capabilities + pinned certificate DER and SPKI;
+  `PairedDeviceStore` persists `paired-devices.json` (ISO-8601 dates, 0600 file,
+  0700 dir) and exposes `trustPolicy(for:)` (pinned when paired, TOFU otherwise).
+  `PairingSession` implements the state machine (idle -> requesting / incomingRequest
+  -> paired / rejected / timedOut): request sends `pair:true` + timestamp and emits an
+  8-char code computed from both links' TLS SPKI keys and that timestamp; incoming
+  requests with timestamp off by >30 min are discarded; accept replies `pair:true`,
+  pins and stores the peer certificate, sets `link.isPaired`; reject replies
+  `pair:false`; a 30 s timeout sends `pair:false` and emits timedOut; unpair sends
+  `pair:false`, removes local trust and makes the link drop/refuse protected packets;
+  receiving `pair:false` removes trust and marks unpaired. Events are exposed via
+  `AsyncStream<PairingEvent>` for UI prompts. Verified against official KDE Connect
+  26.08.2 desktop daemon: official initiated pairing, Swift session accepted, both
+  sides stored the pinned certificate, and Swift unpair reduced the official
+  `trusted_devices` file back to 0 bytes.
 - **Task 5 implementation notes (`Sources/KDCTransport`, `KDCCrypto/TLSIdentity`)**:
   KDE Connect performs a StartTLS upgrade on an existing plaintext TCP socket, which
   Network.framework cannot do; the transport therefore uses BSD sockets plus

@@ -28,6 +28,7 @@ targets:
       - path: Sources/KDCCrypto
       - path: Sources/KDCDiscovery
       - path: Sources/KDCTransport
+      - path: Sources/KDCPairing
       - path: Resources/Assets.xcassets
     info:
       path: Resources/Info.plist

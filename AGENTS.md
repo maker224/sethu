@@ -109,7 +109,11 @@ project. Re-read it at the start of every session and after any context compacti
 - Task 5 (KDCTransport: BSD sockets + SecureTransport StartTLS, cert pinning/TOFU,
   post-TLS identity exchange, unpaired packet filtering, TLS payload side channel;
   verified against official KDE Connect 26.08.2) is complete.
-- Awaiting user approval before starting Task 6 (pairing flow + verification code +
-  persistence + unpairing).
+- Task 6 (KDCPairing: PairedDevice model + store, PairingSession state machine with
+  verification code, ±30 min timestamp check, 30 s timeout, accept/reject, unpair,
+  pinned-cert reconnect; real-peer pairing verified against official KDE Connect
+  26.08.2) is complete.
+- Awaiting user approval before starting Task 7 (device/link manager, reconnect,
+  capability negotiation, plugin settings).
 - Update this section after each task completes, and always mark tasks done in Flowlist
   first (Flowlist is the source of truth for task state).
