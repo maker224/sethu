@@ -67,6 +67,12 @@ public final class RunCommandStore: @unchecked Sendable {
         }
     }
 
+    public func removeAll() throws {
+        lock.lock()
+        defer { lock.unlock() }
+        try writeLocked(Payload(commands: []))
+    }
+
     private func readLocked() throws -> Payload {
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
             return Payload(commands: [])
@@ -75,7 +81,8 @@ public final class RunCommandStore: @unchecked Sendable {
         do {
             return try JSONDecoder().decode(Payload.self, from: data)
         } catch {
-            throw RunCommandStoreError.corruptStore(String(describing: error))
+            _ = ConfigRecovery.backupCorruptFile(at: fileURL)
+            return Payload(commands: [])
         }
     }
 
@@ -250,6 +257,11 @@ public final class RunCommandPlugin: PacketPlugin, @unchecked Sendable {
 
     public func removeLocalCommand(id: String) async throws {
         try store.remove(id: id)
+        await broadcastCommandList()
+    }
+
+    public func clearLocalCommands() async throws {
+        try store.removeAll()
         await broadcastCommandList()
     }
 

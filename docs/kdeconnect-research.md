@@ -193,6 +193,46 @@ realistically implement (see section 4 for constraints).
   re-broadcast on network changes; manual add-by-IP parses IPv4/IPv6/host[:port],
   sends a unicast UDP identity trigger and probes TCP reachability; stale devices are
   pruned after 180 s. Discovery events are exposed as an `AsyncStream`.
+- **Task 19 implementation notes (persistence & preferences)**: new
+  `Sources/KDCAppSupport/ConfigSupport.swift` (`KDCAppSupport` source path in
+  `project.yml`) provides:
+  - `KeychainSecretStore` (generic-password items, service
+    `com.kdeconnect.swift.identity`, non-interactive Keychain access),
+    `FileSecretStore` (0600 files under Application Support, 0700 dir),
+    `UnavailableSecretStore`, and `BoundedSecretStore` (runs Keychain operations
+    on a serial background queue with a 0.75 s deadline so a locked/wedged
+    Keychain or ad-hoc signed dev build never blocks app startup; timeout falls
+    back to files).
+  - Versioned `PreferencesStore` (`preferences.json`, `schemaVersion: 1`,
+    0600/0700) with `AppPreferences` (download folder, appearance
+    system/light/dark), migration from pre-versioned JSON and legacy
+    `UserDefaults` key `kdc.downloadDirectory`, and corrupt-file preservation
+    (`*.corrupt-<timestamp>-<token>` backup, safe defaults).
+  - `LaunchAtLoginManager` + `LaunchAtLoginBackend` with
+    `SMAppServiceBackend` (`SMAppService.mainApp.register()/unregister()/status`)
+    and injectable mock backend for tests.
+  `CertificateStore` now stores the device certificate/private key in Keychain
+  first (0600 file fallback), migrates legacy `device-cert.der`/`device-key.der`
+  files to Keychain (or fallback), validates CN/key-SPKI match, regenerates
+  expired certificates, and supports delete. It never logs key material.
+  `IdentityStore`, `PairedDeviceStore`, `PluginSettingsStore`, `RunCommandStore`
+  and `ContactsStore` recover from corrupt JSON by moving the damaged file to a
+  `.corrupt-*` backup and continuing with safe defaults; stores gained
+  `removeAll()` and manager/plugins gained `unpairAll()`, `updateLocalIdentity`,
+  `RunCommandPlugin.clearLocalCommands()`, `ContactsPlugin.clearContacts()`.
+  Settings UI now edits this Mac's device name/type (persisted via
+  `IdentityStore` + `DeviceManager.updateLocalIdentity`), appearance (applied via
+  `.preferredColorScheme`), incoming folder, launch at login, storage summary,
+  and danger zone (Unpair All / Reset All Data with confirmation dialogs).
+  `AppModel` loads/saves `preferences.json` at startup and wires settings actions;
+  reset clears paired trust, plugin settings, command allowlist, contacts, SMS
+  attachments, preferences, and legacy download-folder defaults. Tests:
+  `PersistenceTests` (preferences round-trip/migration/corrupt recovery, 0600
+  file secret store, Keychain primary/fallback/legacy migration, corrupt-file
+  recovery across stores, simulated restart preserving identity/trust/pinned
+  certs/plugin settings/commands/download folder/contacts, bounded Keychain
+  timeout fallback, launch-at-login toggle/persistence/failure via mock backend);
+  121/121 tests pass.
 - **Task 18 implementation notes (SwiftUI UI)**: `ContentView` uses
   NavigationSplitView with a sidebar of managed devices (icon/type, paired lock,
   connection state, battery), Library entries (Transfers, Settings, Permissions &

@@ -158,7 +158,12 @@ project. Re-read it at the start of every session and after any context compacti
   plugin panels, pairing sheet, transfers, settings/onboarding/help, MenuBarExtra,
   AppModel action wrappers, previews; build+launch verified; 114/114 tests) is
   complete.
-- Awaiting user approval before starting Task 19 (persistence & preferences: Keychain
-  cert/device store, download folder, launch at login).
+- Task 19 (persistence & preferences: versioned preferences.json with migration and
+  corrupt-file recovery, Keychain-first certificate store with 0600 file fallback,
+  bounded non-interactive Keychain timeout, device identity/appearance/download
+  folder/launch-at-login settings UI, Unpair All/Reset All Data, store recovery and
+  removeAll helpers; 121/121 tests, app launch verified) is complete.
+- Awaiting user approval before starting Task 20 (thorough testing: unit tests,
+  integration with real KDE Connect peer, manual matrix, log bugs).
 - Update this section after each task completes, and always mark tasks done in Flowlist
   first (Flowlist is the source of truth for task state).

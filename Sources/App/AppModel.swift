@@ -34,6 +34,7 @@ final class AppModel {
     var launchAtLogin: Bool = false
     var isRunning: Bool = false
     var lastPluginError: String?
+    var preferences: AppPreferences = AppPreferences()
 
     @ObservationIgnored private var manager: DeviceManager?
     @ObservationIgnored private var discovery: DiscoveryService?
@@ -42,13 +43,22 @@ final class AppModel {
     @ObservationIgnored private var wakeObserver: NSObjectProtocol?
     @ObservationIgnored private let log = Logger(subsystem: AppInfo.bundleIdentifier, category: "app")
     @ObservationIgnored private let defaults = UserDefaults.standard
+    @ObservationIgnored private let preferencesStore = PreferencesStore.defaultStore()
+    @ObservationIgnored private let launchManager = LaunchAtLoginManager()
 
     func start() {
         guard manager == nil else { return }
         let defaultDownloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Downloads", isDirectory: true)
-        downloadDirectoryPath = defaults.string(forKey: "kdc.downloadDirectory") ?? defaultDownloads.path
-        launchAtLogin = SMAppService.mainApp.status == .enabled
+        let legacyDownloadPath = defaults.string(forKey: "kdc.downloadDirectory")
+        var loadedPreferences = preferencesStore.load(legacyDownloadPath: legacyDownloadPath)
+        if loadedPreferences.downloadDirectoryPath == nil {
+            loadedPreferences.downloadDirectoryPath = defaultDownloads.path
+            try? preferencesStore.save(loadedPreferences)
+        }
+        preferences = loadedPreferences
+        downloadDirectoryPath = loadedPreferences.downloadDirectoryPath ?? defaultDownloads.path
+        launchAtLogin = launchManager.isEnabled
         refreshPermissions()
 
         do {
@@ -645,8 +655,70 @@ final class AppModel {
 
     func setDownloadDirectory(_ url: URL) {
         downloadDirectoryPath = url.path
+        preferences.downloadDirectoryPath = url.path
+        try? preferencesStore.save(preferences)
         defaults.set(url.path, forKey: "kdc.downloadDirectory")
         sharePlugin?.setDestinationDirectory(url)
+    }
+
+    func setAppearance(_ appearance: AppearanceMode) {
+        preferences.appearance = appearance
+        try? preferencesStore.save(preferences)
+    }
+
+    func updateDeviceIdentity(name: String, deviceType: DeviceType) {
+        guard let current = localIdentity else { return }
+        do {
+            let updated = try LocalIdentity(
+                deviceId: current.deviceId,
+                deviceName: DeviceName.sanitize(name, fallback: current.deviceName),
+                deviceType: deviceType,
+                protocolVersion: current.protocolVersion
+            )
+            try IdentityStore.defaultStore().save(updated)
+            localIdentity = updated
+            Task {
+                await manager?.updateLocalIdentity(updated)
+                await refresh()
+            }
+            manualMessage = "Device name and type saved"
+        } catch {
+            manualMessage = "Could not save device identity: \(error)"
+        }
+    }
+
+    func unpairAllDevices() {
+        Task {
+            await manager?.unpairAll()
+            pendingPairing = nil
+            await refresh()
+            manualMessage = "All devices unpaired"
+        }
+    }
+
+    func resetAllData() {
+        Task {
+            await manager?.unpairAll()
+            if let runCommand = await manager?.plugin(id: "runcommand") as? RunCommandPlugin {
+                try? await runCommand.clearLocalCommands()
+            }
+            if let contacts = await manager?.plugin(id: "contacts") as? ContactsPlugin {
+                try? await contacts.clearContacts()
+            }
+            let defaultDownloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+                ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Downloads", isDirectory: true)
+            try? FileManager.default.removeItem(at: IdentityStore.defaultDirectoryURL.appendingPathComponent("sms-attachments", isDirectory: true))
+            try? preferencesStore.reset(legacyDownloadPath: defaultDownloads.path)
+            preferences = preferencesStore.load(legacyDownloadPath: defaultDownloads.path)
+            downloadDirectoryPath = preferences.downloadDirectoryPath ?? defaultDownloads.path
+            sharePlugin?.setDestinationDirectory(URL(fileURLWithPath: downloadDirectoryPath, isDirectory: true))
+            defaults.removeObject(forKey: "kdc.downloadDirectory")
+            localCommands = []
+            pendingPairing = nil
+            lastPluginError = nil
+            await refresh()
+            manualMessage = "All pairing trust and local data cleared"
+        }
     }
 
     func chooseDownloadDirectory() {
@@ -663,15 +735,11 @@ final class AppModel {
 
     func setLaunchAtLogin(_ enabled: Bool) {
         do {
-            if enabled {
-                try SMAppService.mainApp.register()
-            } else {
-                try SMAppService.mainApp.unregister()
-            }
-            launchAtLogin = SMAppService.mainApp.status == .enabled
+            try launchManager.setEnabled(enabled)
+            launchAtLogin = launchManager.isEnabled
         } catch {
             manualMessage = "Launch at login failed: \(error.localizedDescription)"
-            launchAtLogin = SMAppService.mainApp.status == .enabled
+            launchAtLogin = launchManager.isEnabled
         }
     }
 

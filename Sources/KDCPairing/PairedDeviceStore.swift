@@ -50,6 +50,12 @@ public final class PairedDeviceStore: @unchecked Sendable {
         try writeLocked(devices)
     }
 
+    public func removeAll() throws {
+        lock.lock()
+        defer { lock.unlock() }
+        try writeLocked([:])
+    }
+
     /// Returns the certificate pinning policy for connecting to a device:
     /// pinned when paired, TOFU (nil pin) when unknown.
     public func trustPolicy(for deviceId: String) -> PeerTrustPolicy {
@@ -84,7 +90,9 @@ public final class PairedDeviceStore: @unchecked Sendable {
         } catch let error as PairedDeviceStoreError {
             throw error
         } catch {
-            throw PairedDeviceStoreError.corruptLibrary(String(describing: error))
+            // Corrupt file: keep a backup for diagnostics and recover with no trusted devices.
+            _ = ConfigRecovery.backupCorruptFile(at: fileURL)
+            return []
         }
     }
 

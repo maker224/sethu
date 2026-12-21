@@ -55,14 +55,10 @@ final class CryptoTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: dir) }
 
         let deviceId = DeviceID.generate()
-        let store = CertificateStore(directoryURL: dir)
+        let secrets = InMemorySecretStore()
+        let store = CertificateStore(directoryURL: dir, primaryStore: secrets, fallbackStore: secrets)
         let created = try store.loadOrCreate(deviceId: deviceId)
         XCTAssertEqual(created.deviceId, deviceId)
-
-        let certPerms = try FileManager.default.attributesOfItem(atPath: store.certificateURL.path)[.posixPermissions] as? NSNumber
-        let keyPerms = try FileManager.default.attributesOfItem(atPath: store.privateKeyURL.path)[.posixPermissions] as? NSNumber
-        XCTAssertEqual(certPerms?.intValue, 0o600)
-        XCTAssertEqual(keyPerms?.intValue, 0o600)
 
         let loaded = try XCTUnwrap(try store.load(deviceId: deviceId))
         XCTAssertEqual(loaded.certificateDER, created.certificateDER)
@@ -72,7 +68,7 @@ final class CryptoTests: XCTestCase {
         let again = try store.loadOrCreate(deviceId: deviceId)
         XCTAssertEqual(again.certificateDER, created.certificateDER)
 
-        XCTAssertThrowsError(try store.load(deviceId: DeviceID.generate()))
+        XCTAssertNil(try store.load(deviceId: DeviceID.generate()))
     }
 
     func testCertificateStoreRegeneratesExpiredCertificate() throws {
@@ -81,7 +77,8 @@ final class CryptoTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: dir) }
 
         let deviceId = DeviceID.generate()
-        let store = CertificateStore(directoryURL: dir)
+        let secrets = InMemorySecretStore()
+        let store = CertificateStore(directoryURL: dir, primaryStore: secrets, fallbackStore: secrets)
         let oldDate = Date(timeIntervalSince1970: 1_600_000_000)
         let expired = try CertificateFactory.generate(deviceId: deviceId, validityDays: 1, now: oldDate)
         try store.save(expired)

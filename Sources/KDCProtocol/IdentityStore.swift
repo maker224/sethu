@@ -76,7 +76,14 @@ public struct IdentityStore: Sendable {
     public func load() throws -> LocalIdentity? {
         guard FileManager.default.fileExists(atPath: fileURL.path) else { return nil }
         let data = try Data(contentsOf: fileURL)
-        let decoded = try JSONDecoder().decode(LocalIdentity.self, from: data)
+        let decoded: LocalIdentity
+        do {
+            decoded = try JSONDecoder().decode(LocalIdentity.self, from: data)
+        } catch {
+            // Corrupt identity file: keep a backup and regenerate a fresh identity.
+            _ = ConfigRecovery.backupCorruptFile(at: fileURL)
+            return nil
+        }
         // Validate stored values in case the file was edited or corrupted.
         return try LocalIdentity(
             deviceId: decoded.deviceId,

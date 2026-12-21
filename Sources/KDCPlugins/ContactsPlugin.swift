@@ -54,6 +54,12 @@ public final class ContactsStore: @unchecked Sendable {
         try writeLocked(payload)
     }
 
+    public func removeAll() throws {
+        lock.lock()
+        defer { lock.unlock() }
+        try writeLocked(Payload(devices: [:]))
+    }
+
     private func readLocked() throws -> Payload {
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
             return Payload(devices: [:])
@@ -62,7 +68,8 @@ public final class ContactsStore: @unchecked Sendable {
         do {
             return try JSONDecoder().decode(Payload.self, from: data)
         } catch {
-            throw ContactsStoreError.corruptStore(String(describing: error))
+            _ = ConfigRecovery.backupCorruptFile(at: fileURL)
+            return Payload(devices: [:])
         }
     }
 
@@ -189,6 +196,19 @@ public final class ContactsPlugin: PacketPlugin, @unchecked Sendable {
             await currentContext?.publish(.contactsUpdated(deviceId: deviceId, contacts: updated))
         default:
             break
+        }
+    }
+
+    public func clearContacts() async throws {
+        let devicesToNotify: [String] = lock.withLock {
+            contactsByDevice.removeAll()
+            timestampsByDevice.removeAll()
+            return Array(connectedDevices)
+        }
+        try store.removeAll()
+        let currentContext = lock.withLock { context }
+        for deviceId in devicesToNotify {
+            await currentContext?.publish(.contactsUpdated(deviceId: deviceId, contacts: []))
         }
     }
 

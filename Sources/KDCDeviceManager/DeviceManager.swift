@@ -121,7 +121,7 @@ public struct DeviceManagerConfiguration: Sendable {
 public actor DeviceManager {
     public nonisolated let events: AsyncStream<DeviceManagerEvent>
     private let continuation: AsyncStream<DeviceManagerEvent>.Continuation
-    public nonisolated let localIdentity: LocalIdentity
+    public private(set) var localIdentity: LocalIdentity
     public nonisolated let store: PairedDeviceStore
     public nonisolated let pluginSettings: PluginSettingsStore
     public nonisolated let configuration: DeviceManagerConfiguration
@@ -243,6 +243,25 @@ public actor DeviceManager {
 
     public func plugin(id: String) -> (any PacketPlugin)? {
         plugins[id]
+    }
+
+    public func updateLocalIdentity(_ identity: LocalIdentity) {
+        localIdentity = identity
+        emitSnapshot()
+    }
+
+    public func unpairAll() async {
+        for session in pairingSessions.values {
+            try? session.unpair()
+        }
+        try? store.removeAll()
+        try? pluginSettings.removeAll()
+        for deviceId in devices.keys {
+            devices[deviceId]?.isPaired = false
+            devices[deviceId]?.pluginState = DevicePluginState()
+            devices[deviceId]?.availablePlugins = []
+        }
+        emitSnapshot()
     }
 
     public func pluginDescriptors() -> [PluginDescriptor] {

@@ -8,6 +8,7 @@ struct KDEConnectSwiftApp: App {
         WindowGroup(AppInfo.appName) {
             ContentView(model: model)
                 .frame(minWidth: 900, minHeight: 600)
+                .preferredColorScheme(model.preferences.appearance.colorScheme)
                 .task {
                     model.start()
                 }

@@ -229,6 +229,12 @@ public final class PluginSettingsStore: @unchecked Sendable {
         try writeLocked(payload)
     }
 
+    public func removeAll() throws {
+        lock.lock()
+        defer { lock.unlock() }
+        try writeLocked(Payload(devices: [:]))
+    }
+
     public func allSettings() throws -> [String: [String: Bool]] {
         lock.lock()
         defer { lock.unlock() }
@@ -243,7 +249,8 @@ public final class PluginSettingsStore: @unchecked Sendable {
         do {
             return try JSONDecoder().decode(Payload.self, from: data)
         } catch {
-            throw PluginSettingsError.corruptStore(String(describing: error))
+            _ = ConfigRecovery.backupCorruptFile(at: fileURL)
+            return Payload(devices: [:])
         }
     }
 

@@ -31,6 +31,7 @@ targets:
       - path: Sources/KDCPairing
       - path: Sources/KDCDeviceManager
       - path: Sources/KDCPlugins
+      - path: Sources/KDCAppSupport
       - path: Resources/Assets.xcassets
     info:
       path: Resources/Info.plist

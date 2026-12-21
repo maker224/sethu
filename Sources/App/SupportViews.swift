@@ -47,12 +47,69 @@ struct TransfersView: View {
 
 struct SettingsView: View {
     @Bindable var model: AppModel
+    @State private var deviceName = ""
+    @State private var deviceType: DeviceType = .desktop
+    @State private var showResetConfirm = false
+    @State private var showUnpairConfirm = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Settings")
                     .font(.largeTitle.weight(.semibold))
+
+                if let message = model.manualMessage {
+                    Label(message, systemImage: "info.circle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                GroupBox("This Mac") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) {
+                            Text("Device name")
+                            TextField("My Mac", text: $deviceName)
+                                .textFieldStyle(.roundedBorder)
+                                .frame(width: 210)
+                                .accessibilityLabel("Device name")
+                            Picker("Type", selection: $deviceType) {
+                                ForEach(DeviceType.allCases, id: \.self) { type in
+                                    Text(type.rawValue.capitalized).tag(type)
+                                }
+                            }
+                            .frame(width: 150)
+                            Button("Save") {
+                                model.updateDeviceIdentity(name: deviceName, deviceType: deviceType)
+                            }
+                            .disabled(deviceName.trimmingCharacters(in: .whitespaces).isEmpty)
+                        }
+                        if let identity = model.localIdentity {
+                            HStack {
+                                Text("Device ID")
+                                Spacer()
+                                Text(identity.deviceId)
+                                    .font(.system(.caption, design: .monospaced))
+                                    .foregroundStyle(.secondary)
+                                    .textSelection(.enabled)
+                            }
+                        }
+                    }
+                    .padding(4)
+                }
+
+                GroupBox("Appearance") {
+                    Picker("Appearance", selection: Binding(
+                        get: { model.preferences.appearance },
+                        set: { model.setAppearance($0) }
+                    )) {
+                        ForEach(AppearanceMode.allCases, id: \.self) { mode in
+                            Text(mode.displayName).tag(mode)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .padding(4)
+                    .accessibilityLabel("App appearance")
+                }
 
                 GroupBox("Files") {
                     HStack(spacing: 12) {
@@ -80,22 +137,6 @@ struct SettingsView: View {
                             set: { model.setLaunchAtLogin($0) }
                         ))
                         .accessibilityLabel("Launch at login")
-                        if let identity = model.localIdentity {
-                            HStack {
-                                Text("Device name")
-                                Spacer()
-                                Text(identity.deviceName)
-                                    .foregroundStyle(.secondary)
-                            }
-                            HStack {
-                                Text("Device ID")
-                                Spacer()
-                                Text(identity.deviceId)
-                                    .font(.system(.caption, design: .monospaced))
-                                    .foregroundStyle(.secondary)
-                                    .textSelection(.enabled)
-                            }
-                        }
                         HStack {
                             Text("Local service")
                             Spacer()
@@ -111,16 +152,80 @@ struct SettingsView: View {
                     .padding(4)
                 }
 
-                GroupBox("Download folder tip") {
-                    Text("Incoming files are saved to the folder above. The Share plugin uses collision-safe names and ignores path traversal in incoming filenames.")
-                        .font(.callout)
-                        .foregroundStyle(.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(4)
+                GroupBox("Storage") {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("• Device identity and pairing data are stored in ~/Library/Application Support/KDE Connect Swift.")
+                        Text("• TLS private key and certificate live in the Keychain with a 0600 file fallback.")
+                        Text("• Paired device certificates are pinned; plugin settings, contacts and commands persist across launches.")
+                        Text("• Incoming files go to the folder above with collision-safe names and path traversal protection.")
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(4)
+                }
+
+                GroupBox("Danger Zone") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(alignment: .top) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Unpair all devices")
+                                    .font(.callout.weight(.medium))
+                                Text("Removes pairing trust and plugin settings for every device.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Unpair All…") { showUnpairConfirm = true }
+                        }
+                        Divider()
+                        HStack(alignment: .top) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Reset all data")
+                                    .font(.callout.weight(.medium))
+                                Text("Unpairs everything and clears plugin settings, contacts, command allowlist, SMS attachments, and preferences.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Reset All Data…", role: .destructive) { showResetConfirm = true }
+                        }
+                    }
+                    .padding(4)
                 }
             }
             .padding(24)
-            .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: 780, alignment: .leading)
+        }
+        .onAppear { loadIdentity() }
+        .onChange(of: model.localIdentity) { _, _ in loadIdentity() }
+        .confirmationDialog("Unpair all devices?", isPresented: $showUnpairConfirm, titleVisibility: .visible) {
+            Button("Unpair All", role: .destructive) { model.unpairAllDevices() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Connected devices will be unpaired on both sides. This cannot be undone.")
+        }
+        .confirmationDialog("Reset all local data?", isPresented: $showResetConfirm, titleVisibility: .visible) {
+            Button("Reset All Data", role: .destructive) { model.resetAllData() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This unpairs all devices and removes local settings, commands, contacts and SMS attachments.")
+        }
+    }
+
+    private func loadIdentity() {
+        guard let identity = model.localIdentity else { return }
+        deviceName = identity.deviceName
+        deviceType = identity.deviceType
+    }
+}
+
+extension AppearanceMode {
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
         }
     }
 }
