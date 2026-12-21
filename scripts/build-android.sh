@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# Build the Sethu Android APK (KDE Connect protocol v8) and write its checksum.
+#
+# Usage: scripts/build-android.sh [version]
+#
+# Requires: JDK 17+ and Android SDK (platform android-35 + build-tools).
+# Environment:
+#   JAVA_HOME        JDK to use (auto-detected if unset)
+#   ANDROID_HOME     Android SDK directory (or ANDROID_SDK_ROOT; defaults to
+#                    ~/Library/Android/sdk on macOS)
+#   DIST_DIR         Output directory (default: dist)
+#
+# The APK is signed with the standard Android debug keystore (auto-created if
+# missing) because this project does not ship a private release keystore.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+ROOT="$(pwd)"
+
+VERSION="${1:-$(sed -n 's/^val sethuVersionName.*?: "\(.*\)"$/\1/p' Android/app/build.gradle.kts | head -1)}"
+if [ -z "$VERSION" ]; then
+    VERSION="1.0.0"
+fi
+DIST_DIR="${DIST_DIR:-$ROOT/dist}"
+mkdir -p "$DIST_DIR"
+
+# Resolve a usable JDK.
+if [ -z "${JAVA_HOME:-}" ] || [ ! -x "${JAVA_HOME:-}/bin/java" ]; then
+    for candidate in \
+        "/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home" \
+        "/opt/homebrew/opt/openjdk@21/libexec/openjdk.jdk/Contents/Home" \
+        "/usr/lib/jvm/temurin-17-jdk-amd64" \
+        "/usr/lib/jvm/java-17-openjdk-amd64"; do
+        if [ -x "$candidate/bin/java" ]; then
+            JAVA_HOME="$candidate"
+            break
+        fi
+    done
+fi
+if [ -z "${JAVA_HOME:-}" ] && command -v /usr/libexec/java_home >/dev/null 2>&1; then
+    JAVA_HOME="$(/usr/libexec/java_home -v 17 2>/dev/null || /usr/libexec/java_home 2>/dev/null || true)"
+fi
+if [ -z "${JAVA_HOME:-}" ] || [ ! -x "$JAVA_HOME/bin/java" ]; then
+    echo "Could not find a JDK (set JAVA_HOME to JDK 17+)." >&2
+    exit 2
+fi
+export JAVA_HOME
+
+# Resolve the Android SDK.
+if [ -z "${ANDROID_HOME:-}" ]; then
+    if [ -n "${ANDROID_SDK_ROOT:-}" ]; then
+        ANDROID_HOME="$ANDROID_SDK_ROOT"
+    elif [ -d "$HOME/Library/Android/sdk" ]; then
+        ANDROID_HOME="$HOME/Library/Android/sdk"
+    elif [ -d "$HOME/Android/Sdk" ]; then
+        ANDROID_HOME="$HOME/Android/Sdk"
+    elif [ -d "/usr/local/lib/android/sdk" ]; then
+        ANDROID_HOME="/usr/local/lib/android/sdk"
+    fi
+fi
+if [ -z "${ANDROID_HOME:-}" ] || [ ! -d "$ANDROID_HOME" ]; then
+    echo "Android SDK not found (set ANDROID_HOME)." >&2
+    exit 2
+fi
+export ANDROID_HOME
+export ANDROID_SDK_ROOT="$ANDROID_HOME"
+
+# Android Gradle Plugin auto-creates a debug keystore, but create it explicitly
+# so fresh CI runners and local machines behave identically.
+KEYSTORE="$HOME/.android/debug.keystore"
+if [ ! -f "$KEYSTORE" ]; then
+    mkdir -p "$HOME/.android"
+    "$JAVA_HOME/bin/keytool" -genkeypair -v -keystore "$KEYSTORE" \
+        -storepass android -alias androiddebugkey -keypass android \
+        -keyalg RSA -keysize 2048 -validity 10000 \
+        -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1
+fi
+
+echo "==> Building Sethu Android $VERSION (debug-signed sideload APK)"
+(
+    cd Android
+    ./gradlew --no-daemon :app:testReleaseUnitTest :app:assembleRelease -PsethuVersionName="$VERSION"
+)
+
+APK_SOURCE="$ROOT/Android/app/build/outputs/apk/release/app-release.apk"
+if [ ! -f "$APK_SOURCE" ]; then
+    echo "Release APK not found at $APK_SOURCE" >&2
+    exit 1
+fi
+
+ARTIFACT_NAME="Sethu-${VERSION}-android.apk"
+ARTIFACT_PATH="$DIST_DIR/$ARTIFACT_NAME"
+cp "$APK_SOURCE" "$ARTIFACT_PATH"
+
+echo "==> Writing checksum"
+(
+    cd "$DIST_DIR"
+    TMP_SUMS="$(mktemp "${TMPDIR:-/tmp}/sethu-android-sums.XXXXXX")"
+    if [ -f SHA256SUMS.txt ]; then
+        grep -v -E "  Sethu-.*-android\\.apk$" SHA256SUMS.txt > "$TMP_SUMS" || true
+    fi
+    shasum -a 256 "$ARTIFACT_NAME" >> "$TMP_SUMS"
+    chmod 644 "$TMP_SUMS"
+    mv "$TMP_SUMS" SHA256SUMS.txt
+)
+cat "$DIST_DIR/SHA256SUMS.txt"
+echo "==> Android artifact ready: $ARTIFACT_PATH"

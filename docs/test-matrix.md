@@ -311,3 +311,104 @@ Live verification after all eight fixes:
   with fresh app support/preferences; listener ready on port 1716, window
   1080×720, fresh identity/preferences/0600 cert+key files created, idle RSS
   ~123 MB / ~0.1% CPU; previous app data restored afterward.
+
+
+## Android companion app testing (2026-12-22)
+
+Environment: macOS 27.3 (Apple silicon), JDK 17/21, Android SDK platforms 35–37,
+Android Emulator AVD `Medium_Phone` (Android 17 / API 36, arm64-v8a), official
+**KDE Connect 26.08.2** macOS desktop daemon (isolated headless DBus), Sethu
+Android `1.0.0` (versionCode 1), package `com.maker224.sethu`.
+
+### Commands executed
+
+| Check | Command | Result |
+|---|---|---|
+| Android JVM unit tests | `./scripts/build-android.sh 1.0.0` (`:app:testReleaseUnitTest`) | **PASS** — 8/8 tests in `ProtocolUnitTest` |
+| Android release APK | `./scripts/build-android.sh 1.0.0` | **PASS** — `dist/Sethu-1.0.0-android.apk`, 111,780 bytes, SHA-256 `02c9d62e93a061777c34d5a4d49904dd6d9550a20a5df0bc9695e08cd6eaaac9` |
+| APK metadata/signature | `aapt2 dump badging`, `apksigner verify --verbose --print-certs` | **PASS** — package `com.maker224.sethu`, versionName 1.0.0, minSdk 26, targetSdk 35, label Sethu; APK Signature Scheme v2 verified with Android debug key (v1/v3 false) |
+| Android live integration (fresh release APK install) | `./scripts/android-live-test.sh` | **PASS** — 25 passed / 0 failed (`ANDROID_LIVE_SUMMARY passed=25 failed=0`) |
+| Swift transport inbound to Android | `Tools/AndroidPeerHarness/main.swift` compiled from KDC sources, run against `adb forward tcp:3716 tcp:1716` | **PASS** — Swift `DeviceManager` / `TransportLinkFactory.connect` completed TCP pre-TLS identity, TLS mutual auth with Android as TLS client presenting its certificate, post-TLS identity exchange, and reported `deviceConnected` unpaired |
+| Test KDE Connect peer inbound | custom Python TLS peer against Android listener (via adb forward) | **PASS** — accepted incoming connection, pairing verification code matched Python-computed SHA-256 SPKI+timestamp code, incoming pair request Accept/Reject UI, pinned pairing, plugins (details below) |
+
+Android live test coverage (`scripts/android-live-test.sh`, official 26.08.2
+daemon, fresh install of release APK):
+
+1. App launch/engine initialization, device ID read from UI.
+2. Manual host (`10.0.2.2:2716` UDP relay in emulator NAT) and discovery.
+3. Outbound TCP + TLS connection with official identity exchange.
+4. Android-initiated pairing request; 8-character code read from Android UI
+   matched official DBus `org.kde.kdeconnect.device.verificationKey`.
+5. Daemon `acceptPairing()`, Android `Connected • Paired`, official `isPaired`
+   true, certificate pinned.
+6. Battery: Mac battery shown on Android; Android battery (`100`, charging)
+   received by official daemon `/battery` plugin.
+7. Ping Mac → Android with custom message shown in Android activity; Ping
+   Android → Mac sent (`Ping sent to …`).
+8. Notifications: Android **Send test notification** visible in official
+   `activeNotifications`; a notification posted via `cmd notification post` was
+   forwarded by `SethuNotificationListener` and increased daemon active count.
+9. Find My Phone: daemon `/findmyphone.ring` → Android UI `FIND MY PHONE
+   RINGING` + `Stop ringing` button; tap stops ringing and state clears.
+10. App restart (force-stop + relaunch): automatic pinned-certificate reconnect
+    without re-pairing (`Connected • Paired`).
+11. Remote unpair from daemon: Android clears pairing (`Not paired`), official
+    `isPaired` false.
+
+Additional peer checks (manual test peer, non-automated in the shell script):
+
+- Inbound connection from test KDE Connect peer: Android accepted TCP, acted as
+  TLS client, exchanged identities, showed incoming pair request with matching
+  code, accepted pairing on Android (sent `pair: true`, pinned peer cert).
+- Mac → Android plugin traffic: battery 42% reflected in Android UI, clipboard
+  text applied to Android clipboard and shown in UI/log, ping with message
+  displayed, notification displayed by Android `NotificationManager` (title,
+  text, subtext), `isCancel` cleared the displayed notification; Find My Phone
+  request toggled ringing and `Stop ringing` stopped it.
+- Android → Mac from test peer: automatic battery after pairing (`100`,
+  charging), custom ping message, forced clipboard send, test notification
+  packet fields, unpair (`pair: false` + EOF).
+- Android notification listener: posted status-bar notification forwarded to
+  test peer; swiping it away produced `kdeconnect.notification` with
+  `isCancel: true`.
+- Foreground service: `SethuForegroundService` started with type
+  `connectedDevice`, ongoing notification ID 3001, no crash on Android 17
+  emulator; `dumpsys activity services` confirmed `isForeground=true`.
+
+### Android flow/plugin matrix
+
+| Flow | Unit | Live peer | Status / Notes |
+|---|---|---|---|
+| Packet codec/type validation | PASS | PASS | ProtocolUnitTest 8 tests; round-trip, payload metadata, rejects invalid types |
+| Identity sanitize/validate/protocol v8 fields | PASS | PASS | Test peer/official daemon identity fields accepted |
+| RSA-2048 key/cert generation, `CN=deviceId`, pairing verification code | PASS | PASS | Code matched official daemon and independent Python computation |
+| TCP + TLS roles (Android initiator = TLS server, Android acceptor = TLS client) | — | PASS | Official daemon + Python peer (outbound), Swift KDC harness + Python peer (inbound) |
+| Pairing request/incoming prompt/accept/verification code/pin/timeout | — | PASS | Incoming accept and Android-initiated pair both verified; reject/timeout code paths implemented |
+| Pinned certificate reconnect | — | PASS | Automatic reconnect after app force-stop/restart against official daemon; mismatched pin path rejects |
+| Battery both ways | — | PASS | Android→official 100 charging; official→Android 68%; test peer→Android 42% |
+| Ping both ways/custom message | — | PASS | Official↔Android and test peer↔Android |
+| Clipboard `clipboard` / `clipboard.connect` | — | PASS | Mac→Android applied via test peer; Android force-send delivered; automatic poll sends on local clipboard change while focused |
+| Notifications Android→Mac (test + listener + cancel) | — | PASS | Official activeNotifications + test peer packet/cancel verification |
+| Notifications Mac→Android (display/cancel) | — | PASS | Displayed by NotificationManager from test peer; cancel removed; Reply/Open actions constructed when supplied |
+| Notification reply/action delivery back to Android app | — | SKIP | Broadcast receiver/PendingIntent paths implemented; not exercised end-to-end with an app exposing RemoteInput/actions |
+| Find My Phone ring/stop (Android) | — | PASS | Ring state + alarm notification + Stop button; second request toggles stop; 30 s auto-stop |
+| Foreground service/background keepalive | — | PASS | Service running `isForeground=true`; OEM battery-optimization behavior not tested |
+| Unsupported plugins (share/SMS/contacts/MPRIS/runcommand/remote input/SFTP) | — | — | Not advertised on Android; no packets accepted/routed; documented limitation |
+| Permissions/onboarding | — | PASS | POST_NOTIFICATIONS requested/granted; Notification access button/status; foreground service starts from Activity |
+| Device rename/manual host persistence | — | PASS | Manual host persisted across restart; name field/save implemented (unit sanitization verified) |
+
+### Android known limitations / residual notes
+
+- APK is debug-signed for sideloading (no Play Store distribution or private
+  release keystore). Device identity private key/certificate are stored in
+  app-private SharedPreferences with `android:allowBackup="false"`; they are not
+  hardware-backed Keystore keys (kept compatible with raw RSA TLS key material).
+- Android 10+ restricts background clipboard reads; sync works while Sethu is
+  focused and via the explicit **Send clipboard** action.
+- Notification reply/action dispatch to third-party apps depends on their
+  published `RemoteInput`/actions and was not exercised end-to-end; display and
+  cancel paths were verified.
+- The app uses a foreground service for background connectivity; aggressive OEM
+  battery management may require exempting Sethu from battery optimization.
+- Emulator NAT discovery was bridged with a test UDP relay (`10.0.2.2:2716`);
+  on real Wi-Fi both apps use standard UDP 1716 broadcast + TCP 1716–1764.

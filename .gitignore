@@ -6,3 +6,8 @@ xcuserdata/
 *.xcworkspace/xcuserdata/
 .swiftpm/
 dist/
+Android/.gradle/
+Android/local.properties
+Android/build/
+Android/app/build/
+Android/.kotlin/

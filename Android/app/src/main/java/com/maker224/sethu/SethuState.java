@@ -1,0 +1,56 @@
+package com.maker224.sethu;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/** Immutable-ish UI snapshot models copied out of SethuCore under its lock. */
+public final class SethuState {
+    public static final class EventItem {
+        public final long timestampMs;
+        public final String message;
+
+        public EventItem(long timestampMs, String message) {
+            this.timestampMs = timestampMs;
+            this.message = message;
+        }
+    }
+
+    public static final class DeviceUi {
+        public String deviceId = "";
+        public String name = "";
+        public String deviceType = "desktop";
+        public String address = "";
+        public int tcpPort = 1716;
+        public boolean discovered = false;
+        public boolean paired = false;
+        public boolean connected = false;
+        public boolean connectedPaired = false;
+        public boolean initiator = false;
+        public long lastSeenMs = 0;
+        public String pairState = "IDLE";
+        public String pairCode = "";
+        public long pairDeadlineSec = 0;
+        public int remoteBatteryCharge = Integer.MIN_VALUE;
+        public boolean remoteBatteryCharging = false;
+        public long remoteBatteryUpdatedMs = 0;
+        public boolean peerSupportsPing = false;
+        public boolean peerSupportsFindMyPhone = false;
+        public boolean peerSupportsNotifications = false;
+    }
+
+    public static final class UiSnapshot {
+        public boolean initialized = false;
+        public String initError = "";
+        public String deviceName = "";
+        public String deviceId = "";
+        public int listenPort = 1716;
+        public boolean ringing = false;
+        public boolean notificationAccess = false;
+        public String localClipboard = "";
+        public List<DeviceUi> devices = new ArrayList<>();
+        public List<EventItem> events = new ArrayList<>();
+        public List<String> manualHosts = new ArrayList<>();
+    }
+
+    private SethuState() {}
+}

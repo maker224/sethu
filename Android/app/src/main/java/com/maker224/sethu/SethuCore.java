@@ -1,0 +1,2165 @@
+package com.maker224.sethu;
+
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.app.RemoteInput;
+import android.bluetooth.BluetoothAdapter;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.SharedPreferences;
+import android.media.AudioAttributes;
+import android.media.Ringtone;
+import android.media.RingtoneManager;
+import android.net.Uri;
+import android.os.BatteryManager;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.service.notification.StatusBarNotification;
+import android.util.Base64;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.EOFException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.net.SocketException;
+import java.nio.charset.StandardCharsets;
+import java.security.cert.CertificateException;
+import java.security.cert.X509Certificate;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.Enumeration;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Process-wide KDE Connect protocol v8 engine for the Sethu Android app.
+ *
+ * Joins UDP discovery, TCP + TLS transport, pairing, and the supported
+ * ping / battery / clipboard / notification / findmyphone plugins. All public
+ * methods are safe to call from the UI thread; blocking I/O runs on worker
+ * threads and shared state is guarded by {@link #lock}.
+ */
+public final class SethuCore {
+    public static final int DEFAULT_PORT = 1716;
+    private static final int MAX_PACKET_LINE = 1_000_000;
+    private static final int MAX_PLAINTEXT_LINE = 65_536;
+    private static final long PAIR_TIMEOUT_SECONDS = 30;
+    private static final long PAIR_MAX_SKEW_SECONDS = 1_800;
+
+    private static final String CHANNEL_PING = "sethu_ping";
+    private static final String CHANNEL_MAC = "sethu_mac";
+    private static final String CHANNEL_ALARM = "sethu_alarm";
+
+    private static volatile SethuCore instance;
+
+    public static SethuCore get(Context context) {
+        SethuCore local = instance;
+        if (local == null) {
+            synchronized (SethuCore.class) {
+                local = instance;
+                if (local == null) {
+                    local = new SethuCore(context.getApplicationContext());
+                    instance = local;
+                }
+            }
+        }
+        return local;
+    }
+
+    public interface Listener {
+        void onSethuStateChanged();
+    }
+
+    private final Context app;
+    private final Object lock = new Object();
+    private final CopyOnWriteArrayList<Listener> listeners = new CopyOnWriteArrayList<>();
+    private final ExecutorService workers = Executors.newCachedThreadPool(daemonFactory("sethu-worker"));
+    private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(2, daemonFactory("sethu-scheduler"));
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+
+    private final Map<String, Discovered> discovered = new LinkedHashMap<>();
+    private final Map<String, PairedRecord> paired = new LinkedHashMap<>();
+    private final Map<String, Connection> connections = new LinkedHashMap<>();
+    private final LinkedHashSet<String> manualHosts = new LinkedHashSet<>();
+    private final LinkedHashMap<String, Long> connectAttempts = new LinkedHashMap<>();
+    private final ArrayList<SethuState.EventItem> events = new ArrayList<>();
+    private final Map<String, OutgoingNotificationRecord> outgoingNotifications = new HashMap<>();
+    private final Map<String, MacNotifRecord> macNotifications = new HashMap<>();
+
+    private volatile boolean started = false;
+    private volatile boolean initialized = false;
+    private volatile boolean running = false;
+    private volatile String initError = "";
+    private volatile String deviceId = "";
+    private volatile String deviceName = "Sethu Android";
+    private volatile int tcpPort = DEFAULT_PORT;
+    private volatile SethuCrypto.Material crypto;
+    private volatile String lastLocalClipboard = "";
+    private volatile long localClipboardTimestampMs = 0;
+    private volatile boolean notificationListenerConnected = false;
+    private volatile boolean ringing = false;
+    private volatile String ringingFrom = "";
+    private volatile DatagramSocket udpSocket;
+    private volatile ServerSocket serverSocket;
+    private Ringtone ringtone;
+    private Vibrator vibrator;
+    private ScheduledFuture<?> ringTimeoutFuture;
+
+    private SethuCore(Context app) {
+        this.app = app;
+    }
+
+    private static ThreadFactory daemonFactory(final String prefix) {
+        final AtomicInteger counter = new AtomicInteger(1);
+        return new ThreadFactory() {
+            @Override
+            public Thread newThread(Runnable r) {
+                Thread t = new Thread(r, prefix + "-" + counter.getAndIncrement());
+                t.setDaemon(true);
+                return t;
+            }
+        };
+    }
+
+    private static final class Discovered {
+        String deviceId = "";
+        String name = "";
+        String deviceType = "desktop";
+        String address = "";
+        int tcpPort = DEFAULT_PORT;
+        int protocolVersion = 8;
+        long lastSeenMs = 0;
+    }
+
+    private static final class PairedRecord {
+        String deviceId = "";
+        String name = "";
+        String publicKeySpkiB64 = "";
+        long pairedAtMs = 0;
+    }
+
+    private static final class MacNotifRecord {
+        String deviceId = "";
+        String notificationId = "";
+        String tag = "";
+        int notificationIntId = 0;
+        String requestReplyId = "";
+    }
+
+    private static final class OutgoingNotificationRecord {
+        String statusBarKey = "";
+        String replyId = "";
+        int replyActionIndex = -1;
+        JSONObject body = new JSONObject();
+        Map<String, Integer> actionTitleToIndex = new HashMap<>();
+        Notification notification;
+    }
+
+    private static final class Connection {
+        final Socket socket;
+        final TlsConnection tls;
+        final String deviceId;
+        volatile String name;
+        volatile String deviceType;
+        final int protocolVersion;
+        final Set<String> peerIncoming;
+        final Set<String> peerOutgoing;
+        final byte[] peerPublicKeySpki;
+        final String peerPublicKeySpkiB64;
+        final boolean initiator;
+        volatile boolean closed = false;
+        volatile boolean isPaired = false;
+        volatile String pairState = "IDLE";
+        volatile long pairTimestamp = 0;
+        volatile String pairCode = "";
+        volatile long pairDeadlineSec = 0;
+        volatile int remoteBatteryCharge = Integer.MIN_VALUE;
+        volatile boolean remoteBatteryCharging = false;
+        volatile long remoteBatteryUpdatedMs = 0;
+        final long connectedAtMs = System.currentTimeMillis();
+
+        Connection(Socket socket, TlsConnection tls, String deviceId, String name, String deviceType,
+                   int protocolVersion, Set<String> peerIncoming, Set<String> peerOutgoing,
+                   byte[] peerPublicKeySpki, boolean initiator, boolean pairedByPin) {
+            this.socket = socket;
+            this.tls = tls;
+            this.deviceId = deviceId;
+            this.name = name;
+            this.deviceType = deviceType;
+            this.protocolVersion = protocolVersion;
+            this.peerIncoming = peerIncoming;
+            this.peerOutgoing = peerOutgoing;
+            this.peerPublicKeySpki = peerPublicKeySpki;
+            this.peerPublicKeySpkiB64 = Base64.encodeToString(peerPublicKeySpki, Base64.NO_WRAP);
+            this.initiator = initiator;
+            this.isPaired = pairedByPin;
+        }
+
+        void closeTransport() {
+            if (closed) return;
+            closed = true;
+            tls.close();
+            try { socket.close(); } catch (Exception ignored) {}
+        }
+    }
+
+    // MARK: - Public listener / lifecycle API
+
+    public void addListener(Listener listener) {
+        if (listener != null && !listeners.contains(listener)) listeners.add(listener);
+    }
+
+    public void removeListener(Listener listener) {
+        listeners.remove(listener);
+    }
+
+    private void notifyChanged() {
+        for (Listener listener : listeners) {
+            try { listener.onSethuStateChanged(); } catch (Exception ignored) {}
+        }
+    }
+
+    public void ensureStarted() {
+        if (started) return;
+        synchronized (lock) {
+            if (started) return;
+            started = true;
+        }
+        workers.execute(this::initialize);
+    }
+
+    public boolean isInitialized() {
+        return initialized;
+    }
+
+    private void initialize() {
+        try {
+            createNotificationChannels();
+            SharedPreferences prefs = app.getSharedPreferences("sethu_identity", Context.MODE_PRIVATE);
+            String id = prefs.getString("device_id", null);
+            if (!isValidDeviceId(id)) {
+                id = UUID.randomUUID().toString().replace("-", "").toLowerCase(Locale.US);
+                prefs.edit().putString("device_id", id).apply();
+            }
+            deviceId = id;
+            String rawName = prefs.getString("device_name", null);
+            if (rawName == null || rawName.trim().isEmpty()) {
+                String model = Build.MODEL == null ? "" : Build.MODEL;
+                boolean emulator = model.toLowerCase(Locale.US).contains("sdk_gphone")
+                        || model.toLowerCase(Locale.US).contains("emulator")
+                        || model.toLowerCase(Locale.US).contains("android sdk");
+                rawName = emulator ? "Sethu Android" : DeviceIdentity.sanitizeName(model);
+                if (rawName == null || rawName.trim().isEmpty() || rawName.equalsIgnoreCase("Android")) {
+                    rawName = "Sethu Android";
+                }
+                prefs.edit().putString("device_name", rawName).apply();
+            }
+            deviceName = DeviceIdentity.sanitizeName(rawName);
+
+            loadPaired();
+            loadManualHosts();
+
+            crypto = SethuCrypto.loadOrCreate(app, deviceId);
+            running = true;
+            startUdp();
+            startTcpListener();
+
+            scheduler.scheduleWithFixedDelay(this::broadcastTask, 500, 4000, TimeUnit.MILLISECONDS);
+            scheduler.scheduleAtFixedRate(this::batteryTask, 15, 30, TimeUnit.SECONDS);
+            scheduler.scheduleWithFixedDelay(this::tickTask, 1000, 1000, TimeUnit.MILLISECONDS);
+
+            synchronized (lock) {
+                initialized = true;
+            }
+            log("Ready as " + deviceName + " (port " + tcpPort + ")");
+        } catch (Exception e) {
+            initError = friendlyMessage(e);
+            log("Startup failed: " + initError);
+        }
+        notifyChanged();
+    }
+
+    private static String friendlyMessage(Throwable t) {
+        String message = t.getMessage();
+        if (message == null || message.trim().isEmpty()) message = t.getClass().getSimpleName();
+        return message;
+    }
+
+    // MARK: - Persistence
+
+    private void loadPaired() {
+        SharedPreferences prefs = app.getSharedPreferences("sethu_paired", Context.MODE_PRIVATE);
+        synchronized (lock) {
+            paired.clear();
+            for (Map.Entry<String, ?> entry : prefs.getAll().entrySet()) {
+                if (!(entry.getValue() instanceof String)) continue;
+                try {
+                    JSONObject object = new JSONObject((String) entry.getValue());
+                    PairedRecord record = new PairedRecord();
+                    record.deviceId = object.optString("deviceId", entry.getKey());
+                    record.name = DeviceIdentity.sanitizeName(object.optString("name", record.deviceId));
+                    record.publicKeySpkiB64 = object.optString("publicKey", "");
+                    record.pairedAtMs = object.optLong("pairedAt", 0L);
+                    if (isValidDeviceId(record.deviceId) && !record.publicKeySpkiB64.isEmpty()) {
+                        paired.put(record.deviceId, record);
+                    }
+                } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    private void savePaired(String peerId, String peerName, String publicKeyB64) throws Exception {
+        JSONObject object = new JSONObject();
+        object.put("deviceId", peerId);
+        object.put("name", peerName);
+        object.put("publicKey", publicKeyB64);
+        object.put("pairedAt", System.currentTimeMillis());
+        SharedPreferences prefs = app.getSharedPreferences("sethu_paired", Context.MODE_PRIVATE);
+        prefs.edit().putString(peerId, object.toString()).commit();
+        PairedRecord record = new PairedRecord();
+        record.deviceId = peerId;
+        record.name = peerName;
+        record.publicKeySpkiB64 = publicKeyB64;
+        record.pairedAtMs = System.currentTimeMillis();
+        synchronized (lock) {
+            paired.put(peerId, record);
+        }
+    }
+
+    private void removePaired(String peerId) {
+        SharedPreferences prefs = app.getSharedPreferences("sethu_paired", Context.MODE_PRIVATE);
+        prefs.edit().remove(peerId).commit();
+        synchronized (lock) {
+            paired.remove(peerId);
+        }
+    }
+
+    private void loadManualHosts() {
+        SharedPreferences prefs = app.getSharedPreferences("sethu_manual", Context.MODE_PRIVATE);
+        String raw = prefs.getString("hosts", "[]");
+        synchronized (lock) {
+            manualHosts.clear();
+            try {
+                JSONArray array = new JSONArray(raw);
+                for (int i = 0; i < array.length(); i++) {
+                    String host = array.optString(i, "").trim();
+                    if (!host.isEmpty()) manualHosts.add(host);
+                }
+            } catch (Exception ignored) {}
+        }
+    }
+
+    private void saveManualHostsLocked() {
+        JSONArray array = new JSONArray();
+        for (String host : manualHosts) array.put(host);
+        app.getSharedPreferences("sethu_manual", Context.MODE_PRIVATE)
+                .edit().putString("hosts", array.toString()).apply();
+    }
+
+    // MARK: - Helpers / logging
+
+    private void log(String message) {
+        synchronized (lock) {
+            events.add(0, new SethuState.EventItem(System.currentTimeMillis(), message));
+            while (events.size() > 40) events.remove(events.size() - 1);
+        }
+        notifyChanged();
+    }
+
+    public void clearEvents() {
+        synchronized (lock) {
+            events.clear();
+        }
+        notifyChanged();
+    }
+
+    public void setDeviceName(String raw) {
+        String cleaned = DeviceIdentity.sanitizeName(raw);
+        if (cleaned == null || cleaned.isEmpty()) return;
+        deviceName = cleaned;
+        app.getSharedPreferences("sethu_identity", Context.MODE_PRIVATE)
+                .edit().putString("device_name", cleaned).apply();
+        log("Device name set to " + cleaned);
+        workers.execute(this::broadcastIdentity);
+    }
+
+    public static boolean isValidDeviceId(String value) {
+        if (value == null) return false;
+        int length = value.length();
+        if (length < 32 || length > 38) return false;
+        for (int i = 0; i < length; i++) {
+            char ch = value.charAt(i);
+            if (!((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')
+                    || (ch >= '0' && ch <= '9') || ch == '-' || ch == '_')) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private static Set<String> parseStringArray(JSONArray array) {
+        Set<String> result = new HashSet<>();
+        if (array == null) return result;
+        for (int i = 0; i < array.length(); i++) {
+            String value = array.optString(i, "");
+            if (!value.isEmpty()) result.add(value);
+        }
+        return result;
+    }
+
+    private static Set<String> capabilitiesFromBody(JSONObject body, String key) {
+        return parseStringArray(body.optJSONArray(key));
+    }
+
+    private static JSONArray toJsonArray(Set<String> set) {
+        JSONArray array = new JSONArray();
+        for (String value : set) array.put(value);
+        return array;
+    }
+
+    private static int stableNotificationId(String key) {
+        int hash = key.hashCode();
+        if (hash == Integer.MIN_VALUE) hash = 1;
+        return Math.abs(hash) + 1000;
+    }
+
+    private static String sanitizeName(String raw) {
+        return DeviceIdentity.sanitizeName(raw);
+    }
+
+    private static long nowSeconds() {
+        return System.currentTimeMillis() / 1000L;
+    }
+
+    // MARK: - UDP discovery
+
+    private void startUdp() {
+        try {
+            DatagramSocket socket = new DatagramSocket(null);
+            socket.setReuseAddress(true);
+            socket.setBroadcast(true);
+            socket.bind(new InetSocketAddress(DEFAULT_PORT));
+            udpSocket = socket;
+        } catch (Exception e) {
+            log("Discovery UDP 1716 unavailable: " + friendlyMessage(e));
+            return;
+        }
+        workers.execute(this::udpReceiveLoop);
+    }
+
+    private void udpReceiveLoop() {
+        DatagramSocket socket = udpSocket;
+        if (socket == null) return;
+        byte[] buffer = new byte[65536];
+        while (running && !socket.isClosed()) {
+            try {
+                DatagramPacket packet = new DatagramPacket(buffer, buffer.length);
+                socket.receive(packet);
+                String line = new String(packet.getData(), packet.getOffset(), packet.getLength(),
+                        StandardCharsets.UTF_8).trim();
+                if (line.isEmpty() || line.length() > MAX_PLAINTEXT_LINE) continue;
+                NetworkPacket np;
+                try {
+                    np = NetworkPacket.parse(line);
+                } catch (Exception e) {
+                    continue;
+                }
+                if (!NetworkPacket.TYPE_IDENTITY.equals(np.type)) continue;
+                JSONObject body = np.body;
+                String peerId = body.optString("deviceId", "");
+                if (!isValidDeviceId(peerId) || peerId.equals(deviceId)) continue;
+                int version = body.optInt("protocolVersion", 0);
+                if (version < 7 || version > 8) continue;
+                String name = sanitizeName(body.optString("deviceName", "Mac"));
+                String type = body.optString("deviceType", "desktop");
+                int port = body.optInt("tcpPort", DEFAULT_PORT);
+                if (port <= 0 || port > 65535) port = DEFAULT_PORT;
+                String address = packet.getAddress() == null ? "" : packet.getAddress().getHostAddress();
+                if (address == null || address.isEmpty()) continue;
+                boolean changed = updateDiscovered(peerId, name, type, version, address, port);
+                if (changed) notifyChanged();
+            } catch (SocketException se) {
+                if (!running || socket.isClosed()) break;
+            } catch (Exception ignored) {
+            }
+        }
+    }
+
+    private boolean updateDiscovered(String peerId, String name, String type, int version,
+                                     String address, int port) {
+        synchronized (lock) {
+            Discovered existing = discovered.get(peerId);
+            if (existing == null) {
+                Discovered d = new Discovered();
+                d.deviceId = peerId;
+                d.name = name;
+                d.deviceType = type;
+                d.protocolVersion = version;
+                d.address = address;
+                d.tcpPort = port;
+                d.lastSeenMs = System.currentTimeMillis();
+                discovered.put(peerId, d);
+                return true;
+            }
+            boolean changed = !existing.name.equals(name) || !existing.deviceType.equals(type)
+                    || !existing.address.equals(address) || existing.tcpPort != port
+                    || existing.protocolVersion != version;
+            existing.name = name;
+            existing.deviceType = type;
+            existing.protocolVersion = version;
+            existing.address = address;
+            existing.tcpPort = port;
+            existing.lastSeenMs = System.currentTimeMillis();
+            return changed;
+        }
+    }
+
+    private NetworkPacket buildBroadcastIdentityPacket() throws Exception {
+        JSONObject body = new JSONObject();
+        body.put("deviceId", deviceId);
+        body.put("deviceName", deviceName);
+        body.put("deviceType", "phone");
+        body.put("protocolVersion", DeviceIdentity.PROTOCOL_VERSION);
+        body.put("incomingCapabilities", DeviceIdentity.jsonArray(DeviceIdentity.INCOMING_CAPABILITIES));
+        body.put("outgoingCapabilities", DeviceIdentity.jsonArray(DeviceIdentity.OUTGOING_CAPABILITIES));
+        body.put("tcpPort", tcpPort);
+        return NetworkPacket.create(NetworkPacket.TYPE_IDENTITY, body);
+    }
+
+    private void broadcastTask() {
+        broadcastIdentity();
+    }
+
+    private void broadcastIdentity() {
+        if (!initialized) return;
+        try {
+            byte[] data = buildBroadcastIdentityPacket().encodeLine().getBytes(StandardCharsets.UTF_8);
+            Set<String> targets = new LinkedHashSet<>();
+            targets.add("255.255.255.255");
+            try {
+                Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
+                if (interfaces != null) {
+                    while (interfaces.hasMoreElements()) {
+                        NetworkInterface iface = interfaces.nextElement();
+                        if (!iface.isUp() || iface.isLoopback()) continue;
+                        for (java.net.InterfaceAddress addr : iface.getInterfaceAddresses()) {
+                            if (addr.getBroadcast() != null) {
+                                String host = addr.getBroadcast().getHostAddress();
+                                if (host != null && !host.isEmpty()) targets.add(host);
+                            }
+                        }
+                    }
+                }
+            } catch (Exception ignored) {}
+            for (String target : targets) {
+                sendUdpBytes(target, DEFAULT_PORT, data);
+            }
+            List<String> manual;
+            synchronized (lock) {
+                manual = new ArrayList<>(manualHosts);
+            }
+            for (String entry : manual) {
+                String host = hostPart(entry);
+                int port = portPart(entry, DEFAULT_PORT);
+                if (!host.isEmpty()) sendUdpBytes(host, port, data);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void sendUdpBytes(String host, int port, byte[] data) {
+        DatagramSocket socket = udpSocket;
+        if (socket == null || socket.isClosed()) return;
+        try {
+            InetAddress address = InetAddress.getByName(host);
+            DatagramPacket packet = new DatagramPacket(data, data.length, address, port);
+            socket.send(packet);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static String hostPart(String target) {
+        if (target.startsWith("[")) {
+            int close = target.indexOf(']');
+            if (close > 1) return target.substring(1, close);
+        }
+        int colonCount = 0;
+        for (int i = 0; i < target.length(); i++) if (target.charAt(i) == ':') colonCount++;
+        if (colonCount == 1) {
+            int idx = target.indexOf(':');
+            return target.substring(0, idx);
+        }
+        return target;
+    }
+
+    private static int portPart(String target, int fallback) {
+        if (target.startsWith("[")) {
+            int close = target.indexOf(']');
+            if (close >= 0 && close + 1 < target.length() && target.charAt(close + 1) == ':') {
+                try { return Integer.parseInt(target.substring(close + 2)); } catch (Exception e) { return fallback; }
+            }
+            return fallback;
+        }
+        int colonCount = 0;
+        for (int i = 0; i < target.length(); i++) if (target.charAt(i) == ':') colonCount++;
+        if (colonCount == 1) {
+            try { return Integer.parseInt(target.substring(target.indexOf(':') + 1)); } catch (Exception e) { return fallback; }
+        }
+        return fallback;
+    }
+
+    public void addManualTarget(String input) {
+        if (input == null) return;
+        String trimmed = input.trim();
+        if (trimmed.isEmpty() || trimmed.contains(" ") || trimmed.contains("\n")) {
+            log("Invalid host address");
+            return;
+        }
+        String host = hostPart(trimmed);
+        int port = portPart(trimmed, DEFAULT_PORT);
+        if (host.isEmpty() || port <= 0 || port > 65535) {
+            log("Invalid host address");
+            return;
+        }
+        String normalized = port == DEFAULT_PORT ? host : host + ":" + port;
+        synchronized (lock) {
+            manualHosts.add(normalized);
+            saveManualHostsLocked();
+        }
+        log("Manual host added: " + normalized);
+        workers.execute(this::broadcastIdentity);
+        notifyChanged();
+    }
+
+    // MARK: - TCP listener / connections
+
+    private void startTcpListener() {
+        ServerSocket bound = null;
+        int boundPort = 0;
+        for (int port = DEFAULT_PORT; port <= 1764; port++) {
+            try {
+                ServerSocket candidate = new ServerSocket();
+                candidate.setReuseAddress(false);
+                candidate.bind(new InetSocketAddress("0.0.0.0", port));
+                bound = candidate;
+                boundPort = port;
+                break;
+            } catch (IOException ignored) {
+            }
+        }
+        if (bound == null) {
+            log("TCP listener failed on ports 1716-1764");
+            return;
+        }
+        serverSocket = bound;
+        tcpPort = boundPort;
+        final ServerSocket listener = bound;
+        workers.execute(() -> {
+            while (running && !listener.isClosed()) {
+                try {
+                    Socket socket = listener.accept();
+                    workers.execute(() -> handleIncoming(socket));
+                } catch (IOException e) {
+                    if (!running || listener.isClosed()) break;
+                }
+            }
+        });
+    }
+
+    private static String readPlainLine(InputStream input, int maxBytes) throws IOException {
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        while (true) {
+            int value = input.read();
+            if (value < 0) {
+                if (out.size() == 0) return null;
+                break;
+            }
+            if (value == '\n') break;
+            if (value == '\r') continue;
+            out.write(value);
+            if (out.size() > maxBytes) throw new IOException("plaintext packet too long");
+        }
+        return new String(out.toByteArray(), StandardCharsets.UTF_8);
+    }
+
+    private void handleIncoming(Socket socket) {
+        TlsConnection tls = null;
+        try {
+            socket.setTcpNoDelay(true);
+            socket.setSoTimeout(10_000);
+            String line = readPlainLine(socket.getInputStream(), MAX_PLAINTEXT_LINE);
+            if (line == null || line.isEmpty()) throw new EOFException("no pre-TLS identity");
+            NetworkPacket pre = NetworkPacket.parse(line);
+            if (!NetworkPacket.TYPE_IDENTITY.equals(pre.type)) throw new IOException("expected identity");
+            JSONObject body = pre.body;
+            String targetId = body.optString("targetDeviceId", "");
+            if (!deviceId.equals(targetId)) throw new IOException("target device mismatch");
+            int targetVersion = body.optInt("targetProtocolVersion", 0);
+            if (targetVersion != DeviceIdentity.PROTOCOL_VERSION) throw new IOException("target protocol mismatch");
+            String peerId = body.optString("deviceId", "");
+            if (!isValidDeviceId(peerId)) throw new IOException("invalid peer device id");
+            int peerVersion = body.optInt("protocolVersion", 0);
+            if (peerVersion < 7 || peerVersion > 8) throw new IOException("unsupported protocol");
+            String preName = sanitizeName(body.optString("deviceName", peerId));
+            String preType = body.optString("deviceType", "desktop");
+            Set<String> preIncoming = capabilitiesFromBody(body, "incomingCapabilities");
+            Set<String> preOutgoing = capabilitiesFromBody(body, "outgoingCapabilities");
+
+            synchronized (lock) {
+                Connection existing = connections.get(peerId);
+                if (existing != null && !existing.closed) {
+                    socket.close();
+                    return;
+                }
+            }
+
+            tls = new TlsConnection(socket, crypto.sslContext, true); // TCP acceptor is TLS client
+            X509Certificate peerCert = tls.handshake();
+            validatePeerCertificate(peerCert, peerId);
+            byte[] spki = peerCert.getPublicKey().getEncoded();
+            String spkiB64 = Base64.encodeToString(spki, Base64.NO_WRAP);
+            boolean pairedByPin = verifyPin(peerId, spkiB64);
+
+            tls.writeLine(buildPostTlsIdentityPacket().encodeLine());
+            String replyLine = tls.readLine(MAX_PACKET_LINE);
+            if (replyLine == null) throw new EOFException("no post-TLS identity");
+            NetworkPacket post = NetworkPacket.parse(replyLine);
+            if (!NetworkPacket.TYPE_IDENTITY.equals(post.type)) throw new IOException("expected post-TLS identity");
+            JSONObject postBody = post.body;
+            String postId = postBody.optString("deviceId", "");
+            if (!peerId.equals(postId)) throw new IOException("post-TLS device id mismatch");
+            if (postBody.optInt("protocolVersion", 0) != peerVersion) {
+                throw new IOException("post-TLS protocol mismatch");
+            }
+            String peerName = sanitizeName(postBody.optString("deviceName", preName));
+            String peerType = postBody.optString("deviceType", preType);
+            Set<String> postIncoming = capabilitiesFromBody(postBody, "incomingCapabilities");
+            Set<String> postOutgoing = capabilitiesFromBody(postBody, "outgoingCapabilities");
+            if (postIncoming.isEmpty()) postIncoming = preIncoming;
+            if (postOutgoing.isEmpty()) postOutgoing = preOutgoing;
+            socket.setSoTimeout(0);
+
+            Connection connection = new Connection(socket, tls, peerId, peerName, peerType, peerVersion,
+                    postIncoming, postOutgoing, spki, false, pairedByPin);
+            tls = null;
+            registerConnection(connection);
+        } catch (Exception e) {
+            if (tls != null) tls.close();
+            try { socket.close(); } catch (Exception ignored) {}
+            String message = friendlyMessage(e);
+            if (!"Socket closed".equals(message) && !"closed".equals(message)) {
+                log("Incoming connection rejected: " + message);
+            }
+        }
+    }
+
+    private NetworkPacket buildPostTlsIdentityPacket() throws Exception {
+        JSONObject body = new JSONObject();
+        body.put("deviceId", deviceId);
+        body.put("deviceName", deviceName);
+        body.put("deviceType", "phone");
+        body.put("protocolVersion", DeviceIdentity.PROTOCOL_VERSION);
+        body.put("incomingCapabilities", DeviceIdentity.jsonArray(DeviceIdentity.INCOMING_CAPABILITIES));
+        body.put("outgoingCapabilities", DeviceIdentity.jsonArray(DeviceIdentity.OUTGOING_CAPABILITIES));
+        return NetworkPacket.create(NetworkPacket.TYPE_IDENTITY, body);
+    }
+
+    private NetworkPacket buildPreTlsIdentityPacket(String targetId, int targetVersion) throws Exception {
+        JSONObject body = new JSONObject();
+        body.put("deviceId", deviceId);
+        body.put("deviceName", deviceName);
+        body.put("deviceType", "phone");
+        body.put("protocolVersion", DeviceIdentity.PROTOCOL_VERSION);
+        body.put("targetDeviceId", targetId);
+        body.put("targetProtocolVersion", targetVersion);
+        body.put("incomingCapabilities", DeviceIdentity.jsonArray(DeviceIdentity.INCOMING_CAPABILITIES));
+        body.put("outgoingCapabilities", DeviceIdentity.jsonArray(DeviceIdentity.OUTGOING_CAPABILITIES));
+        return NetworkPacket.create(NetworkPacket.TYPE_IDENTITY, body);
+    }
+
+    private static void validatePeerCertificate(X509Certificate certificate, String expectedDeviceId)
+            throws Exception {
+        String cn = SethuCrypto.commonName(certificate);
+        if (!expectedDeviceId.equals(cn)) {
+            throw new CertificateException("certificate CN does not match device id");
+        }
+        certificate.checkValidity();
+    }
+
+    private boolean verifyPin(String peerId, String spkiB64) throws CertificateException {
+        String pinned;
+        synchronized (lock) {
+            PairedRecord record = paired.get(peerId);
+            pinned = record == null ? null : record.publicKeySpkiB64;
+        }
+        if (pinned == null || pinned.isEmpty()) return false;
+        if (!pinned.equals(spkiB64)) {
+            throw new CertificateException("pinned certificate changed; unpair on both devices and pair again");
+        }
+        return true;
+    }
+
+    public void connect(String peerId) {
+        if (peerId == null) return;
+        final Discovered target;
+        synchronized (lock) {
+            Discovered d = discovered.get(peerId);
+            if (d == null) {
+                log("Device not discovered yet");
+                return;
+            }
+            Connection existing = connections.get(peerId);
+            if (existing != null && !existing.closed) return;
+            target = new Discovered();
+            target.deviceId = d.deviceId;
+            target.name = d.name;
+            target.address = d.address;
+            target.tcpPort = d.tcpPort;
+            target.protocolVersion = d.protocolVersion;
+            connectAttempts.put(peerId, System.currentTimeMillis());
+        }
+        workers.execute(() -> connectOutbound(target));
+    }
+
+    private void connectOutbound(Discovered target) {
+        Socket socket = new Socket();
+        TlsConnection tls = null;
+        try {
+            socket.connect(new InetSocketAddress(target.address, target.tcpPort), 7000);
+            socket.setTcpNoDelay(true);
+            socket.setSoTimeout(10_000);
+            NetworkPacket pre = buildPreTlsIdentityPacket(target.deviceId, target.protocolVersion);
+            OutputStream out = socket.getOutputStream();
+            out.write(pre.encodeLine().getBytes(StandardCharsets.UTF_8));
+            out.flush();
+
+            tls = new TlsConnection(socket, crypto.sslContext, false); // TCP initiator is TLS server
+            X509Certificate peerCert = tls.handshake();
+            validatePeerCertificate(peerCert, target.deviceId);
+            byte[] spki = peerCert.getPublicKey().getEncoded();
+            String spkiB64 = Base64.encodeToString(spki, Base64.NO_WRAP);
+            boolean pairedByPin = verifyPin(target.deviceId, spkiB64);
+
+            tls.writeLine(buildPostTlsIdentityPacket().encodeLine());
+            String line = tls.readLine(MAX_PACKET_LINE);
+            if (line == null) throw new EOFException("no post-TLS identity");
+            NetworkPacket post = NetworkPacket.parse(line);
+            if (!NetworkPacket.TYPE_IDENTITY.equals(post.type)) throw new IOException("expected post-TLS identity");
+            JSONObject body = post.body;
+            if (!target.deviceId.equals(body.optString("deviceId", ""))) {
+                throw new IOException("post-TLS device id mismatch");
+            }
+            int peerVersion = body.optInt("protocolVersion", 0);
+            if (peerVersion < 7 || peerVersion > 8) throw new IOException("unsupported protocol version");
+            String peerName = sanitizeName(body.optString("deviceName", target.name));
+            String peerType = body.optString("deviceType", "desktop");
+            Set<String> peerIncoming = capabilitiesFromBody(body, "incomingCapabilities");
+            Set<String> peerOutgoing = capabilitiesFromBody(body, "outgoingCapabilities");
+            socket.setSoTimeout(0);
+
+            Connection connection = new Connection(socket, tls, target.deviceId, peerName, peerType,
+                    peerVersion, peerIncoming, peerOutgoing, spki, true, pairedByPin);
+            tls = null;
+            registerConnection(connection);
+        } catch (Exception e) {
+            if (tls != null) tls.close();
+            try { socket.close(); } catch (Exception ignored) {}
+            log("Connect failed (" + target.name + "): " + friendlyMessage(e));
+        }
+    }
+
+    private void registerConnection(Connection connection) {
+        boolean accepted;
+        synchronized (lock) {
+            Connection existing = connections.get(connection.deviceId);
+            if (existing != null && !existing.closed) {
+                accepted = false;
+            } else {
+                connections.put(connection.deviceId, connection);
+                accepted = true;
+            }
+        }
+        if (!accepted) {
+            connection.closeTransport();
+            return;
+        }
+        log((connection.initiator ? "Connected to " : "Accepted connection from ")
+                + connection.name + (connection.isPaired ? " (paired)" : " (unpaired)"));
+        workers.execute(() -> readLoop(connection));
+        notifyChanged();
+        if (connection.isPaired) onPairedConnected(connection);
+    }
+
+    private void readLoop(Connection connection) {
+        try {
+            while (!connection.closed) {
+                String line = connection.tls.readLine(MAX_PACKET_LINE);
+                if (line == null) break;
+                if (line.isEmpty()) continue;
+                NetworkPacket packet;
+                try {
+                    packet = NetworkPacket.parse(line);
+                } catch (Exception e) {
+                    continue;
+                }
+                if (!connection.isPaired
+                        && !NetworkPacket.TYPE_PAIR.equals(packet.type)
+                        && !NetworkPacket.TYPE_IDENTITY.equals(packet.type)) {
+                    continue;
+                }
+                try {
+                    handlePacket(connection, packet);
+                } catch (Exception e) {
+                    log("Packet error (" + packet.type + "): " + friendlyMessage(e));
+                }
+            }
+        } catch (Exception e) {
+            if (!connection.closed) {
+                String message = friendlyMessage(e);
+                if (!"TLS stream closed".equals(message) && !"Socket closed".equals(message)) {
+                    log("Disconnected from " + connection.name + ": " + message);
+                }
+            }
+        } finally {
+            closeConnection(connection, true);
+        }
+    }
+
+    private void closeConnection(Connection connection, boolean logIt) {
+        boolean wasActive;
+        synchronized (lock) {
+            wasActive = connections.get(connection.deviceId) == connection;
+            if (wasActive) connections.remove(connection.deviceId);
+            connectAttempts.remove(connection.deviceId);
+        }
+        connection.closeTransport();
+        if (wasActive && logIt) {
+            log("Disconnected from " + connection.name);
+        } else if (wasActive) {
+            notifyChanged();
+        }
+    }
+
+    private Connection activeConnection(String peerId) {
+        synchronized (lock) {
+            Connection c = connections.get(peerId);
+            return c == null || c.closed ? null : c;
+        }
+    }
+
+    private void closeConnectionById(String peerId, String reason) {
+        Connection c = activeConnection(peerId);
+        if (c != null) {
+            if (reason != null && !reason.isEmpty()) log(reason);
+            closeConnection(c, false);
+        }
+    }
+
+    // MARK: - Sending
+
+    private boolean peerCanReceive(Connection connection, String packetType) {
+        return connection.peerIncoming != null && connection.peerIncoming.contains(packetType);
+    }
+
+    private boolean sendPacket(Connection connection, NetworkPacket packet) {
+        if (connection == null || connection.closed) return false;
+        if (!connection.isPaired
+                && !NetworkPacket.TYPE_PAIR.equals(packet.type)
+                && !NetworkPacket.TYPE_IDENTITY.equals(packet.type)) {
+            return false;
+        }
+        try {
+            connection.tls.writeLine(packet.encodeLine());
+            return true;
+        } catch (Exception e) {
+            log("Send failed to " + connection.name + ": " + friendlyMessage(e));
+            closeConnection(connection, false);
+            return false;
+        }
+    }
+
+    private boolean sendToPaired(Connection connection, NetworkPacket packet, boolean requireCapability) {
+        if (connection == null || connection.closed || !connection.isPaired) return false;
+        if (requireCapability && !peerCanReceive(connection, packet.type)) return false;
+        return sendPacket(connection, packet);
+    }
+
+    private NetworkPacket packet(String type, JSONObject body) {
+        return new NetworkPacket(System.currentTimeMillis(), type, body);
+    }
+
+    // MARK: - Pairing
+
+    private String computePairingCode(Connection connection, long timestamp) {
+        try {
+            return SethuCrypto.pairingCode(crypto.publicKeySPKI, connection.peerPublicKeySpki, timestamp);
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    public void requestPairing(String peerId) {
+        Connection connection = activeConnection(peerId);
+        if (connection == null) {
+            log("Not connected");
+            return;
+        }
+        long timestamp = nowSeconds();
+        synchronized (lock) {
+            if (connection.isPaired) return;
+            if ("REQUESTING".equals(connection.pairState) || "INCOMING".equals(connection.pairState)) {
+                return;
+            }
+            connection.pairState = "REQUESTING";
+            connection.pairTimestamp = timestamp;
+            connection.pairCode = computePairingCode(connection, timestamp);
+            connection.pairDeadlineSec = timestamp + PAIR_TIMEOUT_SECONDS;
+        }
+        workers.execute(() -> {
+            try {
+                JSONObject body = new JSONObject();
+                body.put("pair", true);
+                body.put("timestamp", timestamp);
+                sendPacket(connection, packet(NetworkPacket.TYPE_PAIR, body));
+            } catch (Exception e) {
+                log("Pair request failed: " + friendlyMessage(e));
+            }
+        });
+        schedulePairTimeout(connection, timestamp);
+        log("Pairing requested — code " + connection.pairCode);
+        notifyChanged();
+    }
+
+    public void acceptIncomingPairing(String peerId) {
+        Connection connection = activeConnection(peerId);
+        if (connection == null) return;
+        synchronized (lock) {
+            if (!"INCOMING".equals(connection.pairState) || connection.isPaired) return;
+            connection.pairState = "ACCEPTING";
+        }
+        workers.execute(() -> {
+            try {
+                JSONObject body = new JSONObject();
+                body.put("pair", true);
+                sendPacket(connection, packet(NetworkPacket.TYPE_PAIR, body));
+            } catch (Exception e) {
+                log("Pair accept failed: " + friendlyMessage(e));
+                return;
+            }
+            completePairing(connection);
+        });
+    }
+
+    public void rejectIncomingPairing(String peerId) {
+        Connection connection = activeConnection(peerId);
+        if (connection == null) return;
+        if (!"INCOMING".equals(connection.pairState)) return;
+        connection.pairState = "REJECTED";
+        connection.pairCode = "";
+        connection.pairDeadlineSec = 0;
+        workers.execute(() -> {
+            try {
+                JSONObject body = new JSONObject();
+                body.put("pair", false);
+                sendPacket(connection, packet(NetworkPacket.TYPE_PAIR, body));
+            } catch (Exception ignored) {}
+        });
+        log("Pairing request rejected");
+        notifyChanged();
+    }
+
+    public void unpair(String peerId) {
+        workers.execute(() -> unpairOnWorker(peerId));
+    }
+
+    private void unpairOnWorker(String peerId) {
+        Connection connection = activeConnection(peerId);
+        boolean hadPaired;
+        synchronized (lock) {
+            hadPaired = paired.containsKey(peerId);
+        }
+        if (connection == null && !hadPaired) return;
+        if (connection != null && !connection.closed) {
+            try {
+                JSONObject body = new JSONObject();
+                body.put("pair", false);
+                sendPacket(connection, packet(NetworkPacket.TYPE_PAIR, body));
+            } catch (Exception ignored) {}
+        }
+        removePaired(peerId);
+        if (connection != null) {
+            connection.isPaired = false;
+            connection.pairState = "IDLE";
+            connection.pairCode = "";
+            log("Unpaired from " + connection.name);
+            closeConnection(connection, false);
+        } else {
+            log("Removed pairing");
+        }
+        notifyChanged();
+    }
+
+    private void schedulePairTimeout(Connection connection, long timestamp) {
+        scheduler.schedule(() -> checkPairTimeout(connection, timestamp), PAIR_TIMEOUT_SECONDS + 1,
+                TimeUnit.SECONDS);
+    }
+
+    private void checkPairTimeout(Connection connection, long timestamp) {
+        Connection active = activeConnection(connection.deviceId);
+        if (active != connection) return;
+        boolean timedOut = false;
+        long remaining;
+        synchronized (lock) {
+            if (connection.closed || connection.isPaired || connection.pairTimestamp != timestamp) return;
+            if (!("REQUESTING".equals(connection.pairState) || "INCOMING".equals(connection.pairState))) {
+                return;
+            }
+            long nowMs = System.currentTimeMillis();
+            long deadlineMs = connection.pairDeadlineSec * 1000L;
+            remaining = deadlineMs - nowMs;
+            if (remaining <= 100) {
+                connection.pairState = "TIMED_OUT";
+                connection.pairCode = "";
+                connection.pairDeadlineSec = 0;
+                timedOut = true;
+            }
+        }
+        if (timedOut) {
+            try {
+                JSONObject body = new JSONObject();
+                body.put("pair", false);
+                sendPacket(connection, packet(NetworkPacket.TYPE_PAIR, body));
+            } catch (Exception ignored) {}
+            log("Pairing timed out");
+            notifyChanged();
+        } else {
+            scheduler.schedule(() -> checkPairTimeout(connection, timestamp), Math.max(500, remaining),
+                    TimeUnit.MILLISECONDS);
+        }
+    }
+
+    private void handlePairPacket(Connection connection, NetworkPacket packet) {
+        JSONObject body = packet.body;
+        if (!body.has("pair")) return;
+        boolean pair = body.optBoolean("pair", false);
+        if (!pair) {
+            handlePairFalse(connection);
+            return;
+        }
+        if (body.has("timestamp") && !body.isNull("timestamp")) {
+            long timestamp;
+            try {
+                timestamp = body.getLong("timestamp");
+            } catch (Exception e) {
+                return;
+            }
+            handlePairRequest(connection, timestamp);
+        } else {
+            handlePairAccepted(connection);
+        }
+    }
+
+    private void handlePairRequest(Connection connection, long timestamp) {
+        long now = nowSeconds();
+        if (timestamp < now - PAIR_MAX_SKEW_SECONDS || timestamp > now + PAIR_MAX_SKEW_SECONDS) return;
+        boolean completeNow = false;
+        boolean showIncoming = false;
+        synchronized (lock) {
+            if (connection.closed || connection.isPaired) return;
+            if ("REQUESTING".equals(connection.pairState)) {
+                if (timestamp == connection.pairTimestamp) completeNow = true;
+            } else if ("INCOMING".equals(connection.pairState)) {
+                if (timestamp == connection.pairTimestamp) {
+                    connection.pairCode = computePairingCode(connection, timestamp);
+                    connection.pairDeadlineSec = now + PAIR_TIMEOUT_SECONDS;
+                    showIncoming = true;
+                }
+            } else {
+                connection.pairState = "INCOMING";
+                connection.pairTimestamp = timestamp;
+                connection.pairCode = computePairingCode(connection, timestamp);
+                connection.pairDeadlineSec = now + PAIR_TIMEOUT_SECONDS;
+                showIncoming = true;
+            }
+        }
+        if (completeNow) {
+            completePairing(connection);
+        } else if (showIncoming) {
+            schedulePairTimeout(connection, timestamp);
+            log(connection.name + " wants to pair — code " + connection.pairCode);
+            notifyChanged();
+        }
+    }
+
+    private void handlePairAccepted(Connection connection) {
+        boolean complete = false;
+        synchronized (lock) {
+            if (!connection.closed && !connection.isPaired && "REQUESTING".equals(connection.pairState)) {
+                complete = true;
+            }
+        }
+        if (complete) completePairing(connection);
+    }
+
+    private void handlePairFalse(Connection connection) {
+        boolean wasPaired;
+        boolean wasActiveRequest;
+        synchronized (lock) {
+            wasPaired = connection.isPaired;
+            wasActiveRequest = "REQUESTING".equals(connection.pairState)
+                    || "INCOMING".equals(connection.pairState);
+            connection.isPaired = false;
+            connection.pairState = wasPaired ? "IDLE" : (wasActiveRequest ? "REJECTED" : "IDLE");
+            connection.pairCode = "";
+            connection.pairDeadlineSec = 0;
+        }
+        if (wasPaired) {
+            removePaired(connection.deviceId);
+            log(connection.name + " unpaired");
+        } else {
+            log(connection.name + " rejected pairing or cancelled the request");
+        }
+        notifyChanged();
+    }
+
+    private void completePairing(Connection connection) {
+        synchronized (lock) {
+            if (connection.isPaired) return;
+            connection.isPaired = true;
+            connection.pairState = "PAIRED";
+            connection.pairCode = "";
+            connection.pairDeadlineSec = 0;
+        }
+        try {
+            savePaired(connection.deviceId, connection.name, connection.peerPublicKeySpkiB64);
+        } catch (Exception e) {
+            log("Could not save pairing: " + friendlyMessage(e));
+            return;
+        }
+        log("Paired with " + connection.name);
+        notifyChanged();
+        onPairedConnected(connection);
+    }
+
+    private void onPairedConnected(Connection connection) {
+        workers.execute(() -> {
+            sendBatteryUpdate(connection, true);
+            sendClipboardConnect(connection);
+        });
+    }
+
+    // MARK: - Packet dispatch
+
+    private void handlePacket(Connection connection, NetworkPacket packet) {
+        if (NetworkPacket.TYPE_PAIR.equals(packet.type)) {
+            handlePairPacket(connection, packet);
+            return;
+        }
+        if (!connection.isPaired) return;
+        switch (packet.type) {
+            case NetworkPacket.TYPE_PING:
+                handlePing(connection, packet.body);
+                break;
+            case NetworkPacket.TYPE_BATTERY:
+                handleRemoteBattery(connection, packet.body);
+                break;
+            case NetworkPacket.TYPE_BATTERY_REQUEST:
+                if (packet.body.optBoolean("request", true)) {
+                    workers.execute(() -> sendBatteryUpdate(connection, true));
+                }
+                break;
+            case NetworkPacket.TYPE_CLIPBOARD:
+                handleRemoteClipboard(connection, packet.body, false);
+                break;
+            case NetworkPacket.TYPE_CLIPBOARD_CONNECT:
+                handleRemoteClipboard(connection, packet.body, true);
+                break;
+            case NetworkPacket.TYPE_NOTIFICATION:
+                handleIncomingNotification(connection, packet.body);
+                break;
+            case NetworkPacket.TYPE_NOTIFICATION_REQUEST:
+                handleNotificationRequest(connection, packet.body);
+                break;
+            case NetworkPacket.TYPE_NOTIFICATION_REPLY:
+                handleNotificationReplyFromPeer(connection, packet.body);
+                break;
+            case NetworkPacket.TYPE_NOTIFICATION_ACTION:
+                handleNotificationActionFromPeer(connection, packet.body);
+                break;
+            case NetworkPacket.TYPE_FIND_MY_PHONE:
+                handleFindMyPhone(connection);
+                break;
+            default:
+                break;
+        }
+    }
+
+    // MARK: - Ping / battery / clipboard
+
+    private void handlePing(Connection connection, JSONObject body) {
+        String message = body.optString("message", "");
+        String title = "Ping from " + connection.name;
+        String text = message.isEmpty() ? "Ping!" : message;
+        log("Ping from " + connection.name + (message.isEmpty() ? "" : ": " + message));
+        postAlertNotification(CHANNEL_PING, 1001, title, text);
+        vibrateShort();
+        notifyChanged();
+    }
+
+    public void sendPing(String peerId, String message) {
+        workers.execute(() -> {
+            Connection connection = activeConnection(peerId);
+            if (connection == null || !connection.isPaired) {
+                log("Pair and connect first");
+                return;
+            }
+            try {
+                JSONObject body = new JSONObject();
+                if (message != null && !message.trim().isEmpty()) body.put("message", message.trim());
+                if (sendToPaired(connection, packet(NetworkPacket.TYPE_PING, body), true)) {
+                    log("Ping sent to " + connection.name);
+                } else if (!peerCanReceive(connection, NetworkPacket.TYPE_PING)) {
+                    log(connection.name + " does not advertise ping");
+                }
+            } catch (Exception e) {
+                log("Ping failed: " + friendlyMessage(e));
+            }
+        });
+    }
+
+    private JSONObject readLocalBattery() throws Exception {
+        Intent battery = app.registerReceiver(null, new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+        int level = -1;
+        boolean charging = false;
+        if (battery != null) {
+            int rawLevel = battery.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+            int scale = battery.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+            if (rawLevel >= 0 && scale > 0) level = (int) Math.round(rawLevel * 100.0 / scale);
+            int status = battery.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+            charging = status == BatteryManager.BATTERY_STATUS_CHARGING
+                    || status == BatteryManager.BATTERY_STATUS_FULL;
+        }
+        if (level < 0) level = -1;
+        if (level > 100) level = 100;
+        JSONObject body = new JSONObject();
+        body.put("currentCharge", level);
+        body.put("isCharging", charging);
+        return body;
+    }
+
+    private void sendBatteryUpdate(Connection connection, boolean force) {
+        if (connection == null || connection.closed || !connection.isPaired) return;
+        if (!peerCanReceive(connection, NetworkPacket.TYPE_BATTERY)) return;
+        try {
+            JSONObject body = readLocalBattery();
+            sendToPaired(connection, packet(NetworkPacket.TYPE_BATTERY, body), false);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void batteryTask() {
+        if (!initialized) return;
+        List<Connection> targets;
+        synchronized (lock) {
+            targets = new ArrayList<>(connections.values());
+        }
+        for (Connection connection : targets) {
+            if (connection.isPaired) sendBatteryUpdate(connection, false);
+        }
+    }
+
+    private void handleRemoteBattery(Connection connection, JSONObject body) {
+        if (!body.has("currentCharge")) return;
+        int charge = body.optInt("currentCharge", -1);
+        if (charge < -1) charge = -1;
+        if (charge > 100) charge = 100;
+        boolean charging = body.optBoolean("isCharging", false);
+        connection.remoteBatteryCharge = charge;
+        connection.remoteBatteryCharging = charging;
+        connection.remoteBatteryUpdatedMs = System.currentTimeMillis();
+        notifyChanged();
+    }
+
+    /** Called by MainActivity while focused with the current system clipboard text. */
+    public void publishLocalClipboard(String text) {
+        if (text == null || text.isEmpty()) return;
+        if (text.equals(lastLocalClipboard)) return;
+        lastLocalClipboard = text;
+        localClipboardTimestampMs = System.currentTimeMillis();
+        notifyChanged();
+        workers.execute(() -> {
+            List<Connection> targets = pairedConnectionsSnapshot();
+            try {
+                NetworkPacket p = packet(NetworkPacket.TYPE_CLIPBOARD, new JSONObject().put("content", text));
+                boolean sent = false;
+                for (Connection c : targets) {
+                    if (sendToPaired(c, p, true)) sent = true;
+                }
+                if (sent) log("Clipboard sent");
+            } catch (Exception ignored) {}
+        });
+    }
+
+    /** Manual "Send clipboard" button: sends the current clipboard even if unchanged. */
+    public void forceSendClipboard(String text) {
+        if (text == null || text.isEmpty()) return;
+        lastLocalClipboard = text;
+        localClipboardTimestampMs = System.currentTimeMillis();
+        notifyChanged();
+        workers.execute(() -> {
+            List<Connection> targets = pairedConnectionsSnapshot();
+            try {
+                NetworkPacket p = packet(NetworkPacket.TYPE_CLIPBOARD, new JSONObject().put("content", text));
+                boolean sent = false;
+                for (Connection c : targets) {
+                    if (sendToPaired(c, p, true)) sent = true;
+                }
+                log(sent ? "Clipboard sent" : "No paired device supports clipboard");
+            } catch (Exception e) {
+                log("Clipboard send failed: " + friendlyMessage(e));
+            }
+        });
+    }
+
+    private void sendClipboardConnect(Connection connection) {
+        if (connection == null || !connection.isPaired) return;
+        if (!peerCanReceive(connection, NetworkPacket.TYPE_CLIPBOARD_CONNECT)) return;
+        String text = lastLocalClipboard;
+        if (text == null || text.isEmpty()) return;
+        long timestamp = localClipboardTimestampMs > 0 ? localClipboardTimestampMs : System.currentTimeMillis();
+        try {
+            JSONObject body = new JSONObject();
+            body.put("content", text);
+            body.put("timestamp", timestamp);
+            sendToPaired(connection, packet(NetworkPacket.TYPE_CLIPBOARD_CONNECT, body), false);
+        } catch (Exception ignored) {}
+    }
+
+    private void handleRemoteClipboard(Connection connection, JSONObject body, boolean connectPacket) {
+        String content = body.optString("content", "");
+        if (content.isEmpty()) return;
+        if (connectPacket) {
+            long remoteTimestamp = body.optLong("timestamp", 0L);
+            if (remoteTimestamp <= 0 || remoteTimestamp <= localClipboardTimestampMs) return;
+            localClipboardTimestampMs = remoteTimestamp;
+        } else {
+            localClipboardTimestampMs = Math.max(localClipboardTimestampMs, System.currentTimeMillis());
+        }
+        lastLocalClipboard = content;
+        mainHandler.post(() -> {
+            try {
+                ClipboardManager manager = (ClipboardManager) app.getSystemService(Context.CLIPBOARD_SERVICE);
+                if (manager != null) {
+                    manager.setPrimaryClip(ClipData.newPlainText("Sethu", content));
+                }
+            } catch (Exception ignored) {}
+        });
+        log("Clipboard received from " + connection.name);
+        notifyChanged();
+    }
+
+    private List<Connection> pairedConnectionsSnapshot() {
+        List<Connection> result = new ArrayList<>();
+        synchronized (lock) {
+            for (Connection connection : connections.values()) {
+                if (!connection.closed && connection.isPaired) result.add(connection);
+            }
+        }
+        return result;
+    }
+
+    // MARK: - Notifications (peer -> Android)
+
+    private void createNotificationChannels() {
+        if (Build.VERSION.SDK_INT < 26) return;
+        NotificationManager manager = (NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (manager == null) return;
+        NotificationChannel ping = new NotificationChannel(CHANNEL_PING, "Pings", NotificationManager.IMPORTANCE_HIGH);
+        NotificationChannel mac = new NotificationChannel(CHANNEL_MAC, "Mac notifications", NotificationManager.IMPORTANCE_DEFAULT);
+        NotificationChannel alarm = new NotificationChannel(CHANNEL_ALARM, "Find this device", NotificationManager.IMPORTANCE_HIGH);
+        manager.createNotificationChannel(ping);
+        manager.createNotificationChannel(mac);
+        manager.createNotificationChannel(alarm);
+    }
+
+    private void postAlertNotification(String channel, int id, String title, String text) {
+        try {
+            NotificationManager manager = (NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (manager == null) return;
+            Notification.Builder builder = Build.VERSION.SDK_INT >= 26
+                    ? new Notification.Builder(app, channel) : new Notification.Builder(app);
+            builder.setSmallIcon(R.drawable.ic_stat_sethu)
+                    .setContentTitle(title)
+                    .setContentText(text)
+                    .setStyle(new Notification.BigTextStyle().bigText(text))
+                    .setAutoCancel(true)
+                    .setContentIntent(PendingIntent.getActivity(app, 0,
+                            new Intent(app, MainActivity.class),
+                            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+            manager.notify(id, builder.build());
+        } catch (Exception ignored) {}
+    }
+
+    private void vibrateShort() {
+        try {
+            Vibrator v = (Vibrator) app.getSystemService(Context.VIBRATOR_SERVICE);
+            if (v == null || !v.hasVibrator()) return;
+            if (Build.VERSION.SDK_INT >= 26) {
+                v.vibrate(VibrationEffect.createOneShot(180, VibrationEffect.DEFAULT_AMPLITUDE));
+            } else {
+                v.vibrate(180);
+            }
+        } catch (Exception ignored) {}
+    }
+
+    private void handleIncomingNotification(Connection connection, JSONObject body) {
+        String id = body.optString("id", "");
+        if (id.isEmpty()) return;
+        if (body.optBoolean("isCancel", false)) {
+            MacNotifRecord record = macNotifications.remove(connection.deviceId + "|" + id);
+            if (record != null) cancelMacNotification(record);
+            log("Notification cleared from " + connection.name);
+            notifyChanged();
+            return;
+        }
+        String appName = body.optString("appName", connection.name);
+        String title = body.optString("title", "");
+        String text = body.optString("text", "");
+        String requestReplyId = body.optString("requestReplyId", "");
+        JSONArray actions = body.optJSONArray("actions");
+        macNotifications.remove(connection.deviceId + "|" + id);
+        showMacNotification(connection, id, appName, title, text, requestReplyId, actions);
+        log("Notification from " + connection.name + (title.isEmpty() ? "" : ": " + title));
+        notifyChanged();
+    }
+
+    private void showMacNotification(Connection connection, String id, String appName, String title,
+                                     String text, String requestReplyId, JSONArray actions) {
+        try {
+            NotificationManager manager = (NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (manager == null) return;
+            String key = connection.deviceId + "|" + id;
+            String tag = "sethu-mac-" + connection.deviceId;
+            int numericId = stableNotificationId(key);
+            Notification.Builder builder = Build.VERSION.SDK_INT >= 26
+                    ? new Notification.Builder(app, CHANNEL_MAC) : new Notification.Builder(app);
+            CharSequence displayTitle = title.isEmpty() ? appName : title;
+            builder.setSmallIcon(R.drawable.ic_stat_sethu)
+                    .setContentTitle(displayTitle)
+                    .setContentText(text)
+                    .setSubText(appName)
+                    .setStyle(new Notification.BigTextStyle().bigText(text))
+                    .setAutoCancel(true);
+
+            Intent dismiss = new Intent(app, NotificationActionReceiver.class)
+                    .setAction(NotificationActionReceiver.ACTION_DISMISS)
+                    .putExtra(NotificationActionReceiver.EXTRA_DEVICE_ID, connection.deviceId)
+                    .putExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_ID, id);
+            builder.setDeleteIntent(PendingIntent.getBroadcast(app, numericId, dismiss,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE));
+
+            if (!requestReplyId.isEmpty()) {
+                int replyRequest = numericId * 31 + 1;
+                Intent replyIntent = new Intent(app, NotificationActionReceiver.class)
+                        .setAction(NotificationActionReceiver.ACTION_REPLY)
+                        .putExtra(NotificationActionReceiver.EXTRA_DEVICE_ID, connection.deviceId)
+                        .putExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_ID, id)
+                        .putExtra(NotificationActionReceiver.EXTRA_REPLY_ID, requestReplyId);
+                int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+                if (Build.VERSION.SDK_INT >= 31) flags |= PendingIntent.FLAG_MUTABLE;
+                PendingIntent replyPending = PendingIntent.getBroadcast(app, replyRequest, replyIntent, flags);
+                RemoteInput remoteInput = new RemoteInput.Builder(NotificationActionReceiver.KEY_REPLY_TEXT)
+                        .setLabel("Reply").build();
+                Notification.Action replyAction = new Notification.Action.Builder(
+                        android.graphics.drawable.Icon.createWithResource(app, R.drawable.ic_stat_sethu),
+                        "Reply", replyPending).addRemoteInput(remoteInput).build();
+                builder.addAction(replyAction);
+            }
+            if (actions != null) {
+                int count = Math.min(3, actions.length());
+                for (int i = 0; i < count; i++) {
+                    String label = actions.optString(i, "");
+                    if (label.isEmpty()) continue;
+                    int actionRequest = numericId * 31 + 2 + i;
+                    Intent actionIntent = new Intent(app, NotificationActionReceiver.class)
+                            .setAction(NotificationActionReceiver.ACTION_ACTION)
+                            .putExtra(NotificationActionReceiver.EXTRA_DEVICE_ID, connection.deviceId)
+                            .putExtra(NotificationActionReceiver.EXTRA_NOTIFICATION_ID, id)
+                            .putExtra(NotificationActionReceiver.EXTRA_ACTION, label);
+                    PendingIntent pending = PendingIntent.getBroadcast(app, actionRequest, actionIntent,
+                            PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+                    builder.addAction(new Notification.Action.Builder(
+                            android.graphics.drawable.Icon.createWithResource(app, R.drawable.ic_stat_sethu),
+                            label, pending).build());
+                }
+            }
+            Notification notification = builder.build();
+            MacNotifRecord record = new MacNotifRecord();
+            record.deviceId = connection.deviceId;
+            record.notificationId = id;
+            record.tag = tag;
+            record.notificationIntId = numericId;
+            record.requestReplyId = requestReplyId;
+            macNotifications.put(key, record);
+            manager.notify(tag, numericId, notification);
+        } catch (Exception ignored) {}
+    }
+
+    private void cancelMacNotification(MacNotifRecord record) {
+        try {
+            NotificationManager manager = (NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (manager != null) manager.cancel(record.tag, record.notificationIntId);
+        } catch (Exception ignored) {}
+    }
+
+    public void onMacNotificationDismissed(String peerId, String notificationId) {
+        MacNotifRecord record = macNotifications.remove(peerId + "|" + notificationId);
+        if (record != null) cancelMacNotification(record);
+        workers.execute(() -> {
+            Connection connection = activeConnection(peerId);
+            if (connection != null && connection.isPaired) {
+                try {
+                    JSONObject body = new JSONObject();
+                    body.put("cancel", notificationId);
+                    sendToPaired(connection, packet(NetworkPacket.TYPE_NOTIFICATION_REQUEST, body), true);
+                } catch (Exception ignored) {}
+            }
+        });
+    }
+
+    public void replyToMacNotification(String peerId, String requestReplyId, String message) {
+        if (requestReplyId == null || requestReplyId.isEmpty() || message == null) return;
+        workers.execute(() -> {
+            Connection connection = activeConnection(peerId);
+            if (connection == null || !connection.isPaired) return;
+            try {
+                JSONObject body = new JSONObject();
+                body.put("requestReplyId", requestReplyId);
+                body.put("message", message);
+                if (sendToPaired(connection, packet(NetworkPacket.TYPE_NOTIFICATION_REPLY, body), true)) {
+                    log("Reply sent to " + connection.name);
+                }
+            } catch (Exception e) {
+                log("Reply failed: " + friendlyMessage(e));
+            }
+        });
+    }
+
+    public void activateMacNotificationAction(String peerId, String notificationId, String action) {
+        workers.execute(() -> {
+            Connection connection = activeConnection(peerId);
+            if (connection == null || !connection.isPaired) return;
+            try {
+                JSONObject body = new JSONObject();
+                body.put("key", notificationId);
+                body.put("action", action);
+                if (sendToPaired(connection, packet(NetworkPacket.TYPE_NOTIFICATION_ACTION, body), true)) {
+                    log("Notification action sent: " + action);
+                }
+            } catch (Exception ignored) {}
+        });
+    }
+
+    // MARK: - Notifications (Android -> peer)
+
+    public void setNotificationListenerConnected(boolean connected) {
+        if (notificationListenerConnected == connected) return;
+        notificationListenerConnected = connected;
+        log(connected ? "Notification access enabled" : "Notification access unavailable");
+        notifyChanged();
+    }
+
+    public void onAndroidNotificationPosted(StatusBarNotification sbn) {
+        try {
+            if (sbn == null || sbn.getNotification() == null) return;
+            Notification notification = sbn.getNotification();
+            if (app.getPackageName().equals(sbn.getPackageName())) return;
+            if ((notification.flags & Notification.FLAG_ONGOING_EVENT) != 0) return;
+            String key = sbn.getKey();
+            if (key == null || key.isEmpty()) return;
+            CharSequence appLabel = sbn.getPackageName();
+            try {
+                appLabel = app.getPackageManager().getApplicationLabel(
+                        app.getPackageManager().getApplicationInfo(sbn.getPackageName(), 0));
+            } catch (Exception ignored) {}
+            android.os.Bundle extras = notification.extras;
+            String title = charSequence(extras.getCharSequence(Notification.EXTRA_TITLE));
+            if (title.isEmpty()) title = charSequence(extras.getCharSequence(Notification.EXTRA_TITLE_BIG));
+            String text = charSequence(extras.getCharSequence(Notification.EXTRA_TEXT));
+            if (text.isEmpty()) text = charSequence(extras.getCharSequence(Notification.EXTRA_BIG_TEXT));
+            if (text.isEmpty()) text = charSequence(extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT));
+            if (text.isEmpty() && extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES) != null) {
+                CharSequence[] lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
+                if (lines != null) {
+                    StringBuilder builder = new StringBuilder();
+                    for (CharSequence line : lines) {
+                        if (line == null) continue;
+                        if (builder.length() > 0) builder.append('\n');
+                        builder.append(line);
+                    }
+                    text = builder.toString();
+                }
+            }
+            String ticker = notification.tickerText == null ? "" : notification.tickerText.toString();
+            if (ticker.isEmpty()) ticker = title.isEmpty() ? text : (title + ": " + text);
+
+            OutgoingNotificationRecord record = new OutgoingNotificationRecord();
+            record.statusBarKey = key;
+            record.notification = notification;
+            record.replyId = "";
+            record.replyActionIndex = -1;
+            JSONArray actionTitles = new JSONArray();
+            if (notification.actions != null) {
+                int actionCount = 0;
+                for (int i = 0; i < notification.actions.length; i++) {
+                    Notification.Action action = notification.actions[i];
+                    if (action == null || action.title == null) continue;
+                    String actionTitle = action.title.toString();
+                    RemoteInput[] remoteInputs = action.getRemoteInputs();
+                    if (remoteInputs != null && remoteInputs.length > 0 && record.replyActionIndex < 0) {
+                        record.replyActionIndex = i;
+                        record.replyId = "sethu-reply-" + UUID.randomUUID().toString();
+                        continue;
+                    }
+                    if (actionCount < 3 && !actionTitle.isEmpty()) {
+                        record.actionTitleToIndex.put(actionTitle, i);
+                        actionTitles.put(actionTitle);
+                        actionCount++;
+                    }
+                }
+            }
+            JSONObject body = new JSONObject();
+            body.put("id", key);
+            body.put("appName", appLabel == null ? "" : appLabel.toString());
+            body.put("title", title);
+            body.put("text", text);
+            body.put("ticker", ticker);
+            body.put("time", Long.toString(sbn.getPostTime()));
+            body.put("isClearable", sbn.isClearable());
+            boolean silent = (notification.flags & Notification.FLAG_GROUP_SUMMARY) != 0
+                    || (Build.VERSION.SDK_INT >= 26
+                    && notification.getGroupAlertBehavior() == Notification.GROUP_ALERT_SUMMARY);
+            body.put("silent", silent);
+            String groupKey = sbn.getGroupKey();
+            if (groupKey != null && !groupKey.isEmpty()) body.put("groupName", groupKey);
+            if (!record.replyId.isEmpty()) body.put("requestReplyId", record.replyId);
+            if (actionTitles.length() > 0) body.put("actions", actionTitles);
+            record.body = body;
+
+            synchronized (lock) {
+                outgoingNotifications.put(key, record);
+            }
+            forwardAndroidNotification(record);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static String charSequence(CharSequence value) {
+        return value == null ? "" : value.toString();
+    }
+
+    private void forwardAndroidNotification(OutgoingNotificationRecord record) {
+        workers.execute(() -> {
+            List<Connection> targets = pairedConnectionsSnapshot();
+            NetworkPacket p = packet(NetworkPacket.TYPE_NOTIFICATION, record.body);
+            for (Connection connection : targets) {
+                if (peerCanReceive(connection, NetworkPacket.TYPE_NOTIFICATION)) {
+                    sendToPaired(connection, p, false);
+                }
+            }
+        });
+    }
+
+    public void onAndroidNotificationRemoved(String statusBarKey) {
+        if (statusBarKey == null || statusBarKey.isEmpty()) return;
+        OutgoingNotificationRecord removed;
+        synchronized (lock) {
+            removed = outgoingNotifications.remove(statusBarKey);
+        }
+        if (removed == null) return;
+        workers.execute(() -> {
+            List<Connection> targets = pairedConnectionsSnapshot();
+            try {
+                JSONObject body = new JSONObject();
+                body.put("id", statusBarKey);
+                body.put("isCancel", true);
+                NetworkPacket p = packet(NetworkPacket.TYPE_NOTIFICATION, body);
+                for (Connection connection : targets) {
+                    if (peerCanReceive(connection, NetworkPacket.TYPE_NOTIFICATION)) {
+                        sendToPaired(connection, p, false);
+                    }
+                }
+            } catch (Exception ignored) {}
+        });
+    }
+
+    /** Send a test notification to the paired Mac (also exercises notification sync). */
+    public void sendTestNotification(String peerId) {
+        workers.execute(() -> {
+            Connection connection = activeConnection(peerId);
+            if (connection == null || !connection.isPaired) {
+                log("Pair and connect first");
+                return;
+            }
+            try {
+                JSONObject body = new JSONObject();
+                body.put("id", "sethu-test-" + UUID.randomUUID().toString());
+                body.put("appName", "Sethu Android");
+                body.put("title", "Hello from Android");
+                body.put("text", "Notification sync is working.");
+                body.put("ticker", "Sethu Android: Hello from Android");
+                body.put("time", Long.toString(System.currentTimeMillis()));
+                body.put("isClearable", true);
+                body.put("silent", false);
+                if (sendToPaired(connection, packet(NetworkPacket.TYPE_NOTIFICATION, body), true)) {
+                    log("Test notification sent to " + connection.name);
+                } else if (!peerCanReceive(connection, NetworkPacket.TYPE_NOTIFICATION)) {
+                    log(connection.name + " does not advertise notification sync");
+                }
+            } catch (Exception e) {
+                log("Test notification failed: " + friendlyMessage(e));
+            }
+        });
+    }
+
+    private void handleNotificationRequest(Connection connection, JSONObject body) {
+        if (body.has("cancel")) {
+            String cancelId = body.optString("cancel", "");
+            if (!cancelId.isEmpty()) {
+                OutgoingNotificationRecord existing;
+                synchronized (lock) {
+                    existing = outgoingNotifications.remove(cancelId);
+                }
+                if (existing != null) {
+                    SethuNotificationListener.cancelStatusBarNotification(existing.statusBarKey);
+                    log("Notification cancelled by " + connection.name);
+                    notifyChanged();
+                }
+            }
+            return;
+        }
+        if (body.optBoolean("request", false)) {
+            List<OutgoingNotificationRecord> records;
+            synchronized (lock) {
+                records = new ArrayList<>(outgoingNotifications.values());
+            }
+            for (OutgoingNotificationRecord record : records) {
+                sendToPaired(connection, packet(NetworkPacket.TYPE_NOTIFICATION, record.body), false);
+            }
+        }
+    }
+
+    private void handleNotificationReplyFromPeer(Connection connection, JSONObject body) {
+        String replyId = body.optString("requestReplyId", "");
+        String message = body.optString("message", "");
+        if (replyId.isEmpty() || message.isEmpty()) return;
+        OutgoingNotificationRecord target = null;
+        synchronized (lock) {
+            for (OutgoingNotificationRecord record : outgoingNotifications.values()) {
+                if (replyId.equals(record.replyId)) {
+                    target = record;
+                    break;
+                }
+            }
+        }
+        if (target == null) return;
+        sendAndroidNotificationReply(target, message);
+        log("Reply sent via " + connection.name);
+    }
+
+    private void sendAndroidNotificationReply(OutgoingNotificationRecord record, String message) {
+        try {
+            Notification notification = record.notification;
+            if (notification == null || notification.actions == null
+                    || record.replyActionIndex < 0
+                    || record.replyActionIndex >= notification.actions.length) return;
+            Notification.Action action = notification.actions[record.replyActionIndex];
+            RemoteInput[] inputs = action.getRemoteInputs();
+            if (inputs == null || inputs.length == 0) return;
+            Intent intent = new Intent();
+            android.os.Bundle results = new android.os.Bundle();
+            results.putCharSequence(inputs[0].getResultKey(), message);
+            RemoteInput.addResultsToIntent(inputs, intent, results);
+            action.actionIntent.send(app, 0, intent);
+        } catch (Exception e) {
+            log("Could not deliver reply: " + friendlyMessage(e));
+        }
+    }
+
+    private void handleNotificationActionFromPeer(Connection connection, JSONObject body) {
+        String key = body.optString("key", "");
+        String actionTitle = body.optString("action", "");
+        if (key.isEmpty() || actionTitle.isEmpty()) return;
+        OutgoingNotificationRecord target;
+        synchronized (lock) {
+            target = outgoingNotifications.get(key);
+        }
+        if (target == null) return;
+        Integer index = target.actionTitleToIndex.get(actionTitle);
+        if (index == null || target.notification == null || target.notification.actions == null
+                || index < 0 || index >= target.notification.actions.length) return;
+        try {
+            Notification.Action action = target.notification.actions[index];
+            action.actionIntent.send(app, 0, new Intent());
+            log("Notification action sent: " + actionTitle);
+        } catch (Exception e) {
+            log("Could not trigger action: " + friendlyMessage(e));
+        }
+    }
+
+    // MARK: - Find my phone
+
+    private void handleFindMyPhone(Connection connection) {
+        if (ringing) {
+            stopRinging();
+        } else {
+            startRinging(connection.name);
+        }
+    }
+
+    public void sendFindMyPhone(String peerId) {
+        workers.execute(() -> {
+            Connection connection = activeConnection(peerId);
+            if (connection == null || !connection.isPaired) {
+                log("Pair and connect first");
+                return;
+            }
+            if (sendToPaired(connection, packet(NetworkPacket.TYPE_FIND_MY_PHONE, new JSONObject()), true)) {
+                log("Asked " + connection.name + " to ring");
+            } else if (!peerCanReceive(connection, NetworkPacket.TYPE_FIND_MY_PHONE)) {
+                log(connection.name + " does not advertise find-my-phone");
+            }
+        });
+    }
+
+    private void startRinging(String from) {
+        ringing = true;
+        ringingFrom = from;
+        log("Find My Phone: ringing (" + from + ")");
+        notifyChanged();
+        mainHandler.post(() -> {
+            try {
+                stopRingingSound();
+                Uri uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM);
+                if (uri == null) uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE);
+                if (uri != null) {
+                    ringtone = RingtoneManager.getRingtone(app, uri);
+                    if (ringtone != null) {
+                        if (Build.VERSION.SDK_INT >= 28) ringtone.setLooping(true);
+                        if (Build.VERSION.SDK_INT >= 21) {
+                            ringtone.setAudioAttributes(new AudioAttributes.Builder()
+                                    .setUsage(AudioAttributes.USAGE_ALARM)
+                                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION).build());
+                        }
+                        ringtone.play();
+                    }
+                }
+                vibrator = (Vibrator) app.getSystemService(Context.VIBRATOR_SERVICE);
+                if (vibrator != null && vibrator.hasVibrator()) {
+                    long[] pattern = new long[] { 0, 500, 500 };
+                    if (Build.VERSION.SDK_INT >= 26) {
+                        vibrator.vibrate(VibrationEffect.createWaveform(pattern, 0));
+                    } else {
+                        vibrator.vibrate(pattern, 0);
+                    }
+                }
+            } catch (Exception ignored) {}
+        });
+        postAlertNotification(CHANNEL_ALARM, 2001, "Find My Phone",
+                "Ringing — requested by " + from);
+        if (ringTimeoutFuture != null) ringTimeoutFuture.cancel(false);
+        ringTimeoutFuture = scheduler.schedule(this::stopRinging, 30, TimeUnit.SECONDS);
+    }
+
+    public void stopRinging() {
+        if (!ringing) return;
+        ringing = false;
+        ringingFrom = "";
+        if (ringTimeoutFuture != null) {
+            ringTimeoutFuture.cancel(false);
+            ringTimeoutFuture = null;
+        }
+        mainHandler.post(this::stopRingingSound);
+        try {
+            NotificationManager manager = (NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (manager != null) manager.cancel(2001);
+        } catch (Exception ignored) {}
+        log("Find My Phone: stopped");
+        notifyChanged();
+    }
+
+    private void stopRingingSound() {
+        try {
+            if (ringtone != null) {
+                ringtone.stop();
+                ringtone = null;
+            }
+        } catch (Exception ignored) {}
+        try {
+            if (vibrator != null) {
+                vibrator.cancel();
+                vibrator = null;
+            }
+        } catch (Exception ignored) {}
+    }
+
+    // MARK: - Reconnect / housekeeping
+
+    private void tickTask() {
+        if (!initialized) return;
+        long now = System.currentTimeMillis();
+        List<Discovered> targets = new ArrayList<>();
+        synchronized (lock) {
+            // Prune stale discovery entries (but keep paired devices visible).
+            discovered.entrySet().removeIf(entry -> now - entry.getValue().lastSeenMs > 45_000);
+            for (Discovered d : discovered.values()) {
+                if (!paired.containsKey(d.deviceId)) continue;
+                if (now - d.lastSeenMs > 15_000) continue;
+                Connection existing = connections.get(d.deviceId);
+                if (existing != null && !existing.closed) continue;
+                Long lastAttempt = connectAttempts.get(d.deviceId);
+                if (lastAttempt != null && now - lastAttempt < 5000) continue;
+                connectAttempts.put(d.deviceId, now);
+                targets.add(d);
+            }
+        }
+        for (Discovered d : targets) {
+            Discovered copy = new Discovered();
+            copy.deviceId = d.deviceId;
+            copy.name = d.name;
+            copy.address = d.address;
+            copy.tcpPort = d.tcpPort;
+            copy.protocolVersion = d.protocolVersion;
+            workers.execute(() -> connectOutbound(copy));
+        }
+    }
+
+    // MARK: - Snapshot for UI
+
+    public SethuState.UiSnapshot getSnapshot() {
+        SethuState.UiSnapshot snapshot = new SethuState.UiSnapshot();
+        synchronized (lock) {
+            snapshot.initialized = initialized;
+            snapshot.initError = initError;
+            snapshot.deviceName = deviceName;
+            snapshot.deviceId = deviceId;
+            snapshot.listenPort = tcpPort;
+            snapshot.ringing = ringing;
+            snapshot.notificationAccess = notificationListenerConnected;
+            snapshot.localClipboard = lastLocalClipboard;
+            snapshot.manualHosts.addAll(manualHosts);
+            snapshot.events.addAll(events);
+
+            LinkedHashMap<String, SethuState.DeviceUi> map = new LinkedHashMap<>();
+            for (PairedRecord record : paired.values()) {
+                SethuState.DeviceUi ui = new SethuState.DeviceUi();
+                ui.deviceId = record.deviceId;
+                ui.name = record.name;
+                ui.paired = true;
+                map.put(record.deviceId, ui);
+            }
+            for (Discovered d : discovered.values()) {
+                SethuState.DeviceUi ui = map.get(d.deviceId);
+                if (ui == null) {
+                    ui = new SethuState.DeviceUi();
+                    ui.deviceId = d.deviceId;
+                    map.put(d.deviceId, ui);
+                }
+                ui.name = d.name;
+                ui.deviceType = d.deviceType;
+                ui.address = d.address;
+                ui.tcpPort = d.tcpPort;
+                ui.discovered = true;
+                ui.lastSeenMs = d.lastSeenMs;
+            }
+            for (Connection c : connections.values()) {
+                if (c.closed) continue;
+                SethuState.DeviceUi ui = map.get(c.deviceId);
+                if (ui == null) {
+                    ui = new SethuState.DeviceUi();
+                    ui.deviceId = c.deviceId;
+                    map.put(c.deviceId, ui);
+                }
+                ui.name = c.name;
+                ui.deviceType = c.deviceType;
+                ui.connected = true;
+                ui.connectedPaired = c.isPaired;
+                ui.paired = c.isPaired || ui.paired;
+                ui.initiator = c.initiator;
+                ui.pairState = c.pairState;
+                ui.pairCode = c.pairCode;
+                ui.pairDeadlineSec = c.pairDeadlineSec;
+                ui.remoteBatteryCharge = c.remoteBatteryCharge;
+                ui.remoteBatteryCharging = c.remoteBatteryCharging;
+                ui.remoteBatteryUpdatedMs = c.remoteBatteryUpdatedMs;
+                ui.peerSupportsPing = c.peerIncoming.contains(NetworkPacket.TYPE_PING);
+                ui.peerSupportsFindMyPhone = c.peerIncoming.contains(NetworkPacket.TYPE_FIND_MY_PHONE);
+                ui.peerSupportsNotifications = c.peerIncoming.contains(NetworkPacket.TYPE_NOTIFICATION);
+            }
+            snapshot.devices.addAll(map.values());
+            Collections.sort(snapshot.devices, new Comparator<SethuState.DeviceUi>() {
+                @Override
+                public int compare(SethuState.DeviceUi a, SethuState.DeviceUi b) {
+                    if (a.connected != b.connected) return a.connected ? -1 : 1;
+                    if (a.paired != b.paired) return a.paired ? -1 : 1;
+                    int byName = a.name.compareToIgnoreCase(b.name);
+                    if (byName != 0) return byName;
+                    return a.deviceId.compareTo(b.deviceId);
+                }
+            });
+        }
+        return snapshot;
+    }
+
+    // MARK: - Notification action receiver hooks
+
+    public void handleMacNotificationAction(String action, String peerId, String notificationId,
+                                            String replyId, String message, String actionLabel) {
+        ensureStarted();
+        if (NotificationActionReceiver.ACTION_REPLY.equals(action)) {
+            MacNotifRecord record = macNotifications.remove(peerId + "|" + notificationId);
+            if (record != null) cancelMacNotification(record);
+            if (message != null && !message.trim().isEmpty()) {
+                replyToMacNotification(peerId, replyId, message);
+            }
+        } else if (NotificationActionReceiver.ACTION_ACTION.equals(action)) {
+            activateMacNotificationAction(peerId, notificationId, actionLabel);
+        } else if (NotificationActionReceiver.ACTION_DISMISS.equals(action)) {
+            onMacNotificationDismissed(peerId, notificationId);
+        }
+    }
+}

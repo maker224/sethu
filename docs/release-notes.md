@@ -10,8 +10,8 @@
 > release still requires a Developer ID certificate and notarization secrets. See `CHANGELOG.md` [Unreleased] and
 > `docs/test-matrix.md`.
 
-**Release date:** 2026-12-21
-**Requires:** macOS 14 or newer (Apple silicon or Intel)
+**Release date:** 2026-12-21 (Android APK added 2026-12-22)
+**Requires:** macOS 14 or newer (Apple silicon or Intel); Android 8.0+ for the companion APK
 
 ## Highlights
 
@@ -26,6 +26,68 @@
   transfers view, settings, permissions onboarding, help, and menu bar extra.
 - Persistence for trust, plugin settings, commands, contacts, incoming folder,
   appearance, device identity and launch at login.
+
+## Android companion app (added 2026-12-22)
+
+The same `v1.0.0` release now includes **`Sethu-1.0.0-android.apk`** (package
+`com.maker224.sethu`, version 1.0.0, minSdk 26 / Android 8.0+), a native Android
+app implementing KDE Connect protocol v8 so an Android phone can connect to
+Sethu on the MacBook without installing an unrelated KDE Connect client.
+
+- **SHA-256:** `02c9d62e93a061777c34d5a4d49904dd6d9550a20a5df0bc9695e08cd6eaaac9`
+  (also listed in the release's combined `SHA256SUMS.txt` with the DMG).
+- **Signing:** signed with the standard Android debug keystore (APK Signature
+  Scheme v2 verified), intended for sideloading; not a Play Store release.
+- **Supported sync:** UDP discovery + manual add-by-IP, TLS mutual
+  authentication with persistent RSA-2048 certificate (`CN=deviceId`),
+  pairing verification code/accept/reject/timeout/unpair, certificate pinning
+  and automatic pinned reconnect, Ping, Battery (both ways), Clipboard (both
+  ways with `clipboard`/`clipboard.connect`), Notifications (Android listener
+  forwards posts/cancels; Mac notifications display on Android with Reply/action
+  buttons where supported), Find My Phone ring/stop, and a low-importance
+  foreground service for background connectivity.
+- **Permissions:** Internet/network/Wi-Fi state, notifications, vibrate, and
+  Notification access (enabled in Android settings from the app button for
+  notification sync). Identity private key/certificate stay in app-private
+  storage with Android backup disabled.
+- **Not yet implemented on Android:** file/share, SMS/contacts/telephony, MPRIS,
+  run commands, remote input, SFTP — these capabilities are not advertised.
+  Android 10+ restricts background clipboard reads (sync works while Sethu is
+  focused; use **Send clipboard** to force a send). Reply/action delivery to a
+  third-party Android notification depends on that app exposing `RemoteInput`/
+  actions; OEM battery optimization may need an exemption for always-on sync.
+
+### Install the Android APK
+
+1. Verify checksums: download `SHA256SUMS.txt` and run
+   `shasum -a 256 -c SHA256SUMS.txt` (macOS/Linux) or compare the APK SHA-256.
+2. On Android, allow installs from the app you use to open the file (Settings →
+   Apps → Special app access → Install unknown apps), then open
+   `Sethu-1.0.0-android.apk` and install.
+3. Open **Sethu**, allow notifications, and tap **Enable notification access**
+   to grant Notification access for notification sync.
+4. Keep Sethu open on the Mac and join the same Wi-Fi. The Mac appears under
+   **Devices**; if discovery is blocked, add the Mac's Wi-Fi IP under
+   **Connect by IP** (default port 1716).
+5. Tap **Connect**, then **Pair**, confirm the same 8-character code on the Mac
+   and accept there. After pairing, use Ping, Send clipboard, Send test
+   notification, or Ring Mac from the device card.
+
+### Android verification
+
+- Android JVM unit tests: 8/8 pass (`./scripts/build-android.sh`), covering
+  pairing verification-code vectors/ordering, identity sanitization/validation,
+  packet codec round-trip/type rejection, identity and pair packet fields.
+- Live integration: `./scripts/android-live-test.sh` — **25 passed / 0 failed**
+  on a fresh install of `dist/Sethu-1.0.0-android.apk` against official KDE
+  Connect 26.08.2 desktop daemon (discovery, outbound TLS connect, pairing code
+  match with official `verificationKey`, pairing + pin, pinned reconnect after
+  app restart, battery both ways, ping both ways, test notification + listener
+  forwarding, Find My Phone ring/stop, remote unpair).
+- Additional peer checks: incoming TCP/TLS from Swift KDC transport and a test
+  KDE Connect peer (Android TLS client role), incoming pairing code comparison
+  and accept, clipboard both ways, Mac→Android notification display/cancel,
+  Find My Phone ring/stop, and local unpair.
 
 ## Installation
 
@@ -47,6 +109,8 @@ xattr -dr com.apple.quarantine "/Applications/Sethu.app"
 
 ## First run
 
+- For Android, install `Sethu-1.0.0-android.apk` from the same release (see the
+  Android section above) and pair it with the Mac app using the 8-character code.
 - Review the Onboarding view for **Local Network** (UDP 1716 / mDNS / TCP
   1716–1764), **Notifications**, and **Accessibility** status and buttons.
 - Grant permissions in System Settings → Privacy & Security as needed:

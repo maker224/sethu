@@ -1,0 +1,721 @@
+package com.maker224.sethu;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.text.InputType;
+import android.view.Gravity;
+import android.view.View;
+import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
+
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+
+/** Single-screen native Android UI for Sethu: discovery, pairing, plugins and activity. */
+public final class MainActivity extends Activity {
+    private static final int COLOR_BG = 0xFFF3F5FA;
+    private static final int COLOR_CARD = 0xFFFFFFFF;
+    private static final int COLOR_BORDER = 0xFFDCE2EE;
+    private static final int COLOR_TEXT = 0xFF111827;
+    private static final int COLOR_MUTED = 0xFF6B7280;
+    private static final int COLOR_BLUE = 0xFF2F6BFF;
+    private static final int COLOR_BLUE_SOFT = 0xFFEAF0FF;
+    private static final int COLOR_GREEN = 0xFF15803D;
+    private static final int COLOR_RED = 0xFFB91C1C;
+    private static final int COLOR_RED_SOFT = 0xFFFFF1F2;
+
+    private SethuCore core;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Map<String, DeviceCard> cards = new LinkedHashMap<>();
+    private final SimpleDateFormat timeFormat = new SimpleDateFormat("HH:mm:ss", Locale.US);
+
+    private TextView statusText;
+    private TextView deviceIdText;
+    private TextView listenText;
+    private TextView clipboardText;
+    private TextView manualHostsText;
+    private TextView emptyDevicesText;
+    private TextView eventsText;
+    private EditText nameInput;
+    private EditText manualInput;
+    private Button notificationButton;
+    private Button stopRingingButton;
+    private LinearLayout cardsContainer;
+    private boolean initialNameLoaded = false;
+
+    private final SethuCore.Listener coreListener = new SethuCore.Listener() {
+        @Override
+        public void onSethuStateChanged() {
+            handler.post(MainActivity.this::refresh);
+        }
+    };
+
+    private final Runnable clipboardTick = new Runnable() {
+        @Override
+        public void run() {
+            pollClipboardIfFocused();
+            handler.postDelayed(this, 1000);
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        try {
+            getWindow().setStatusBarColor(COLOR_BLUE);
+        } catch (Exception ignored) {}
+        core = SethuCore.get(this);
+        setContentView(buildRoot());
+        core.addListener(coreListener);
+        core.ensureStarted();
+        try {
+            startForegroundService(new Intent(this, SethuForegroundService.class));
+        } catch (Exception ignored) {}
+        refresh();
+        requestNotificationPermissionIfNeeded();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        core.addListener(coreListener);
+        handler.removeCallbacks(clipboardTick);
+        handler.postDelayed(clipboardTick, 600);
+        refresh();
+    }
+
+    @Override
+    protected void onPause() {
+        handler.removeCallbacks(clipboardTick);
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        core.removeListener(coreListener);
+        handler.removeCallbacksAndMessages(null);
+        super.onDestroy();
+    }
+
+    private void requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= 33) {
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 100);
+            }
+        }
+    }
+
+    private int dp(int value) {
+        return Math.round(getResources().getDisplayMetrics().density * value);
+    }
+
+    private GradientDrawable rounded(int color, int strokeColor, int radiusDp) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(color);
+        drawable.setCornerRadius(dp(radiusDp));
+        if (strokeColor != 0) drawable.setStroke(dp(1), strokeColor);
+        return drawable;
+    }
+
+    private LinearLayout cardContainer() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(dp(16), dp(16), dp(16), dp(16));
+        layout.setBackground(rounded(COLOR_CARD, COLOR_BORDER, 16));
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = dp(12);
+        layout.setLayoutParams(params);
+        return layout;
+    }
+
+    private TextView textView(String text, float sp, int color, boolean bold) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextSize(sp);
+        view.setTextColor(color);
+        if (bold) view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        view.setLineSpacing(0f, 1.12f);
+        return view;
+    }
+
+    private Button button(String label, boolean primary, boolean danger) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setTextSize(13f);
+        button.setAllCaps(false);
+        button.setMinHeight(0);
+        button.setMinimumHeight(0);
+        button.setPadding(dp(10), dp(8), dp(10), dp(8));
+        button.setElevation(0);
+        button.setStateListAnimator(null);
+        if (primary) {
+            button.setTextColor(0xFFFFFFFF);
+            button.setBackground(rounded(COLOR_BLUE, 0, 10));
+        } else if (danger) {
+            button.setTextColor(COLOR_RED);
+            button.setBackground(rounded(COLOR_RED_SOFT, 0xFFFCA5A5, 10));
+        } else {
+            button.setTextColor(COLOR_BLUE);
+            button.setBackground(rounded(COLOR_BLUE_SOFT, 0xFFC7D7FE, 10));
+        }
+        return button;
+    }
+
+    private LinearLayout row() {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.topMargin = dp(8);
+        row.setLayoutParams(params);
+        return row;
+    }
+
+    private LinearLayout.LayoutParams weighted() {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        params.setMargins(dp(3), 0, dp(3), 0);
+        return params;
+    }
+
+    private View buildRoot() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(COLOR_BG);
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(16), dp(20), dp(16), dp(28));
+        scroll.addView(content);
+
+        TextView title = textView("Sethu", 30f, COLOR_TEXT, true);
+        content.addView(title);
+        TextView subtitle = textView("Android ↔ MacBook • KDE Connect protocol v8", 13f, COLOR_MUTED, false);
+        LinearLayout.LayoutParams subtitleParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        subtitleParams.bottomMargin = dp(14);
+        content.addView(subtitle, subtitleParams);
+
+        // Status / identity card
+        LinearLayout statusCard = cardContainer();
+        statusCard.addView(textView("THIS PHONE", 11f, COLOR_MUTED, true));
+        statusText = textView("Starting Sethu…", 16f, COLOR_TEXT, true);
+        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        statusParams.topMargin = dp(6);
+        statusCard.addView(statusText, statusParams);
+        deviceIdText = textView("Device ID: …", 11f, COLOR_MUTED, false);
+        statusCard.addView(deviceIdText);
+        listenText = textView("", 12f, COLOR_MUTED, false);
+        LinearLayout.LayoutParams listenParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        listenParams.topMargin = dp(4);
+        statusCard.addView(listenText, listenParams);
+        clipboardText = textView("", 12f, COLOR_MUTED, false);
+        LinearLayout.LayoutParams clipboardParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        clipboardParams.topMargin = dp(4);
+        clipboardParams.bottomMargin = dp(8);
+        statusCard.addView(clipboardText, clipboardParams);
+
+        LinearLayout nameRow = row();
+        nameInput = new EditText(this);
+        nameInput.setHint("Device name");
+        nameInput.setSingleLine(true);
+        nameInput.setTextSize(14f);
+        nameInput.setTextColor(COLOR_TEXT);
+        nameInput.setHintTextColor(COLOR_MUTED);
+        nameInput.setBackground(rounded(0xFFFFFFFF, COLOR_BORDER, 10));
+        nameInput.setPadding(dp(12), dp(8), dp(12), dp(8));
+        nameRow.addView(nameInput, weighted());
+        Button saveName = button("Save name", false, false);
+        saveName.setOnClickListener(v -> {
+            core.setDeviceName(nameInput.getText().toString());
+            nameInput.clearFocus();
+            hideKeyboard(nameInput);
+            Toast.makeText(this, "Device name updated", Toast.LENGTH_SHORT).show();
+        });
+        nameRow.addView(saveName, weighted());
+        statusCard.addView(nameRow);
+
+        notificationButton = button("Enable notification access", false, false);
+        LinearLayout.LayoutParams notifParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        notifParams.topMargin = dp(8);
+        notificationButton.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+            } catch (Exception e) {
+                Toast.makeText(this, "Open Settings › Notification access to enable Sethu",
+                        Toast.LENGTH_LONG).show();
+            }
+        });
+        statusCard.addView(notificationButton, notifParams);
+        stopRingingButton = button("Stop ringing", true, true);
+        LinearLayout.LayoutParams stopParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        stopParams.topMargin = dp(8);
+        stopRingingButton.setVisibility(View.GONE);
+        stopRingingButton.setOnClickListener(v -> core.stopRinging());
+        statusCard.addView(stopRingingButton, stopParams);
+        content.addView(statusCard);
+
+        // Manual host card
+        LinearLayout manualCard = cardContainer();
+        manualCard.addView(textView("CONNECT BY IP", 11f, COLOR_MUTED, true));
+        TextView manualHint = textView(
+                "If automatic Wi-Fi discovery is blocked, add your Mac's IP address. Sethu also keeps broadcasting "
+                        + "so the Mac app can discover this phone.",
+                12f, COLOR_MUTED, false);
+        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        hintParams.topMargin = dp(4);
+        manualCard.addView(manualHint, hintParams);
+        LinearLayout manualRow = row();
+        manualInput = new EditText(this);
+        manualInput.setHint("192.168.1.50 or 192.168.1.50:1716");
+        manualInput.setSingleLine(true);
+        manualInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        manualInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        manualInput.setTextSize(14f);
+        manualInput.setTextColor(COLOR_TEXT);
+        manualInput.setHintTextColor(COLOR_MUTED);
+        manualInput.setBackground(rounded(0xFFFFFFFF, COLOR_BORDER, 10));
+        manualInput.setPadding(dp(12), dp(8), dp(12), dp(8));
+        manualRow.addView(manualInput, weighted());
+        Button addManual = button("Add host", true, false);
+        addManual.setOnClickListener(v -> {
+            String value = manualInput.getText().toString().trim();
+            if (value.isEmpty()) {
+                Toast.makeText(this, "Enter your Mac's IP address", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            core.addManualTarget(value);
+            manualInput.setText("");
+            manualInput.clearFocus();
+            hideKeyboard(manualInput);
+        });
+        manualRow.addView(addManual, weighted());
+        manualCard.addView(manualRow);
+        manualHostsText = textView("No manual hosts", 12f, COLOR_MUTED, false);
+        LinearLayout.LayoutParams manualHostsParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        manualHostsParams.topMargin = dp(6);
+        manualCard.addView(manualHostsText, manualHostsParams);
+        content.addView(manualCard);
+
+        // Devices section
+        TextView devicesTitle = textView("DEVICES", 12f, COLOR_MUTED, true);
+        LinearLayout.LayoutParams devicesTitleParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        devicesTitleParams.topMargin = dp(4);
+        devicesTitleParams.bottomMargin = dp(6);
+        content.addView(devicesTitle, devicesTitleParams);
+        cardsContainer = new LinearLayout(this);
+        cardsContainer.setOrientation(LinearLayout.VERTICAL);
+        cardsContainer.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        content.addView(cardsContainer);
+        emptyDevicesText = textView(
+                "Looking for your Mac on Wi-Fi…\nMake sure Sethu is open on the MacBook and both devices are on the same network.",
+                13f, COLOR_MUTED, false);
+        emptyDevicesText.setGravity(Gravity.CENTER);
+        emptyDevicesText.setPadding(dp(12), dp(18), dp(12), dp(18));
+        emptyDevicesText.setBackground(rounded(COLOR_CARD, COLOR_BORDER, 14));
+        LinearLayout.LayoutParams emptyParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        emptyParams.bottomMargin = dp(12);
+        content.addView(emptyDevicesText, emptyParams);
+
+        // Activity card
+        LinearLayout activityCard = cardContainer();
+        LinearLayout activityHeader = new LinearLayout(this);
+        activityHeader.setOrientation(LinearLayout.HORIZONTAL);
+        activityHeader.setGravity(Gravity.CENTER_VERTICAL);
+        TextView activityTitle = textView("ACTIVITY", 11f, COLOR_MUTED, true);
+        activityHeader.addView(activityTitle, new LinearLayout.LayoutParams(0,
+                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Button clear = button("Clear", false, false);
+        clear.setOnClickListener(v -> core.clearEvents());
+        activityHeader.addView(clear);
+        activityCard.addView(activityHeader);
+        eventsText = textView("No activity yet", 12f, COLOR_MUTED, false);
+        LinearLayout.LayoutParams eventsParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        eventsParams.topMargin = dp(8);
+        activityCard.addView(eventsText, eventsParams);
+        content.addView(activityCard);
+
+        TextView footer = textView(
+                "Sethu speaks KDE Connect protocol v8 over TLS. Pairing requires confirming the same code on both devices.",
+                11f, COLOR_MUTED, false);
+        footer.setGravity(Gravity.CENTER);
+        footer.setPadding(dp(6), dp(4), dp(6), dp(4));
+        content.addView(footer);
+        return scroll;
+    }
+
+    private void hideKeyboard(View view) {
+        try {
+            InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+            if (imm != null) imm.hideSoftInputFromWindow(view.getWindowToken(), 0);
+        } catch (Exception ignored) {}
+    }
+
+    private static String shorten(String value, int max) {
+        if (value == null) return "";
+        String singleLine = value.replace('\n', ' ');
+        if (singleLine.length() <= max) return singleLine;
+        return singleLine.substring(0, Math.max(0, max - 1)) + "…";
+    }
+
+    private void refresh() {
+        if (isFinishing() || isDestroyed()) return;
+        SethuState.UiSnapshot snapshot = core.getSnapshot();
+
+        if (!snapshot.initialized) {
+            statusText.setText(snapshot.initError.isEmpty()
+                    ? "Starting Sethu…" : "Startup error: " + snapshot.initError);
+        } else {
+            statusText.setText("Ready • discoverable on Wi-Fi");
+        }
+        deviceIdText.setText("Device ID: " + (snapshot.deviceId.isEmpty() ? "…" : snapshot.deviceId));
+        listenText.setText("Discovery UDP 1716 • TCP listener " + snapshot.listenPort
+                + (snapshot.ringing ? " • FIND MY PHONE RINGING" : ""));
+        clipboardText.setText("Clipboard: " + (snapshot.localClipboard.isEmpty()
+                ? "(empty)" : shorten(snapshot.localClipboard, 140)));
+        if (!initialNameLoaded && snapshot.initialized) {
+            if (!nameInput.hasFocus() || nameInput.getText().toString().isEmpty()) {
+                nameInput.setText(snapshot.deviceName);
+            }
+            initialNameLoaded = true;
+        }
+        notificationButton.setText(snapshot.notificationAccess
+                ? "Notification access enabled ✓ (tap to manage)"
+                : "Enable notification access for notification sync");
+        stopRingingButton.setVisibility(snapshot.ringing ? View.VISIBLE : View.GONE);
+
+        if (snapshot.manualHosts.isEmpty()) {
+            manualHostsText.setText("No manual hosts");
+        } else {
+            StringBuilder builder = new StringBuilder("Probing: ");
+            for (int i = 0; i < snapshot.manualHosts.size(); i++) {
+                if (i > 0) builder.append(", ");
+                builder.append(snapshot.manualHosts.get(i));
+            }
+            manualHostsText.setText(builder.toString());
+        }
+
+        // Synchronize device cards, keeping existing views to preserve typing/focus.
+        Set<String> wanted = new LinkedHashSet<>();
+        for (SethuState.DeviceUi device : snapshot.devices) wanted.add(device.deviceId);
+        List<String> toRemove = new ArrayList<>();
+        for (String id : cards.keySet()) {
+            if (!wanted.contains(id)) toRemove.add(id);
+        }
+        for (String id : toRemove) {
+            DeviceCard card = cards.remove(id);
+            if (card != null) cardsContainer.removeView(card);
+        }
+        for (int index = 0; index < snapshot.devices.size(); index++) {
+            SethuState.DeviceUi device = snapshot.devices.get(index);
+            DeviceCard card = cards.get(device.deviceId);
+            if (card == null) {
+                card = new DeviceCard();
+                cards.put(device.deviceId, card);
+                cardsContainer.addView(card, Math.min(index, cardsContainer.getChildCount()));
+            } else {
+                int currentIndex = cardsContainer.indexOfChild(card);
+                if (currentIndex != index && index < cardsContainer.getChildCount()) {
+                    cardsContainer.removeView(card);
+                    cardsContainer.addView(card, index);
+                }
+            }
+            card.update(device);
+        }
+        emptyDevicesText.setVisibility(snapshot.devices.isEmpty() ? View.VISIBLE : View.GONE);
+
+        if (snapshot.events.isEmpty()) {
+            eventsText.setText("No activity yet");
+        } else {
+            StringBuilder builder = new StringBuilder();
+            int count = Math.min(18, snapshot.events.size());
+            for (int i = 0; i < count; i++) {
+                SethuState.EventItem event = snapshot.events.get(i);
+                if (i > 0) builder.append('\n');
+                builder.append(timeFormat.format(new Date(event.timestampMs)))
+                        .append("  ").append(event.message);
+            }
+            eventsText.setText(builder.toString());
+        }
+    }
+
+    private void pollClipboardIfFocused() {
+        if (!hasWindowFocus()) return;
+        try {
+            ClipboardManager manager = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (manager == null || !manager.hasPrimaryClip()) return;
+            ClipData clip = manager.getPrimaryClip();
+            if (clip == null || clip.getItemCount() == 0) return;
+            CharSequence text = clip.getItemAt(0).coerceToText(this);
+            if (text == null) return;
+            String value = text.toString();
+            if (!value.isEmpty()) core.publishLocalClipboard(value);
+        } catch (Exception ignored) {}
+    }
+
+    private void sendClipboardNow() {
+        String value = "";
+        try {
+            ClipboardManager manager = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (manager != null && manager.hasPrimaryClip()) {
+                ClipData clip = manager.getPrimaryClip();
+                if (clip != null && clip.getItemCount() > 0) {
+                    CharSequence text = clip.getItemAt(0).coerceToText(this);
+                    if (text != null) value = text.toString();
+                }
+            }
+        } catch (Exception ignored) {}
+        if (value.isEmpty()) {
+            Toast.makeText(this, "Clipboard is empty", Toast.LENGTH_SHORT).show();
+        } else {
+            core.forceSendClipboard(value);
+        }
+    }
+
+    private final class DeviceCard extends LinearLayout {
+        private String deviceId = "";
+        private final TextView nameView;
+        private final TextView statusView;
+        private final TextView addressView;
+        private final TextView codeView;
+        private final TextView batteryView;
+        private final EditText pingInput;
+        private final LinearLayout actionsRow1;
+        private final LinearLayout actionsRow2;
+        private final LinearLayout actionsRow3;
+        private final Button connectBtn;
+        private final Button pairBtn;
+        private final Button acceptBtn;
+        private final Button rejectBtn;
+        private final Button unpairBtn;
+        private final Button pingBtn;
+        private final Button clipboardBtn;
+        private final Button ringBtn;
+        private final Button notifyBtn;
+
+        DeviceCard() {
+            super(MainActivity.this);
+            setOrientation(VERTICAL);
+            setPadding(dp(16), dp(14), dp(16), dp(14));
+            setBackground(rounded(COLOR_CARD, COLOR_BORDER, 16));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            params.bottomMargin = dp(10);
+            setLayoutParams(params);
+
+            nameView = textView("", 18f, COLOR_TEXT, true);
+            addView(nameView);
+            statusView = textView("", 13f, COLOR_TEXT, true);
+            LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            statusParams.topMargin = dp(3);
+            addView(statusView, statusParams);
+            addressView = textView("", 12f, COLOR_MUTED, false);
+            LinearLayout.LayoutParams addressParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            addressParams.topMargin = dp(2);
+            addView(addressView, addressParams);
+            batteryView = textView("", 12f, COLOR_GREEN, true);
+            LinearLayout.LayoutParams batteryParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            batteryParams.topMargin = dp(4);
+            addView(batteryView, batteryParams);
+            codeView = textView("", 14f, COLOR_BLUE, true);
+            codeView.setBackground(rounded(COLOR_BLUE_SOFT, 0xFFC7D7FE, 10));
+            codeView.setPadding(dp(12), dp(10), dp(12), dp(10));
+            LinearLayout.LayoutParams codeParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            codeParams.topMargin = dp(8);
+            addView(codeView, codeParams);
+
+            pingInput = new EditText(MainActivity.this);
+            pingInput.setHint("Optional ping message");
+            pingInput.setSingleLine(true);
+            pingInput.setTextSize(13f);
+            pingInput.setTextColor(COLOR_TEXT);
+            pingInput.setHintTextColor(COLOR_MUTED);
+            pingInput.setBackground(rounded(0xFFFFFFFF, COLOR_BORDER, 10));
+            pingInput.setPadding(dp(12), dp(8), dp(12), dp(8));
+            LinearLayout.LayoutParams pingParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            pingParams.topMargin = dp(8);
+            addView(pingInput, pingParams);
+
+            actionsRow1 = row();
+            connectBtn = button("Connect", true, false);
+            pairBtn = button("Pair", true, false);
+            acceptBtn = button("Accept", true, false);
+            rejectBtn = button("Reject", false, true);
+            unpairBtn = button("Unpair", false, true);
+            actionsRow1.addView(connectBtn, weighted());
+            actionsRow1.addView(pairBtn, weighted());
+            actionsRow1.addView(acceptBtn, weighted());
+            actionsRow1.addView(rejectBtn, weighted());
+            actionsRow1.addView(unpairBtn, weighted());
+            addView(actionsRow1);
+
+            actionsRow2 = row();
+            pingBtn = button("Ping", false, false);
+            clipboardBtn = button("Send clipboard", false, false);
+            ringBtn = button("Ring Mac", false, false);
+            actionsRow2.addView(pingBtn, weighted());
+            actionsRow2.addView(clipboardBtn, weighted());
+            actionsRow2.addView(ringBtn, weighted());
+            addView(actionsRow2);
+
+            actionsRow3 = row();
+            notifyBtn = button("Send test notification", false, false);
+            actionsRow3.addView(notifyBtn, weighted());
+            addView(actionsRow3);
+
+            connectBtn.setOnClickListener(v -> core.connect(deviceId));
+            pairBtn.setOnClickListener(v -> core.requestPairing(deviceId));
+            acceptBtn.setOnClickListener(v -> core.acceptIncomingPairing(deviceId));
+            rejectBtn.setOnClickListener(v -> core.rejectIncomingPairing(deviceId));
+            unpairBtn.setOnClickListener(v -> core.unpair(deviceId));
+            pingBtn.setOnClickListener(v -> {
+                core.sendPing(deviceId, pingInput.getText().toString());
+                pingInput.setText("");
+                pingInput.clearFocus();
+                hideKeyboard(pingInput);
+            });
+            clipboardBtn.setOnClickListener(v -> sendClipboardNow());
+            ringBtn.setOnClickListener(v -> core.sendFindMyPhone(deviceId));
+            notifyBtn.setOnClickListener(v -> core.sendTestNotification(deviceId));
+        }
+
+        void update(SethuState.DeviceUi d) {
+            deviceId = d.deviceId;
+            nameView.setText(d.name == null || d.name.isEmpty() ? "Unknown device" : d.name);
+
+            String status;
+            if (d.connectedPaired) {
+                status = "Connected • Paired";
+            } else if (d.connected) {
+                if ("REQUESTING".equals(d.pairState) || "ACCEPTING".equals(d.pairState)) status = "Connected • Pairing…";
+                else if ("INCOMING".equals(d.pairState)) status = "Connected • Pairing request";
+                else if ("REJECTED".equals(d.pairState)) status = "Connected • Pairing rejected";
+                else if ("TIMED_OUT".equals(d.pairState)) status = "Connected • Pairing timed out";
+                else status = "Connected • Not paired";
+            } else if (d.paired) {
+                status = "Paired • Waiting for Mac on same Wi-Fi";
+            } else if (d.discovered) {
+                status = "Discovered • Not paired";
+            } else {
+                status = "Unavailable";
+            }
+            statusView.setText(status);
+            statusView.setTextColor(d.connectedPaired ? COLOR_GREEN
+                    : (d.connected ? COLOR_BLUE : COLOR_MUTED));
+
+            if (d.discovered) {
+                addressView.setText(d.address + ":" + d.tcpPort + "  •  "
+                        + (d.initiator ? "outbound link" : (d.connected ? "inbound link" : "KDE Connect peer")));
+            } else if (d.paired) {
+                addressView.setText("Open Sethu on your Mac on the same Wi-Fi, or add its IP above.");
+            } else {
+                addressView.setText("Not currently discovered.");
+            }
+
+            if (d.connectedPaired && d.remoteBatteryCharge != Integer.MIN_VALUE) {
+                batteryView.setVisibility(VISIBLE);
+                batteryView.setText(d.remoteBatteryCharge < 0
+                        ? "Mac battery: not reported"
+                        : "Mac battery: " + d.remoteBatteryCharge + "%"
+                        + (d.remoteBatteryCharging ? "  ⚡ charging" : ""));
+            } else if (d.connectedPaired) {
+                batteryView.setVisibility(VISIBLE);
+                batteryView.setText("Mac battery: waiting for update…");
+                batteryView.setTextColor(COLOR_MUTED);
+            } else {
+                batteryView.setVisibility(GONE);
+            }
+            if (d.connectedPaired && d.remoteBatteryCharge != Integer.MIN_VALUE) {
+                batteryView.setTextColor(COLOR_GREEN);
+            }
+
+            boolean requesting = d.connected && !d.connectedPaired
+                    && ("REQUESTING".equals(d.pairState) || "ACCEPTING".equals(d.pairState));
+            boolean incoming = d.connected && !d.connectedPaired && "INCOMING".equals(d.pairState);
+            if (requesting) {
+                codeView.setVisibility(VISIBLE);
+                if ("ACCEPTING".equals(d.pairState)) {
+                    codeView.setText("Accepting pairing…");
+                } else {
+                    codeView.setText("Pairing code: " + d.pairCode
+                            + "\nCheck that your Mac shows the same code, then accept there.");
+                }
+            } else if (incoming) {
+                codeView.setVisibility(VISIBLE);
+                codeView.setText("Your Mac wants to pair.\nVerification code: " + d.pairCode
+                        + "\nConfirm the code matches on the Mac, then tap Accept.");
+            } else if (d.connected && !d.connectedPaired && "TIMED_OUT".equals(d.pairState)) {
+                codeView.setVisibility(VISIBLE);
+                codeView.setText("Pairing timed out. Tap Pair to try again.");
+            } else if (d.connected && !d.connectedPaired && "REJECTED".equals(d.pairState)) {
+                codeView.setVisibility(VISIBLE);
+                codeView.setText("Pairing was rejected. Tap Pair to try again.");
+            } else {
+                codeView.setVisibility(GONE);
+            }
+
+            connectBtn.setVisibility(d.discovered && !d.connected ? VISIBLE : GONE);
+            pairBtn.setVisibility(d.connected && !d.connectedPaired && !requesting && !incoming ? VISIBLE : GONE);
+            acceptBtn.setVisibility(incoming ? VISIBLE : GONE);
+            rejectBtn.setVisibility(incoming ? VISIBLE : GONE);
+            unpairBtn.setVisibility(d.paired && !incoming ? VISIBLE : GONE);
+            boolean row1Visible = connectBtn.getVisibility() == VISIBLE || pairBtn.getVisibility() == VISIBLE
+                    || acceptBtn.getVisibility() == VISIBLE || rejectBtn.getVisibility() == VISIBLE
+                    || unpairBtn.getVisibility() == VISIBLE;
+            actionsRow1.setVisibility(row1Visible ? VISIBLE : GONE);
+
+            pingInput.setVisibility(d.connectedPaired ? VISIBLE : GONE);
+            pingBtn.setVisibility(d.connectedPaired && d.peerSupportsPing ? VISIBLE : GONE);
+            clipboardBtn.setVisibility(d.connectedPaired ? VISIBLE : GONE);
+            ringBtn.setVisibility(d.connectedPaired && d.peerSupportsFindMyPhone ? VISIBLE : GONE);
+            boolean row2Visible = pingBtn.getVisibility() == VISIBLE || clipboardBtn.getVisibility() == VISIBLE
+                    || ringBtn.getVisibility() == VISIBLE;
+            actionsRow2.setVisibility(row2Visible ? VISIBLE : GONE);
+            notifyBtn.setVisibility(d.connectedPaired && d.peerSupportsNotifications ? VISIBLE : GONE);
+            actionsRow3.setVisibility(notifyBtn.getVisibility() == VISIBLE ? VISIBLE : GONE);
+        }
+    }
+}

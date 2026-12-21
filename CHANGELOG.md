@@ -4,6 +4,24 @@ All notable changes to Sethu are documented here.
 
 ## [Unreleased]
 
+### Added
+
+- **Android companion app (`Android/`, package `com.maker224.sethu`):** native
+  Java implementation of KDE Connect protocol v8 with UDP discovery + manual
+  add-by-IP, TCP listener 1716–1764, BSD/Java TLS mutual authentication using a
+  persistent on-device RSA-2048 certificate (`CN=deviceId`), pairing
+  verification code/accept/reject/timeout/unpair, certificate pinning and
+  automatic reconnect, foreground service for background connectivity, and
+  Ping, Battery, Clipboard, Notifications (Android `NotificationListenerService`
+  forwarding/cancel plus Mac notification display/reply/actions), and Find My
+  Phone ring/stop plugins. Single-screen programmatic UI with pairing codes,
+  device cards, manual host, clipboard/test/ring actions, notification-access
+  button and activity log. Gradle 8.11.1 wrapper + AGP 8.9.2, release build
+  script `scripts/build-android.sh`, 8 JVM unit tests, reproducible live test
+  `scripts/android-live-test.sh`, Swift transport peer
+  `Tools/AndroidPeerHarness`, and CI/release workflow jobs that build and attach
+  the APK. See README and `docs/release-notes.md`.
+
 ### Fixed
 
 - HIGH: UDP discovery broadcast now includes `deviceName`/`deviceType` (and
@@ -29,8 +47,18 @@ All notable changes to Sethu are documented here.
 
 ### Verified
 
-- 139/139 unit tests pass (including break/adversarial tests and concurrent TLS
-  and command-executor stress tests).
+- Android: 8/8 JVM unit tests pass; `./scripts/android-live-test.sh` passes
+  25/25 checks on a fresh install of `dist/Sethu-1.0.0-android.apk` against the
+  official KDE Connect 26.08.2 daemon (discovery, TLS connect, pairing code
+  match + pin, pinned reconnect after restart, battery both ways, ping both
+  ways, notifications/test/listener, Find My Phone ring/stop, remote unpair).
+  Additional test peer + Swift KDC transport checks covered inbound TCP/TLS
+  from the Mac side, incoming pairing, clipboard both ways, and Mac→Android
+  notification display/cancel. APK SHA-256
+  `02c9d62e93a061777c34d5a4d49904dd6d9550a20a5df0bc9695e08cd6eaaac9`,
+  APK Signature Scheme v2 verified (Android debug key).
+- 139/139 macOS unit tests pass (including break/adversarial tests and concurrent TLS
+  and command-executor stress tests); Android adds 8/8 JVM unit tests.
 - Live integration against official KDE Connect 26.08.2 desktop daemon passed 3
   consecutive runs (Phase 0 1/1, Phase 1 5/5, Phase 2 27 passed / 0 failed /
   2 skipped, no unsupported run-command output warnings).
