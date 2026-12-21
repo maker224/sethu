@@ -193,6 +193,41 @@ realistically implement (see section 4 for constraints).
   re-broadcast on network changes; manual add-by-IP parses IPv4/IPv6/host[:port],
   sends a unicast UDP identity trigger and probes TCP reachability; stale devices are
   pruned after 180 s. Discovery events are exposed as an `AsyncStream`.
+- **Task 20 implementation notes (thorough testing)**:
+  - Live integration harness `Tools/LivePeerHarness/main.swift` + reproducible
+    `scripts/live-integration.sh` (downloads/caches official KDE Connect 26.08.2
+    macOS DMG, starts isolated DBus session + headless official daemon with
+    `QT_QPA_PLATFORM=offscreen`, compiles harness against app sources, backs up
+    and restores `~/Library/Preferences/kdeconnect`, runs fresh-pairing and
+    pinned-reconnect phases, cleans temp/download artifacts). Phase 1: 4/4
+    passed; phase 2: 27 passed / 0 failed / 2 skipped (official headless DBus
+    clipboard and offscreen QClipboard limitations). Manual matrix:
+    `docs/test-matrix.md`. Unit tests: 121/121 pass locally with CI-equivalent
+    `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh`.
+  - Protocol finding confirmed live: official KDE Connect 26.08.2
+    `core/deviceinfo.h isValidIdentityPacket` requires a non-empty filtered
+    `deviceName` in `kdeconnect.identity` packets, including UDP broadcasts;
+    the protocol reference's minimal broadcast example (deviceId,
+    protocolVersion, tcpPort) is rejected by current Qt desktop as "Invalid
+    identity packet received" unless `deviceName` is present. Our own decoder
+    ignores extra fields, so official broadcasts are accepted, but Swift's
+    broadcast needs deviceName/deviceType to be discoverable by official peers
+    (bug 6BN2MC0N). Also confirmed live: official desktop `runcommand` plugin
+    executes commands via `/bin/sh -c` but does not stream `runcommand.output`
+    packets back and discards them if received; official `remotecommands`
+    consumes Swift's command list and `triggerCommand` works; official macOS
+    headless clipboard DBus is broken/offscreen and not usable for automated
+    clipboard interop.
+  - Live tests found three bugs logged in Flowlist `KDE Connect Swift/Bugs`:
+    HIGH 6BN2MC0N (UDP broadcast missing deviceName), MEDIUM ADED0PNG
+    (post-pairing initial plugin state not resent; battery stays -1 on peer
+    until forced refresh), LOW 64N75288 (runcommand.output sent to peers that
+    did not advertise capability). Not fixed in Task 20 per workflow rules.
+  - App smoke: build succeeds; window 1080×720, TCP listener ready no Keychain
+    prompt; idle RSS ~111 MB, 0% CPU. Android emulator not used; desktop daemon
+    interop covered ping, battery, share (file/text/URL), run commands,
+    notifications, MPRIS, system volume, remote keyboard, pairing/pinned
+    reconnect/unpair.
 - **Task 19 implementation notes (persistence & preferences)**: new
   `Sources/KDCAppSupport/ConfigSupport.swift` (`KDCAppSupport` source path in
   `project.yml`) provides:

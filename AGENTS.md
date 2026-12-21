@@ -163,7 +163,16 @@ project. Re-read it at the start of every session and after any context compacti
   bounded non-interactive Keychain timeout, device identity/appearance/download
   folder/launch-at-login settings UI, Unpair All/Reset All Data, store recovery and
   removeAll helpers; 121/121 tests, app launch verified) is complete.
-- Awaiting user approval before starting Task 20 (thorough testing: unit tests,
-  integration with real KDE Connect peer, manual matrix, log bugs).
+- Task 20 (thorough testing: 121/121 unit tests, app smoke, reproducible live
+  integration harness + script against official KDE Connect 26.08.2 desktop
+  daemon [fresh pairing 4/4, pinned reconnect + plugin matrix 27 passed/0
+  failed/2 skipped], docs/test-matrix.md manual matrix, adversarial coverage,
+  Flowlist Testing record; 3 bugs logged and not fixed per workflow: HIGH
+  6BN2MC0N UDP broadcast missing deviceName, MEDIUM ADED0PNG post-pairing
+  initial state not resent [battery], LOW 64N75288 runcommand.output sent
+  without peer capability) is complete.
+- Awaiting user direction: fix the logged bugs before Task 21 (packaging &
+  release) or explicitly accept/defer them. Open HIGH bug 6BN2MC0N is a release
+  gate.
 - Update this section after each task completes, and always mark tasks done in Flowlist
   first (Flowlist is the source of truth for task state).
