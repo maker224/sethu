@@ -66,6 +66,7 @@ final class AppModel {
                     await manager.registerPlugin(SMSPlugin())
                     await manager.registerPlugin(ContactsPlugin())
                     await manager.registerPlugin(SFTPPlugin())
+                    await manager.registerPlugin(ScreensaverInhibitPlugin())
                     try await manager.start()
                     await self?.refresh()
                 } catch {

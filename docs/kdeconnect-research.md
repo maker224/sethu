@@ -193,6 +193,26 @@ realistically implement (see section 4 for constraints).
   re-broadcast on network changes; manual add-by-IP parses IPv4/IPv6/host[:port],
   sends a unicast UDP identity trigger and probes TCP reachability; stale devices are
   pruned after 180 s. Discovery events are exposed as an `AsyncStream`.
+- **Task 17 implementation notes (`ScreensaverInhibitPlugin.swift`) + evaluation**:
+  `SystemPowerAssertionManager` acquires an IOPMAssertion `NoDisplaySleep`
+  (`kIOPMAssertionTypeNoDisplaySleep`) and falls back to ProcessInfo activity
+  (`idleDisplaySleepDisabled`/`idleSystemSleepDisabled`) if assertion creation fails;
+  acquire/release are idempotent/thread-safe. `ScreensaverInhibitPlugin` is a
+  local-only plugin (empty packet capability descriptor, so it never claims wire
+  capabilities): it acquires a single assertion when the first device connects and
+  releases it when the last device disconnects or the plugin deactivates; AppModel
+  registers it. **Evaluation decisions**: (1) Share input devices
+  (`shareinputdevices`/`shareinputdevicesremote`): official desktop plugin is
+  experimental/disabled by default and the protocol reference has no packet schema;
+  true cross-device input sharing requires cursor handoff/capture state machines,
+  Accessibility grants on both ends and a new protocol; deferred/out of scope for v1,
+  no capabilities advertised. (2) Virtual monitor (`virtualmonitor`): macOS has no
+  public API to create a virtual display (CGVirtualDisplay/CoreDisplay are private
+  and unstable; ScreenCaptureKit does not create displays); unsupported/out of scope,
+  no capability advertised. (3) ModemManager telephony (`mmtelephony`): Linux
+  ModemManager-specific, not applicable on macOS; no capability advertised.
+  Capability audit: every registered wire plugin advertises only packet types it
+  actually handles/sends; ScreensaverInhibitPlugin advertises none.
 - **Task 16 implementation notes (`SFTPPlugin.swift`)**: `SFTPConnectionInfo` parses
   `kdeconnect.sftp` details (ip, port, user, password, path, multiPaths, pathNames,
   errorMessage) and builds a percent-encoded `sftp://` URL. `SFTPPlugin` sends
