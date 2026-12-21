@@ -1,0 +1,98 @@
+name: KDEConnectSwift
+
+options:
+  bundleIdPrefix: com.kdeconnect
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+    ENABLE_HARDENED_RUNTIME: NO
+    SWIFT_STRICT_CONCURRENCY: complete
+    CLANG_ENABLE_MODULES: YES
+
+targets:
+  KDEConnectSwift:
+    type: application
+    platform: macOS
+    sources:
+      - path: Sources/App
+      - path: Resources/Assets.xcassets
+    info:
+      path: Resources/Info.plist
+      properties:
+        CFBundleDisplayName: KDE Connect Swift
+        CFBundleName: KDE Connect Swift
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        CFBundlePackageType: APPL
+        LSMinimumSystemVersion: "14.0"
+        LSApplicationCategoryType: public.app-category.utilities
+        NSHighResolutionCapable: true
+        NSPrincipalClass: NSApplication
+        NSLocalNetworkUsageDescription: >-
+          KDE Connect Swift discovers and connects to your paired devices on the
+          local network to share notifications, files, clipboard and remote controls.
+        NSBonjourServices:
+          - _kdeconnect._udp
+    entitlements:
+      path: Resources/KDEConnectSwift.entitlements
+      properties:
+        com.apple.security.app-sandbox: false
+        com.apple.security.network.client: true
+        com.apple.security.network.server: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kdeconnect.swift
+        PRODUCT_NAME: KDE Connect Swift
+        PRODUCT_MODULE_NAME: KDEConnectSwift
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: Resources/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Resources/KDEConnectSwift.entitlements
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        COMBINE_HIDPI_IMAGES: YES
+        ENABLE_APP_SANDBOX: NO
+
+  KDEConnectSwiftTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - path: Tests/KDEConnectSwiftTests
+    dependencies:
+      - target: KDEConnectSwift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.kdeconnect.swift.tests
+        PRODUCT_NAME: KDEConnectSwiftTests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/KDE Connect Swift.app/Contents/MacOS/KDE Connect Swift"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+
+schemes:
+  KDEConnectSwift:
+    build:
+      targets:
+        KDEConnectSwift: all
+        KDEConnectSwiftTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - KDEConnectSwiftTests
+    profile:
+      config: Release
+    analyze:
+      config: Debug
+    archive:
+      config: Release

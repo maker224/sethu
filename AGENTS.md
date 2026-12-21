@@ -99,6 +99,8 @@ project. Re-read it at the start of every session and after any context compacti
 ## Current state
 
 - Task 1 (research + research doc + Flowlist plan) is complete.
-- Awaiting user approval before starting Task 2 (scaffold the Swift app).
+- Task 2 (SwiftUI/XcodeGen scaffold, Info.plist, entitlements, placeholder UI + icon,
+  build/test scripts, CI workflow) is complete.
+- Awaiting user approval before starting Task 3 (packet model, identity, certificate).
 - Update this section after each task completes, and always mark tasks done in Flowlist
   first (Flowlist is the source of truth for task state).
