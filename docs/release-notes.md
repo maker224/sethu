@@ -1,16 +1,18 @@
 # Sethu 1.0.0 — Release Notes
 
-> **Post-release hardening complete (unreleased commits):** all nine bugs found
-> across Tasks 20/21 and break-testing rounds are fixed and verified, including
-> the final concurrent `TLSChannel` SSLRead/SSLWrite crash (`4T21WAJ2`). 139/139
-> unit tests pass; live integration passed 3 consecutive runs; the unsigned DMG
-> was rebuilt and smoke-tested (`dist/Sethu-1.0.0-unsigned.dmg`,
-> SHA-256 `3643eb4cdfb766f4e1de1118a3b6a4a7dc6a55fcc04bac1a0bf343d9443de87e`).
+> **Post-release updates complete (rebuilt artifacts uploaded 2026-12-22):** all
+> nine bugs found across Tasks 20/21 and break-testing rounds are fixed, plus
+> the onboarding UI tweak, Sethu branding cleanup and Settings in-app update
+> checker. **149/149** unit tests pass. Current downloadable artifacts:
+> `dist/Sethu-1.0.0-unsigned.dmg` (SHA-256
+> `efa8c46a1aed1f4b2bb8deda2eea4d91a345e25a3f8250c149a8806ee7e5ba0a`) and
+> `dist/Sethu-1.0.0-android.apk` (SHA-256
+> `f2374887fb6f98fad9eec39df441a0dc24907efd22005e5539b0e860c51087ef`).
 > Source repository: https://github.com/maker224/sethu. Signed/notarized public
-> release still requires a Developer ID certificate and notarization secrets. See `CHANGELOG.md` [Unreleased] and
-> `docs/test-matrix.md`.
+> release still requires a Developer ID certificate and notarization secrets.
+> See `CHANGELOG.md` [Unreleased] and `docs/test-matrix.md`.
 
-**Release date:** 2026-12-21 (Android APK added 2026-12-22)
+**Release date:** 2026-12-21 (Android APK added, artifacts refreshed 2026-12-22)
 **Requires:** macOS 14 or newer (Apple silicon or Intel); Android 8.0+ for the companion APK
 
 ## Highlights
@@ -24,6 +26,10 @@
   telephony, SMS, contacts, SFTP, and screensaver inhibit.
 - Device sidebar, detail view with quick actions and plugin panels, pairing sheet,
   transfers view, settings, permissions onboarding, help, and menu bar extra.
+- **Settings → Updates** in-app update checker against GitHub Releases (current
+  version/build, numeric version comparison, Download Update/Release Notes links,
+  friendly error states); permissions onboarding cleanup and Sethu branding
+  throughout the macOS and Android UIs.
 - Persistence for trust, plugin settings, commands, contacts, incoming folder,
   appearance, device identity and launch at login.
 
@@ -34,8 +40,9 @@ The same `v1.0.0` release now includes **`Sethu-1.0.0-android.apk`** (package
 app implementing KDE Connect protocol v8 so an Android phone can connect to
 Sethu on the MacBook without installing an unrelated KDE Connect client.
 
-- **SHA-256:** `02c9d62e93a061777c34d5a4d49904dd6d9550a20a5df0bc9695e08cd6eaaac9`
-  (also listed in the release's combined `SHA256SUMS.txt` with the DMG).
+- **SHA-256:** `f2374887fb6f98fad9eec39df441a0dc24907efd22005e5539b0e860c51087ef`
+  (rebuilt 2026-12-22 with Sethu branding; also listed in the release's combined
+  `SHA256SUMS.txt` with the DMG).
 - **Signing:** signed with the standard Android debug keystore (APK Signature
   Scheme v2 verified), intended for sideloading; not a Play Store release.
 - **Supported sync:** UDP discovery + manual add-by-IP, TLS mutual
@@ -83,7 +90,9 @@ Sethu on the MacBook without installing an unrelated KDE Connect client.
   Connect 26.08.2 desktop daemon (discovery, outbound TLS connect, pairing code
   match with official `verificationKey`, pairing + pin, pinned reconnect after
   app restart, battery both ways, ping both ways, test notification + listener
-  forwarding, Find My Phone ring/stop, remote unpair).
+  forwarding, Find My Phone ring/stop, remote unpair). The live run was on the
+  protocol-identical pre-branding build; the 2026-12-22 branding rebuild passes
+  8/8 unit tests and release build/signature verification.
 - Additional peer checks: incoming TCP/TLS from Swift KDC transport and a test
   KDE Connect peer (Android TLS client role), incoming pairing code comparison
   and accept, clipboard both ways, Mac→Android notification display/cancel,

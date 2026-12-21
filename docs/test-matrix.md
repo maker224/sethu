@@ -431,3 +431,23 @@ GitHub release page; `Release Notes` opens the release page.
 | AppModel states | up-to-date, update-available, comparison (`1.10.0 > 1.0.0`), failure state/status flag | **PASS** |
 | Live GitHub API shape | `curl -H 'Accept: application/vnd.github+json' https://api.github.com/repos/maker224/sethu/releases/latest` | **PASS** — `v1.0.0`, release page URL + `Sethu-1.0.0-unsigned.dmg` download asset present; current app 1.0.0 reports up to date |
 | Release app build/install | Release `xcodebuild` + `codesign --verify --deep --strict` + launch smoke, copied to `/Applications/Sethu.app` | **PASS** — BUILD SUCCEEDED, signature valid, launched |
+
+
+## Release refresh verification (2026-12-22)
+
+Rebuilt and uploaded the `v1.0.0` downloadable artifacts after the onboarding UI
+tweak, Sethu branding cleanup and Settings in-app update checker:
+
+| Check | Command | Result |
+|---|---|---|
+| macOS unit suite | `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` | **PASS** — 149/149 tests |
+| macOS DMG package | `./scripts/package-release.sh 1.0.0` | **PASS** — `dist/Sethu-1.0.0-unsigned.dmg`, 2,353,292 bytes, SHA-256 `efa8c46a1aed1f4b2bb8deda2eea4d91a345e25a3f8250c149a8806ee7e5ba0a` |
+| DMG verification | `shasum -a 256 -c SHA256SUMS.txt`; mount read-only; `codesign --verify --deep --strict`; version/icon/readme inspect; launch smoke | **PASS** — checksum OK; Applications symlink + app + unsigned readme; version 1.0.0 build 1; AppIcon.icns 71 KB; valid signature; launched from mounted DMG |
+| Android unit tests + APK | `./scripts/build-android.sh 1.0.0` | **PASS** — 8/8 `ProtocolUnitTest`; `dist/Sethu-1.0.0-android.apk`, 111,780 bytes, SHA-256 `f2374887fb6f98fad9eec39df441a0dc24907efd22005e5539b0e860c51087ef` |
+| APK signature | `apksigner verify --verbose --print-certs` | **PASS** — APK Signature Scheme v2 verified, Android Debug signer |
+| Combined checksums | `shasum -a 256 -c SHA256SUMS.txt` in `dist/` | **PASS** — DMG + APK both OK |
+| GitHub release assets | `gh release upload v1.0.0 ... --clobber`, `gh release edit v1.0.0 --notes-file docs/release-notes.md`, download + `shasum -a 256 -c` | **PASS** — DMG, APK and combined `SHA256SUMS.txt` updated; downloaded assets verified against release digest/checksums |
+
+Historical Android live test results above were recorded on the pre-branding APK
+(`02c9d62e...`); protocol code is unchanged, while the refreshed branding APK
+passed unit tests, release build and signature verification.

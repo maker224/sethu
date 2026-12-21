@@ -74,19 +74,25 @@ All notable changes to Sethu are documented here.
   ways, notifications/test/listener, Find My Phone ring/stop, remote unpair).
   Additional test peer + Swift KDC transport checks covered inbound TCP/TLS
   from the Mac side, incoming pairing, clipboard both ways, and Mac→Android
-  notification display/cancel. APK SHA-256
-  `02c9d62e93a061777c34d5a4d49904dd6d9550a20a5df0bc9695e08cd6eaaac9`,
-  APK Signature Scheme v2 verified (Android debug key).
+  notification display/cancel. The live suite ran on the protocol-identical
+  pre-branding APK (`02c9d62e...`); the refreshed branding APK passes 8/8 unit
+  tests and release build/signature verification (APK Signature Scheme v2,
+  Android debug key), SHA-256
+  `f2374887fb6f98fad9eec39df441a0dc24907efd22005e5539b0e860c51087ef`.
 - 149/149 macOS unit tests pass (including 10 update-checker tests, break/adversarial
   tests and concurrent TLS and command-executor stress tests); Android adds 8/8
   JVM unit tests.
 - Live integration against official KDE Connect 26.08.2 desktop daemon passed 3
   consecutive runs (Phase 0 1/1, Phase 1 5/5, Phase 2 27 passed / 0 failed /
   2 skipped, no unsupported run-command output warnings).
-- Rebuilt unsigned DMG: `dist/Sethu-1.0.0-unsigned.dmg`, SHA-256
-  `3643eb4cdfb766f4e1de1118a3b6a4a7dc6a55fcc04bac1a0bf343d9443de87e`; checksum,
-  codesign verify, DMG contents (version 1.0.0, icon, unsigned readme) and fresh
-  launch smoke passed.
+- Refreshed release artifacts (2026-12-22, onboarding UI tweak + Sethu branding
+  + in-app update checker): `dist/Sethu-1.0.0-unsigned.dmg`, SHA-256
+  `efa8c46a1aed1f4b2bb8deda2eea4d91a345e25a3f8250c149a8806ee7e5ba0a`;
+  `dist/Sethu-1.0.0-android.apk`, SHA-256
+  `f2374887fb6f98fad9eec39df441a0dc24907efd22005e5539b0e860c51087ef`.
+  Combined `SHA256SUMS.txt` verified, DMG codesign/mount/version/icon/launch
+  smoke passed, APK Signature Scheme v2 verified, both uploaded to the GitHub
+  `v1.0.0` release and downloaded checksums verified.
 
 ## [1.0.0] - 2026-12-21
 

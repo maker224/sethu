@@ -308,3 +308,13 @@ project. Re-read it at the start of every session and after any context compacti
   DMG asset selection; 10 new `UpdateCheckerTests`, 149/149 macOS tests pass;
   Release app rebuilt/installed to `/Applications/Sethu.app`; CHANGELOG/README/
   test matrix updated (GitHub release assets not re-uploaded).
+
+- Release refresh (2026-12-22, Flowlist task 01MAD5BA4KVA5MBAGMN2905B1Y): pushed
+  latest UI/branding/update-checker commits, rebuilt macOS DMG
+  (`dist/Sethu-1.0.0-unsigned.dmg`, SHA-256
+  `efa8c46a1aed1f4b2bb8deda2eea4d91a345e25a3f8250c149a8806ee7e5ba0a`) and
+  Android APK (`dist/Sethu-1.0.0-android.apk`, SHA-256
+  `f2374887fb6f98fad9eec39df441a0dc24907efd22005e5539b0e860c51087ef`), verified
+  checksums/signatures/DMG mount+launch, uploaded both + combined
+  `SHA256SUMS.txt` to GitHub release `v1.0.0`, updated release notes body, and
+  updated README/CHANGELOG/release-notes/test-matrix checksums.
