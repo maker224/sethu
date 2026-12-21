@@ -1,0 +1,104 @@
+# AGENTS.md — Native KDE Connect app in Swift
+
+This file is the durable operating agreement for any AI agent (or human) working on this
+project. Re-read it at the start of every session and after any context compaction.
+
+## Project
+
+- **Goal:** Build a native KDE Connect-compatible app in Swift (macOS first, SwiftUI +
+  AppKit; iOS companion possible later) that interoperates with the official KDE Connect
+  clients (Android, desktop/Linux/Windows, iOS) over the KDE Connect protocol v8.
+- **Workspace:** `/Volumes/mydisk/kdeconnect-swift` (git repo).
+- **Research:** `docs/kdeconnect-research.md` — protocol, discovery, pairing, TLS,
+  plugin catalogue, packet types, macOS feasibility and architecture.
+- **Previous project (Sethu):** discarded on 2026-12-21. Do not resume Sethu work or
+  modify `/Volumes/mydisk/sethu`.
+
+## Non-negotiable working rules
+
+1. **Track everything in Flowlist.** All research, implementation, testing, bugs and
+   release work lives in Flowlist under the folder `KDE Connect Swift` and project
+   `KDE Connect Swift` (sequential). Never keep a task only in chat or memory.
+2. **One task at a time.** Work on exactly one Flowlist task, in the project's sequential
+   order. Do not start task N+1 until the user explicitly approves.
+3. **Ask approval after every task.** When a task is finished: update its Flowlist
+   checklist/notes, mark it complete, report what was done (summary, files, tests,
+   blockers), then **stop and ask the user for approval to proceed to the next task**.
+   Wait for an explicit yes/approve/proceed before touching the next task.
+4. **Every task has an estimate.** Every Flowlist task carries an `estimate` (e.g.
+   `1h30m`) in addition to priority (`low`/`medium`/`high`), tags and a rich note.
+5. **Rich notes with headings and bullets.** Every task/project/bug note uses short
+   UPPERCASE section headings followed by bullet points, for example:
+   - `WHAT` / `WHY` / `SCOPE`
+   - `ACCEPTANCE` / `CHECKLIST`
+   - `TECHNICAL NOTES` / `RISKS`
+   - `VERIFIED` / `STATUS`
+6. **Use Flowlist's features.** Projects (sequential), folder, tags, priorities,
+   estimates, checklists (acceptance criteria), attachments/links, flagged milestones,
+   review intervals, saved perspectives and project notes. Keep the library tidy.
+7. **Bugs are documented immediately.** When testing breaks something, add a bug task to
+   `KDE Connect Swift/Bugs` with priority, estimate, rich notes (WHAT HAPPENED / HOW TO
+   REPRODUCE / EXPECTED / WHY / FIX / VERIFIED / STATUS), and stop for approval before
+   fixing unless the current approved task is explicitly to fix it.
+8. **Record test results.** Add testing records to `KDE Connect Swift/Testing` with
+   commands, environment, results and PASS/FAIL notes.
+9. **Keep the research doc current.** If protocol details are discovered during
+   implementation, update `docs/kdeconnect-research.md`.
+10. **Session start checklist.** Read this file, read the Flowlist project state
+    (`/Applications/Flowlist.app/Contents/MacOS/flowlist list --json` or MCP), find the
+    single available task, and confirm with the user that it is the approved task before
+    starting work.
+
+## Flowlist quick reference
+
+- CLI: `/Applications/Flowlist.app/Contents/MacOS/flowlist`
+- Data file: `~/Library/Application Support/Flowlist/data.json`
+- Restart the Flowlist GUI after CLI writes if you need the UI to reload:
+  `osascript -e 'tell application "Flowlist" to quit'; sleep 3; open -a Flowlist`
+- MCP tools are available as `tools.flowlist.*` (search/list/update/complete).
+- CLI `search` is fuzzy; use full task IDs from `export --format json --json`.
+- Rich note example:
+  `flowlist edit <ID> --notes "WHAT
+  • ...
+  • ...
+
+  ACCEPTANCE
+  • ..."`
+- Project path `KDE Connect Swift` lives in folder `KDE Connect Swift`.
+- Saved perspective `KDE Connect Swift — Next Task` shows available tasks grouped by
+  project (the sequential project exposes only the current task).
+
+## Engineering conventions
+
+- **Language/UI:** Swift 6, SwiftUI + AppKit bridges, macOS 14+ target (Xcode 27 on this
+  machine). Project generated with XcodeGen (`project.yml`).
+- **No unnecessary dependencies:** prefer Apple frameworks (Network, Security,
+  CryptoKit, UserNotifications, SwiftUI, AppKit, Combine/AsyncSequence). Add a package
+  only with a note in the task explaining why.
+- **Protocol:** KDE Connect protocol version 8. JSON packets newline-delimited over TLS.
+  TLS on TCP 1716 (range 1714-1764), UDP discovery on 1716, mDNS `_kdeconnect._udp`.
+  Certificate CN = device ID (32-38 chars), pin peer certificate after pairing, pair
+  verification code = first 8 hex chars of SHA-256(public keys sorted alphabetically +
+  timestamp string). Only `kdeconnect.identity` and `kdeconnect.pair` may be exchanged
+  with unpaired devices.
+- **Safety:** Never run arbitrary shell commands from remote devices without an explicit
+  local allowlist. Validate all incoming packet fields and payload sizes. Never send
+  files outside user-approved download directories. Keep secrets/certificates in
+  Keychain or `~/Library/Application Support/<App>` with restrictive permissions.
+- **Testing:** Unit tests for packet codec, crypto, pairing hash, discovery parsing;
+  integration tests against a real KDE Connect peer (Android emulator/desktop) where
+  possible; keep a manual test matrix.
+- **Build commands (expected once scaffolded):**
+  - `xcodegen generate`
+  - `xcodebuild -scheme KDEConnectSwift -configuration Debug build`
+  - `xcodebuild -scheme KDEConnectSwift test`
+- **Code style:** small focused types, protocol/plugin registry pattern, no force
+  unwraps in network code, structured logging via `os.Logger`, clear doc comments on
+  protocol types.
+
+## Current state
+
+- Task 1 (research + research doc + Flowlist plan) is complete.
+- Awaiting user approval before starting Task 2 (scaffold the Swift app).
+- Update this section after each task completes, and always mark tasks done in Flowlist
+  first (Flowlist is the source of truth for task state).

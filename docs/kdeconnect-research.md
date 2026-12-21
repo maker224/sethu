@@ -1,0 +1,246 @@
+# KDE Connect Research — Protocol, Features, and macOS Swift Plan
+
+Research date: 2026-12-21. Sources: KDE Connect UserBase wiki, KDE Community wiki,
+`kdeconnect-meta` protocol reference (protocol v8), `kdeconnect-kde` plugin sources and
+plugin metadata, `kdeconnect-ios` README, and `kdeconnect-android` network packet notes.
+
+## 1. What KDE Connect is
+
+- Open-source multi-platform device integration project (since 2013): phones, tablets,
+  and computers talk peer-to-peer over the local network (LAN), Bluetooth (Android/C++
+  only), or loopback.
+- Official implementations:
+  - Desktop: `kdeconnect-kde` (C++/Qt, Linux/Windows; macOS build possible via Craft).
+  - Android: `kdeconnect-android` (Kotlin/Java).
+  - Apple: `kdeconnect-ios` (Swift + ObjC, iOS 14+ / macOS 13+).
+  - Independent: GSConnect (GNOME Shell), Valent (GNOME), `kdeconnect-proto` (Rust),
+    and other third-party clients.
+- Architecture in official desktop app: UI-agnostic core library exposing DBus
+  interfaces; four blocks: **LinkProviders** (discovery + transport), **Devices**
+  (abstraction over a link), **NetworkPackets** (JSON messages), **Plugins** (features
+  exchanging packets).
+- Everything is sent over TLS. Plugins can be enabled/disabled per device.
+
+## 2. Protocol fundamentals (version 8)
+
+### 2.1 Packets
+
+- Newline-delimited UTF-8 JSON strings, sent sequentially on one TCP stream.
+- Shape:
+
+```json
+{
+  "id": 0,
+  "type": "kdeconnect.<plugin>.<action>",
+  "body": { },
+  "payloadSize": 882,
+  "payloadTransferInfo": { "port": 1739 }
+}
+```
+
+- `id` is deprecated (populate with 0, do not rely on it).
+- `type` pattern: `kdeconnect.<plugin>` or `kdeconnect.<plugin>.<action>`.
+- `body`: plugin-defined object; packet handling must be idempotent (no delivery
+  guarantees).
+- Binary payloads: presence of `payloadSize` (bytes; `-1` = indefinite stream, unused)
+  and `payloadTransferInfo` (LAN link: `{"port": <tcp port>}` for a separate payload
+  socket). File transfers use a side-channel TCP socket advertised in
+  `payloadTransferInfo.port` (range 1739-1764 by convention).
+
+### 2.2 Discovery
+
+- **UDP broadcast** on port 1716. Identity broadcast packet contains `deviceId`,
+  `protocolVersion` (8), `tcpPort` (usually 1716). On receipt, connect via TCP to sender
+  IP at `tcpPort`.
+- **mDNS/Bonjour**: advertise `_kdeconnect._udp` service named after device ID, TXT
+  records `id=<deviceId>` and `protocol=8`; browse the same service type. For
+  compatibility with v7 peers, many implementations send a UDP trigger rather than
+  connecting directly from mDNS.
+- **Bluetooth** (not planned for this macOS app): RFCOMM with service UUID
+  `185f3df4-3268-4e3f-9fca-d4d5059915bd`; Bluetooth-paired devices then show up as
+  KDE Connect devices.
+- **Manual add by IP** supported (`customDevices` config / "Add devices by IP" on
+  Android) for VPNs or networks blocking broadcasts.
+- Ports: dynamic range 1714-1764 for TCP and UDP; 1716 is the standard default.
+
+### 2.3 Connection and TLS upgrade
+
+1. Device A discovers B and opens an unencrypted TCP connection to B's `tcpPort`.
+2. A sends `kdeconnect.identity` with its own `deviceId` + `protocolVersion` and
+   `targetDeviceId` + `targetProtocolVersion` referring to B.
+3. B verifies the target fields match itself, else aborts.
+4. Both ends upgrade to TLS; **B acts as TLS client, A as TLS server** (the device that
+   accepted the TCP connection is the TLS server). Certificates are self-signed X.509
+   with CN = deviceId. If already paired, only accept the stored certificate (pinning);
+   if not paired, accept any certificate (TOFU).
+5. Over TLS both send `kdeconnect.identity` with `deviceName`, `deviceType`
+   (`desktop|laptop|phone|tablet|tv`), `incomingCapabilities`, `outgoingCapabilities`,
+   `protocolVersion`. If deviceId/protocolVersion differs from pre-TLS identity, abort.
+6. After that packets flow; for unpaired devices, every packet except
+   `kdeconnect.pair` must be discarded.
+
+Identity constraints: deviceId 32-38 chars (`[A-Za-z0-9_-]`, generate UUIDv4 without
+hyphens), deviceName 1-32 chars without punctuation `"',;:.!?()[]<>`, protocolVersion 8.
+
+### 2.4 Pairing
+
+- Either device sends `kdeconnect.pair` `{ "pair": true, "timestamp": <unix seconds> }`.
+- Receiver discards if timestamp differs by more than 30 minutes (30 min per protocol
+  reference; some implementations use shorter request timeouts, convention 30 s).
+- Receiver prompts user to accept/reject; replies `{ "pair": true }` or
+  `{ "pair": false }`.
+- Verification code (protocol v8): first 8 hex characters of SHA-256 of concatenation of
+  (both devices' TLS public keys in alphabetical order, then the timestamp as string).
+  Shown on both devices for out-of-band comparison.
+- On accept both sides store the peer TLS certificate; unpair = send `pair: false`.
+- Certificate pinning on every later connection detects MITM.
+
+## 3. Feature / plugin catalogue
+
+All plugin packet types and fields from the `kdeconnect-meta` protocol reference and
+`kdeconnect-kde` plugin metadata. "Mac side" = what a native macOS Swift app can
+realistically implement (see section 4 for constraints).
+
+### 3.1 Core / system features
+
+| Feature | Plugin / packet types | Behaviour | Mac side |
+|---|---|---|---|
+| Identity + pairing | `kdeconnect.identity`, `kdeconnect.pair` | Discovery, TLS, pairing, verification code, unpair | Full |
+| Device list | — | Show discovered/paired devices, name, type, online state | Full |
+| Battery monitor | `kdeconnect.battery`, `kdeconnect.battery.request` (`currentCharge`, `isCharging`, `thresholdEvent`) | Share/show battery status and charging state | Full (phone battery on Mac; Mac battery reported to peers) |
+| Connectivity report | `kdeconnect.connectivity_report`, `kdeconnect.connectivity_report.request` (`signalStrengths`: networkType, signalStrength, name, slot) | Show phone signal/carrier strength | Full (display) |
+| Clipboard sync | `kdeconnect.clipboard`, `kdeconnect.clipboard.connect` (`content`, `timestamp`) | Text clipboard sharing both ways (no images) | Full (NSPasteboard polling) |
+| Share & receive | `kdeconnect.share.request` (`filename`, `text`, `url`, `creationTime`, `lastModified`, `open`, `numberOfFiles`, `totalPayloadSize`), `kdeconnect.share.request.update` | Send/receive files (payload side channel), URLs, plain text; progress updates | Full |
+| Notifications | `kdeconnect.notification` (`id`, `isCancel`, `isClearable`, `onlyOnce`, `silent`, `time`, `appName`, `ticker`, `title`, `text`, `groupName`, `payloadHash`, `conversation`, `actions`, `requestReplyId`), `kdeconnect.notification.action`, `kdeconnect.notification.reply`, `kdeconnect.notification.request` (`request`, `cancel`) | Mirror phone notifications to Mac, dismiss/cancel, reply inline, request notification list | Full receive/reply; send Mac notifications via UserNotifications/NSUserNotification bridge (needs helper or Notification Center interception; limited) |
+| Ping | `kdeconnect.ping` (`message`) | Send ping -> notification on peer; customizable message | Full |
+| Find my phone | `kdeconnect.findmyphone.request` | Make phone ring at max volume | Full (send request) |
+| Find this device | `kdeconnect.findthisdevice` | Peer makes this Mac ring/play alarm | Full (play sound/alert) |
+| Run commands (remote) | `kdeconnect.runcommand` (`commandList` JSON), `kdeconnect.runcommand.request` (`key`, `requestCommandList`), `kdeconnect.runcommand.output` (`id`, `command`, `stdout`, `stderr`, `exitCode`, `success`) | Peer triggers predefined commands on this device; here commands defined locally with explicit allowlist | Full with local allowlist |
+| Remote commands (send) | `kdeconnect.remotecommands` | Send trigger to run a command predefined on the remote | Full |
+| System volume (receive) | `kdeconnect.systemvolume`, `kdeconnect.systemvolume.request` (`sinkList`, `name`, `enabled`, `muted`, `volume`, `maxVolume`) | Control this Mac's volume/mute from phone | Full via CoreAudio |
+| Remote volume (send) | `kdeconnect.remotesystemvolume` | Control peer's volume from Mac | Full |
+| MPRIS control receiver | `kdeconnect.mpris`, `kdeconnect.mpris.request` (`playerList`, `player`, `canPause/Play/Stop/GoNext/GoPrevious/FastForward/Rewind/Seek`, `isPlaying`, `loopStatus`, `shuffle`, `pos`, `volume`, `albumArtUrl`, actions) | Remote control this Mac's media players from phone | Partial/full via MediaRemote private framework or AppleScript bridges (Music/Spotify); `nowplaying` via MediaRemote |
+| MPRIS remote | `kdeconnect.mpris.request` | Mac controls peer media player, shows now playing + album art | Full (send requests) |
+| Pause media during calls | `kdeconnect.pausemusic` | Pause local media when phone rings/in call | Full via telephony events + media pause |
+| Remote input / Mousepad | `kdeconnect.mousepad.request`, `kdeconnect.mousepad.echo`, `kdeconnect.mousepad.keyboardstate` (`dx`, `dy`, `singleclick`, `doubleclick`, `middleclick`, `rightclick`, `singlehold`, `singlerelease`, `key`, `specialKey`, modifiers) | Phone as touchpad + keyboard for Mac | Full via CGEvent (Accessibility permission) |
+| Remote keyboard (send) | `kdeconnect.remotekeyboard` | Mac keyboard controls peer | Full (send key events) |
+| Remote mouse (send) | `kdeconnect.remotecontrol` | Mac mouse controls peer | Full |
+| Presenter | `kdeconnect.presenter` (`dx`, `dy`, `stop`) | Phone as laser pointer / slide remote | Full (overlay pointer + arrow keys) |
+| Digitizer / drawing tablet | `kdeconnect.digitizer.session`, `kdeconnect.digitizer` (`active`, `touching`, `tool`, `x`, `y`, `pressure`, width/height/resolution) | Phone/tablet as pressure-sensitive drawing tablet | Optional (CGEvent mouse events with pressure ignored; low priority) |
+| Telephony | `kdeconnect.telephony` (`event`: ringing/missedCall/talking, `contactName`, `phoneNumber`, `phoneThumbnail`, `isCancel`), `kdeconnect.telephony.request_mute` | Incoming/missed call notifications, mute ring | Full notification display; mute request optional |
+| SMS | `kdeconnect.sms.messages`, `kdeconnect.sms.request`, `kdeconnect.sms.request_conversation`, `kdeconnect.sms.request_conversations`, `kdeconnect.sms.request_attachment`, `kdeconnect.sms.attachment_file` | Read/send SMS/MMS conversations via phone | Possible as a messaging UI over phone bridge; no local SMS on Mac. Implement conversations UI (medium priority) |
+| Contacts | `kdeconnect.contacts.request_all_uids_timestamps`, `kdeconnect.contacts.request_vcards_by_uid`, `kdeconnect.contacts.response_uids_timestamps`, `kdeconnect.contacts.response_vcards` (vCard payloads) | Sync contacts from phone, resolve caller/message names | Full (store locally, map phone numbers) |
+| SFTP file browser | `kdeconnect.sftp`, `kdeconnect.sftp.request` (`ip`, `port`, `user`, `password`, `path`, `multiPaths`, `pathNames`, `errorMessage`) | Browse phone filesystem over SFTP | Full: open `sftp://` URL in Finder/FileZilla or implement minimal SFTP client; at minimum reveal credentials/launch external client |
+| Lock device | `kdeconnect.lock`, `kdeconnect.lock.request` (`requestLocked`, `setLocked`, `isLocked`) | Lock/unlock peer, report lock state | Full (send lock; local lock via CGEvent/lock screen) |
+| Screensaver inhibit | plugin (no packet types in schema) | Keep Mac awake while phone connected | Full via IOPM/NSProcessInfo activity |
+| Share input devices | `shareinputdevices` / `shareinputdevicesremote` | Share mouse/keyboard across devices (barrier-like) | Out of scope/low priority for v1 |
+| Virtual monitor | `kdeconnect.virtualmonitor` | Use tablet as virtual display | Out of scope (macOS virtual display APIs complex) |
+| ModemManager telephony | `mmtelephony` | Linux ModemManager calls | Not applicable to Mac |
+
+### 3.2 Platform limitations to document in-app
+
+- **iOS**: cannot read other apps' notifications, no background daemon, SMS not
+  available; some plugins one-way only.
+- **macOS**: sandboxed App Store apps have limited notification-center access; the app
+  will be distributed directly (DMG) to allow Accessibility (remote input), Apple Events
+  (media control), and local network permissions. Notification sending from Mac may use
+  a small helper or poll Notification Center DB with Full Disk Access as optional
+  enhancement; receiving/mirroring phone notifications is fully supported.
+- **Android 10+**: clipboard reads restricted (user-triggered sync); Android 15+ hides
+  sensitive notification content unless permission granted.
+
+## 4. Proposed Swift architecture
+
+- **App shell**: SwiftUI multiplatform target (macOS 14+ first) with `MenuBarExtra` +
+  main window; AppKit bridges for NSStatusItem, NSPasteboard, NSWorkspace, window
+  management, CGEvent, CoreAudio, IOKit power assertions.
+- **Modules (SwiftPM local packages or groups):**
+  - `KDCProtocol`: packet codec (Codable + raw body), types, capabilities, constants.
+  - `KDCCrypto`: device identity (UUID deviceId), self-signed X.509 cert generation (CN =
+    deviceId) via Security/OpenSSL-free APIs, pairing verification hash, certificate
+    pinning store.
+  - `KDCTransport`: `NWListener`/`NWConnection` TLS with custom cert verification
+    (SecTrustEvaluate + pin check), newline frame reader/writer, payload side-channel
+    TCP server/client with progress.
+  - `KDCDiscovery`: UDP broadcast/listener (Network framework or BSD sockets with
+    broadcast), mDNS `NWBrowser`/`NWListener` with `_kdeconnect._udp` service + TXT
+    records, manual IP list.
+  - `KDCDevice`: device registry, link state machine (discovered → connecting →
+    connected → paired), reconnect/backoff, capability negotiation, unpair.
+  - `KDCPlugins`: plugin protocol (`incomingPacketTypes`, `outgoingPacketTypes`,
+    `handlePacket`, `onDeviceConnected`), registry, per-device enable/disable config.
+    Plugins: Ping, Battery, Clipboard, Connectivity, Share, Notifications, FindMyPhone,
+    FindThisDevice, RunCommand, RemoteCommands, SystemVolume, RemoteSystemVolume,
+    MprisControl, MprisRemote, PauseMusic, Mousepad, RemoteKeyboard, RemoteControl,
+    Presenter, Digitizer, Telephony, Sms, Contacts, Sftp, Lock, ScreensaverInhibit.
+  - `KDCUI`: device list, pairing flow (verification code comparison, accept/reject),
+    device detail panels per plugin, transfers view, notifications view, command editor,
+    settings.
+- **Persistence**: JSON config in `~/Library/Application Support/KDEConnectSwift/`
+  (devices, trusted certs base64, plugin settings, commands allowlist, download dir);
+  certificates private key in Keychain or file with 0600 permissions.
+- **Concurrency**: Swift actors for device/link state; AsyncStream for incoming packets;
+  strict concurrency clean under Swift 6.
+- **Permissions/entitlements**: local network usage description, incoming/outgoing
+  connections (non-sandboxed for CGEvent/Accessibility + Apple Events), Accessibility
+  prompt for remote input, notifications permission for alerts.
+- **App identity**: bundle `com.kdeconnect.swift` (or similar), display name "KDE Connect
+  Swift", new app icon, DMG + optional notarization via GitHub Actions.
+
+## 5. Milestones and Flowlist task estimates
+
+| # | Task | Estimate |
+|---|---|---|
+| 1 | Research protocol/plugins/macOS feasibility + research doc | 1h30m |
+| 2 | Scaffold SwiftUI app project (XcodeGen, bundle, entitlements, CI) | 1h |
+| 3 | Packet model + identity + certificate generation | 2h |
+| 4 | LAN discovery (UDP, mDNS, TCP listener, manual IP) | 3h |
+| 5 | TLS transport + certificate pinning + post-TLS identity handshake | 4h |
+| 6 | Pairing flow + verification code + persistence + unpair | 3h |
+| 7 | Device/link manager, reconnect, capabilities, plugin settings | 3h |
+| 8 | Plugin framework + Ping, Battery, Clipboard, Connectivity | 2h30m |
+| 9 | Share & Receive plugin (files/URLs/text + payload transfer) | 4h |
+| 10 | Notification sync (receive/reply/dismiss, send Mac notifications) | 4h |
+| 11 | Find My Phone / Find This Device / Lock Device | 1h30m |
+| 12 | Run Commands (remotecommands/runcommand) with allowlist | 2h |
+| 13 | Media control (MPRIS, pause during calls) + remote volume | 3h |
+| 14 | Remote input: Mousepad, Remote Keyboard, Presenter, Digitizer | 3h |
+| 15 | Telephony, SMS, Contacts | 2h30m |
+| 16 | SFTP file browser integration | 2h |
+| 17 | Evaluate/implement remaining plugins (screensaver inhibit, share input, virtual monitor) | 1h30m |
+| 18 | Native SwiftUI UI (menu bar, devices, pairing, plugin panels, transfers, settings) | 6h |
+| 19 | Persistence & preferences (Keychain, download dir, launch at login) | 2h |
+| 20 | Testing: unit + integration with real KDE Connect peer + manual matrix | 5h |
+| 21 | Packaging & release: icon, DMG, notarization, GitHub release, docs | 2h30m |
+
+Total estimated effort: ~59 hours.
+
+## 6. Key risks and open questions
+
+- **X.509 generation in Swift**: Security.framework does not expose certificate creation
+  directly; options: `SecKeyCreateRandomKey` + `SecCertificateCreateWithData` with DER
+  built in Swift, or OpenSSL via system library, or swift-certificates package
+  (Apple open source) for X.509 building. Evaluate in Task 3.
+- **TLS mutual auth / pinning**: KDE Connect uses self-signed certs with CN=deviceId and
+  pins after pairing. Network.framework `NWProtocolTLS` with custom `sec_protocol_verify`
+  block + identity import (PKCS#12) is the likely path; must verify TLS role direction
+  (acceptor = TLS server, initiator = TLS client) against a real Android peer.
+- **Payload transfer**: check whether payload socket is plain TCP or TLS depending on
+  peer; verify against Android implementation during Task 9.
+- **Notifications sending from Mac**: sandboxed Notification Center API only sends app's
+  own notifications; capturing other apps' notifications needs a helper/DB access or
+  stays out of v1 with clear note.
+- **MPRIS on macOS**: no MPRIS; map to MediaRemote (now playing) and AppleScript for
+  Music/Spotify; mark capabilities accordingly.
+- **App Store**: non-sandboxed DMG distribution chosen due to Accessibility/CGEvent and
+  Apple Events requirements.
+
+## 7. References
+
+- KDE UserBase: https://userbase.kde.org/KDEConnect
+- KDE Community wiki: https://community.kde.org/KDEConnect
+- Protocol reference (v8): https://invent.kde.org/network/kdeconnect-meta/-/blob/master/protocol.md
+- Desktop source: https://invent.kde.org/network/kdeconnect-kde
+- Android source: https://invent.kde.org/network/kdeconnect-android
+- Apple source: https://invent.kde.org/network/kdeconnect-ios
+- Plugin metadata/packet types: `kdeconnect-kde/plugins/*/kdeconnect_*.json`
