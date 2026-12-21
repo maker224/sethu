@@ -50,6 +50,7 @@ final class AppModel {
                     await manager.registerPlugin(BatteryPlugin())
                     await manager.registerPlugin(ClipboardPlugin())
                     await manager.registerPlugin(ConnectivityReportPlugin())
+                    await manager.registerPlugin(SharePlugin())
                     try await manager.start()
                     await self?.refresh()
                 } catch {

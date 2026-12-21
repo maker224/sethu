@@ -269,6 +269,26 @@ public actor DeviceManager {
                 guard let self else { throw DeviceManagerError.notRunning }
                 try await self.send(packet, to: deviceId)
             },
+            sendPayloadPacket: { [weak self] type, body, payload, deviceId, progress, shouldCancel in
+                guard let self else { throw DeviceManagerError.notRunning }
+                return try await self.sendPayloadPacket(
+                    type: type,
+                    body: body,
+                    payload: payload,
+                    to: deviceId,
+                    progress: progress,
+                    shouldCancel: shouldCancel
+                )
+            },
+            receivePayload: { [weak self] packet, deviceId, progress, shouldCancel in
+                guard let self else { throw DeviceManagerError.notRunning }
+                return try await self.receivePayload(
+                    packet,
+                    from: deviceId,
+                    progress: progress,
+                    shouldCancel: shouldCancel
+                )
+            },
             publish: { [weak self] event in
                 await self?.publishPluginEvent(event)
             }
@@ -291,6 +311,25 @@ public actor DeviceManager {
                 device.pluginState.lastPing = PingRecord(message: message, incoming: false, date: Date())
             case .clipboardSent:
                 break
+            case .shareTransferUpdated(_, let transfer):
+                if let index = device.pluginState.shareTransfers.firstIndex(where: { $0.id == transfer.id }) {
+                    let existing = device.pluginState.shareTransfers[index]
+                    // Never let a late progress update overwrite a terminal state.
+                    let existingTerminal: Bool
+                    switch existing.state {
+                    case .completed, .failed, .cancelled: existingTerminal = true
+                    case .inProgress: existingTerminal = false
+                    }
+                    if !(existingTerminal && transfer.state == .inProgress) {
+                        device.pluginState.shareTransfers[index] = transfer
+                    }
+                } else {
+                    device.pluginState.shareTransfers.append(transfer)
+                }
+            case .shareTextReceived(_, let text):
+                device.pluginState.lastSharedText = text
+            case .shareURLReceived(_, let url):
+                device.pluginState.lastSharedURL = url
             }
             devices[deviceId] = device
         }
@@ -808,6 +847,42 @@ public actor DeviceManager {
             throw DeviceManagerError.noActiveLink(deviceId)
         }
         try link.send(packet)
+    }
+
+    public func sendPayloadPacket(
+        type: String,
+        body: [String: JSONValue] = [:],
+        payload: Data,
+        to deviceId: String,
+        progress: (@Sendable (Int64, Int64) -> Void)? = nil,
+        shouldCancel: (@Sendable () -> Bool)? = nil
+    ) async throws -> NetworkPacket {
+        guard let link = links[deviceId] else {
+            throw DeviceManagerError.noActiveLink(deviceId)
+        }
+        return try await link.sendPayloadPacket(
+            type: type,
+            body: body,
+            payload: payload,
+            progress: progress,
+            shouldCancel: shouldCancel
+        )
+    }
+
+    public func receivePayload(
+        _ packet: NetworkPacket,
+        from deviceId: String,
+        progress: (@Sendable (Int64, Int64) -> Void)? = nil,
+        shouldCancel: (@Sendable () -> Bool)? = nil
+    ) async throws -> Data {
+        guard let link = links[deviceId] else {
+            throw DeviceManagerError.noActiveLink(deviceId)
+        }
+        return try await link.receivePayload(
+            for: packet,
+            progress: progress,
+            shouldCancel: shouldCancel
+        )
     }
 
     // MARK: - Helpers

@@ -120,11 +120,68 @@ public struct PingRecord: Sendable, Equatable {
     }
 }
 
+public enum ShareDirection: String, Sendable, Equatable {
+    case incoming
+    case outgoing
+}
+
+public enum ShareTransferState: Sendable, Equatable {
+    case inProgress
+    case completed
+    case failed(String)
+    case cancelled
+}
+
+public struct ShareTransfer: Sendable, Equatable, Identifiable {
+    public let id: String
+    public let deviceId: String
+    public let filename: String
+    public let direction: ShareDirection
+    public let totalBytes: Int64
+    public var bytesTransferred: Int64
+    public var state: ShareTransferState
+    public var savedURL: URL?
+    public var startedAt: Date
+    public var numberOfFiles: Int?
+    public var totalPayloadSize: Int64?
+
+    public init(
+        id: String = UUID().uuidString,
+        deviceId: String,
+        filename: String,
+        direction: ShareDirection,
+        totalBytes: Int64,
+        bytesTransferred: Int64 = 0,
+        state: ShareTransferState = .inProgress,
+        savedURL: URL? = nil,
+        startedAt: Date = Date(),
+        numberOfFiles: Int? = nil,
+        totalPayloadSize: Int64? = nil
+    ) {
+        self.id = id
+        self.deviceId = deviceId
+        self.filename = filename
+        self.direction = direction
+        self.totalBytes = totalBytes
+        self.bytesTransferred = bytesTransferred
+        self.state = state
+        self.savedURL = savedURL
+        self.startedAt = startedAt
+        self.numberOfFiles = numberOfFiles
+        self.totalPayloadSize = totalPayloadSize
+    }
+}
+
 public struct DevicePluginState: Sendable, Equatable {
     public var battery: BatteryState?
     public var connectivity: ConnectivityReport?
     public var clipboardLastReceived: String?
     public var lastPing: PingRecord?
+    public var shareTransfers: [ShareTransfer]
+    public var lastSharedText: String?
+    public var lastSharedURL: URL?
 
-    public init() {}
+    public init() {
+        self.shareTransfers = []
+    }
 }

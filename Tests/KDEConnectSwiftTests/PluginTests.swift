@@ -72,7 +72,7 @@ private final class MockBatteryProvider: BatteryProvider, @unchecked Sendable {
     }
 }
 
-private final class MockClipboard: ClipboardAccess, @unchecked Sendable {
+final class MockClipboard: ClipboardAccess, @unchecked Sendable {
     private let lock = NSLock()
     private var text: String?
     private var counter: Int

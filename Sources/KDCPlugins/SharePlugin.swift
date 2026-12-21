@@ -1,0 +1,515 @@
+import AppKit
+import Foundation
+
+public enum ShareFilenameSanitizer {
+    /// Produces a safe single path component from an untrusted filename:
+    /// strips path separators/traversal, control characters, leading dots and
+    /// truncates to a safe length while keeping the extension.
+    public static func sanitize(_ raw: String, maxLength: Int = 200) -> String {
+        let normalized = raw.replacingOccurrences(of: "\\", with: "/")
+        let components = normalized.split(separator: "/", omittingEmptySubsequences: true)
+        var name = components.last.map(String.init) ?? ""
+        let scalars = name.unicodeScalars.filter { $0.value >= 0x20 && $0.value != 0x7F }
+        name = String(String.UnicodeScalarView(scalars))
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        while name.hasPrefix(".") {
+            name.removeFirst()
+        }
+        if name.isEmpty || name == ".." {
+            name = "received-file"
+        }
+        if name.count > maxLength {
+            let nsName = name as NSString
+            let ext = nsName.pathExtension
+            let base = nsName.deletingPathExtension
+            if ext.isEmpty {
+                name = String(name.prefix(maxLength))
+            } else {
+                let suffix = ".\(ext)"
+                let allowedBase = max(1, maxLength - suffix.count)
+                name = String(base.prefix(allowedBase)) + suffix
+            }
+        }
+        if name.isEmpty {
+            name = "received-file"
+        }
+        return name
+    }
+
+    /// Returns a destination URL inside `directory` that does not collide with
+    /// an existing file, appending " (1)", " (2)", ... before the extension.
+    public static func uniqueURL(
+        in directory: URL,
+        filename: String,
+        fileManager: FileManager = .default
+    ) -> URL {
+        let safeName = sanitize(filename)
+        var candidate = directory.appendingPathComponent(safeName, isDirectory: false)
+        if !fileManager.fileExists(atPath: candidate.path) {
+            return candidate
+        }
+        let nsName = safeName as NSString
+        let ext = nsName.pathExtension
+        let base = nsName.deletingPathExtension
+        var index = 1
+        while true {
+            let newName = ext.isEmpty ? "\(base) (\(index))" : "\(base) (\(index)).\(ext)"
+            candidate = directory.appendingPathComponent(newName, isDirectory: false)
+            if !fileManager.fileExists(atPath: candidate.path) {
+                return candidate
+            }
+            index += 1
+        }
+    }
+}
+
+public protocol ShareURLOpening: Sendable {
+    func open(_ url: URL)
+    func revealInFinder(_ url: URL)
+}
+
+public struct SystemShareURLOpener: ShareURLOpening {
+    public init() {}
+
+    public func open(_ url: URL) {
+        NSWorkspace.shared.open(url)
+    }
+
+    public func revealInFinder(_ url: URL) {
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+}
+
+public enum SharePluginError: Error, Equatable, Sendable {
+    case notActivated
+    case fileNotFound(String)
+    case fileTooLarge(String, Int64)
+    case emptyFileList
+}
+
+/// Share & Receive plugin: sends/receives files over the TLS payload side
+/// channel, plus text and URLs, with progress events and safe destination
+/// handling (Downloads or a configured folder).
+public final class SharePlugin: PacketPlugin, @unchecked Sendable {
+    public let descriptor = PluginDescriptor(
+        id: "share",
+        name: "Share and receive",
+        incomingPacketTypes: [PacketTypes.shareRequest, PacketTypes.shareRequestUpdate],
+        outgoingPacketTypes: [PacketTypes.shareRequest, PacketTypes.shareRequestUpdate]
+    )
+
+    private let destinationDirectory: URL
+    private let clipboard: any ClipboardAccess
+    private let urlOpener: any ShareURLOpening
+    private let maxFileSize: Int64
+    private let autoOpenURLs: Bool
+    private let copyReceivedTextToClipboard: Bool
+    private let autoOpenReceivedFiles: Bool
+    private let fileManager: FileManager
+    private let now: @Sendable () -> Date
+    private let lock = NSLock()
+    private var context: PluginContext?
+    private var pendingBatch: [String: (numberOfFiles: Int?, totalPayloadSize: Int64?)] = [:]
+    private var cancelledTransfers: Set<String> = []
+    private var transfers: [String: ShareTransfer] = [:]
+    private var publishTail: Task<Void, Never>?
+
+    public init(
+        destinationDirectory: URL? = nil,
+        clipboard: any ClipboardAccess = SystemClipboard(),
+        urlOpener: any ShareURLOpening = SystemShareURLOpener(),
+        maxFileSize: Int64 = 2 * 1024 * 1024 * 1024,
+        autoOpenURLs: Bool = true,
+        copyReceivedTextToClipboard: Bool = true,
+        autoOpenReceivedFiles: Bool = false,
+        fileManager: FileManager = .default,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
+        if let destinationDirectory {
+            self.destinationDirectory = destinationDirectory
+        } else {
+            self.destinationDirectory = fileManager.urls(for: .downloadsDirectory, in: .userDomainMask).first
+                ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Downloads", isDirectory: true)
+        }
+        self.clipboard = clipboard
+        self.urlOpener = urlOpener
+        self.maxFileSize = maxFileSize
+        self.autoOpenURLs = autoOpenURLs
+        self.copyReceivedTextToClipboard = copyReceivedTextToClipboard
+        self.autoOpenReceivedFiles = autoOpenReceivedFiles
+        self.fileManager = fileManager
+        self.now = now
+    }
+
+    public var allTransfers: [ShareTransfer] {
+        lock.withLock {
+            transfers.values.sorted { $0.startedAt < $1.startedAt }
+        }
+    }
+
+    public func transfer(id: String) -> ShareTransfer? {
+        lock.withLock { transfers[id] }
+    }
+
+    public func activate(context: PluginContext) async {
+        lock.withLock { self.context = context }
+    }
+
+    public func deactivate() async {
+        lock.withLock {
+            context = nil
+            pendingBatch.removeAll()
+            cancelledTransfers.removeAll()
+        }
+    }
+
+    public func deviceDisconnected(deviceId: String) async {
+        lock.withLock { pendingBatch.removeValue(forKey: deviceId) }
+    }
+
+    public func cancelTransfer(_ id: String) {
+        lock.withLock { _ = cancelledTransfers.insert(id) }
+    }
+
+    public func revealInFinder(transferId: String) {
+        guard let url = lock.withLock({ transfers[transferId]?.savedURL }) else { return }
+        urlOpener.revealInFinder(url)
+    }
+
+    // MARK: - Outgoing
+
+    public func sendText(_ text: String, to deviceId: String) async throws {
+        guard let currentContext = lock.withLock({ context }) else {
+            throw SharePluginError.notActivated
+        }
+        let packet = try NetworkPacket(type: PacketTypes.shareRequest, body: ["text": .string(text)])
+        try await currentContext.sendPacket(packet, deviceId)
+    }
+
+    public func sendURL(_ url: URL, to deviceId: String) async throws {
+        guard let currentContext = lock.withLock({ context }) else {
+            throw SharePluginError.notActivated
+        }
+        let packet = try NetworkPacket(type: PacketTypes.shareRequest, body: ["url": .string(url.absoluteString)])
+        try await currentContext.sendPacket(packet, deviceId)
+    }
+
+    public func sendFile(
+        at fileURL: URL,
+        to deviceId: String,
+        progress: (@Sendable (Int64, Int64) -> Void)? = nil
+    ) async throws -> ShareTransfer {
+        try await sendSingleFile(
+            at: fileURL,
+            to: deviceId,
+            numberOfFiles: nil,
+            totalPayloadSize: nil,
+            progress: progress
+        )
+    }
+
+    public func sendFiles(
+        at fileURLs: [URL],
+        to deviceId: String,
+        progress: (@Sendable (Int64, Int64) -> Void)? = nil
+    ) async throws -> [ShareTransfer] {
+        guard !fileURLs.isEmpty else { throw SharePluginError.emptyFileList }
+        guard let currentContext = lock.withLock({ context }) else {
+            throw SharePluginError.notActivated
+        }
+        let count = fileURLs.count
+        if count > 1 {
+            var totalSize: Int64 = 0
+            for url in fileURLs {
+                guard fileManager.fileExists(atPath: url.path) else {
+                    throw SharePluginError.fileNotFound(url.path)
+                }
+                let size = (try? fileManager.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value ?? 0
+                totalSize += size
+            }
+            let update = try NetworkPacket(
+                type: PacketTypes.shareRequestUpdate,
+                body: [
+                    "numberOfFiles": .number(Double(count)),
+                    "totalPayloadSize": .number(Double(totalSize))
+                ]
+            )
+            try await currentContext.sendPacket(update, deviceId)
+            var results: [ShareTransfer] = []
+            for url in fileURLs {
+                let transfer = try await sendSingleFile(
+                    at: url,
+                    to: deviceId,
+                    numberOfFiles: count,
+                    totalPayloadSize: totalSize,
+                    progress: progress
+                )
+                results.append(transfer)
+            }
+            return results
+        }
+        let single = try await sendSingleFile(
+            at: fileURLs[0],
+            to: deviceId,
+            numberOfFiles: nil,
+            totalPayloadSize: nil,
+            progress: progress
+        )
+        return [single]
+    }
+
+    private func sendSingleFile(
+        at fileURL: URL,
+        to deviceId: String,
+        numberOfFiles: Int?,
+        totalPayloadSize: Int64?,
+        progress: (@Sendable (Int64, Int64) -> Void)?
+    ) async throws -> ShareTransfer {
+        guard let currentContext = lock.withLock({ context }) else {
+            throw SharePluginError.notActivated
+        }
+        guard fileManager.fileExists(atPath: fileURL.path) else {
+            throw SharePluginError.fileNotFound(fileURL.path)
+        }
+        let data = try Data(contentsOf: fileURL)
+        let size = Int64(data.count)
+        guard size <= maxFileSize else {
+            throw SharePluginError.fileTooLarge(fileURL.lastPathComponent, size)
+        }
+        let filename = ShareFilenameSanitizer.sanitize(fileURL.lastPathComponent)
+        let started = now()
+        var transfer = ShareTransfer(
+            deviceId: deviceId,
+            filename: filename,
+            direction: .outgoing,
+            totalBytes: size,
+            bytesTransferred: 0,
+            state: .inProgress,
+            startedAt: started,
+            numberOfFiles: numberOfFiles,
+            totalPayloadSize: totalPayloadSize
+        )
+        storeTransfer(transfer)
+        await publishTransfer(transfer, context: currentContext)
+
+        let attributes = try? fileManager.attributesOfItem(atPath: fileURL.path)
+        let modified = (attributes?[.modificationDate] as? Date) ?? started
+        let created = (attributes?[.creationDate] as? Date) ?? modified
+        var body: [String: JSONValue] = [
+            "filename": .string(filename),
+            "creationTime": .number(Double(Int64(created.timeIntervalSince1970 * 1000))),
+            "lastModified": .number(Double(Int64(modified.timeIntervalSince1970 * 1000)))
+        ]
+        if let numberOfFiles {
+            body["numberOfFiles"] = .number(Double(numberOfFiles))
+        }
+        if let totalPayloadSize {
+            body["totalPayloadSize"] = .number(Double(totalPayloadSize))
+        }
+
+        let transferId = transfer.id
+        let progressClosure: @Sendable (Int64, Int64) -> Void = { [weak self] done, total in
+            progress?(done, total)
+            self?.updateProgress(id: transferId, bytes: done, total: total)
+        }
+        let shouldCancel: @Sendable () -> Bool = { [weak self] in
+            self?.isCancelled(transferId) ?? false
+        }
+
+        do {
+            _ = try await currentContext.sendPayloadPacket(
+                PacketTypes.shareRequest,
+                body,
+                data,
+                deviceId,
+                progressClosure,
+                shouldCancel
+            )
+            transfer = lock.withLock {
+                var current = transfers[transferId] ?? transfer
+                current.bytesTransferred = size
+                current.state = .completed
+                transfers[transferId] = current
+                return current
+            }
+            await publishTransfer(transfer, context: currentContext)
+            return transfer
+        } catch {
+            let isCancelled = (error as? TransportError) == .payloadCancelled || shouldCancel()
+            transfer = lock.withLock {
+                var current = transfers[transferId] ?? transfer
+                current.state = isCancelled ? .cancelled : .failed(String(describing: error))
+                transfers[transferId] = current
+                return current
+            }
+            await publishTransfer(transfer, context: currentContext)
+            throw error
+        }
+    }
+
+    // MARK: - Incoming
+
+    public func handlePacket(_ packet: NetworkPacket, from deviceId: String) async {
+        switch packet.type {
+        case PacketTypes.shareRequestUpdate:
+            handleBatchUpdate(packet, deviceId: deviceId)
+        case PacketTypes.shareRequest:
+            await handleShareRequest(packet, deviceId: deviceId)
+        default:
+            break
+        }
+    }
+
+    private func handleBatchUpdate(_ packet: NetworkPacket, deviceId: String) {
+        let numberOfFiles = packet.body["numberOfFiles"]?.intValue.map { Int($0) }
+        let totalPayloadSize = packet.body["totalPayloadSize"]?.intValue
+        lock.withLock {
+            pendingBatch[deviceId] = (numberOfFiles: numberOfFiles, totalPayloadSize: totalPayloadSize)
+        }
+    }
+
+    private func handleShareRequest(_ packet: NetworkPacket, deviceId: String) async {
+        if let text = packet.body["text"]?.stringValue {
+            if copyReceivedTextToClipboard {
+                clipboard.writeString(text)
+            }
+            let currentContext = lock.withLock { context }
+            await currentContext?.publish(.shareTextReceived(deviceId: deviceId, text: text))
+            return
+        }
+
+        if let urlString = packet.body["url"]?.stringValue {
+            guard let url = URL(string: urlString),
+                  let scheme = url.scheme?.lowercased(),
+                  scheme == "http" || scheme == "https" else {
+                return
+            }
+            if autoOpenURLs {
+                urlOpener.open(url)
+            }
+            let currentContext = lock.withLock { context }
+            await currentContext?.publish(.shareURLReceived(deviceId: deviceId, url: url))
+            return
+        }
+
+        guard let rawFilename = packet.body["filename"]?.stringValue,
+              let payloadSize = packet.payloadSize,
+              payloadSize >= 0 else {
+            return
+        }
+        guard let currentContext = lock.withLock({ context }) else { return }
+
+        let filename = ShareFilenameSanitizer.sanitize(rawFilename)
+        let batch = lock.withLock { pendingBatch[deviceId] }
+        let numberOfFiles = packet.body["numberOfFiles"]?.intValue.map { Int($0) } ?? batch?.numberOfFiles
+        let totalPayloadSize = packet.body["totalPayloadSize"]?.intValue ?? batch?.totalPayloadSize
+
+        var transfer = ShareTransfer(
+            deviceId: deviceId,
+            filename: filename,
+            direction: .incoming,
+            totalBytes: payloadSize,
+            bytesTransferred: 0,
+            state: .inProgress,
+            startedAt: now(),
+            numberOfFiles: numberOfFiles,
+            totalPayloadSize: totalPayloadSize
+        )
+        let transferId = transfer.id
+        storeTransfer(transfer)
+        await publishTransfer(transfer, context: currentContext)
+
+        guard payloadSize <= maxFileSize else {
+            transfer.state = .failed("File exceeds maximum size of \(maxFileSize) bytes")
+            storeTransfer(transfer)
+            await publishTransfer(transfer, context: currentContext)
+            return
+        }
+
+        let progressClosure: @Sendable (Int64, Int64) -> Void = { [weak self] done, total in
+            self?.updateProgress(id: transferId, bytes: done, total: total)
+        }
+        let shouldCancel: @Sendable () -> Bool = { [weak self] in
+            self?.isCancelled(transferId) ?? false
+        }
+
+        do {
+            let data = try await currentContext.receivePayload(packet, deviceId, progressClosure, shouldCancel)
+            let savedURL = try writeIncomingFile(data: data, filename: filename)
+            transfer = lock.withLock {
+                var current = transfers[transferId] ?? transfer
+                current.bytesTransferred = Int64(data.count)
+                current.state = .completed
+                current.savedURL = savedURL
+                transfers[transferId] = current
+                return current
+            }
+            await publishTransfer(transfer, context: currentContext)
+            if packet.body["open"]?.boolValue == true || autoOpenReceivedFiles {
+                urlOpener.open(savedURL)
+            }
+        } catch {
+            let isCancelled = (error as? TransportError) == .payloadCancelled || shouldCancel()
+            transfer = lock.withLock {
+                var current = transfers[transferId] ?? transfer
+                current.state = isCancelled ? .cancelled : .failed(String(describing: error))
+                transfers[transferId] = current
+                return current
+            }
+            await publishTransfer(transfer, context: currentContext)
+        }
+    }
+
+    private func writeIncomingFile(data: Data, filename: String) throws -> URL {
+        try lock.withLock {
+            try fileManager.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)
+            let destination = ShareFilenameSanitizer.uniqueURL(
+                in: destinationDirectory,
+                filename: filename,
+                fileManager: fileManager
+            )
+            try data.write(to: destination, options: [.atomic])
+            return destination
+        }
+    }
+
+    // MARK: - Transfer tracking
+
+    private func storeTransfer(_ transfer: ShareTransfer) {
+        lock.withLock { transfers[transfer.id] = transfer }
+    }
+
+    /// Serializes share transfer event publishing so progress updates always
+    /// arrive before the terminal completed/failed/cancelled update.
+    private func enqueueTransferPublish(_ transfer: ShareTransfer, context: PluginContext) -> Task<Void, Never> {
+        let event = PluginEvent.shareTransferUpdated(deviceId: transfer.deviceId, transfer: transfer)
+        return lock.withLock {
+            let previous = publishTail
+            let task = Task {
+                _ = await previous?.value
+                await context.publish(event)
+            }
+            publishTail = task
+            return task
+        }
+    }
+
+    private func publishTransfer(_ transfer: ShareTransfer, context: PluginContext) async {
+        await enqueueTransferPublish(transfer, context: context).value
+    }
+
+    private func isCancelled(_ id: String) -> Bool {
+        lock.withLock { cancelledTransfers.contains(id) }
+    }
+
+    private func updateProgress(id: String, bytes: Int64, total: Int64) {
+        let update: (ShareTransfer, PluginContext?)? = lock.withLock {
+            guard var current = transfers[id], current.state == .inProgress else { return nil }
+            current.bytesTransferred = min(bytes, current.totalBytes)
+            transfers[id] = current
+            return (current, context)
+        }
+        guard let (transfer, currentContext) = update, let currentContext else { return }
+        _ = enqueueTransferPublish(transfer, context: currentContext)
+    }
+}

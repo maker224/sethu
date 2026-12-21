@@ -53,4 +53,5 @@ public enum TransportError: Error, Equatable, Sendable {
     case payloadMissingInfo
     case payloadSizeMismatch(expected: Int64, actual: Int64)
     case payloadTimeout
+    case payloadCancelled
 }

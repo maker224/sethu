@@ -121,7 +121,10 @@ project. Re-read it at the start of every session and after any context compacti
   Battery, Clipboard, Connectivity Report plugins; registered in AppModel; live-tested
   against official KDE Connect 26.08.2 for pairing, ping both ways, battery) is
   complete.
-- Awaiting user approval before starting Task 9 (Share & Receive plugin: files, URLs,
-  text, payload side channel, progress).
+- Task 9 (Share & Receive plugin: files/text/URLs, multi-file update packets, safe
+  filenames/destination, size limits, progress events, cancellation; payload context
+  closures; live-tested official<->Swift file hashes/text/URL against official KDE
+  Connect 26.08.2) is complete.
+- Awaiting user approval before starting Task 10 (Notification sync).
 - Update this section after each task completes, and always mark tasks done in Flowlist
   first (Flowlist is the source of truth for task state).

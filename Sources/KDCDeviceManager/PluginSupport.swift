@@ -30,6 +30,9 @@ public enum PluginEvent: Sendable, Equatable {
     case clipboardReceived(deviceId: String, text: String)
     case clipboardSent(deviceId: String, text: String)
     case connectivityUpdated(deviceId: String, report: ConnectivityReport)
+    case shareTransferUpdated(deviceId: String, transfer: ShareTransfer)
+    case shareTextReceived(deviceId: String, text: String)
+    case shareURLReceived(deviceId: String, url: URL)
 
     public var deviceId: String {
         switch self {
@@ -38,7 +41,10 @@ public enum PluginEvent: Sendable, Equatable {
              .batteryUpdated(let deviceId, _),
              .clipboardReceived(let deviceId, _),
              .clipboardSent(let deviceId, _),
-             .connectivityUpdated(let deviceId, _):
+             .connectivityUpdated(let deviceId, _),
+             .shareTransferUpdated(let deviceId, _),
+             .shareTextReceived(let deviceId, _),
+             .shareURLReceived(let deviceId, _):
             return deviceId
         }
     }
@@ -49,6 +55,8 @@ public struct PluginContext: Sendable {
     public let localDeviceName: String
     public let localDeviceType: DeviceType
     public let sendPacket: @Sendable (NetworkPacket, String) async throws -> Void
+    public let sendPayloadPacket: @Sendable (String, [String: JSONValue], Data, String, (@Sendable (Int64, Int64) -> Void)?, (@Sendable () -> Bool)?) async throws -> NetworkPacket
+    public let receivePayload: @Sendable (NetworkPacket, String, (@Sendable (Int64, Int64) -> Void)?, (@Sendable () -> Bool)?) async throws -> Data
     public let publish: @Sendable (PluginEvent) async -> Void
 
     public init(
@@ -56,12 +64,20 @@ public struct PluginContext: Sendable {
         localDeviceName: String,
         localDeviceType: DeviceType,
         sendPacket: @escaping @Sendable (NetworkPacket, String) async throws -> Void,
+        sendPayloadPacket: @escaping @Sendable (String, [String: JSONValue], Data, String, (@Sendable (Int64, Int64) -> Void)?, (@Sendable () -> Bool)?) async throws -> NetworkPacket = { _, _, _, _, _, _ in
+            throw PluginError.invalidPacket("payload transfer unavailable")
+        },
+        receivePayload: @escaping @Sendable (NetworkPacket, String, (@Sendable (Int64, Int64) -> Void)?, (@Sendable () -> Bool)?) async throws -> Data = { _, _, _, _ in
+            throw PluginError.invalidPacket("payload transfer unavailable")
+        },
         publish: @escaping @Sendable (PluginEvent) async -> Void
     ) {
         self.localDeviceId = localDeviceId
         self.localDeviceName = localDeviceName
         self.localDeviceType = localDeviceType
         self.sendPacket = sendPacket
+        self.sendPayloadPacket = sendPayloadPacket
+        self.receivePayload = receivePayload
         self.publish = publish
     }
 }

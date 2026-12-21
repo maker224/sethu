@@ -37,7 +37,8 @@ extension TransportLink {
         type: String,
         body: [String: JSONValue] = [:],
         payload: Data,
-        progress: (@Sendable (Int64, Int64) -> Void)? = nil
+        progress: (@Sendable (Int64, Int64) -> Void)? = nil,
+        shouldCancel: (@Sendable () -> Bool)? = nil
     ) async throws -> NetworkPacket {
         try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
@@ -46,7 +47,8 @@ extension TransportLink {
                         type: type,
                         body: body,
                         payload: payload,
-                        progress: progress
+                        progress: progress,
+                        shouldCancel: shouldCancel
                     )
                     continuation.resume(returning: packet)
                 } catch {
@@ -60,12 +62,13 @@ extension TransportLink {
     /// connection (receiver = TLS client). Verifies the exact payload size.
     public func receivePayload(
         for packet: NetworkPacket,
-        progress: (@Sendable (Int64, Int64) -> Void)? = nil
+        progress: (@Sendable (Int64, Int64) -> Void)? = nil,
+        shouldCancel: (@Sendable () -> Bool)? = nil
     ) async throws -> Data {
         try await withCheckedThrowingContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
                 do {
-                    let data = try self.receivePayloadSync(for: packet, progress: progress)
+                    let data = try self.receivePayloadSync(for: packet, progress: progress, shouldCancel: shouldCancel)
                     continuation.resume(returning: data)
                 } catch {
                     continuation.resume(throwing: error)
@@ -92,7 +95,8 @@ extension TransportLink {
         type: String,
         body: [String: JSONValue],
         payload: Data,
-        progress: (@Sendable (Int64, Int64) -> Void)?
+        progress: (@Sendable (Int64, Int64) -> Void)?,
+        shouldCancel: (@Sendable () -> Bool)?
     ) throws -> NetworkPacket {
         let box = AcceptedConnectionBox()
         let listener = try makePayloadListener(box: box)
@@ -125,6 +129,9 @@ extension TransportLink {
         var offset = 0
         let chunkSize = 64 * 1024
         while offset < payload.count {
+            if shouldCancel?() == true {
+                throw TransportError.payloadCancelled
+            }
             let end = min(offset + chunkSize, payload.count)
             try payloadChannel.writeRaw(payload.subdata(in: offset..<end))
             offset = end
@@ -135,7 +142,8 @@ extension TransportLink {
 
     private func receivePayloadSync(
         for packet: NetworkPacket,
-        progress: (@Sendable (Int64, Int64) -> Void)?
+        progress: (@Sendable (Int64, Int64) -> Void)?,
+        shouldCancel: (@Sendable () -> Bool)?
     ) throws -> Data {
         guard let size = packet.payloadSize, size >= 0,
               let portValue = packet.payloadTransferInfo?["port"]?.intValue,
@@ -156,6 +164,9 @@ extension TransportLink {
         if size > 0 { data.reserveCapacity(Int(min(size, Int64(Int.max)))) }
         var remaining = size
         while remaining > 0 {
+            if shouldCancel?() == true {
+                throw TransportError.payloadCancelled
+            }
             let request = Int(min(remaining, 64 * 1024))
             guard let chunk = try payloadChannel.readRaw(maxBytes: request), !chunk.isEmpty else {
                 throw TransportError.payloadSizeMismatch(expected: size, actual: Int64(data.count))

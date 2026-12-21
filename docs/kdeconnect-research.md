@@ -193,6 +193,23 @@ realistically implement (see section 4 for constraints).
   re-broadcast on network changes; manual add-by-IP parses IPv4/IPv6/host[:port],
   sends a unicast UDP identity trigger and probes TCP reachability; stale devices are
   pruned after 180 s. Discovery events are exposed as an `AsyncStream`.
+- **Task 9 implementation notes (`Sources/KDCPlugins/SharePlugin.swift`)**: Share &
+  Receive plugin handles `kdeconnect.share.request` for files, text and URLs and
+  `kdeconnect.share.request.update` batch metadata. Filenames go through
+  `ShareFilenameSanitizer` (strips path separators/traversal, control chars, leading
+  dots, truncates preserving extension) and `uniqueURL` collision naming. Incoming
+  files are size-limited (`maxFileSize`), written atomically into Downloads (or a
+  configured directory), with progress events and optional open/reveal; URLs only
+  open http/https via injectable `ShareURLOpening`; text goes to the clipboard and an
+  event. Outgoing single/multi-file sends use the TLS payload side channel
+  (`PluginContext.sendPayloadPacket`), send `share.request.update` first for
+  multi-file with numberOfFiles/totalPayloadSize, support cancellation
+  (`shouldCancel` -> `TransportError.payloadCancelled`), and serialize transfer event
+  publishing so progress updates precede terminal states; DeviceManager also ignores
+  late progress updates for terminal transfers. Verified live against official KDE
+  Connect 26.08.2 daemon: 500 KB official->Swift file hash-matched, 300 KB
+  Swift->official file saved in official Downloads and hash-matched, shared text and
+  URL received.
 - **Task 8 implementation notes (`Sources/KDCPlugins` + plugin framework)**: plugins
   conform to `PacketPlugin` with lifecycle hooks `activate(context:)`, `deactivate()`,
   `deviceConnected(deviceId:peerCapabilities:)`, `deviceDisconnected(deviceId:)`,
