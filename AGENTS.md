@@ -113,7 +113,11 @@ project. Re-read it at the start of every session and after any context compacti
   verification code, ±30 min timestamp check, 30 s timeout, accept/reject, unpair,
   pinned-cert reconnect; real-peer pairing verified against official KDE Connect
   26.08.2) is complete.
-- Awaiting user approval before starting Task 7 (device/link manager, reconnect,
-  capability negotiation, plugin settings).
+- Task 7 (KDCDeviceManager: DeviceManager actor as UI source of truth, auto-connect,
+  auto-reconnect with backoff, preferred-link dedupe, capability negotiation,
+  per-device plugin settings with immediate routing toggle, packet routing hooks,
+  wake handling; AppModel wired to manager) is complete.
+- Awaiting user approval before starting Task 8 (plugin framework + Ping, Battery,
+  Clipboard, Connectivity Report).
 - Update this section after each task completes, and always mark tasks done in Flowlist
   first (Flowlist is the source of truth for task state).

@@ -1,0 +1,769 @@
+import Foundation
+import os
+
+public enum DeviceConnectionState: Sendable, Equatable {
+    case discovered
+    case connecting
+    case connected
+    case disconnected(reason: String?)
+    case failed(String)
+}
+
+public struct ManagedDevice: Sendable, Equatable, Identifiable {
+    public var id: String { deviceId }
+    public let deviceId: String
+    public var name: String
+    public var deviceType: DeviceType?
+    public var protocolVersion: Int
+    public var address: String?
+    public var tcpPort: UInt16?
+    public var isPaired: Bool
+    public var state: DeviceConnectionState
+    public var capabilities: Capabilities?
+    public var availablePlugins: [PluginDescriptor]
+    public var lastSeen: Date?
+    public var discovered: DiscoveredDevice?
+
+    public init(
+        deviceId: String,
+        name: String,
+        deviceType: DeviceType? = nil,
+        protocolVersion: Int = DeviceIdentity.currentProtocolVersion,
+        address: String? = nil,
+        tcpPort: UInt16? = nil,
+        isPaired: Bool = false,
+        state: DeviceConnectionState = .discovered,
+        capabilities: Capabilities? = nil,
+        availablePlugins: [PluginDescriptor] = [],
+        lastSeen: Date? = nil,
+        discovered: DiscoveredDevice? = nil
+    ) {
+        self.deviceId = deviceId
+        self.name = name
+        self.deviceType = deviceType
+        self.protocolVersion = protocolVersion
+        self.address = address
+        self.tcpPort = tcpPort
+        self.isPaired = isPaired
+        self.state = state
+        self.capabilities = capabilities
+        self.availablePlugins = availablePlugins
+        self.lastSeen = lastSeen
+        self.discovered = discovered
+    }
+}
+
+public struct DeviceManagerSnapshot: Sendable, Equatable {
+    public var devices: [ManagedDevice]
+    public var localDeviceId: String
+    public var boundPort: UInt16?
+    public var isRunning: Bool
+
+    public init(devices: [ManagedDevice], localDeviceId: String, boundPort: UInt16?, isRunning: Bool) {
+        self.devices = devices
+        self.localDeviceId = localDeviceId
+        self.boundPort = boundPort
+        self.isRunning = isRunning
+    }
+}
+
+public enum DeviceManagerEvent: Sendable {
+    case snapshot(DeviceManagerSnapshot)
+    case deviceConnected(deviceId: String, identity: DeviceIdentity, isPaired: Bool)
+    case deviceDisconnected(deviceId: String, reason: String?)
+    case reconnectScheduled(deviceId: String, attempt: Int, delay: TimeInterval)
+    case pairingRequest(deviceId: String, code: String, deadline: Date, incoming: Bool)
+    case pairingCompleted(PairedDevice)
+    case pairingRejected(deviceId: String)
+    case pairingTimedOut(deviceId: String)
+    case unpaired(deviceId: String)
+    case packetRouted(deviceId: String, type: String, pluginId: String)
+    case error(String)
+}
+
+public enum DeviceManagerError: Error, Equatable, Sendable {
+    case notRunning
+    case noActiveLink(String)
+    case invalidDevice(String)
+    case discoveryUnavailable
+}
+
+public struct DeviceManagerConfiguration: Sendable {
+    public var autoConnect: Bool
+    public var autoReconnect: Bool
+    public var reconnectBackoff: ReconnectBackoff
+    public var connectTimeout: TimeInterval
+    public var pairingTimeout: TimeInterval
+
+    public init(
+        autoConnect: Bool = true,
+        autoReconnect: Bool = true,
+        reconnectBackoff: ReconnectBackoff = ReconnectBackoff(),
+        connectTimeout: TimeInterval = 8,
+        pairingTimeout: TimeInterval = 30
+    ) {
+        self.autoConnect = autoConnect
+        self.autoReconnect = autoReconnect
+        self.reconnectBackoff = reconnectBackoff
+        self.connectTimeout = connectTimeout
+        self.pairingTimeout = pairingTimeout
+    }
+}
+
+/// Central device/link manager and single source of truth for UI state:
+/// tracks discovered/paired/connected devices, opens outgoing links and accepts
+/// incoming ones, negotiates capabilities, routes packets to enabled plugins,
+/// pairs/unpairs devices and reconnects with exponential backoff.
+public actor DeviceManager {
+    public nonisolated let events: AsyncStream<DeviceManagerEvent>
+    private let continuation: AsyncStream<DeviceManagerEvent>.Continuation
+    public nonisolated let localIdentity: LocalIdentity
+    public nonisolated let store: PairedDeviceStore
+    public nonisolated let pluginSettings: PluginSettingsStore
+    public nonisolated let configuration: DeviceManagerConfiguration
+
+    private let tlsIdentity: TLSIdentity
+    private let discovery: DiscoveryService?
+    private let log = Logger(subsystem: AppInfo.bundleIdentifier, category: "device-manager")
+
+    private var plugins: [String: any PacketPlugin] = [:]
+    private var devices: [String: ManagedDevice] = [:]
+    private var links: [String: TransportLink] = [:]
+    private var pairingSessions: [String: PairingSession] = [:]
+    private var pairingEventTasks: [String: Task<Void, Never>] = [:]
+    private var linkTasks: [String: Task<Void, Never>] = [:]
+    private var connectTasks: [String: Task<Void, Never>] = [:]
+    private var reconnectTasks: [String: Task<Void, Never>] = [:]
+    private var reconnectAttempts: [String: Int] = [:]
+    private var discoveryTask: Task<Void, Never>?
+    private var running = false
+    private var boundPort: UInt16?
+
+    public init(
+        localIdentity: LocalIdentity,
+        tlsIdentity: TLSIdentity,
+        store: PairedDeviceStore,
+        pluginSettings: PluginSettingsStore,
+        discovery: DiscoveryService? = nil,
+        configuration: DeviceManagerConfiguration = DeviceManagerConfiguration()
+    ) {
+        self.localIdentity = localIdentity
+        self.tlsIdentity = tlsIdentity
+        self.store = store
+        self.pluginSettings = pluginSettings
+        self.discovery = discovery
+        self.configuration = configuration
+        var captured: AsyncStream<DeviceManagerEvent>.Continuation!
+        self.events = AsyncStream { continuation in
+            captured = continuation
+        }
+        self.continuation = captured
+    }
+
+    // MARK: - Lifecycle
+
+    public func start() async throws {
+        if running { return }
+        running = true
+
+        for paired in try store.loadAll() {
+            let capabilities = Capabilities(
+                incoming: paired.incomingCapabilities,
+                outgoing: paired.outgoingCapabilities
+            )
+            devices[paired.deviceId] = ManagedDevice(
+                deviceId: paired.deviceId,
+                name: paired.name,
+                deviceType: paired.deviceType,
+                protocolVersion: paired.protocolVersion,
+                address: nil,
+                tcpPort: nil,
+                isPaired: true,
+                state: .disconnected(reason: nil),
+                capabilities: capabilities,
+                availablePlugins: computeAvailablePlugins(capabilities: capabilities, deviceId: paired.deviceId),
+                lastSeen: nil,
+                discovered: nil
+            )
+        }
+
+        if let discovery {
+            discoveryTask = Task { [weak self] in
+                for await event in discovery.events {
+                    await self?.handleDiscoveryEvent(event)
+                }
+            }
+            try discovery.start()
+            boundPort = discovery.boundTCPPort
+        }
+        emitSnapshot()
+    }
+
+    public func stop() async {
+        guard running else { return }
+        running = false
+        discoveryTask?.cancel()
+        discoveryTask = nil
+        discovery?.stop()
+        for task in reconnectTasks.values { task.cancel() }
+        reconnectTasks.removeAll()
+        for task in connectTasks.values { task.cancel() }
+        connectTasks.removeAll()
+        for task in pairingEventTasks.values { task.cancel() }
+        pairingEventTasks.removeAll()
+        for task in linkTasks.values { task.cancel() }
+        linkTasks.removeAll()
+        for link in links.values { link.close() }
+        links.removeAll()
+        pairingSessions.removeAll()
+        emitSnapshot()
+    }
+
+    // MARK: - Plugin registry / capabilities
+
+    public func registerPlugin(_ plugin: any PacketPlugin) {
+        plugins[plugin.descriptor.id] = plugin
+        recomputePluginAvailability()
+        emitSnapshot()
+    }
+
+    /// Enables/disables a plugin for one device. Routing checks the setting on
+    /// every packet and the device's available-plugin list updates immediately.
+    public func setPluginEnabled(_ enabled: Bool, pluginId: String, deviceId: String) throws {
+        try pluginSettings.setEnabled(enabled, pluginId: pluginId, deviceId: deviceId)
+        recomputePluginAvailability()
+        emitSnapshot()
+    }
+
+    public func localCapabilities() -> Capabilities {
+        var incoming = Set<String>()
+        var outgoing = Set<String>()
+        for plugin in plugins.values {
+            incoming.formUnion(plugin.descriptor.incomingPacketTypes)
+            outgoing.formUnion(plugin.descriptor.outgoingPacketTypes)
+        }
+        return Capabilities(incoming: incoming.sorted(), outgoing: outgoing.sorted())
+    }
+
+    public func snapshot() -> DeviceManagerSnapshot {
+        DeviceManagerSnapshot(
+            devices: devices.values.sorted { lhs, rhs in
+                if lhs.name != rhs.name { return lhs.name.localizedCaseInsensitiveCompare(rhs.name) == .orderedAscending }
+                return lhs.deviceId < rhs.deviceId
+            },
+            localDeviceId: localIdentity.deviceId,
+            boundPort: boundPort,
+            isRunning: running
+        )
+    }
+
+    public func device(_ deviceId: String) -> ManagedDevice? {
+        devices[deviceId]
+    }
+
+    // MARK: - Discovery / connection
+
+    /// Adds a manual device by IP/hostname (forwarded to discovery).
+    @discardableResult
+    public func addManualDevice(_ input: String) async throws -> ManualEndpoint {
+        guard let discovery else { throw DeviceManagerError.discoveryUnavailable }
+        return try await discovery.addManualDevice(input)
+    }
+
+    /// Records a discovered device (also used by discovery events and tests).
+    public func recordDiscoveredDevice(_ device: DiscoveredDevice) {
+        updateDiscoveredDevice(device)
+    }
+
+    private func updateDiscoveredDevice(_ discovered: DiscoveredDevice) {
+        let paired = (try? store.isPaired(discovered.deviceId)) ?? false
+        var managed = devices[discovered.deviceId] ?? ManagedDevice(
+            deviceId: discovered.deviceId,
+            name: discovered.name ?? discovered.deviceId,
+            deviceType: discovered.deviceType,
+            protocolVersion: discovered.protocolVersion,
+            address: discovered.address,
+            tcpPort: discovered.tcpPort,
+            isPaired: paired,
+            state: .discovered,
+            capabilities: nil,
+            availablePlugins: [],
+            lastSeen: discovered.lastSeen,
+            discovered: discovered
+        )
+        if let name = discovered.name, managed.name == discovered.deviceId || managed.name.isEmpty {
+            managed.name = name
+        }
+        managed.deviceType = managed.deviceType ?? discovered.deviceType
+        managed.protocolVersion = discovered.protocolVersion
+        managed.address = discovered.address
+        managed.tcpPort = discovered.tcpPort
+        managed.lastSeen = discovered.lastSeen
+        managed.discovered = discovered
+        managed.isPaired = paired || managed.isPaired
+
+        if managed.capabilities == nil, paired, let stored = try? store.load(deviceId: discovered.deviceId) {
+            managed.capabilities = Capabilities(
+                incoming: stored.incomingCapabilities,
+                outgoing: stored.outgoingCapabilities
+            )
+        }
+        managed.availablePlugins = computeAvailablePlugins(
+            capabilities: managed.capabilities,
+            deviceId: discovered.deviceId
+        )
+
+        switch managed.state {
+        case .connected, .connecting:
+            break
+        case .discovered, .disconnected, .failed:
+            managed.state = .discovered
+        }
+        devices[discovered.deviceId] = managed
+        emitSnapshot()
+
+        guard running else { return }
+        guard configuration.autoConnect else { return }
+        if links[discovered.deviceId] == nil, connectTasks[discovered.deviceId] == nil {
+            reconnectTasks[discovered.deviceId]?.cancel()
+            reconnectTasks[discovered.deviceId] = nil
+            launchConnect(deviceId: discovered.deviceId)
+        }
+    }
+
+    /// Explicitly connects to a known device (if not already connected/connecting).
+    public func connect(to deviceId: String) async throws {
+        guard devices[deviceId] != nil else {
+            throw DeviceManagerError.invalidDevice(deviceId)
+        }
+        guard running else { throw DeviceManagerError.notRunning }
+        guard links[deviceId] == nil, connectTasks[deviceId] == nil else { return }
+        reconnectTasks[deviceId]?.cancel()
+        reconnectTasks[deviceId] = nil
+        launchConnect(deviceId: deviceId)
+    }
+
+    private func launchConnect(deviceId: String) {
+        guard running else { return }
+        guard links[deviceId] == nil, connectTasks[deviceId] == nil else { return }
+        guard let device = devices[deviceId],
+              let host = device.address,
+              let port = device.tcpPort else { return }
+
+        devices[deviceId]?.state = .connecting
+        emitSnapshot()
+
+        let localIdentity = self.localIdentity
+        let tlsIdentity = self.tlsIdentity
+        let capabilities = localCapabilities()
+        let policy = store.trustPolicy(for: deviceId)
+        let isPaired = (try? store.isPaired(deviceId)) ?? false
+        let expectedProtocolVersion = device.protocolVersion
+        let timeout = configuration.connectTimeout
+
+        let task = Task.detached { [weak self] in
+            do {
+                let link = try TransportLinkFactory.connect(
+                    host: host,
+                    port: port,
+                    localIdentity: localIdentity,
+                    tlsIdentity: tlsIdentity,
+                    capabilities: capabilities,
+                    expectedPeer: policy,
+                    expectedPeerProtocolVersion: expectedProtocolVersion,
+                    isPaired: isPaired,
+                    timeout: timeout
+                )
+                await self?.finishConnect(deviceId: deviceId, outcome: .success(link))
+            } catch {
+                await self?.finishConnect(deviceId: deviceId, outcome: .failure(String(describing: error)))
+            }
+        }
+        connectTasks[deviceId] = task
+    }
+
+    private enum ConnectOutcome: @unchecked Sendable {
+        case success(TransportLink)
+        case failure(String)
+    }
+
+    private func finishConnect(deviceId: String, outcome: ConnectOutcome) {
+        connectTasks[deviceId] = nil
+        switch outcome {
+        case .success(let link):
+            guard running else {
+                link.close()
+                return
+            }
+            adopt(link: link)
+        case .failure(let message):
+            guard running else { return }
+            if var device = devices[deviceId] {
+                device.state = .failed(message)
+                devices[deviceId] = device
+            }
+            emitSnapshot()
+            if let device = devices[deviceId], device.isPaired, configuration.autoReconnect {
+                scheduleReconnect(deviceId: deviceId)
+            }
+        }
+    }
+
+    private func handleDiscoveryEvent(_ event: DiscoveryEvent) {
+        switch event {
+        case .deviceFound(let device), .deviceUpdated(let device):
+            updateDiscoveredDevice(device)
+        case .deviceLost(let deviceId):
+            guard var device = devices[deviceId] else { return }
+            device.lastSeen = nil
+            device.discovered = nil
+            if device.state == .discovered {
+                device.state = .disconnected(reason: "Device left the network")
+            }
+            devices[deviceId] = device
+            emitSnapshot()
+        case .incomingConnection(let connection):
+            acceptIncoming(connection)
+        case .listenerReady(let port):
+            boundPort = port
+            emitSnapshot()
+        case .manualProbe:
+            break
+        case .mdnsServiceFound:
+            break
+        case .error(let message):
+            continuation.yield(.error(message))
+        }
+    }
+
+    private func acceptIncoming(_ connection: AcceptedConnection) {
+        guard running else {
+            connection.socket.close()
+            return
+        }
+        let localIdentity = self.localIdentity
+        let tlsIdentity = self.tlsIdentity
+        let capabilities = localCapabilities()
+        let store = self.store
+        let timeout = configuration.connectTimeout
+        Task.detached { [weak self] in
+            do {
+                let link = try TransportLinkFactory.accept(
+                    connection: connection,
+                    localIdentity: localIdentity,
+                    tlsIdentity: tlsIdentity,
+                    capabilities: capabilities,
+                    trustPolicyProvider: { deviceId in store.trustPolicy(for: deviceId) },
+                    isPairedProvider: { deviceId in (try? store.isPaired(deviceId)) ?? false },
+                    timeout: timeout
+                )
+                await self?.adoptIncoming(link: link)
+            } catch {
+                await self?.recordIncomingFailure(error, address: connection.remoteAddress)
+            }
+        }
+    }
+
+    private func adoptIncoming(link: TransportLink) {
+        guard running else {
+            link.close()
+            return
+        }
+        adopt(link: link)
+    }
+
+    private func recordIncomingFailure(_ error: Error, address: String) {
+        log.debug("Incoming connection from \(address, privacy: .public) failed: \(String(describing: error), privacy: .public)")
+    }
+
+    // MARK: - Link adoption / preferred link
+
+    private func adopt(link: TransportLink) {
+        guard running else {
+            link.close()
+            return
+        }
+        let deviceId = link.peerIdentity.deviceId
+        // Preferred-link rule: an existing connected link wins; duplicate
+        // incoming/outgoing links for the same device are closed.
+        if links[deviceId] != nil {
+            link.close()
+            return
+        }
+        links[deviceId] = link
+        reconnectTasks[deviceId]?.cancel()
+        reconnectTasks[deviceId] = nil
+        reconnectAttempts[deviceId] = 0
+
+        let session = PairingSession(
+            link: link,
+            localIdentity: localIdentity,
+            store: store,
+            timeout: configuration.pairingTimeout
+        )
+        pairingSessions[deviceId] = session
+        let eventTask = Task { [weak self] in
+            for await event in session.events {
+                await self?.handlePairingEvent(event, deviceId: deviceId)
+            }
+        }
+        pairingEventTasks[deviceId] = eventTask
+
+        let isPaired = link.isPaired || ((try? store.isPaired(deviceId)) ?? false)
+        let capabilities = link.peerIdentity.capabilities
+        var managed = devices[deviceId] ?? ManagedDevice(
+            deviceId: deviceId,
+            name: link.peerIdentity.deviceName,
+            deviceType: link.peerIdentity.deviceType,
+            protocolVersion: link.peerIdentity.protocolVersion,
+            address: link.remoteAddress,
+            tcpPort: link.remotePort,
+            isPaired: isPaired,
+            state: .connected,
+            capabilities: capabilities,
+            availablePlugins: [],
+            lastSeen: Date(),
+            discovered: nil
+        )
+        managed.name = link.peerIdentity.deviceName
+        managed.deviceType = link.peerIdentity.deviceType
+        managed.protocolVersion = link.peerIdentity.protocolVersion
+        managed.address = link.remoteAddress
+        managed.tcpPort = link.remotePort
+        managed.isPaired = isPaired
+        managed.state = .connected
+        managed.capabilities = capabilities
+        managed.lastSeen = Date()
+        managed.availablePlugins = computeAvailablePlugins(capabilities: capabilities, deviceId: deviceId)
+        devices[deviceId] = managed
+        emitSnapshot()
+        continuation.yield(.deviceConnected(
+            deviceId: deviceId,
+            identity: link.peerIdentity,
+            isPaired: isPaired
+        ))
+        startReadLoop(deviceId: deviceId, link: link)
+    }
+
+    private func startReadLoop(deviceId: String, link: TransportLink) {
+        let task = Task.detached { [weak self] in
+            while !Task.isCancelled {
+                do {
+                    guard let packet = try link.readNextPacket() else {
+                        await self?.handleLinkClosed(deviceId: deviceId, link: link, reason: "peer closed connection")
+                        return
+                    }
+                    await self?.handleIncomingPacket(packet, from: deviceId, link: link)
+                } catch {
+                    await self?.handleLinkClosed(deviceId: deviceId, link: link, reason: String(describing: error))
+                    return
+                }
+            }
+        }
+        linkTasks[deviceId] = task
+    }
+
+    private func handleLinkClosed(deviceId: String, link: TransportLink, reason: String?) {
+        guard links[deviceId] === link else { return }
+        links.removeValue(forKey: deviceId)
+        linkTasks[deviceId] = nil
+        pairingEventTasks[deviceId]?.cancel()
+        pairingEventTasks[deviceId] = nil
+        pairingSessions.removeValue(forKey: deviceId)
+        link.close()
+        if var device = devices[deviceId] {
+            device.state = .disconnected(reason: reason)
+            devices[deviceId] = device
+        }
+        emitSnapshot()
+        continuation.yield(.deviceDisconnected(deviceId: deviceId, reason: reason))
+        if running, configuration.autoReconnect, let device = devices[deviceId], device.isPaired {
+            scheduleReconnect(deviceId: deviceId)
+        }
+    }
+
+    // MARK: - Reconnect with backoff
+
+    private func scheduleReconnect(deviceId: String) {
+        guard running, configuration.autoReconnect else { return }
+        guard let device = devices[deviceId], device.isPaired else { return }
+        guard links[deviceId] == nil, connectTasks[deviceId] == nil else { return }
+        guard device.address != nil, device.tcpPort != nil else { return }
+
+        reconnectTasks[deviceId]?.cancel()
+        let attempt = reconnectAttempts[deviceId] ?? 0
+        let delay = configuration.reconnectBackoff.delay(forAttempt: attempt)
+        reconnectAttempts[deviceId] = attempt + 1
+        continuation.yield(.reconnectScheduled(deviceId: deviceId, attempt: attempt + 1, delay: delay))
+
+        let task = Task { [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: UInt64(max(0, delay) * 1_000_000_000))
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            await self?.attemptReconnect(deviceId: deviceId)
+        }
+        reconnectTasks[deviceId] = task
+    }
+
+    private func attemptReconnect(deviceId: String) {
+        reconnectTasks[deviceId] = nil
+        guard running, configuration.autoReconnect else { return }
+        guard links[deviceId] == nil, connectTasks[deviceId] == nil else { return }
+        guard let device = devices[deviceId], device.address != nil, device.tcpPort != nil else { return }
+        launchConnect(deviceId: deviceId)
+    }
+
+    /// Called on system wake (or manually): reconnects known paired devices and
+    /// triggers a fresh discovery broadcast.
+    public func handleWake() {
+        guard running else { return }
+        discovery?.broadcastIdentity()
+        for (deviceId, device) in devices where device.isPaired {
+            guard links[deviceId] == nil, connectTasks[deviceId] == nil else { continue }
+            guard device.address != nil, device.tcpPort != nil else { continue }
+            reconnectTasks[deviceId]?.cancel()
+            reconnectTasks[deviceId] = nil
+            launchConnect(deviceId: deviceId)
+        }
+    }
+
+    // MARK: - Packet routing / pairing
+
+    private func handleIncomingPacket(_ packet: NetworkPacket, from deviceId: String, link: TransportLink) {
+        guard links[deviceId] === link else { return }
+        if packet.type == PacketTypes.pair {
+            pairingSessions[deviceId]?.handle(packet)
+            return
+        }
+        let sortedPlugins = plugins.values.sorted { $0.descriptor.id < $1.descriptor.id }
+        for plugin in sortedPlugins {
+            guard plugin.descriptor.incomingPacketTypes.contains(packet.type) else { continue }
+            guard pluginSettings.isEnabled(pluginId: plugin.descriptor.id, deviceId: deviceId) else { continue }
+            Task { [weak self] in
+                await plugin.handlePacket(packet, from: deviceId)
+                await self?.notePacketRouted(deviceId: deviceId, type: packet.type, pluginId: plugin.descriptor.id)
+            }
+        }
+    }
+
+    private func notePacketRouted(deviceId: String, type: String, pluginId: String) {
+        continuation.yield(.packetRouted(deviceId: deviceId, type: type, pluginId: pluginId))
+    }
+
+    private func handlePairingEvent(_ event: PairingEvent, deviceId: String) {
+        switch event {
+        case .requestSent(let id, let code, let deadline):
+            continuation.yield(.pairingRequest(deviceId: id, code: code, deadline: deadline, incoming: false))
+        case .requestReceived(let id, let code, let deadline):
+            continuation.yield(.pairingRequest(deviceId: id, code: code, deadline: deadline, incoming: true))
+        case .paired(let device):
+            if var managed = devices[deviceId] {
+                managed.isPaired = true
+                managed.name = device.name
+                managed.deviceType = device.deviceType
+                managed.protocolVersion = device.protocolVersion
+                managed.capabilities = Capabilities(
+                    incoming: device.incomingCapabilities,
+                    outgoing: device.outgoingCapabilities
+                )
+                managed.availablePlugins = computeAvailablePlugins(
+                    capabilities: managed.capabilities,
+                    deviceId: deviceId
+                )
+                devices[deviceId] = managed
+            }
+            emitSnapshot()
+            continuation.yield(.pairingCompleted(device))
+        case .rejected(let id):
+            continuation.yield(.pairingRejected(deviceId: id))
+        case .timedOut(let id):
+            continuation.yield(.pairingTimedOut(deviceId: id))
+        case .unpaired(let id):
+            if var managed = devices[deviceId] {
+                managed.isPaired = false
+                managed.availablePlugins = computeAvailablePlugins(
+                    capabilities: managed.capabilities,
+                    deviceId: deviceId
+                )
+                devices[deviceId] = managed
+            }
+            emitSnapshot()
+            continuation.yield(.unpaired(deviceId: id))
+        case .failed(_, let message):
+            continuation.yield(.error(message))
+        }
+    }
+
+    public func requestPairing(deviceId: String) async throws {
+        guard let session = pairingSessions[deviceId] else {
+            throw DeviceManagerError.noActiveLink(deviceId)
+        }
+        try session.requestPairing()
+    }
+
+    public func acceptPairingRequest(deviceId: String) async throws {
+        guard let session = pairingSessions[deviceId] else {
+            throw DeviceManagerError.noActiveLink(deviceId)
+        }
+        try session.acceptIncomingRequest()
+    }
+
+    public func rejectPairingRequest(deviceId: String) async throws {
+        guard let session = pairingSessions[deviceId] else {
+            throw DeviceManagerError.noActiveLink(deviceId)
+        }
+        try session.rejectIncomingRequest()
+    }
+
+    public func unpair(deviceId: String) async throws {
+        guard let session = pairingSessions[deviceId] else {
+            throw DeviceManagerError.noActiveLink(deviceId)
+        }
+        try session.unpair()
+        try? pluginSettings.removeDevice(deviceId)
+        if var managed = devices[deviceId] {
+            managed.isPaired = false
+            managed.availablePlugins = computeAvailablePlugins(capabilities: managed.capabilities, deviceId: deviceId)
+            devices[deviceId] = managed
+        }
+        emitSnapshot()
+    }
+
+    public func send(_ packet: NetworkPacket, to deviceId: String) async throws {
+        guard let link = links[deviceId] else {
+            throw DeviceManagerError.noActiveLink(deviceId)
+        }
+        try link.send(packet)
+    }
+
+    // MARK: - Helpers
+
+    private func computeAvailablePlugins(capabilities: Capabilities?, deviceId: String) -> [PluginDescriptor] {
+        guard let capabilities else { return [] }
+        let descriptors = plugins.values.map(\.descriptor).sorted { $0.id < $1.id }
+        return PluginAvailability.availablePlugins(
+            from: descriptors,
+            peerCapabilities: capabilities,
+            settings: pluginSettings,
+            deviceId: deviceId
+        )
+    }
+
+    private func recomputePluginAvailability() {
+        for (deviceId, device) in devices {
+            var updated = device
+            updated.availablePlugins = computeAvailablePlugins(
+                capabilities: device.capabilities,
+                deviceId: deviceId
+            )
+            devices[deviceId] = updated
+        }
+    }
+
+    private func emitSnapshot() {
+        continuation.yield(.snapshot(snapshot()))
+    }
+}

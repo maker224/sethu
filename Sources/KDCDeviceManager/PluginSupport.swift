@@ -1,0 +1,148 @@
+import Foundation
+
+// MARK: - Plugins (routing hooks; full plugins arrive in Task 8)
+
+public struct PluginDescriptor: Codable, Sendable, Equatable, Hashable {
+    public let id: String
+    public let name: String
+    /// Packet types this device can consume (peer's outgoingCapabilities).
+    public let incomingPacketTypes: Set<String>
+    /// Packet types this device can send (peer's incomingCapabilities).
+    public let outgoingPacketTypes: Set<String>
+
+    public init(
+        id: String,
+        name: String,
+        incomingPacketTypes: Set<String> = [],
+        outgoingPacketTypes: Set<String> = []
+    ) {
+        self.id = id
+        self.name = name
+        self.incomingPacketTypes = incomingPacketTypes
+        self.outgoingPacketTypes = outgoingPacketTypes
+    }
+}
+
+public protocol PacketPlugin: Sendable {
+    var descriptor: PluginDescriptor { get }
+    func handlePacket(_ packet: NetworkPacket, from deviceId: String) async
+}
+
+public enum PluginAvailability {
+    /// Plugins that are enabled for this device and supported by the peer's
+    /// advertised capabilities in at least one direction.
+    public static func availablePlugins(
+        from descriptors: [PluginDescriptor],
+        peerCapabilities: Capabilities,
+        settings: PluginSettingsStore,
+        deviceId: String
+    ) -> [PluginDescriptor] {
+        let peerIncoming = Set(peerCapabilities.incoming)
+        let peerOutgoing = Set(peerCapabilities.outgoing)
+        return descriptors.filter { descriptor in
+            guard settings.isEnabled(pluginId: descriptor.id, deviceId: deviceId) else { return false }
+            let peerCanReceiveOurPackets = !descriptor.outgoingPacketTypes.isDisjoint(with: peerIncoming)
+            let peerCanSendUsPackets = !descriptor.incomingPacketTypes.isDisjoint(with: peerOutgoing)
+            return peerCanReceiveOurPackets || peerCanSendUsPackets
+        }.sorted { $0.id < $1.id }
+    }
+}
+
+// MARK: - Per-device plugin enable/disable settings
+
+public enum PluginSettingsError: Error, Equatable, Sendable {
+    case corruptStore(String)
+}
+
+public final class PluginSettingsStore: @unchecked Sendable {
+    public let directoryURL: URL
+    public var fileURL: URL { directoryURL.appendingPathComponent("plugin-settings.json", isDirectory: false) }
+    private let lock = NSLock()
+
+    private struct Payload: Codable {
+        var devices: [String: [String: Bool]]
+    }
+
+    public init(directoryURL: URL) {
+        self.directoryURL = directoryURL
+    }
+
+    public static func defaultStore() -> PluginSettingsStore {
+        PluginSettingsStore(directoryURL: IdentityStore.defaultDirectoryURL)
+    }
+
+    /// Plugins are enabled by default unless explicitly disabled for a device.
+    public func isEnabled(pluginId: String, deviceId: String) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        let payload = (try? readLocked()) ?? Payload(devices: [:])
+        return payload.devices[deviceId]?[pluginId] ?? true
+    }
+
+    public func setEnabled(_ enabled: Bool, pluginId: String, deviceId: String) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        var payload = try readLocked()
+        var deviceSettings = payload.devices[deviceId] ?? [:]
+        deviceSettings[pluginId] = enabled
+        payload.devices[deviceId] = deviceSettings
+        try writeLocked(payload)
+    }
+
+    public func removeDevice(_ deviceId: String) throws {
+        lock.lock()
+        defer { lock.unlock() }
+        var payload = try readLocked()
+        guard payload.devices.removeValue(forKey: deviceId) != nil else { return }
+        try writeLocked(payload)
+    }
+
+    public func allSettings() throws -> [String: [String: Bool]] {
+        lock.lock()
+        defer { lock.unlock() }
+        return try readLocked().devices
+    }
+
+    private func readLocked() throws -> Payload {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+            return Payload(devices: [:])
+        }
+        let data = try Data(contentsOf: fileURL)
+        do {
+            return try JSONDecoder().decode(Payload.self, from: data)
+        } catch {
+            throw PluginSettingsError.corruptStore(String(describing: error))
+        }
+    }
+
+    private func writeLocked(_ payload: Payload) throws {
+        try IdentityStore.ensureDirectory(directoryURL)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        let data = try encoder.encode(payload)
+        try data.write(to: fileURL, options: [.atomic])
+        try IdentityStore.restrictPermissions(fileURL, mode: 0o600)
+    }
+}
+
+// MARK: - Reconnect backoff
+
+public struct ReconnectBackoff: Sendable, Equatable {
+    public var baseDelay: TimeInterval
+    public var multiplier: Double
+    public var maxDelay: TimeInterval
+
+    public init(baseDelay: TimeInterval = 1.0, multiplier: Double = 2.0, maxDelay: TimeInterval = 30.0) {
+        self.baseDelay = max(0, baseDelay)
+        self.multiplier = max(1, multiplier)
+        self.maxDelay = max(0, maxDelay)
+    }
+
+    /// Delay before reconnect attempt `attempt` (0 = first attempt).
+    public func delay(forAttempt attempt: Int) -> TimeInterval {
+        guard attempt > 0 else { return min(baseDelay, maxDelay) }
+        let value = baseDelay * pow(multiplier, Double(attempt))
+        guard value.isFinite else { return maxDelay }
+        return min(max(0, value), maxDelay)
+    }
+}

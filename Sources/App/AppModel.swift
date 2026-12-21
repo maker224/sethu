@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Observation
 import os
@@ -6,72 +7,129 @@ import os
 @Observable
 final class AppModel {
     var localIdentity: LocalIdentity?
-    var devices: [DiscoveredDevice] = []
+    var devices: [ManagedDevice] = []
     var boundTCPPort: UInt16?
     var discoveryError: String?
     var manualAddress: String = ""
     var manualMessage: String?
 
-    private var discovery: DiscoveryService?
-    private var eventTask: Task<Void, Never>?
-    private let log = Logger(subsystem: AppInfo.bundleIdentifier, category: "app")
+    @ObservationIgnored private var manager: DeviceManager?
+    @ObservationIgnored private var discovery: DiscoveryService?
+    @ObservationIgnored private var eventTask: Task<Void, Never>?
+    @ObservationIgnored private var wakeObserver: NSObjectProtocol?
+    @ObservationIgnored private let log = Logger(subsystem: AppInfo.bundleIdentifier, category: "app")
 
     func start() {
-        guard discovery == nil else { return }
+        guard manager == nil else { return }
         do {
             let identity = try IdentityStore.defaultStore().loadOrCreate()
             localIdentity = identity
-            let service = DiscoveryService(localIdentity: identity)
-            discovery = service
+            let certificate = try CertificateStore.defaultStore().loadOrCreate(deviceId: identity.deviceId)
+            let tlsIdentity = try TLSIdentity(generated: certificate)
+            let pairedStore = PairedDeviceStore.defaultStore()
+            let pluginSettings = PluginSettingsStore.defaultStore()
+            let discoveryService = DiscoveryService(localIdentity: identity)
+            discovery = discoveryService
+            let manager = DeviceManager(
+                localIdentity: identity,
+                tlsIdentity: tlsIdentity,
+                store: pairedStore,
+                pluginSettings: pluginSettings,
+                discovery: discoveryService
+            )
+            self.manager = manager
+
             eventTask = Task { [weak self] in
-                for await event in service.events {
+                for await event in manager.events {
                     await self?.handle(event)
                 }
             }
-            try service.start()
+            Task { [weak self] in
+                do {
+                    try await manager.start()
+                    await self?.refresh()
+                } catch {
+                    await self?.setError("Device manager failed to start: \(error)")
+                }
+            }
+            wakeObserver = NotificationCenter.default.addObserver(
+                forName: NSWorkspace.didWakeNotification,
+                object: nil,
+                queue: .main
+            ) { [weak manager] _ in
+                Task { await manager?.handleWake() }
+            }
         } catch {
-            discoveryError = "Discovery failed to start: \(error)"
+            discoveryError = "Startup failed: \(error)"
             log.error("Startup failed: \(String(describing: error), privacy: .public)")
         }
     }
 
     func stop() {
-        discovery?.stop()
+        if let wakeObserver {
+            NotificationCenter.default.removeObserver(wakeObserver)
+            self.wakeObserver = nil
+        }
         eventTask?.cancel()
-        discovery = nil
         eventTask = nil
+        let currentManager = manager
+        manager = nil
+        discovery = nil
+        Task {
+            await currentManager?.stop()
+        }
     }
 
     func addManualDevice() {
         let input = manualAddress.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !input.isEmpty, let service = discovery else { return }
+        guard !input.isEmpty, let manager else { return }
         manualMessage = "Checking \(input)..."
         Task {
             do {
-                let endpoint = try await service.addManualDevice(input)
-                devices = service.devicesSnapshot()
+                let endpoint = try await manager.addManualDevice(input)
                 manualMessage = "Added \(endpoint.host):\(endpoint.port)"
+                await refresh()
             } catch {
                 manualMessage = "Invalid address: \(error)"
             }
         }
     }
 
-    private func handle(_ event: DiscoveryEvent) {
+    func refresh() async {
+        guard let manager else { return }
+        let snapshot = await manager.snapshot()
+        devices = snapshot.devices
+        boundTCPPort = snapshot.boundPort
+    }
+
+    private func setError(_ message: String) {
+        discoveryError = message
+    }
+
+    private func handle(_ event: DeviceManagerEvent) {
         switch event {
-        case .deviceFound, .deviceUpdated, .deviceLost:
-            devices = discovery?.devicesSnapshot() ?? []
-        case .listenerReady(let port):
-            boundTCPPort = port
+        case .snapshot(let snapshot):
+            devices = snapshot.devices
+            boundTCPPort = snapshot.boundPort
+        case .deviceConnected(let deviceId, let identity, let isPaired):
+            log.info("Connected to \(deviceId, privacy: .public) (\(identity.deviceName, privacy: .public), paired: \(isPaired, privacy: .public))")
+        case .deviceDisconnected(let deviceId, let reason):
+            log.info("Disconnected from \(deviceId, privacy: .public): \(reason ?? "unknown", privacy: .public)")
+        case .pairingRequest(let deviceId, let code, _, let incoming):
+            manualMessage = incoming
+                ? "Pairing code from \(deviceId.prefix(8))…: \(code)"
+                : "Pairing code for \(deviceId.prefix(8))…: \(code)"
+        case .pairingCompleted(let device):
+            manualMessage = "Paired with \(device.name)"
+        case .pairingRejected(let deviceId):
+            manualMessage = "Pairing rejected by \(deviceId.prefix(8))…"
+        case .pairingTimedOut(let deviceId):
+            manualMessage = "Pairing with \(deviceId.prefix(8))… timed out"
+        case .unpaired(let deviceId):
+            manualMessage = "Unpaired \(deviceId.prefix(8))…"
         case .error(let message):
             discoveryError = message
-        case .manualProbe(let endpoint, let reachable, let message):
-            manualMessage = reachable
-                ? "\(endpoint.host):\(endpoint.port) is reachable"
-                : "\(endpoint.host):\(endpoint.port) unreachable: \(message ?? "unknown error")"
-        case .mdnsServiceFound(let deviceId):
-            log.info("mDNS peer discovered: \(deviceId, privacy: .public)")
-        case .incomingConnection:
+        case .reconnectScheduled, .packetRouted:
             break
         }
     }

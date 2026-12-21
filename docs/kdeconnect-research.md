@@ -193,6 +193,25 @@ realistically implement (see section 4 for constraints).
   re-broadcast on network changes; manual add-by-IP parses IPv4/IPv6/host[:port],
   sends a unicast UDP identity trigger and probes TCP reachability; stale devices are
   pruned after 180 s. Discovery events are exposed as an `AsyncStream`.
+- **Task 7 implementation notes (`Sources/KDCDeviceManager`)**: `DeviceManager` is a
+  Swift actor and single source of truth for UI state (`ManagedDevice`,
+  `DeviceManagerSnapshot`, `DeviceManagerEvent` AsyncStream). It consumes discovery
+  events, accepts incoming TCP connections (handshaking on detached tasks), opens
+  outgoing links to discovered devices (autoConnect), tracks
+  discovered -> connecting -> connected -> disconnected/failed transitions, closes
+  duplicate links (preferred-link rule: existing connected link wins), and
+  automatically reconnects paired devices with exponential backoff
+  (`ReconnectBackoff`, configurable base/multiplier/max). It creates a `PairingSession`
+  per link and exposes request/accept/reject/unpair plus `send`. Capability
+  negotiation: `localCapabilities` is the union of registered plugin descriptors'
+  packet types (advertised in identity), and `availablePlugins` filters registered
+  plugins by peer incoming/outgoing capabilities and per-device enablement.
+  `PluginSettingsStore` persists `plugin-settings.json` (0600/0700); toggling via
+  `setPluginEnabled` updates routing immediately (checked per packet) and refreshes
+  availability. `PacketPlugin`/`PluginDescriptor` are the routing hooks Task 8 builds
+  real plugins on. Sleep/wake: `handleWake()` reconnects paired devices and triggers
+  discovery broadcast; AppModel observes `NSWorkspace.didWakeNotification`. AppModel and
+  placeholder UI now use `DeviceManager` instead of discovery directly.
 - **Task 6 implementation notes (`Sources/KDCPairing`)**: `PairedDevice` stores
   deviceId/name/type/protocol/capabilities + pinned certificate DER and SPKI;
   `PairedDeviceStore` persists `paired-devices.json` (ISO-8601 dates, 0600 file,

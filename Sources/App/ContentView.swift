@@ -14,14 +14,28 @@ struct ContentView: View {
                         } else {
                             ForEach(model.devices) { device in
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(device.name ?? device.deviceId)
-                                        .font(.body.weight(.medium))
-                                    Text("\(device.address):\(String(device.tcpPort))")
+                                    HStack {
+                                        Text(device.name)
+                                            .font(.body.weight(.medium))
+                                        if device.isPaired {
+                                            Image(systemName: "lock.fill")
+                                                .font(.caption)
+                                                .foregroundStyle(.green)
+                                        }
+                                    }
+                                    Text(stateLabel(device.state))
                                         .font(.caption)
-                                        .foregroundStyle(.secondary)
-                                    Text(device.source.rawValue)
-                                        .font(.caption2)
-                                        .foregroundStyle(.tertiary)
+                                        .foregroundStyle(stateColor(device.state))
+                                    if let address = device.address, let port = device.tcpPort {
+                                        Text("\(address):\(String(port))")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    if !device.availablePlugins.isEmpty {
+                                        Text("\(device.availablePlugins.count) plugin(s)")
+                                            .font(.caption2)
+                                            .foregroundStyle(.tertiary)
+                                    }
                                 }
                                 .padding(.vertical, 2)
                             }
@@ -82,7 +96,7 @@ struct ContentView: View {
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 460)
                 }
-                Text("Discovery is live. Pairing and encrypted transport arrive in upcoming tasks.")
+                Text("Device manager is live. Plugins and full pairing UI arrive in upcoming tasks.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
@@ -93,6 +107,25 @@ struct ContentView: View {
         }
         .onAppear {
             AppLog.app.info("Main window appeared")
+        }
+    }
+
+    private func stateLabel(_ state: DeviceConnectionState) -> String {
+        switch state {
+        case .discovered: return "Discovered"
+        case .connecting: return "Connecting…"
+        case .connected: return "Connected"
+        case .disconnected(let reason): return reason ?? "Disconnected"
+        case .failed(let message): return "Failed: \(message)"
+        }
+    }
+
+    private func stateColor(_ state: DeviceConnectionState) -> Color {
+        switch state {
+        case .connected: return .green
+        case .connecting, .discovered: return .secondary
+        case .disconnected: return .orange
+        case .failed: return .red
         }
     }
 }
