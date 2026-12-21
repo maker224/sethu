@@ -281,3 +281,11 @@ project. Re-read it at the start of every session and after any context compacti
   `1f1447fe...` + APK); README/CHANGELOG/release notes/test matrix/CI+release
   workflows updated; commit pushed to `main`. Old `/Volumes/mydisk/sethu`
   untouched.
+
+- UI tweak (2026-12-22, Flowlist task 01MAD497BQGX33WPYSG9PT1GRT): Permissions
+  & Onboarding page (`OnboardingView` in `Sources/App/SupportViews.swift`)
+  removed the Accessibility **Re-check** button and the Notifications
+  **Request Permission** button; Notifications now shows a green ready signal
+  with permission status caption, keeping **Open Notification Settings**.
+  139/139 unit tests pass; Release app rebuilt and installed to
+  `/Applications/Sethu.app` locally (GitHub release assets not re-uploaded).

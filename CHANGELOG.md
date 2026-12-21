@@ -22,6 +22,13 @@ All notable changes to Sethu are documented here.
   `Tools/AndroidPeerHarness`, and CI/release workflow jobs that build and attach
   the APK. See README and `docs/release-notes.md`.
 
+### Changed
+
+- Permissions & Onboarding: removed the Accessibility **Re-check** button and
+  the Notifications **Request Permission** button; Notifications now shows a
+  green ready signal with the permission status caption and keeps **Open
+  Notification Settings**.
+
 ### Fixed
 
 - HIGH: UDP discovery broadcast now includes `deviceName`/`deviceType` (and

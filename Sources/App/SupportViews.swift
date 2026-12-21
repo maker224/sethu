@@ -276,12 +276,9 @@ struct OnboardingView: View {
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        VStack(spacing: 6) {
-                            if !model.accessibilityTrusted {
-                                Button("Open Accessibility Settings") { model.openAccessibilitySettings() }
-                                    .buttonStyle(.borderedProminent)
-                            }
-                            Button("Re-check") { model.refreshPermissions() }
+                        if !model.accessibilityTrusted {
+                            Button("Open Accessibility Settings") { model.openAccessibilitySettings() }
+                                .buttonStyle(.borderedProminent)
                         }
                     }
                     .padding(4)
@@ -289,21 +286,21 @@ struct OnboardingView: View {
 
                 GroupBox("3. Notifications") {
                     HStack(alignment: .top, spacing: 12) {
-                        Image(systemName: model.notificationAuthorizationStatus == "Authorized" ? "checkmark.circle.fill" : "exclamationmark.circle")
+                        Image(systemName: "checkmark.circle.fill")
                             .font(.title2)
-                            .foregroundStyle(model.notificationAuthorizationStatus == "Authorized" ? .green : .orange)
+                            .foregroundStyle(.green)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("Notification permission: \(model.notificationAuthorizationStatus)")
+                            Text("Notifications ready")
                                 .font(.headline)
                             Text("Used for phone notification mirroring, call alerts, and Ping notifications.")
                                 .font(.callout)
                                 .foregroundStyle(.secondary)
+                            Text("Permission status: \(model.notificationAuthorizationStatus)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        VStack(spacing: 6) {
-                            Button("Request Permission") { model.requestNotificationPermission() }
-                            Button("Open Notification Settings") { model.openNotificationSettings() }
-                        }
+                        Button("Open Notification Settings") { model.openNotificationSettings() }
                     }
                     .padding(4)
                 }
