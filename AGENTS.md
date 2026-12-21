@@ -298,3 +298,13 @@ project. Re-read it at the start of every session and after any context compacti
   rebuilt/installed to `/Applications/Sethu.app`; Android 8/8 unit tests and
   release APK build verified in a temp dist dir (GitHub release artifacts not
   re-uploaded).
+
+- In-app update checker (2026-12-22, Flowlist task 01MAD508MDXKEY7WWDQPGM1Q2H):
+  Settings now has an **Updates** section (`UpdateChecker.swift`,
+  `AppModel.checkForUpdates`, `SettingsView` in `SupportViews.swift`) showing
+  current Sethu version/build and checking GitHub `releases/latest`; states for
+  checking, up-to-date, update available (Download Update/Release Notes links),
+  and friendly network/API errors. Numeric version comparison + signed/unsigned
+  DMG asset selection; 10 new `UpdateCheckerTests`, 149/149 macOS tests pass;
+  Release app rebuilt/installed to `/Applications/Sethu.app`; CHANGELOG/README/
+  test matrix updated (GitHub release assets not re-uploaded).

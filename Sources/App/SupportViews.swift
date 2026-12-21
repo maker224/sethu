@@ -152,6 +152,51 @@ struct SettingsView: View {
                     .padding(4)
                 }
 
+                GroupBox("Updates") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(alignment: .center, spacing: 12) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Sethu \(model.currentVersionDisplay)")
+                                    .font(.callout.weight(.medium))
+                                Text(model.updateStatusMessage)
+                                    .font(.caption)
+                                    .foregroundStyle((model.availableUpdate != nil || model.updateIsCurrent)
+                                        ? Color.green
+                                        : (model.updateCheckFailed ? Color.orange : Color.secondary))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer()
+                            if model.isCheckingForUpdates {
+                                ProgressView()
+                                    .controlSize(.small)
+                                    .accessibilityLabel("Checking for updates")
+                            }
+                            Button("Check for Updates") {
+                                Task { await model.checkForUpdates() }
+                            }
+                            .disabled(model.isCheckingForUpdates)
+                            .accessibilityLabel("Check for updates")
+                        }
+                        if let update = model.availableUpdate {
+                            Divider()
+                            HStack(alignment: .center, spacing: 8) {
+                                Label("Version \(update.version) is available", systemImage: "arrow.down.circle.fill")
+                                    .font(.callout.weight(.medium))
+                                    .foregroundStyle(.green)
+                                Spacer()
+                                Button(update.downloadURL == nil ? "Open Release Page" : "Download Update") {
+                                    model.openUpdateDownload()
+                                }
+                                .buttonStyle(.borderedProminent)
+                                if update.downloadURL != nil {
+                                    Button("Release Notes") { model.openReleasePage() }
+                                }
+                            }
+                        }
+                    }
+                    .padding(4)
+                }
+
                 GroupBox("Storage") {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("• Device identity and pairing data are stored in ~/Library/Application Support/Sethu.")

@@ -6,6 +6,15 @@ All notable changes to Sethu are documented here.
 
 ### Added
 
+- **In-app update checker (Settings → Updates):** shows the current Sethu
+  version/build and checks the public GitHub `releases/latest` endpoint for a
+  newer release. Displays checking progress, up-to-date, update-available
+  (version + Download Update / Release Notes actions), and friendly network/API
+  error states. Version comparison is numeric (`1.10.0 > 1.9.0`), and DMG asset
+  selection prefers a signed DMG over an unsigned fallback. Added 10 unit tests
+  (`UpdateCheckerTests`) covering version parsing/ordering, release JSON/asset
+  parsing, HTTP/network error mapping, URLProtocol fetch headers, and AppModel
+  state transitions.
 - **Android companion app (`Android/`, package `com.maker224.sethu`):** native
   Java implementation of KDE Connect protocol v8 with UDP discovery + manual
   add-by-IP, TCP listener 1716–1764, BSD/Java TLS mutual authentication using a
@@ -68,8 +77,9 @@ All notable changes to Sethu are documented here.
   notification display/cancel. APK SHA-256
   `02c9d62e93a061777c34d5a4d49904dd6d9550a20a5df0bc9695e08cd6eaaac9`,
   APK Signature Scheme v2 verified (Android debug key).
-- 139/139 macOS unit tests pass (including break/adversarial tests and concurrent TLS
-  and command-executor stress tests); Android adds 8/8 JVM unit tests.
+- 149/149 macOS unit tests pass (including 10 update-checker tests, break/adversarial
+  tests and concurrent TLS and command-executor stress tests); Android adds 8/8
+  JVM unit tests.
 - Live integration against official KDE Connect 26.08.2 desktop daemon passed 3
   consecutive runs (Phase 0 1/1, Phase 1 5/5, Phase 2 27 passed / 0 failed /
   2 skipped, no unsupported run-command output warnings).

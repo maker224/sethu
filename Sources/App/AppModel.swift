@@ -35,7 +35,13 @@ final class AppModel {
     var isRunning: Bool = false
     var lastPluginError: String?
     var preferences: AppPreferences = AppPreferences()
+    var isCheckingForUpdates: Bool = false
+    var updateStatusMessage: String = "Check GitHub for the latest Sethu release."
+    var updateCheckFailed: Bool = false
+    var updateIsCurrent: Bool = false
+    var availableUpdate: UpdateRelease?
 
+    @ObservationIgnored private let updateChecker: any UpdateChecking
     @ObservationIgnored private var manager: DeviceManager?
     @ObservationIgnored private var discovery: DiscoveryService?
     @ObservationIgnored private var sharePlugin: SharePlugin?
@@ -45,6 +51,10 @@ final class AppModel {
     @ObservationIgnored private let defaults = UserDefaults.standard
     @ObservationIgnored private let preferencesStore = PreferencesStore.defaultStore()
     @ObservationIgnored private let launchManager = LaunchAtLoginManager()
+
+    init(updateChecker: any UpdateChecking = GitHubUpdateChecker()) {
+        self.updateChecker = updateChecker
+    }
 
     func start() {
         guard manager == nil else { return }
@@ -649,6 +659,61 @@ final class AppModel {
             guard let plugin = await manager?.plugin(id: "systemvolume") as? SystemVolumePlugin else { return }
             try? await plugin.setRemoteMuted(deviceId: deviceId, name: name, muted: muted)
         }
+    }
+
+    // MARK: - In-app updates
+
+    var currentVersionDisplay: String {
+        AppInfo.versionDisplay
+    }
+
+    func checkForUpdates() async {
+        guard !isCheckingForUpdates else { return }
+        isCheckingForUpdates = true
+        updateCheckFailed = false
+        updateIsCurrent = false
+        availableUpdate = nil
+        updateStatusMessage = "Checking for updates…"
+        defer { isCheckingForUpdates = false }
+
+        do {
+            let release = try await updateChecker.fetchLatestRelease()
+            let currentVersion = AppVersion(AppInfo.currentVersion)
+            if let latestVersion = AppVersion(release.version), let currentVersion {
+                if latestVersion > currentVersion {
+                    availableUpdate = release
+                    updateStatusMessage = "Update available: Sethu \(release.version)."
+                } else {
+                    updateIsCurrent = true
+                    updateStatusMessage = "Sethu \(currentVersionDisplay) is up to date."
+                }
+            } else if release.version != AppInfo.currentVersion {
+                availableUpdate = release
+                updateStatusMessage = "Latest release: \(release.tagName)."
+            } else {
+                updateIsCurrent = true
+                updateStatusMessage = "Sethu \(currentVersionDisplay) is up to date."
+            }
+        } catch is CancellationError {
+            updateCheckFailed = true
+            updateStatusMessage = "Update check cancelled."
+        } catch let error as UpdateCheckError {
+            updateCheckFailed = true
+            updateStatusMessage = "Couldn't check for updates: \(error.errorDescription ?? "Unknown error.")"
+        } catch {
+            updateCheckFailed = true
+            updateStatusMessage = "Couldn't check for updates: \(error.localizedDescription)"
+        }
+    }
+
+    func openUpdateDownload() {
+        guard let update = availableUpdate else { return }
+        NSWorkspace.shared.open(update.downloadURL ?? update.releaseURL)
+    }
+
+    func openReleasePage() {
+        guard let update = availableUpdate else { return }
+        NSWorkspace.shared.open(update.releaseURL)
     }
 
     // MARK: - Settings / permissions

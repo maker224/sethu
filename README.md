@@ -29,7 +29,8 @@ See [`CHANGELOG.md`](CHANGELOG.md) and [`docs/release-notes.md`](docs/release-no
   - SFTP browsing request, Screensaver inhibit (local display sleep prevention)
 - **UI:** SwiftUI main window with device sidebar, device detail header, quick
   actions, per-device plugin toggles, all plugin panels, pairing sheet, transfers
-  view, settings, permissions onboarding, help, and a rich `MenuBarExtra`.
+  view, settings with an in-app GitHub release update checker, permissions
+  onboarding, help, and a rich `MenuBarExtra`.
 - **Persistence & preferences:** versioned `preferences.json` with migration and
   corrupt-file recovery, Keychain-first certificate storage with 0600 file
   fallback, persisted device trust, plugin settings, contacts, command allowlist,
@@ -117,7 +118,7 @@ xcodegen generate
 # Debug build
 ./scripts/build.sh
 
-# Unit tests (121 tests; uses file fallback for Keychain under XCTest)
+# Unit tests (149 tests; uses file fallback for Keychain under XCTest)
 ./scripts/test.sh
 
 # Release DMG + SHA256SUMS.txt in dist/
@@ -217,7 +218,9 @@ Security**:
    and remote input.
 5. **Transfers** shows all incoming/outgoing file transfers with progress,
    cancel, open and reveal. **Settings** edits this Mac's name/type, appearance,
-   incoming folder, launch at login, and reset/unpair-all actions. **Help** lists
+   incoming folder, launch at login, checks for newer Sethu releases on GitHub
+   ("Check for Updates" with download/release-page links), and reset/unpair-all
+   actions. **Help** lists
    setup and platform notes. The menu bar extra offers quick device actions.
 
 ## Platform and plugin notes

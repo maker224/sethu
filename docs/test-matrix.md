@@ -412,3 +412,22 @@ Additional peer checks (manual test peer, non-automated in the shell script):
   battery management may require exempting Sethu from battery optimization.
 - Emulator NAT discovery was bridged with a test UDP relay (`10.0.2.2:2716`);
   on real Wi-Fi both apps use standard UDP 1716 broadcast + TCP 1716–1764.
+
+
+## In-app update checker testing (2026-12-22)
+
+Settings → Updates checks `https://api.github.com/repos/maker224/sethu/releases/latest`
+and compares the latest GitHub release tag numerically with the app's
+`CFBundleShortVersionString` (fallback `1.0.0`). `Download Update` opens a
+`.dmg` asset (preferring a signed DMG over `-unsigned`), falling back to the
+GitHub release page; `Release Notes` opens the release page.
+
+| Check | Command / fixture | Result |
+|---|---|---|
+| Full macOS unit suite | `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` | **PASS** — 149/149 tests, 10 new `UpdateCheckerTests` |
+| Version parsing/ordering | `AppVersion` tests (`v` prefix, suffix/build stripping, padding, 1.9.9 < 1.10.0, invalid versions) | **PASS** |
+| GitHub release JSON + asset selection | parser tests: signed DMG preferred, unsigned fallback, no-asset release URL fallback, draft/prerelease withholds download, invalid payloads rejected | **PASS** |
+| HTTP/network error mapping | `URLProtocol` stub: 404 no release, 403/429 rate-limited, 500 status, offline URL error, custom Accept/User-Agent headers | **PASS** |
+| AppModel states | up-to-date, update-available, comparison (`1.10.0 > 1.0.0`), failure state/status flag | **PASS** |
+| Live GitHub API shape | `curl -H 'Accept: application/vnd.github+json' https://api.github.com/repos/maker224/sethu/releases/latest` | **PASS** — `v1.0.0`, release page URL + `Sethu-1.0.0-unsigned.dmg` download asset present; current app 1.0.0 reports up to date |
+| Release app build/install | Release `xcodebuild` + `codesign --verify --deep --strict` + launch smoke, copied to `/Applications/Sethu.app` | **PASS** — BUILD SUCCEEDED, signature valid, launched |
