@@ -98,7 +98,7 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
         outgoingPacketTypes: [PacketTypes.shareRequest, PacketTypes.shareRequestUpdate]
     )
 
-    private let destinationDirectory: URL
+    private var destinationDirectory: URL
     private let clipboard: any ClipboardAccess
     private let urlOpener: any ShareURLOpening
     private let maxFileSize: Int64
@@ -139,6 +139,11 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
         self.autoOpenReceivedFiles = autoOpenReceivedFiles
         self.fileManager = fileManager
         self.now = now
+    }
+
+    /// Updates the folder incoming files are saved into.
+    public func setDestinationDirectory(_ url: URL) {
+        lock.withLock { destinationDirectory = url }
     }
 
     public var allTransfers: [ShareTransfer] {

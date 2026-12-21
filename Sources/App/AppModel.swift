@@ -1,26 +1,56 @@
 import AppKit
+import ApplicationServices
 import Foundation
 import Observation
+import ServiceManagement
+import UserNotifications
 import os
+
+struct PendingPairing: Identifiable, Equatable {
+    let id = UUID()
+    let deviceId: String
+    let code: String
+    let deadline: Date
+    let incoming: Bool
+}
 
 @MainActor
 @Observable
 final class AppModel {
     var localIdentity: LocalIdentity?
     var devices: [ManagedDevice] = []
-    var boundTCPPort: UInt16?
+    var boundPort: UInt16?
     var discoveryError: String?
     var manualAddress: String = ""
     var manualMessage: String?
+    var pendingPairing: PendingPairing?
+    var pluginDescriptors: [PluginDescriptor] = []
+    var pluginSettingsMap: [String: [String: Bool]] = [:]
+    var localCommands: [RunCommand] = []
+    var commandsRevision: Int = 0
+    var accessibilityTrusted: Bool = false
+    var notificationAuthorizationStatus: String = "Unknown"
+    var downloadDirectoryPath: String = ""
+    var launchAtLogin: Bool = false
+    var isRunning: Bool = false
+    var lastPluginError: String?
 
     @ObservationIgnored private var manager: DeviceManager?
     @ObservationIgnored private var discovery: DiscoveryService?
+    @ObservationIgnored private var sharePlugin: SharePlugin?
     @ObservationIgnored private var eventTask: Task<Void, Never>?
     @ObservationIgnored private var wakeObserver: NSObjectProtocol?
     @ObservationIgnored private let log = Logger(subsystem: AppInfo.bundleIdentifier, category: "app")
+    @ObservationIgnored private let defaults = UserDefaults.standard
 
     func start() {
         guard manager == nil else { return }
+        let defaultDownloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+            ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Downloads", isDirectory: true)
+        downloadDirectoryPath = defaults.string(forKey: "kdc.downloadDirectory") ?? defaultDownloads.path
+        launchAtLogin = SMAppService.mainApp.status == .enabled
+        refreshPermissions()
+
         do {
             let identity = try IdentityStore.defaultStore().loadOrCreate()
             localIdentity = identity
@@ -45,32 +75,36 @@ final class AppModel {
                 }
             }
             Task { [weak self] in
+                guard let self else { return }
+                let downloadURL = URL(fileURLWithPath: self.downloadDirectoryPath, isDirectory: true)
+                let share = SharePlugin(destinationDirectory: downloadURL)
+                self.sharePlugin = share
+                let inputInjector = SystemRemoteInputInjector()
+                await manager.registerPlugin(PingPlugin())
+                await manager.registerPlugin(BatteryPlugin())
+                await manager.registerPlugin(ClipboardPlugin())
+                await manager.registerPlugin(ConnectivityReportPlugin())
+                await manager.registerPlugin(share)
+                await manager.registerPlugin(NotificationPlugin())
+                await manager.registerPlugin(FindMyPhonePlugin())
+                await manager.registerPlugin(LockDevicePlugin())
+                await manager.registerPlugin(RunCommandPlugin())
+                await manager.registerPlugin(MPRISPlugin())
+                await manager.registerPlugin(PauseMusicPlugin())
+                await manager.registerPlugin(SystemVolumePlugin())
+                await manager.registerPlugin(MousepadPlugin(injector: inputInjector))
+                await manager.registerPlugin(PresenterPlugin(injector: inputInjector))
+                await manager.registerPlugin(DigitizerPlugin(injector: inputInjector))
+                await manager.registerPlugin(TelephonyPlugin())
+                await manager.registerPlugin(SMSPlugin())
+                await manager.registerPlugin(ContactsPlugin())
+                await manager.registerPlugin(SFTPPlugin())
+                await manager.registerPlugin(ScreensaverInhibitPlugin())
                 do {
-                    await manager.registerPlugin(PingPlugin())
-                    await manager.registerPlugin(BatteryPlugin())
-                    await manager.registerPlugin(ClipboardPlugin())
-                    await manager.registerPlugin(ConnectivityReportPlugin())
-                    await manager.registerPlugin(SharePlugin())
-                    await manager.registerPlugin(NotificationPlugin())
-                    await manager.registerPlugin(FindMyPhonePlugin())
-                    await manager.registerPlugin(LockDevicePlugin())
-                    await manager.registerPlugin(RunCommandPlugin())
-                    await manager.registerPlugin(MPRISPlugin())
-                    await manager.registerPlugin(PauseMusicPlugin())
-                    await manager.registerPlugin(SystemVolumePlugin())
-                    let inputInjector = SystemRemoteInputInjector()
-                    await manager.registerPlugin(MousepadPlugin(injector: inputInjector))
-                    await manager.registerPlugin(PresenterPlugin(injector: inputInjector))
-                    await manager.registerPlugin(DigitizerPlugin(injector: inputInjector))
-                    await manager.registerPlugin(TelephonyPlugin())
-                    await manager.registerPlugin(SMSPlugin())
-                    await manager.registerPlugin(ContactsPlugin())
-                    await manager.registerPlugin(SFTPPlugin())
-                    await manager.registerPlugin(ScreensaverInhibitPlugin())
                     try await manager.start()
-                    await self?.refresh()
+                    await self.refresh()
                 } catch {
-                    await self?.setError("Device manager failed to start: \(error)")
+                    self.setError("Device manager failed to start: \(error)")
                 }
             }
             wakeObserver = NotificationCenter.default.addObserver(
@@ -96,19 +130,81 @@ final class AppModel {
         let currentManager = manager
         manager = nil
         discovery = nil
+        sharePlugin = nil
         Task {
             await currentManager?.stop()
         }
     }
 
+    // MARK: - Snapshot / events
+
+    func refresh() async {
+        guard let manager else { return }
+        let snapshot = await manager.snapshot()
+        devices = snapshot.devices
+        boundPort = snapshot.boundPort
+        isRunning = snapshot.isRunning
+        pluginDescriptors = await manager.pluginDescriptors()
+        pluginSettingsMap = (try? manager.pluginSettings.allSettings()) ?? [:]
+        if let runCommand = await manager.plugin(id: "runcommand") as? RunCommandPlugin {
+            localCommands = runCommand.localCommands
+        }
+        refreshPermissions()
+    }
+
+    private func handle(_ event: DeviceManagerEvent) {
+        switch event {
+        case .snapshot(let snapshot):
+            devices = snapshot.devices
+            boundPort = snapshot.boundPort
+            isRunning = snapshot.isRunning
+            if let manager {
+                pluginSettingsMap = (try? manager.pluginSettings.allSettings()) ?? [:]
+            }
+        case .deviceConnected(let deviceId, let identity, let isPaired):
+            log.info("Connected to \(deviceId, privacy: .public) (\(identity.deviceName, privacy: .public), paired: \(isPaired, privacy: .public))")
+        case .deviceDisconnected(let deviceId, let reason):
+            log.info("Disconnected from \(deviceId, privacy: .public): \(reason ?? "unknown", privacy: .public)")
+        case .pairingRequest(let deviceId, let code, let deadline, let incoming):
+            pendingPairing = PendingPairing(deviceId: deviceId, code: code, deadline: deadline, incoming: incoming)
+        case .pairingCompleted(let device):
+            if pendingPairing?.deviceId == device.deviceId { pendingPairing = nil }
+            manualMessage = "Paired with \(device.name)"
+        case .pairingRejected(let deviceId):
+            if pendingPairing?.deviceId == deviceId { pendingPairing = nil }
+            manualMessage = "Pairing rejected by \(deviceId.prefix(8))…"
+        case .pairingTimedOut(let deviceId):
+            if pendingPairing?.deviceId == deviceId { pendingPairing = nil }
+            manualMessage = "Pairing with \(deviceId.prefix(8))… timed out"
+        case .unpaired(let deviceId):
+            if pendingPairing?.deviceId == deviceId { pendingPairing = nil }
+            manualMessage = "Unpaired \(deviceId.prefix(8))…"
+        case .pluginEvent(let pluginEvent):
+            if case .pluginError(_, let pluginId, let message) = pluginEvent {
+                lastPluginError = "\(pluginId): \(message)"
+            }
+        case .error(let message):
+            discoveryError = message
+        case .reconnectScheduled, .packetRouted:
+            break
+        }
+    }
+
+    private func setError(_ message: String) {
+        discoveryError = message
+    }
+
+    // MARK: - Discovery / connection / pairing
+
     func addManualDevice() {
         let input = manualAddress.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !input.isEmpty, let manager else { return }
-        manualMessage = "Checking \(input)..."
+        manualMessage = "Checking \(input)…"
         Task {
             do {
                 let endpoint = try await manager.addManualDevice(input)
                 manualMessage = "Added \(endpoint.host):\(endpoint.port)"
+                manualAddress = ""
                 await refresh()
             } catch {
                 manualMessage = "Invalid address: \(error)"
@@ -116,42 +212,500 @@ final class AppModel {
         }
     }
 
-    func refresh() async {
-        guard let manager else { return }
-        let snapshot = await manager.snapshot()
-        devices = snapshot.devices
-        boundTCPPort = snapshot.boundPort
+    func connect(_ deviceId: String) {
+        Task {
+            do {
+                try await manager?.connect(to: deviceId)
+                await refresh()
+            } catch {
+                manualMessage = "Connect failed: \(error)"
+            }
+        }
     }
 
-    private func setError(_ message: String) {
-        discoveryError = message
+    func requestPairing(_ deviceId: String) {
+        Task {
+            do {
+                try await manager?.requestPairing(deviceId: deviceId)
+            } catch {
+                manualMessage = "Pairing failed: \(error)"
+            }
+        }
     }
 
-    private func handle(_ event: DeviceManagerEvent) {
-        switch event {
-        case .snapshot(let snapshot):
-            devices = snapshot.devices
-            boundTCPPort = snapshot.boundPort
-        case .deviceConnected(let deviceId, let identity, let isPaired):
-            log.info("Connected to \(deviceId, privacy: .public) (\(identity.deviceName, privacy: .public), paired: \(isPaired, privacy: .public))")
-        case .deviceDisconnected(let deviceId, let reason):
-            log.info("Disconnected from \(deviceId, privacy: .public): \(reason ?? "unknown", privacy: .public)")
-        case .pairingRequest(let deviceId, let code, _, let incoming):
-            manualMessage = incoming
-                ? "Pairing code from \(deviceId.prefix(8))…: \(code)"
-                : "Pairing code for \(deviceId.prefix(8))…: \(code)"
-        case .pairingCompleted(let device):
-            manualMessage = "Paired with \(device.name)"
-        case .pairingRejected(let deviceId):
-            manualMessage = "Pairing rejected by \(deviceId.prefix(8))…"
-        case .pairingTimedOut(let deviceId):
-            manualMessage = "Pairing with \(deviceId.prefix(8))… timed out"
-        case .unpaired(let deviceId):
-            manualMessage = "Unpaired \(deviceId.prefix(8))…"
-        case .error(let message):
-            discoveryError = message
-        case .reconnectScheduled, .packetRouted, .pluginEvent:
-            break
+    func acceptPairing(_ deviceId: String) {
+        Task {
+            do {
+                try await manager?.acceptPairingRequest(deviceId: deviceId)
+                pendingPairing = nil
+                await refresh()
+            } catch {
+                manualMessage = "Accept failed: \(error)"
+            }
+        }
+    }
+
+    func rejectPairing(_ deviceId: String) {
+        Task {
+            do {
+                try await manager?.rejectPairingRequest(deviceId: deviceId)
+                pendingPairing = nil
+                await refresh()
+            } catch {
+                manualMessage = "Reject failed: \(error)"
+            }
+        }
+    }
+
+    func cancelPairing(_ deviceId: String) {
+        Task {
+            try? await manager?.unpair(deviceId: deviceId)
+            pendingPairing = nil
+            await refresh()
+        }
+    }
+
+    func unpair(_ deviceId: String) {
+        Task {
+            try? await manager?.unpair(deviceId: deviceId)
+            if pendingPairing?.deviceId == deviceId { pendingPairing = nil }
+            await refresh()
+        }
+    }
+
+    // MARK: - Plugin settings / capabilities
+
+    func isPluginEnabled(_ pluginId: String, deviceId: String) -> Bool {
+        pluginSettingsMap[deviceId]?[pluginId] ?? true
+    }
+
+    func setPluginEnabled(_ enabled: Bool, pluginId: String, deviceId: String) {
+        Task {
+            do {
+                try await manager?.setPluginEnabled(enabled, pluginId: pluginId, deviceId: deviceId)
+                await refresh()
+            } catch {
+                lastPluginError = "Failed to update plugin: \(error)"
+            }
+        }
+    }
+
+    func isPluginSupported(_ descriptor: PluginDescriptor, device: ManagedDevice) -> Bool {
+        if descriptor.incomingPacketTypes.isEmpty && descriptor.outgoingPacketTypes.isEmpty {
+            return device.state == .connected
+        }
+        guard let capabilities = device.capabilities else { return false }
+        let peerIncoming = Set(capabilities.incoming)
+        let peerOutgoing = Set(capabilities.outgoing)
+        let peerCanReceiveOurs = !descriptor.outgoingPacketTypes.isDisjoint(with: peerIncoming)
+        let peerCanSendUs = !descriptor.incomingPacketTypes.isDisjoint(with: peerOutgoing)
+        return peerCanReceiveOurs || peerCanSendUs
+    }
+
+    // MARK: - Quick actions
+
+    func sendPing(_ deviceId: String, message: String) {
+        Task {
+            guard let plugin = await manager?.plugin(id: "ping") as? PingPlugin else { return }
+            do {
+                try await plugin.sendPing(message: message.isEmpty ? nil : message, to: deviceId)
+            } catch {
+                manualMessage = "Ping failed: \(error)"
+            }
+        }
+    }
+
+    func ringPhone(_ deviceId: String) {
+        Task {
+            guard let plugin = await manager?.plugin(id: "findmyphone") as? FindMyPhonePlugin else { return }
+            do {
+                try await plugin.ringPhone(deviceId: deviceId)
+                manualMessage = "Ringing phone…"
+            } catch {
+                manualMessage = "Find My Phone failed: \(error)"
+            }
+        }
+    }
+
+    func lockPeer(_ deviceId: String) {
+        Task {
+            guard let plugin = await manager?.plugin(id: "lockdevice") as? LockDevicePlugin else { return }
+            do {
+                try await plugin.lockPeer(deviceId: deviceId)
+                manualMessage = "Lock requested"
+            } catch {
+                manualMessage = "Lock failed: \(error)"
+            }
+        }
+    }
+
+    func requestPeerLockState(_ deviceId: String) {
+        Task {
+            guard let plugin = await manager?.plugin(id: "lockdevice") as? LockDevicePlugin else { return }
+            try? await plugin.requestPeerLockState(deviceId: deviceId)
+        }
+    }
+
+    func muteRinger(_ deviceId: String) {
+        Task {
+            guard let plugin = await manager?.plugin(id: "telephony") as? TelephonyPlugin else { return }
+            try? await plugin.muteRinger(deviceId: deviceId)
+        }
+    }
+
+    // MARK: - Share
+
+    func sendText(_ text: String, to deviceId: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let sharePlugin else { return }
+        Task {
+            try? await sharePlugin.sendText(trimmed, to: deviceId)
+        }
+    }
+
+    func sendURLString(_ string: String, to deviceId: String) {
+        let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed), let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https", let sharePlugin else {
+            manualMessage = "Enter a valid http(s) URL"
+            return
+        }
+        Task {
+            try? await sharePlugin.sendURL(url, to: deviceId)
+        }
+    }
+
+    func sendFile(_ url: URL, to deviceId: String) {
+        guard let sharePlugin else { return }
+        Task {
+            do {
+                _ = try await sharePlugin.sendFile(at: url, to: deviceId)
+            } catch {
+                manualMessage = "Share failed: \(error)"
+            }
+        }
+    }
+
+    func sendFiles(_ urls: [URL], to deviceId: String) {
+        guard !urls.isEmpty, let sharePlugin else { return }
+        Task {
+            do {
+                _ = try await sharePlugin.sendFiles(at: urls, to: deviceId)
+            } catch {
+                manualMessage = "Share failed: \(error)"
+            }
+        }
+    }
+
+    func chooseAndSendFiles(to deviceId: String) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true
+        panel.canChooseDirectories = false
+        panel.allowsMultipleSelection = true
+        panel.prompt = "Send"
+        if panel.runModal() == .OK {
+            sendFiles(panel.urls, to: deviceId)
+        }
+    }
+
+    func cancelTransfer(_ id: String) {
+        sharePlugin?.cancelTransfer(id)
+    }
+
+    func revealTransfer(_ transfer: ShareTransfer) {
+        if let url = transfer.savedURL {
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        } else {
+            sharePlugin?.revealInFinder(transferId: transfer.id)
+        }
+    }
+
+    func openTransfer(_ transfer: ShareTransfer) {
+        if let url = transfer.savedURL {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    // MARK: - Notifications
+
+    func replyNotification(notificationId: String, deviceId: String, message: String) {
+        let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        Task {
+            guard let plugin = await manager?.plugin(id: "notifications") as? NotificationPlugin else { return }
+            do {
+                try await plugin.reply(notificationId: notificationId, deviceId: deviceId, message: trimmed)
+            } catch {
+                lastPluginError = "Reply failed: \(error)"
+            }
+        }
+    }
+
+    func dismissNotification(notificationId: String, deviceId: String) {
+        Task {
+            guard let plugin = await manager?.plugin(id: "notifications") as? NotificationPlugin else { return }
+            try? await plugin.dismiss(notificationId: notificationId, deviceId: deviceId)
+        }
+    }
+
+    func activateNotificationAction(notificationId: String, deviceId: String, action: String) {
+        Task {
+            guard let plugin = await manager?.plugin(id: "notifications") as? NotificationPlugin else { return }
+            try? await plugin.activateAction(notificationId: notificationId, deviceId: deviceId, action: action)
+        }
+    }
+
+    func sendTestNotification(_ deviceId: String) {
+        Task {
+            guard let plugin = await manager?.plugin(id: "notifications") as? NotificationPlugin else { return }
+            do {
+                _ = try await plugin.sendLocalNotification(
+                    appName: AppInfo.appName,
+                    title: "Test notification",
+                    text: "Hello from your Mac",
+                    to: deviceId
+                )
+                manualMessage = "Test notification sent"
+            } catch {
+                lastPluginError = "Test notification failed: \(error)"
+            }
+        }
+    }
+
+    // MARK: - Run commands
+
+    func addLocalCommand(name: String, command: String) {
+        Task {
+            guard let plugin = await manager?.plugin(id: "runcommand") as? RunCommandPlugin else { return }
+            do {
+                _ = try await plugin.addLocalCommand(name: name, command: command)
+                localCommands = plugin.localCommands
+                commandsRevision += 1
+            } catch {
+                lastPluginError = "Command not saved: \(error)"
+            }
+        }
+    }
+
+    func removeLocalCommand(id: String) {
+        Task {
+            guard let plugin = await manager?.plugin(id: "runcommand") as? RunCommandPlugin else { return }
+            try? await plugin.removeLocalCommand(id: id)
+            localCommands = plugin.localCommands
+            commandsRevision += 1
+        }
+    }
+
+    func executeRemoteCommand(id: String, deviceId: String) {
+        Task {
+            guard let plugin = await manager?.plugin(id: "runcommand") as? RunCommandPlugin else { return }
+            try? await plugin.executeRemoteCommand(id: id, deviceId: deviceId)
+        }
+    }
+
+    func requestRemoteCommands(deviceId: String) {
+        Task {
+            guard let plugin = await manager?.plugin(id: "runcommand") as? RunCommandPlugin else { return }
+            try? await plugin.requestRemoteCommandList(deviceId: deviceId)
+        }
+    }
+
+    // MARK: - SFTP
+
+    func sftpConnectionInfo(deviceId: String) async -> SFTPConnectionInfo? {
+        guard let plugin = await manager?.plugin(id: "sftp") as? SFTPPlugin else { return nil }
+        return plugin.connectionInfo(for: deviceId)
+    }
+
+    func startSFTP(_ deviceId: String) {
+        Task {
+            guard let plugin = await manager?.plugin(id: "sftp") as? SFTPPlugin else { return }
+            try? await plugin.startBrowsing(deviceId: deviceId)
+        }
+    }
+
+    func openSFTP(_ deviceId: String, path: String? = nil) {
+        Task {
+            guard let plugin = await manager?.plugin(id: "sftp") as? SFTPPlugin else { return }
+            do {
+                let opened = try await plugin.openConnection(deviceId: deviceId, path: path)
+                if !opened {
+                    lastPluginError = "No SFTP handler available — install an SFTP client (FileZilla, Cyberduck, etc.)"
+                }
+            } catch {
+                lastPluginError = "SFTP unavailable: \(error)"
+            }
+        }
+    }
+
+    // MARK: - SMS / Contacts
+
+    func refreshSMS(_ deviceId: String) {
+        Task {
+            guard let plugin = await manager?.plugin(id: "sms") as? SMSPlugin else { return }
+            try? await plugin.requestConversations(deviceId: deviceId)
+        }
+    }
+
+    func requestSMSThread(_ deviceId: String, threadId: Int64) {
+        Task {
+            guard let plugin = await manager?.plugin(id: "sms") as? SMSPlugin else { return }
+            try? await plugin.requestConversation(deviceId: deviceId, threadId: threadId)
+        }
+    }
+
+    func sendSMS(deviceId: String, addresses: [String], body: String) {
+        let trimmed = body.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !addresses.isEmpty else { return }
+        Task {
+            guard let plugin = await manager?.plugin(id: "sms") as? SMSPlugin else { return }
+            do {
+                try await plugin.sendMessage(deviceId: deviceId, addresses: addresses, body: trimmed)
+            } catch {
+                lastPluginError = "SMS send failed: \(error)"
+            }
+        }
+    }
+
+    func requestSMSAttachment(deviceId: String, partId: Int, uniqueIdentifier: String) {
+        Task {
+            guard let plugin = await manager?.plugin(id: "sms") as? SMSPlugin else { return }
+            try? await plugin.requestAttachment(deviceId: deviceId, partId: partId, uniqueIdentifier: uniqueIdentifier)
+        }
+    }
+
+    func refreshContacts(_ deviceId: String) {
+        Task {
+            guard let plugin = await manager?.plugin(id: "contacts") as? ContactsPlugin else { return }
+            try? await plugin.requestAllUIDsTimestamps(deviceId: deviceId)
+        }
+    }
+
+    func contactName(for phoneNumber: String, deviceId: String) async -> String? {
+        guard let plugin = await manager?.plugin(id: "contacts") as? ContactsPlugin else { return nil }
+        return plugin.resolveContactName(phoneNumber: phoneNumber, deviceId: deviceId)
+    }
+
+    // MARK: - Media / volume
+
+    func refreshRemoteMedia(_ deviceId: String) {
+        Task {
+            guard let plugin = await manager?.plugin(id: "mpris") as? MPRISPlugin else { return }
+            try? await plugin.requestRemotePlayerList(deviceId: deviceId)
+            let players = plugin.remotePlayers(for: deviceId)
+            if let first = players.first {
+                try? await plugin.requestRemoteNowPlaying(deviceId: deviceId, player: first)
+            }
+        }
+    }
+
+    func requestRemoteNowPlaying(deviceId: String, player: String) {
+        Task {
+            guard let plugin = await manager?.plugin(id: "mpris") as? MPRISPlugin else { return }
+            try? await plugin.requestRemoteNowPlaying(deviceId: deviceId, player: player)
+        }
+    }
+
+    func sendRemoteMprisAction(_ action: MPRISAction, deviceId: String, player: String) {
+        Task {
+            guard let plugin = await manager?.plugin(id: "mpris") as? MPRISPlugin else { return }
+            try? await plugin.sendRemoteAction(action, deviceId: deviceId, player: player)
+        }
+    }
+
+    func setRemoteMprisVolume(deviceId: String, player: String, volume: Int) {
+        Task {
+            guard let plugin = await manager?.plugin(id: "mpris") as? MPRISPlugin else { return }
+            try? await plugin.setRemoteVolume(deviceId: deviceId, player: player, volume: volume)
+        }
+    }
+
+    func refreshRemoteAudio(_ deviceId: String) {
+        Task {
+            guard let plugin = await manager?.plugin(id: "systemvolume") as? SystemVolumePlugin else { return }
+            try? await plugin.requestRemoteSinks(deviceId: deviceId)
+        }
+    }
+
+    func setRemoteVolume(deviceId: String, name: String, volume: Int) {
+        Task {
+            guard let plugin = await manager?.plugin(id: "systemvolume") as? SystemVolumePlugin else { return }
+            try? await plugin.setRemoteVolume(deviceId: deviceId, name: name, volume: volume)
+        }
+    }
+
+    func setRemoteMuted(deviceId: String, name: String, muted: Bool) {
+        Task {
+            guard let plugin = await manager?.plugin(id: "systemvolume") as? SystemVolumePlugin else { return }
+            try? await plugin.setRemoteMuted(deviceId: deviceId, name: name, muted: muted)
+        }
+    }
+
+    // MARK: - Settings / permissions
+
+    func setDownloadDirectory(_ url: URL) {
+        downloadDirectoryPath = url.path
+        defaults.set(url.path, forKey: "kdc.downloadDirectory")
+        sharePlugin?.setDestinationDirectory(url)
+    }
+
+    func chooseDownloadDirectory() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.directoryURL = URL(fileURLWithPath: downloadDirectoryPath, isDirectory: true)
+        panel.prompt = "Choose"
+        if panel.runModal() == .OK, let url = panel.url {
+            setDownloadDirectory(url)
+        }
+    }
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+            launchAtLogin = SMAppService.mainApp.status == .enabled
+        } catch {
+            manualMessage = "Launch at login failed: \(error.localizedDescription)"
+            launchAtLogin = SMAppService.mainApp.status == .enabled
+        }
+    }
+
+    func refreshPermissions() {
+        accessibilityTrusted = AXIsProcessTrusted()
+        Task { [weak self] in
+            let settings = await UNUserNotificationCenter.current().notificationSettings()
+            let text: String
+            switch settings.authorizationStatus {
+            case .authorized, .provisional, .ephemeral: text = "Authorized"
+            case .denied: text = "Denied"
+            case .notDetermined: text = "Not requested"
+            @unknown default: text = "Unknown"
+            }
+            self?.notificationAuthorizationStatus = text
+        }
+    }
+
+    func requestNotificationPermission() {
+        Task {
+            _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+            refreshPermissions()
+        }
+    }
+
+    func openAccessibilitySettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func openNotificationSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension") {
+            NSWorkspace.shared.open(url)
         }
     }
 }

@@ -152,9 +152,13 @@ project. Re-read it at the start of every session and after any context compacti
   disconnect/deactivate, sftp URL builder, injected opener/default handler with
   guidance, error events/state; AppModel registers; 110/110 tests) is complete.
 - Task 17 (ScreensaverInhibitPlugin + SystemPowerAssertionManager; evaluation
-  decisions for share-input-devices/virtual-monitor/modematm documented; capability
-  honesty verified; AppModel registers plugin; 114/114 tests) is complete.
-- Awaiting user approval before starting Task 18 (native SwiftUI UI: menu bar,
-  device list/detail, pairing sheet, plugin panels, transfers, settings).
+  decisions for share-input-devices/virtual-monitor/ModemManager documented;
+  capability honesty verified; AppModel registers plugin; 114/114 tests) is complete.
+- Task 18 (native SwiftUI UI: NavigationSplitView sidebar, device detail with all
+  plugin panels, pairing sheet, transfers, settings/onboarding/help, MenuBarExtra,
+  AppModel action wrappers, previews; build+launch verified; 114/114 tests) is
+  complete.
+- Awaiting user approval before starting Task 19 (persistence & preferences: Keychain
+  cert/device store, download folder, launch at login).
 - Update this section after each task completes, and always mark tasks done in Flowlist
   first (Flowlist is the source of truth for task state).

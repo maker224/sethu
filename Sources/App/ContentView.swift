@@ -1,45 +1,67 @@
 import SwiftUI
 
+enum SidebarSelection: Hashable {
+    case device(String)
+    case transfers
+    case settings
+    case onboarding
+    case help
+}
+
 struct ContentView: View {
     @Bindable var model: AppModel
+    @State private var selection: SidebarSelection?
 
     var body: some View {
         NavigationSplitView {
             VStack(spacing: 0) {
-                List {
+                List(selection: $selection) {
                     Section("Devices") {
                         if model.devices.isEmpty {
-                            Label("No devices yet", systemImage: "iphone")
-                                .foregroundStyle(.secondary)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Label("No devices yet", systemImage: "iphone")
+                                    .foregroundStyle(.secondary)
+                                Text("Open KDE Connect on your phone on the same Wi-Fi, or add the device by IP below.")
+                                    .font(.caption)
+                                    .foregroundStyle(.tertiary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            .padding(.vertical, 4)
                         } else {
                             ForEach(model.devices) { device in
-                                VStack(alignment: .leading, spacing: 2) {
-                                    HStack {
-                                        Text(device.name)
-                                            .font(.body.weight(.medium))
-                                        if device.isPaired {
-                                            Image(systemName: "lock.fill")
-                                                .font(.caption)
-                                                .foregroundStyle(.green)
+                                DeviceRow(device: device)
+                                    .tag(SidebarSelection.device(device.deviceId))
+                                    .contextMenu {
+                                        if device.state != .connected {
+                                            Button("Connect") { model.connect(device.deviceId) }
                                         }
+                                        if device.isPaired {
+                                            Button("Unpair", role: .destructive) { model.unpair(device.deviceId) }
+                                        } else {
+                                            Button("Pair") { model.requestPairing(device.deviceId) }
+                                        }
+                                        Divider()
+                                        Button("Ping") {
+                                            model.sendPing(device.deviceId, message: "Ping from \(AppInfo.appName)")
+                                        }
+                                        .disabled(device.state != .connected)
+                                        Button("Find Phone") { model.ringPhone(device.deviceId) }
+                                            .disabled(device.state != .connected)
                                     }
-                                    Text(stateLabel(device.state))
-                                        .font(.caption)
-                                        .foregroundStyle(stateColor(device.state))
-                                    if let address = device.address, let port = device.tcpPort {
-                                        Text("\(address):\(String(port))")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
-                                    }
-                                    if !device.availablePlugins.isEmpty {
-                                        Text("\(device.availablePlugins.count) plugin(s)")
-                                            .font(.caption2)
-                                            .foregroundStyle(.tertiary)
-                                    }
-                                }
-                                .padding(.vertical, 2)
                             }
                         }
+                    }
+                    Section("Library") {
+                        let transferCount = model.devices.reduce(0) { $0 + $1.pluginState.shareTransfers.count }
+                        Label("Transfers", systemImage: "arrow.up.arrow.down")
+                            .badge(transferCount)
+                            .tag(SidebarSelection.transfers)
+                        Label("Settings", systemImage: "gearshape")
+                            .tag(SidebarSelection.settings)
+                        Label("Permissions & Onboarding", systemImage: "checkmark.shield")
+                            .tag(SidebarSelection.onboarding)
+                        Label("Help", systemImage: "questionmark.circle")
+                            .tag(SidebarSelection.help)
                     }
                 }
                 Divider()
@@ -51,6 +73,7 @@ struct ContentView: View {
                         TextField("192.168.1.20", text: $model.manualAddress)
                             .textFieldStyle(.roundedBorder)
                             .onSubmit { model.addManualDevice() }
+                            .accessibilityLabel("Device IP address or host")
                         Button("Add") { model.addManualDevice() }
                             .disabled(model.manualAddress.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
@@ -60,72 +83,294 @@ struct ContentView: View {
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
+                    if let error = model.discoveryError {
+                        Text(error)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
                 .padding(10)
             }
-            .navigationSplitViewColumnWidth(min: 250, ideal: 280)
+            .navigationSplitViewColumnWidth(min: 280, ideal: 310)
         } detail: {
-            VStack(spacing: 16) {
-                Image(systemName: "antenna.radiowaves.left.and.right")
-                    .font(.system(size: 52, weight: .regular))
-                    .foregroundStyle(.tint)
-                Text(AppInfo.appName)
-                    .font(.largeTitle.weight(.semibold))
-                if let identity = model.localIdentity {
-                    Text(identity.deviceName)
-                        .font(.title3)
-                    Text(identity.deviceId)
-                        .font(.system(.caption, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
-                }
-                HStack(spacing: 16) {
-                    Label("Protocol v\(AppInfo.protocolVersion)", systemImage: "lock.shield")
-                    if let port = model.boundTCPPort {
-                        Label("TCP \(port)", systemImage: "network")
-                    } else {
-                        Label("Starting listener…", systemImage: "network")
-                    }
-                }
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                if let error = model.discoveryError {
-                    Text(error)
-                        .font(.callout)
-                        .foregroundStyle(.red)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: 460)
-                }
-                Text("Device manager is live. Plugins and full pairing UI arrive in upcoming tasks.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: 460)
-            }
-            .padding(32)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            detailView
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .sheet(item: $model.pendingPairing) { pending in
+            PairingSheet(model: model, pending: pending)
         }
         .onAppear {
-            AppLog.app.info("Main window appeared")
+            if selection == nil, let first = model.devices.first {
+                selection = .device(first.deviceId)
+            }
+        }
+        .onChange(of: model.devices) { _, newDevices in
+            if selection == nil, let first = newDevices.first {
+                selection = .device(first.deviceId)
+            }
+        }
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button {
+                    Task { await model.refresh() }
+                } label: {
+                    Label("Refresh", systemImage: "arrow.clockwise")
+                }
+                .help("Refresh device list and status")
+                .accessibilityLabel("Refresh device list")
+            }
         }
     }
 
-    private func stateLabel(_ state: DeviceConnectionState) -> String {
-        switch state {
+    @ViewBuilder
+    private var detailView: some View {
+        switch selection {
+        case .device(let deviceId):
+            if model.devices.contains(where: { $0.deviceId == deviceId }) {
+                DeviceDetailView(model: model, deviceId: deviceId)
+            } else {
+                WelcomeView(model: model)
+            }
+        case .transfers:
+            TransfersView(model: model)
+        case .settings:
+            SettingsView(model: model)
+        case .onboarding:
+            OnboardingView(model: model)
+        case .help:
+            HelpView(model: model)
+        case nil:
+            WelcomeView(model: model)
+        }
+    }
+}
+
+struct DeviceRow: View {
+    let device: ManagedDevice
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: iconName)
+                .font(.title3)
+                .foregroundStyle(device.state == .connected ? Color.accentColor : Color.secondary)
+                .frame(width: 22)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 4) {
+                    Text(device.name)
+                        .font(.body.weight(.medium))
+                        .lineLimit(1)
+                    if device.isPaired {
+                        Image(systemName: "lock.fill")
+                            .font(.caption2)
+                            .foregroundStyle(.green)
+                            .accessibilityLabel("Paired")
+                    }
+                }
+                Text(stateLabel)
+                    .font(.caption)
+                    .foregroundStyle(stateColor)
+                if let battery = device.pluginState.battery {
+                    Label("\(battery.currentCharge)%\(battery.isCharging ? " ⚡" : "")", systemImage: "battery.75")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 2)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(device.name), \(device.isPaired ? "paired" : "unpaired"), \(stateLabel)")
+    }
+
+    private var iconName: String {
+        switch device.deviceType {
+        case .phone: return "iphone"
+        case .tablet: return "ipad"
+        case .laptop: return "laptopcomputer"
+        case .tv: return "tv"
+        default: return "desktopcomputer"
+        }
+    }
+
+    private var stateLabel: String {
+        switch device.state {
         case .discovered: return "Discovered"
         case .connecting: return "Connecting…"
         case .connected: return "Connected"
-        case .disconnected(let reason): return reason ?? "Disconnected"
+        case .disconnected(let reason): return reason ?? "Offline"
         case .failed(let message): return "Failed: \(message)"
         }
     }
 
-    private func stateColor(_ state: DeviceConnectionState) -> Color {
-        switch state {
+    private var stateColor: Color {
+        switch device.state {
         case .connected: return .green
         case .connecting, .discovered: return .secondary
         case .disconnected: return .orange
         case .failed: return .red
         }
     }
+}
+
+struct WelcomeView: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "antenna.radiowaves.left.and.right")
+                .font(.system(size: 52, weight: .regular))
+                .foregroundStyle(.tint)
+            Text(AppInfo.appName)
+                .font(.largeTitle.weight(.semibold))
+            if let identity = model.localIdentity {
+                Text(identity.deviceName)
+                    .font(.title3)
+                Text(identity.deviceId)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
+            HStack(spacing: 16) {
+                Label("Protocol v\(AppInfo.protocolVersion)", systemImage: "lock.shield")
+                if let port = model.boundPort {
+                    Label("TCP \(port)", systemImage: "network")
+                }
+            }
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            Text("Select a device from the sidebar to pair and use plugins, or add a device by IP on the left.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 460)
+        }
+        .padding(32)
+    }
+}
+
+struct HelpView: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text("Help & About")
+                    .font(.largeTitle.weight(.semibold))
+                GroupBox("Getting connected") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Label("Install KDE Connect on your phone and connect both devices to the same Wi-Fi network.", systemImage: "wifi")
+                        Label("Wait for the phone to appear under Devices, select it and click Pair.", systemImage: "link")
+                        Label("Compare the 6-character pairing code on both devices and accept.", systemImage: "lock.shield")
+                        Label("If discovery is blocked, add the phone or computer IP manually in the sidebar.", systemImage: "plus.circle")
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(4)
+                }
+                GroupBox("Platform limits") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("• iOS apps cannot mirror other apps' notifications and cannot run as a background daemon.")
+                        Text("• Android 10+ restricts clipboard access; use the app's Send clipboard action.")
+                        Text("• Android 15+ hides sensitive notification content unless permission is granted.")
+                        Text("• Automatic capture of other macOS apps' notifications requires a helper/Full Disk Access; use Send test notification or the plugin panel.")
+                        Text("• Sharing input devices and Virtual Monitor are not supported on macOS (see research doc).")
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(4)
+                }
+                GroupBox("Shortcuts") {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Ping: ⇧⌘P (when a connected device is selected)")
+                        Text("Send file/text: use the Share panel in the device detail.")
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(4)
+                }
+            }
+            .padding(24)
+        }
+    }
+}
+
+struct PairingSheet: View {
+    @Bindable var model: AppModel
+    let pending: PendingPairing
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Image(systemName: pending.incoming ? "lock.shield" : "link.badge.plus")
+                .font(.system(size: 40))
+                .foregroundStyle(.tint)
+            Text(pending.incoming ? "Pairing Request" : "Pairing Code")
+                .font(.title2.weight(.semibold))
+            Text(pending.incoming
+                 ? "Compare this code with the code shown on the other device before accepting."
+                 : "Type this code on the other device, or compare it if that device asks for confirmation.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 400)
+            Text(formattedCode(pending.code))
+                .font(.system(size: 40, weight: .bold, design: .monospaced))
+                .textSelection(.enabled)
+                .accessibilityLabel("Verification code \(pending.code)")
+            Text(pending.incoming ? "Request expires at \(pending.deadline.formatted(date: .omitted, time: .shortened))" : "Code expires at \(pending.deadline.formatted(date: .omitted, time: .shortened))")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            HStack(spacing: 12) {
+                if pending.incoming {
+                    Button("Reject", role: .cancel) {
+                        model.rejectPairing(pending.deviceId)
+                        dismiss()
+                    }
+                    .keyboardShortcut(.escape, modifiers: [])
+                    Button("Accept") {
+                        model.acceptPairing(pending.deviceId)
+                        dismiss()
+                    }
+                    .keyboardShortcut(.defaultAction)
+                } else {
+                    Button("Cancel") {
+                        model.cancelPairing(pending.deviceId)
+                        dismiss()
+                    }
+                    .keyboardShortcut(.cancelAction)
+                }
+            }
+        }
+        .padding(28)
+        .frame(minWidth: 440)
+    }
+
+    private func formattedCode(_ code: String) -> String {
+        let chars = Array(code)
+        guard chars.count > 4 else { return code }
+        return String(chars.prefix(4)) + " " + String(chars.dropFirst(4))
+    }
+}
+
+#Preview("Main window") {
+    let model = AppModel()
+    model.localIdentity = try? LocalIdentity(deviceId: DeviceID.generate(), deviceName: "My Mac", deviceType: .desktop)
+    model.boundPort = 1716
+    model.devices = [
+        ManagedDevice(
+            deviceId: DeviceID.generate(),
+            name: "My Phone",
+            deviceType: .phone,
+            protocolVersion: 8,
+            address: "192.168.1.42",
+            tcpPort: 1716,
+            isPaired: true,
+            state: .connected,
+            capabilities: Capabilities(incoming: [PacketTypes.ping], outgoing: [PacketTypes.ping])
+        ),
+        ManagedDevice(
+            deviceId: DeviceID.generate(),
+            name: "Tablet",
+            deviceType: .tablet,
+            protocolVersion: 8,
+            address: "192.168.1.43",
+            tcpPort: 1716,
+            isPaired: false,
+            state: .disconnected(reason: "Offline")
+        )
+    ]
+    return ContentView(model: model)
+        .frame(width: 1000, height: 660)
 }

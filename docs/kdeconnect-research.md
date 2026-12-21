@@ -193,6 +193,31 @@ realistically implement (see section 4 for constraints).
   re-broadcast on network changes; manual add-by-IP parses IPv4/IPv6/host[:port],
   sends a unicast UDP identity trigger and probes TCP reachability; stale devices are
   pruned after 180 s. Discovery events are exposed as an `AsyncStream`.
+- **Task 18 implementation notes (SwiftUI UI)**: `ContentView` uses
+  NavigationSplitView with a sidebar of managed devices (icon/type, paired lock,
+  connection state, battery), Library entries (Transfers, Settings, Permissions &
+  Onboarding, Help), and manual add-by-IP at the bottom; a `.sheet(item:)`
+  `PairingSheet` shows the verification code with Accept/Reject (incoming) or
+  Cancel (outgoing). `DeviceDetailView` shows the device header (id, address, state,
+  battery, connectivity, lock, call state), Connection buttons (Connect/Pair/Unpair/
+  refresh peer state), Quick Actions (ping message field + Ping ⇧⌘P, Find Phone, Lock
+  Device, Mute Ringer, Send Test Notification), per-device plugin toggles (with
+  unsupported indicators), and panels: Share (text/URL/file picker, transfer rows
+  with progress/cancel/open/reveal), Notifications (feed, actions, inline reply,
+  dismiss, test notification), Remote Media (player list, now playing, transport,
+  volume), Remote Volume (sink sliders/mute), SMS (conversation list, thread,
+  attachments download, compose), Contacts, Run Commands (local allowlist editor +
+  remote command runner + output), SFTP (request/open/path buttons/error), Remote
+  Input (Accessibility status, presenter/digitizer/keyboard/ring indicators).
+  `TransfersView`, `SettingsView` (incoming file folder chooser persisted in
+  UserDefaults → SharePlugin.setDestinationDirectory; launch at login via
+  SMAppService; device info/service status), `OnboardingView` (Local Network,
+  Accessibility, Notifications status/buttons, LAN IP helper), `HelpView`, and a
+  rich `MenuBarExtra` (device submenus with Ping/Find Phone/Pair/Unpair + battery).
+  `AppModel` wraps all manager/plugin actions asynchronously and tracks pairing,
+  plugin settings, local commands, permissions, and settings. SwiftUI preview with
+  mock devices included. Build succeeds, app launches/renders main window;
+  deterministic unit tests still 114/114.
 - **Task 17 implementation notes (`ScreensaverInhibitPlugin.swift`) + evaluation**:
   `SystemPowerAssertionManager` acquires an IOPMAssertion `NoDisplaySleep`
   (`kIOPMAssertionTypeNoDisplaySleep`) and falls back to ProcessInfo activity

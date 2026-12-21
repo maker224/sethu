@@ -245,6 +245,10 @@ public actor DeviceManager {
         plugins[id]
     }
 
+    public func pluginDescriptors() -> [PluginDescriptor] {
+        plugins.values.map(\.descriptor).sorted { $0.id < $1.id }
+    }
+
     /// Enables/disables a plugin for one device. Routing checks the setting on
     /// every packet and the device's available-plugin list updates immediately.
     public func setPluginEnabled(_ enabled: Bool, pluginId: String, deviceId: String) async throws {

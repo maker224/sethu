@@ -1,5 +1,4 @@
 import SwiftUI
-import os
 
 @main
 struct KDEConnectSwiftApp: App {
@@ -8,20 +7,82 @@ struct KDEConnectSwiftApp: App {
     var body: some Scene {
         WindowGroup(AppInfo.appName) {
             ContentView(model: model)
-                .frame(minWidth: 760, minHeight: 500)
+                .frame(minWidth: 900, minHeight: 600)
                 .task {
                     model.start()
                 }
         }
-        .defaultSize(width: 980, height: 640)
+        .defaultSize(width: 1080, height: 720)
+        .commands {
+            CommandMenu("Device") {
+                Button("Refresh Devices") {
+                    Task { await model.refresh() }
+                }
+                .keyboardShortcut("r", modifiers: [.command, .shift])
+                Divider()
+                Button("Ping Connected Device") {
+                    if let device = model.devices.first(where: { $0.state == .connected }) {
+                        model.sendPing(device.deviceId, message: "Ping from \(AppInfo.appName)")
+                    }
+                }
+                .keyboardShortcut("p", modifiers: [.command, .option])
+                .disabled(!model.devices.contains(where: { $0.state == .connected }))
+                Button("Find Connected Phone") {
+                    if let device = model.devices.first(where: { $0.state == .connected }) {
+                        model.ringPhone(device.deviceId)
+                    }
+                }
+                .disabled(!model.devices.contains(where: { $0.state == .connected }))
+            }
+        }
 
         MenuBarExtra(AppInfo.appName, systemImage: "antenna.radiowaves.left.and.right") {
-            Text(model.devices.isEmpty ? "No devices discovered" : "\(model.devices.count) device(s) discovered")
+            if model.devices.isEmpty {
+                Text("No devices discovered")
+            } else {
+                ForEach(model.devices.prefix(6)) { device in
+                    Menu(device.name) {
+                        Text(menuStateLabel(device))
+                        Divider()
+                        Button("Ping") {
+                            model.sendPing(device.deviceId, message: "Ping from \(AppInfo.appName)")
+                        }
+                        .disabled(device.state != .connected)
+                        Button("Find Phone") {
+                            model.ringPhone(device.deviceId)
+                        }
+                        .disabled(device.state != .connected)
+                        if device.isPaired {
+                            Button("Unpair") { model.unpair(device.deviceId) }
+                        } else {
+                            Button("Pair") { model.requestPairing(device.deviceId) }
+                        }
+                    }
+                }
+            }
             Divider()
+            if let notifications = model.devices.first(where: { $0.state == .connected })?.pluginState.notifications, !notifications.isEmpty {
+                Text("\(notifications.count) active notification(s)")
+                Divider()
+            }
             Button("Quit \(AppInfo.appName)") {
                 NSApplication.shared.terminate(nil)
             }
             .keyboardShortcut("q")
+        }
+    }
+
+    private func menuStateLabel(_ device: ManagedDevice) -> String {
+        switch device.state {
+        case .connected:
+            if let battery = device.pluginState.battery {
+                return "Connected · Battery \(battery.currentCharge)%\(battery.isCharging ? " ⚡" : "")"
+            }
+            return "Connected"
+        case .connecting: return "Connecting…"
+        case .discovered: return "Discovered"
+        case .disconnected: return "Offline"
+        case .failed(let message): return "Failed: \(message)"
         }
     }
 }
