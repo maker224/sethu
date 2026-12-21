@@ -23,6 +23,7 @@ public struct ManagedDevice: Sendable, Equatable, Identifiable {
     public var availablePlugins: [PluginDescriptor]
     public var lastSeen: Date?
     public var discovered: DiscoveredDevice?
+    public var pluginState: DevicePluginState
 
     public init(
         deviceId: String,
@@ -36,7 +37,8 @@ public struct ManagedDevice: Sendable, Equatable, Identifiable {
         capabilities: Capabilities? = nil,
         availablePlugins: [PluginDescriptor] = [],
         lastSeen: Date? = nil,
-        discovered: DiscoveredDevice? = nil
+        discovered: DiscoveredDevice? = nil,
+        pluginState: DevicePluginState = DevicePluginState()
     ) {
         self.deviceId = deviceId
         self.name = name
@@ -50,6 +52,7 @@ public struct ManagedDevice: Sendable, Equatable, Identifiable {
         self.availablePlugins = availablePlugins
         self.lastSeen = lastSeen
         self.discovered = discovered
+        self.pluginState = pluginState
     }
 }
 
@@ -78,6 +81,7 @@ public enum DeviceManagerEvent: Sendable {
     case pairingTimedOut(deviceId: String)
     case unpaired(deviceId: String)
     case packetRouted(deviceId: String, type: String, pluginId: String)
+    case pluginEvent(PluginEvent)
     case error(String)
 }
 
@@ -216,23 +220,82 @@ public actor DeviceManager {
         for link in links.values { link.close() }
         links.removeAll()
         pairingSessions.removeAll()
+        for plugin in plugins.values {
+            await plugin.deactivate()
+        }
         emitSnapshot()
     }
 
     // MARK: - Plugin registry / capabilities
 
-    public func registerPlugin(_ plugin: any PacketPlugin) {
+    public func registerPlugin(_ plugin: any PacketPlugin) async {
         plugins[plugin.descriptor.id] = plugin
+        await plugin.activate(context: makePluginContext())
         recomputePluginAvailability()
+        for (deviceId, device) in devices where device.state == .connected {
+            if let capabilities = device.capabilities,
+               pluginSettings.isEnabled(pluginId: plugin.descriptor.id, deviceId: deviceId) {
+                await plugin.deviceConnected(deviceId: deviceId, peerCapabilities: capabilities)
+            }
+        }
         emitSnapshot()
+    }
+
+    public func plugin(id: String) -> (any PacketPlugin)? {
+        plugins[id]
     }
 
     /// Enables/disables a plugin for one device. Routing checks the setting on
     /// every packet and the device's available-plugin list updates immediately.
-    public func setPluginEnabled(_ enabled: Bool, pluginId: String, deviceId: String) throws {
+    public func setPluginEnabled(_ enabled: Bool, pluginId: String, deviceId: String) async throws {
         try pluginSettings.setEnabled(enabled, pluginId: pluginId, deviceId: deviceId)
         recomputePluginAvailability()
+        if let plugin = plugins[pluginId] {
+            if enabled, let device = devices[deviceId], device.state == .connected, let capabilities = device.capabilities {
+                await plugin.deviceConnected(deviceId: deviceId, peerCapabilities: capabilities)
+            } else if !enabled {
+                await plugin.deviceDisconnected(deviceId: deviceId)
+            }
+        }
         emitSnapshot()
+    }
+
+    private func makePluginContext() -> PluginContext {
+        PluginContext(
+            localDeviceId: localIdentity.deviceId,
+            localDeviceName: localIdentity.deviceName,
+            localDeviceType: localIdentity.deviceType,
+            sendPacket: { [weak self] packet, deviceId in
+                guard let self else { throw DeviceManagerError.notRunning }
+                try await self.send(packet, to: deviceId)
+            },
+            publish: { [weak self] event in
+                await self?.publishPluginEvent(event)
+            }
+        )
+    }
+
+    private func publishPluginEvent(_ event: PluginEvent) {
+        let deviceId = event.deviceId
+        if var device = devices[deviceId] {
+            switch event {
+            case .batteryUpdated(_, let battery):
+                device.pluginState.battery = battery
+            case .connectivityUpdated(_, let report):
+                device.pluginState.connectivity = report
+            case .clipboardReceived(_, let text):
+                device.pluginState.clipboardLastReceived = text
+            case .pingReceived(_, let message, let receivedAt):
+                device.pluginState.lastPing = PingRecord(message: message, incoming: true, date: receivedAt)
+            case .pingSent(_, let message):
+                device.pluginState.lastPing = PingRecord(message: message, incoming: false, date: Date())
+            case .clipboardSent:
+                break
+            }
+            devices[deviceId] = device
+        }
+        emitSnapshot()
+        continuation.yield(.pluginEvent(event))
     }
 
     public func localCapabilities() -> Capabilities {
@@ -387,7 +450,7 @@ public actor DeviceManager {
         case failure(String)
     }
 
-    private func finishConnect(deviceId: String, outcome: ConnectOutcome) {
+    private func finishConnect(deviceId: String, outcome: ConnectOutcome) async {
         connectTasks[deviceId] = nil
         switch outcome {
         case .success(let link):
@@ -395,7 +458,7 @@ public actor DeviceManager {
                 link.close()
                 return
             }
-            adopt(link: link)
+            await adopt(link: link)
         case .failure(let message):
             guard running else { return }
             if var device = devices[deviceId] {
@@ -464,12 +527,12 @@ public actor DeviceManager {
         }
     }
 
-    private func adoptIncoming(link: TransportLink) {
+    private func adoptIncoming(link: TransportLink) async {
         guard running else {
             link.close()
             return
         }
-        adopt(link: link)
+        await adopt(link: link)
     }
 
     private func recordIncomingFailure(_ error: Error, address: String) {
@@ -478,7 +541,7 @@ public actor DeviceManager {
 
     // MARK: - Link adoption / preferred link
 
-    private func adopt(link: TransportLink) {
+    private func adopt(link: TransportLink) async {
         guard running else {
             link.close()
             return
@@ -543,6 +606,10 @@ public actor DeviceManager {
             isPaired: isPaired
         ))
         startReadLoop(deviceId: deviceId, link: link)
+        let sortedPlugins = plugins.values.sorted { $0.descriptor.id < $1.descriptor.id }
+        for plugin in sortedPlugins where pluginSettings.isEnabled(pluginId: plugin.descriptor.id, deviceId: deviceId) {
+            await plugin.deviceConnected(deviceId: deviceId, peerCapabilities: capabilities)
+        }
     }
 
     private func startReadLoop(deviceId: String, link: TransportLink) {
@@ -563,7 +630,7 @@ public actor DeviceManager {
         linkTasks[deviceId] = task
     }
 
-    private func handleLinkClosed(deviceId: String, link: TransportLink, reason: String?) {
+    private func handleLinkClosed(deviceId: String, link: TransportLink, reason: String?) async {
         guard links[deviceId] === link else { return }
         links.removeValue(forKey: deviceId)
         linkTasks[deviceId] = nil
@@ -571,6 +638,10 @@ public actor DeviceManager {
         pairingEventTasks[deviceId] = nil
         pairingSessions.removeValue(forKey: deviceId)
         link.close()
+        let sortedPlugins = plugins.values.sorted { $0.descriptor.id < $1.descriptor.id }
+        for plugin in sortedPlugins where pluginSettings.isEnabled(pluginId: plugin.descriptor.id, deviceId: deviceId) {
+            await plugin.deviceDisconnected(deviceId: deviceId)
+        }
         if var device = devices[deviceId] {
             device.state = .disconnected(reason: reason)
             devices[deviceId] = device

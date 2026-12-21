@@ -23,9 +23,63 @@ public struct PluginDescriptor: Codable, Sendable, Equatable, Hashable {
     }
 }
 
+public enum PluginEvent: Sendable, Equatable {
+    case pingReceived(deviceId: String, message: String?, receivedAt: Date)
+    case pingSent(deviceId: String, message: String?)
+    case batteryUpdated(deviceId: String, battery: BatteryState)
+    case clipboardReceived(deviceId: String, text: String)
+    case clipboardSent(deviceId: String, text: String)
+    case connectivityUpdated(deviceId: String, report: ConnectivityReport)
+
+    public var deviceId: String {
+        switch self {
+        case .pingReceived(let deviceId, _, _),
+             .pingSent(let deviceId, _),
+             .batteryUpdated(let deviceId, _),
+             .clipboardReceived(let deviceId, _),
+             .clipboardSent(let deviceId, _),
+             .connectivityUpdated(let deviceId, _):
+            return deviceId
+        }
+    }
+}
+
+public struct PluginContext: Sendable {
+    public let localDeviceId: String
+    public let localDeviceName: String
+    public let localDeviceType: DeviceType
+    public let sendPacket: @Sendable (NetworkPacket, String) async throws -> Void
+    public let publish: @Sendable (PluginEvent) async -> Void
+
+    public init(
+        localDeviceId: String,
+        localDeviceName: String,
+        localDeviceType: DeviceType,
+        sendPacket: @escaping @Sendable (NetworkPacket, String) async throws -> Void,
+        publish: @escaping @Sendable (PluginEvent) async -> Void
+    ) {
+        self.localDeviceId = localDeviceId
+        self.localDeviceName = localDeviceName
+        self.localDeviceType = localDeviceType
+        self.sendPacket = sendPacket
+        self.publish = publish
+    }
+}
+
 public protocol PacketPlugin: Sendable {
     var descriptor: PluginDescriptor { get }
+    func activate(context: PluginContext) async
+    func deactivate() async
+    func deviceConnected(deviceId: String, peerCapabilities: Capabilities) async
+    func deviceDisconnected(deviceId: String) async
     func handlePacket(_ packet: NetworkPacket, from deviceId: String) async
+}
+
+public extension PacketPlugin {
+    func activate(context: PluginContext) async {}
+    func deactivate() async {}
+    func deviceConnected(deviceId: String, peerCapabilities: Capabilities) async {}
+    func deviceDisconnected(deviceId: String) async {}
 }
 
 public enum PluginAvailability {

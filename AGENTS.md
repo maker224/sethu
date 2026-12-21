@@ -117,7 +117,11 @@ project. Re-read it at the start of every session and after any context compacti
   auto-reconnect with backoff, preferred-link dedupe, capability negotiation,
   per-device plugin settings with immediate routing toggle, packet routing hooks,
   wake handling; AppModel wired to manager) is complete.
-- Awaiting user approval before starting Task 8 (plugin framework + Ping, Battery,
-  Clipboard, Connectivity Report).
+- Task 8 (plugin framework lifecycle/context/events + DevicePluginState; Ping,
+  Battery, Clipboard, Connectivity Report plugins; registered in AppModel; live-tested
+  against official KDE Connect 26.08.2 for pairing, ping both ways, battery) is
+  complete.
+- Awaiting user approval before starting Task 9 (Share & Receive plugin: files, URLs,
+  text, payload side channel, progress).
 - Update this section after each task completes, and always mark tasks done in Flowlist
   first (Flowlist is the source of truth for task state).

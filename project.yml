@@ -30,6 +30,7 @@ targets:
       - path: Sources/KDCTransport
       - path: Sources/KDCPairing
       - path: Sources/KDCDeviceManager
+      - path: Sources/KDCPlugins
       - path: Resources/Assets.xcassets
     info:
       path: Resources/Info.plist

@@ -193,6 +193,22 @@ realistically implement (see section 4 for constraints).
   re-broadcast on network changes; manual add-by-IP parses IPv4/IPv6/host[:port],
   sends a unicast UDP identity trigger and probes TCP reachability; stale devices are
   pruned after 180 s. Discovery events are exposed as an `AsyncStream`.
+- **Task 8 implementation notes (`Sources/KDCPlugins` + plugin framework)**: plugins
+  conform to `PacketPlugin` with lifecycle hooks `activate(context:)`, `deactivate()`,
+  `deviceConnected(deviceId:peerCapabilities:)`, `deviceDisconnected(deviceId:)`,
+  `handlePacket(_:from:)`. `PluginContext` gives plugins `sendPacket` (routed through
+  DeviceManager) and `publish(PluginEvent)`; manager stores typed `DevicePluginState`
+  (battery, connectivity, clipboardLastReceived, lastPing) on `ManagedDevice` and emits
+  `DeviceManagerEvent.pluginEvent`. Basic plugins: **Ping** (send/receive
+  `kdeconnect.ping`, local UserNotifications notifier injectable for tests);
+  **Battery** (`kdeconnect.battery` + legacy `battery.request`, IOKit power source
+  provider injectable, periodic poll + change-only send, peer state publish);
+  **Clipboard** (NSPasteboard access injectable, poll changeCount, sends
+  `kdeconnect.clipboard`, `clipboard.connect` timestamp comparison on connect, echo
+  prevention, ignores empty payloads); **Connectivity report** (requests
+  `connectivity_report.request` when peer can provide reports, parses
+  `signalStrengths` map sorted by slot/id, replies empty report to requests because
+  macOS has no cellular modem). AppModel registers all four plugins at startup.
 - **Task 7 implementation notes (`Sources/KDCDeviceManager`)**: `DeviceManager` is a
   Swift actor and single source of truth for UI state (`ManagedDevice`,
   `DeviceManagerSnapshot`, `DeviceManagerEvent` AsyncStream). It consumes discovery

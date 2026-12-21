@@ -46,6 +46,10 @@ final class AppModel {
             }
             Task { [weak self] in
                 do {
+                    await manager.registerPlugin(PingPlugin())
+                    await manager.registerPlugin(BatteryPlugin())
+                    await manager.registerPlugin(ClipboardPlugin())
+                    await manager.registerPlugin(ConnectivityReportPlugin())
                     try await manager.start()
                     await self?.refresh()
                 } catch {
@@ -129,7 +133,7 @@ final class AppModel {
             manualMessage = "Unpaired \(deviceId.prefix(8))…"
         case .error(let message):
             discoveryError = message
-        case .reconnectScheduled, .packetRouted:
+        case .reconnectScheduled, .packetRouted, .pluginEvent:
             break
         }
     }
