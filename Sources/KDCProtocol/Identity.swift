@@ -122,13 +122,28 @@ public struct BroadcastIdentity: Sendable, Equatable {
 }
 
 /// Pre-TLS targeted identity exchanged on the TCP connection before the TLS upgrade.
+/// The protocol reference shows only the id/target fields, but official clients
+/// (Android `toIdentityPacket()`, Qt `DeviceInfo::toIdentityPacket()`) also
+/// include the full identity fields and Qt validates `deviceName` on this packet,
+/// so those fields are carried here as well.
 public struct TargetedIdentity: Sendable, Equatable {
     public var deviceId: String
     public var protocolVersion: Int
     public var targetDeviceId: String
     public var targetProtocolVersion: Int
+    public var deviceName: String?
+    public var deviceType: DeviceType?
+    public var capabilities: Capabilities?
 
-    public init(deviceId: String, protocolVersion: Int = DeviceIdentity.currentProtocolVersion, targetDeviceId: String, targetProtocolVersion: Int) throws {
+    public init(
+        deviceId: String,
+        protocolVersion: Int = DeviceIdentity.currentProtocolVersion,
+        targetDeviceId: String,
+        targetProtocolVersion: Int,
+        deviceName: String? = nil,
+        deviceType: DeviceType? = nil,
+        capabilities: Capabilities? = nil
+    ) throws {
         guard DeviceID.isValid(deviceId) else { throw IdentityError.invalidDeviceId(deviceId) }
         guard DeviceID.isValid(targetDeviceId) else { throw IdentityError.invalidDeviceId(targetDeviceId) }
         guard DeviceIdentity.supportedProtocolVersions.contains(protocolVersion) else {
@@ -137,10 +152,16 @@ public struct TargetedIdentity: Sendable, Equatable {
         guard DeviceIdentity.supportedProtocolVersions.contains(targetProtocolVersion) else {
             throw IdentityError.unsupportedProtocolVersion(targetProtocolVersion)
         }
+        if let deviceName, !DeviceName.isValid(deviceName) {
+            throw IdentityError.invalidDeviceName(deviceName)
+        }
         self.deviceId = deviceId
         self.protocolVersion = protocolVersion
         self.targetDeviceId = targetDeviceId
         self.targetProtocolVersion = targetProtocolVersion
+        self.deviceName = deviceName
+        self.deviceType = deviceType
+        self.capabilities = capabilities
     }
 }
 
@@ -177,12 +198,23 @@ public extension NetworkPacket {
     }
 
     static func identityPreTLS(_ identity: TargetedIdentity) throws -> NetworkPacket {
-        try NetworkPacket(type: PacketTypes.identity, body: [
+        var body: [String: JSONValue] = [
             "deviceId": .string(identity.deviceId),
             "protocolVersion": .number(Double(identity.protocolVersion)),
             "targetDeviceId": .string(identity.targetDeviceId),
             "targetProtocolVersion": .number(Double(identity.targetProtocolVersion))
-        ])
+        ]
+        if let deviceName = identity.deviceName {
+            body["deviceName"] = .string(deviceName)
+        }
+        if let deviceType = identity.deviceType {
+            body["deviceType"] = .string(deviceType.rawValue)
+        }
+        if let capabilities = identity.capabilities {
+            body["incomingCapabilities"] = .array(capabilities.incoming.map(JSONValue.string))
+            body["outgoingCapabilities"] = .array(capabilities.outgoing.map(JSONValue.string))
+        }
+        return try NetworkPacket(type: PacketTypes.identity, body: body)
     }
 
     static func identityPostTLS(_ identity: DeviceIdentity) throws -> NetworkPacket {
@@ -230,11 +262,29 @@ public extension NetworkPacket {
         guard let targetProtocolVersion = body["targetProtocolVersion"]?.intValue.map(Int.init) else {
             throw IdentityError.missingField("targetProtocolVersion")
         }
+        let rawDeviceName = body["deviceName"]?.stringValue
+        let deviceName: String?
+        if let rawDeviceName {
+            deviceName = DeviceName.isValid(rawDeviceName)
+                ? rawDeviceName
+                : DeviceName.sanitize(rawDeviceName, fallback: "Device")
+        } else {
+            deviceName = nil
+        }
+        let deviceType = body["deviceType"]?.stringValue.flatMap(DeviceType.init(rawValue:))
+        let incoming = body["incomingCapabilities"]?.arrayValue?.compactMap(\.stringValue)
+        let outgoing = body["outgoingCapabilities"]?.arrayValue?.compactMap(\.stringValue)
+        let capabilities: Capabilities? = (incoming != nil || outgoing != nil)
+            ? Capabilities(incoming: incoming ?? [], outgoing: outgoing ?? [])
+            : nil
         return try TargetedIdentity(
             deviceId: deviceId,
             protocolVersion: protocolVersion,
             targetDeviceId: targetDeviceId,
-            targetProtocolVersion: targetProtocolVersion
+            targetProtocolVersion: targetProtocolVersion,
+            deviceName: deviceName,
+            deviceType: deviceType,
+            capabilities: capabilities
         )
     }
 
@@ -243,9 +293,15 @@ public extension NetworkPacket {
         guard let deviceId = body["deviceId"]?.stringValue else {
             throw IdentityError.missingField("deviceId")
         }
-        guard let deviceName = body["deviceName"]?.stringValue else {
+        guard let rawDeviceName = body["deviceName"]?.stringValue else {
             throw IdentityError.missingField("deviceName")
         }
+        // Official peers (e.g. Qt desktop) may send an unfiltered hostname with
+        // dots or more than 32 characters; sanitize it for display instead of
+        // rejecting the whole identity.
+        let deviceName = DeviceName.isValid(rawDeviceName)
+            ? rawDeviceName
+            : DeviceName.sanitize(rawDeviceName, fallback: "Device")
         guard let deviceTypeRaw = body["deviceType"]?.stringValue,
               let deviceType = DeviceType(rawValue: deviceTypeRaw) else {
             throw IdentityError.missingField("deviceType")

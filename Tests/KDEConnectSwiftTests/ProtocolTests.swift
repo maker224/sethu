@@ -184,6 +184,43 @@ final class ProtocolTests: XCTestCase {
         XCTAssertThrowsError(try broadcastPacket.parseDeviceIdentity())
     }
 
+    func testTargetedIdentityCarriesFullIdentityFields() throws {
+        let id = DeviceID.generate()
+        let otherId = DeviceID.generate()
+        let capabilities = Capabilities(incoming: ["kdeconnect.ping"], outgoing: ["kdeconnect.pair"])
+        let targeted = try TargetedIdentity(
+            deviceId: id,
+            targetDeviceId: otherId,
+            targetProtocolVersion: 8,
+            deviceName: "Swift Peer",
+            deviceType: .desktop,
+            capabilities: capabilities
+        )
+        let packet = try NetworkPacket.identityPreTLS(targeted)
+        XCTAssertEqual(packet.body["deviceName"], .string("Swift Peer"))
+        XCTAssertEqual(packet.body["deviceType"], .string("desktop"))
+        XCTAssertEqual(packet.body["incomingCapabilities"], .array([.string("kdeconnect.ping")]))
+        XCTAssertEqual(try packet.parseTargetedIdentity(), targeted)
+    }
+
+    func testPeerDeviceNameSanitizedOnParse() throws {
+        // Official Qt KDE Connect sends an unfiltered hostname with dots and >32 chars.
+        let officialName = "moulitholusuris-MacBook-Air.local"
+        let packet = try NetworkPacket(type: PacketTypes.identity, body: [
+            "deviceId": .string(DeviceID.generate()),
+            "deviceName": .string(officialName),
+            "deviceType": .string("desktop"),
+            "protocolVersion": .number(8),
+            "incomingCapabilities": .array([]),
+            "outgoingCapabilities": .array([])
+        ])
+        let parsed = try packet.parseDeviceIdentity()
+        XCTAssertEqual(parsed.deviceName, DeviceName.sanitize(officialName, fallback: "Device"))
+        XCTAssertLessThanOrEqual(parsed.deviceName.count, 32)
+        XCTAssertEqual(parsed.deviceType, .desktop)
+        XCTAssertEqual(parsed.protocolVersion, 8)
+    }
+
     func testPairRequestRoundTripAndFreshness() throws {
         let timestamp: Int64 = 1_766_300_000
         let request = PairRequest(pair: true, timestamp: timestamp)

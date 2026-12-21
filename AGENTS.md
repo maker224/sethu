@@ -106,6 +106,10 @@ project. Re-read it at the start of every session and after any context compacti
 - Task 4 (KDCDiscovery: UDP 1716 broadcast/listen, mDNS _kdeconnect._udp advertise/browse,
   TCP listener 1716-1764, manual add-by-IP, staleness pruning, AppModel device list) is
   complete.
-- Awaiting user approval before starting Task 5 (TLS transport + pinning + identity handshake).
+- Task 5 (KDCTransport: BSD sockets + SecureTransport StartTLS, cert pinning/TOFU,
+  post-TLS identity exchange, unpaired packet filtering, TLS payload side channel;
+  verified against official KDE Connect 26.08.2) is complete.
+- Awaiting user approval before starting Task 6 (pairing flow + verification code +
+  persistence + unpairing).
 - Update this section after each task completes, and always mark tasks done in Flowlist
   first (Flowlist is the source of truth for task state).

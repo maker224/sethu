@@ -1,5 +1,4 @@
 import Foundation
-import Network
 
 public enum DiscoverySource: String, Sendable, Equatable {
     case udpBroadcast
@@ -196,6 +195,6 @@ public enum DiscoveryEvent: Sendable {
     case mdnsServiceFound(deviceId: String)
     case manualProbe(endpoint: ManualEndpoint, reachable: Bool, message: String?)
     case listenerReady(port: UInt16)
-    case incomingConnection(NWConnection)
+    case incomingConnection(AcceptedConnection)
     case error(String)
 }

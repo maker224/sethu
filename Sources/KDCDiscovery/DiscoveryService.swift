@@ -47,7 +47,7 @@ public final class DiscoveryService: @unchecked Sendable {
     private var udpSocket: UDPDiscoverySocket?
     private var mdnsAdvertiser: MDNSAdvertiser?
     private var mdnsBrowser: MDNSBrowser?
-    private var tcpListener: TCPListenerService?
+    private var tcpListener: TCPListener?
     private var pathMonitor: NWPathMonitor?
     private var broadcastTimer: DispatchSourceTimer?
     private let timerQueue = DispatchQueue(label: "com.kdeconnect.swift.discovery.timer")
@@ -93,29 +93,21 @@ public final class DiscoveryService: @unchecked Sendable {
         }
 
         if configuration.enableTCPListener {
-            let listener = TCPListenerService(
-                ports: configuration.tcpPortRange,
-                onReady: { [weak self] port in
-                    guard let self else { return }
-                    self.lock.lock()
-                    self.boundTCPPort = port
-                    self.lock.unlock()
-                    self.log.info("TCP listener ready on port \(port, privacy: .public)")
-                    self.emit(.listenerReady(port: port))
-                    self.broadcastIdentity()
-                },
-                onConnection: { [weak self] connection in
+            do {
+                let listener = try TCPListener(portRange: configuration.tcpPortRange) { [weak self] connection in
                     self?.emit(.incomingConnection(connection))
-                },
-                onFailure: { [weak self] error in
-                    self?.log.error("TCP listener failed: \(String(describing: error), privacy: .public)")
-                    self?.emit(.error("TCP listener unavailable: \(error)"))
                 }
-            )
-            lock.lock()
-            tcpListener = listener
-            lock.unlock()
-            listener.start()
+                lock.lock()
+                tcpListener = listener
+                boundTCPPort = listener.boundPort
+                lock.unlock()
+                log.info("TCP listener ready on port \(listener.boundPort, privacy: .public)")
+                emit(.listenerReady(port: listener.boundPort))
+                broadcastIdentity()
+            } catch {
+                log.error("TCP listener failed: \(String(describing: error), privacy: .public)")
+                emit(.error("TCP listener unavailable: \(error)"))
+            }
         } else {
             broadcastIdentity()
         }

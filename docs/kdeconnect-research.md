@@ -193,6 +193,25 @@ realistically implement (see section 4 for constraints).
   re-broadcast on network changes; manual add-by-IP parses IPv4/IPv6/host[:port],
   sends a unicast UDP identity trigger and probes TCP reachability; stale devices are
   pruned after 180 s. Discovery events are exposed as an `AsyncStream`.
+- **Task 5 implementation notes (`Sources/KDCTransport`, `KDCCrypto/TLSIdentity`)**:
+  KDE Connect performs a StartTLS upgrade on an existing plaintext TCP socket, which
+  Network.framework cannot do; the transport therefore uses BSD sockets plus
+  SecureTransport (deprecated but still the only system API supporting in-place TLS,
+  TLS 1.2). Confirmed role mapping from Android/iOS/Qt: **TCP initiator = TLS server**
+  (presents server cert, verifies client cert), **TCP acceptor = TLS client** (presents
+  client cert, verifies server cert). The pre-TLS targeted identity includes the full
+  identity fields (deviceName, deviceType, capabilities) because Qt 26.08.2 validates
+  `deviceName` on the connection packet; peer device names are sanitized on receive
+  because official Qt sends an unfiltered hostname with dots/>32 chars. After the TLS
+  handshake both sides exchange a post-TLS identity and reject deviceId/protocolVersion
+  changes. Verification accepts only CN == expected deviceId; paired devices require
+  byte-identical pinned cert DER; unpaired is TOFU and returns the peer cert for
+  pairing. Unpaired links drop/block all non-pair packets. Payload side-channel is also
+  TLS (sender = TLS server on 1739-1764 or ephemeral, receiver = TLS client), pinned to
+  the peer's link certificate, with exact payloadSize validation. Runtime SecIdentity is
+  built from the persisted RSA cert/key via a temporary keychain (cleaned up on stop).
+  Verified against official KDE Connect 26.08.2 desktop daemon on macOS: handshake +
+  post-TLS identity exchange succeeded (EC peer cert, protocol 8, 24/27 capabilities).
 - **Task 3 implementation choice**: no external packages. Packets/identity live in
   `Sources/KDCProtocol`; RSA-2048 keys + X.509 v3 certificate DER are built with
   Security.framework (`SecKeyCreateRandomKey`/`SecKeyCreateSignature`) plus a small DER
