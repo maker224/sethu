@@ -638,6 +638,233 @@ public struct AudioOutputDevice: Sendable, Equatable, Identifiable {
     }
 }
 
+public struct InputModifiers: Sendable, Equatable {
+    public var alt: Bool
+    public var ctrl: Bool
+    public var shift: Bool
+    public var superKey: Bool
+
+    public init(alt: Bool = false, ctrl: Bool = false, shift: Bool = false, superKey: Bool = false) {
+        self.alt = alt
+        self.ctrl = ctrl
+        self.shift = shift
+        self.superKey = superKey
+    }
+}
+
+public enum PointerButton: String, Sendable {
+    case left
+    case right
+    case middle
+}
+
+public struct MousepadRequest: Sendable, Equatable {
+    public var key: String?
+    public var specialKey: Int?
+    public var modifiers: InputModifiers
+    public var singleClick: Bool
+    public var doubleClick: Bool
+    public var middleClick: Bool
+    public var rightClick: Bool
+    public var singleHold: Bool
+    public var singleRelease: Bool
+    public var dx: Double?
+    public var dy: Double?
+    public var scroll: Bool
+    public var sendAck: Bool
+
+    public init(
+        key: String? = nil,
+        specialKey: Int? = nil,
+        modifiers: InputModifiers = InputModifiers(),
+        singleClick: Bool = false,
+        doubleClick: Bool = false,
+        middleClick: Bool = false,
+        rightClick: Bool = false,
+        singleHold: Bool = false,
+        singleRelease: Bool = false,
+        dx: Double? = nil,
+        dy: Double? = nil,
+        scroll: Bool = false,
+        sendAck: Bool = false
+    ) {
+        self.key = key
+        self.specialKey = specialKey
+        self.modifiers = modifiers
+        self.singleClick = singleClick
+        self.doubleClick = doubleClick
+        self.middleClick = middleClick
+        self.rightClick = rightClick
+        self.singleHold = singleHold
+        self.singleRelease = singleRelease
+        self.dx = dx
+        self.dy = dy
+        self.scroll = scroll
+        self.sendAck = sendAck
+    }
+
+    public init(body: [String: JSONValue]) {
+        self.init(
+            key: body["key"]?.stringValue,
+            specialKey: body["specialKey"]?.intValue.map { Int($0) },
+            modifiers: InputModifiers(
+                alt: body["alt"]?.boolValue ?? false,
+                ctrl: body["ctrl"]?.boolValue ?? false,
+                shift: body["shift"]?.boolValue ?? false,
+                superKey: body["super"]?.boolValue ?? false
+            ),
+            singleClick: body["singleclick"]?.boolValue ?? false,
+            doubleClick: body["doubleclick"]?.boolValue ?? false,
+            middleClick: body["middleclick"]?.boolValue ?? false,
+            rightClick: body["rightclick"]?.boolValue ?? false,
+            singleHold: body["singlehold"]?.boolValue ?? false,
+            singleRelease: body["singlerelease"]?.boolValue ?? false,
+            dx: body["dx"]?.numberValue,
+            dy: body["dy"]?.numberValue,
+            scroll: body["scroll"]?.boolValue ?? false,
+            sendAck: body["sendAck"]?.boolValue ?? false
+        )
+    }
+
+    public var body: [String: JSONValue] {
+        var result: [String: JSONValue] = [:]
+        if let key { result["key"] = .string(key) }
+        if let specialKey { result["specialKey"] = .number(Double(specialKey)) }
+        if modifiers.alt { result["alt"] = .bool(true) }
+        if modifiers.ctrl { result["ctrl"] = .bool(true) }
+        if modifiers.shift { result["shift"] = .bool(true) }
+        if modifiers.superKey { result["super"] = .bool(true) }
+        if singleClick { result["singleclick"] = .bool(true) }
+        if doubleClick { result["doubleclick"] = .bool(true) }
+        if middleClick { result["middleclick"] = .bool(true) }
+        if rightClick { result["rightclick"] = .bool(true) }
+        if singleHold { result["singlehold"] = .bool(true) }
+        if singleRelease { result["singlerelease"] = .bool(true) }
+        if let dx { result["dx"] = .number(dx) }
+        if let dy { result["dy"] = .number(dy) }
+        if scroll { result["scroll"] = .bool(true) }
+        if sendAck { result["sendAck"] = .bool(true) }
+        return result
+    }
+}
+
+public struct PresenterEvent: Sendable, Equatable {
+    public var dx: Double?
+    public var dy: Double?
+    public var stop: Bool
+
+    public init(dx: Double? = nil, dy: Double? = nil, stop: Bool = false) {
+        self.dx = dx
+        self.dy = dy
+        self.stop = stop
+    }
+
+    public init(body: [String: JSONValue]) {
+        self.init(
+            dx: body["dx"]?.numberValue,
+            dy: body["dy"]?.numberValue,
+            stop: body["stop"]?.boolValue ?? false
+        )
+    }
+
+    public var body: [String: JSONValue] {
+        var result: [String: JSONValue] = [:]
+        if let dx { result["dx"] = .number(dx) }
+        if let dy { result["dy"] = .number(dy) }
+        if stop { result["stop"] = .bool(true) }
+        return result
+    }
+}
+
+public struct DigitizerSession: Sendable, Equatable {
+    public var action: String
+    public var width: Int?
+    public var height: Int?
+    public var resolutionX: Int?
+    public var resolutionY: Int?
+
+    public init(action: String, width: Int? = nil, height: Int? = nil, resolutionX: Int? = nil, resolutionY: Int? = nil) {
+        self.action = action
+        self.width = width
+        self.height = height
+        self.resolutionX = resolutionX
+        self.resolutionY = resolutionY
+    }
+
+    public init(body: [String: JSONValue]) {
+        self.init(
+            action: body["action"]?.stringValue ?? "",
+            width: body["width"]?.intValue.map { Int($0) },
+            height: body["height"]?.intValue.map { Int($0) },
+            resolutionX: body["resolutionX"]?.intValue.map { Int($0) },
+            resolutionY: body["resolutionY"]?.intValue.map { Int($0) }
+        )
+    }
+
+    public var body: [String: JSONValue] {
+        var result: [String: JSONValue] = ["action": .string(action)]
+        if let width { result["width"] = .number(Double(width)) }
+        if let height { result["height"] = .number(Double(height)) }
+        if let resolutionX { result["resolutionX"] = .number(Double(resolutionX)) }
+        if let resolutionY { result["resolutionY"] = .number(Double(resolutionY)) }
+        return result
+    }
+}
+
+public struct DigitizerEvent: Sendable, Equatable {
+    public var active: Bool?
+    public var touching: Bool?
+    public var tool: String?
+    public var x: Double?
+    public var y: Double?
+    public var pressure: Double?
+
+    public init(active: Bool? = nil, touching: Bool? = nil, tool: String? = nil, x: Double? = nil, y: Double? = nil, pressure: Double? = nil) {
+        self.active = active
+        self.touching = touching
+        self.tool = tool
+        self.x = x
+        self.y = y
+        self.pressure = pressure
+    }
+
+    public init(body: [String: JSONValue]) {
+        self.init(
+            active: body["active"]?.boolValue,
+            touching: body["touching"]?.boolValue,
+            tool: body["tool"]?.stringValue,
+            x: body["x"]?.numberValue,
+            y: body["y"]?.numberValue,
+            pressure: body["pressure"]?.numberValue
+        )
+    }
+
+    public var body: [String: JSONValue] {
+        var result: [String: JSONValue] = [:]
+        if let active { result["active"] = .bool(active) }
+        if let touching { result["touching"] = .bool(touching) }
+        if let tool { result["tool"] = .string(tool) }
+        if let x { result["x"] = .number(x) }
+        if let y { result["y"] = .number(y) }
+        if let pressure { result["pressure"] = .number(pressure) }
+        return result
+    }
+}
+
+public struct DigitizerPoint: Sendable, Equatable {
+    public let x: Double
+    public let y: Double
+    public let pressure: Double
+    public let touching: Bool
+
+    public init(x: Double, y: Double, pressure: Double, touching: Bool) {
+        self.x = x
+        self.y = y
+        self.pressure = pressure
+        self.touching = touching
+    }
+}
+
 public struct DevicePluginState: Sendable, Equatable {
     public var battery: BatteryState?
     public var connectivity: ConnectivityReport?
@@ -656,6 +883,12 @@ public struct DevicePluginState: Sendable, Equatable {
     public var remoteMprisStates: [MPRISPlayerState]
     public var remoteAudioOutputs: [AudioOutputDevice]
     public var callMediaPaused: Bool
+    public var remoteKeyboardReady: Bool?
+    public var presenterActive: Bool
+    public var presenterX: Double?
+    public var presenterY: Double?
+    public var digitizerActive: Bool
+    public var digitizerLastPoint: DigitizerPoint?
 
     public init() {
         self.shareTransfers = []
@@ -666,5 +899,11 @@ public struct DevicePluginState: Sendable, Equatable {
         self.remoteMprisStates = []
         self.remoteAudioOutputs = []
         self.callMediaPaused = false
+        self.remoteKeyboardReady = nil
+        self.presenterActive = false
+        self.presenterX = nil
+        self.presenterY = nil
+        self.digitizerActive = false
+        self.digitizerLastPoint = nil
     }
 }

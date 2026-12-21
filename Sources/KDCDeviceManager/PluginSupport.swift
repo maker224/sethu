@@ -51,6 +51,12 @@ public enum PluginEvent: Sendable, Equatable {
     case systemVolumeUpdated(deviceId: String, outputs: [AudioOutputDevice])
     case callMediaPaused(deviceId: String)
     case callMediaResumed(deviceId: String)
+    case remoteKeyboardStateUpdated(deviceId: String, ready: Bool)
+    case presenterPointerMoved(deviceId: String, x: Double, y: Double)
+    case presenterPointerStopped(deviceId: String)
+    case digitizerSessionChanged(deviceId: String, active: Bool)
+    case digitizerPoint(deviceId: String, point: DigitizerPoint)
+    case remoteInputPermissionRequired(deviceId: String)
 
     public var deviceId: String {
         switch self {
@@ -80,7 +86,13 @@ public enum PluginEvent: Sendable, Equatable {
              .mprisPlayerStateUpdated(let deviceId, _),
              .systemVolumeUpdated(let deviceId, _),
              .callMediaPaused(let deviceId),
-             .callMediaResumed(let deviceId):
+             .callMediaResumed(let deviceId),
+             .remoteKeyboardStateUpdated(let deviceId, _),
+             .presenterPointerMoved(let deviceId, _, _),
+             .presenterPointerStopped(let deviceId),
+             .digitizerSessionChanged(let deviceId, _),
+             .digitizerPoint(let deviceId, _),
+             .remoteInputPermissionRequired(let deviceId):
             return deviceId
         }
     }

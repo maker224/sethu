@@ -193,6 +193,24 @@ realistically implement (see section 4 for constraints).
   re-broadcast on network changes; manual add-by-IP parses IPv4/IPv6/host[:port],
   sends a unicast UDP identity trigger and probes TCP reachability; stale devices are
   pruned after 180 s. Discovery events are exposed as an `AsyncStream`.
+- **Task 14 implementation notes (`RemoteInputModels.swift`, `MousepadPlugin.swift`,
+  `PresenterPlugin.swift`, `DigitizerPlugin.swift`)**: injectable
+  `RemoteInputInjecting` abstraction (`SystemRemoteInputInjector` uses CGEvent + 
+  AXIsProcessTrusted: relative pointer moves, scroll, left/right/middle clicks with
+  double-click state, primary hold/release, unicode key typing via
+  `keyboardSetUnicodeString`, protocol specialKey 1...32 -> macOS virtual keycodes
+  including arrows/PageUp/PageDown/F5/Escape for presenter slides, digitizer
+  absolute mapping with down/drag/up and a click-through transparent NSWindow laser
+  dot overlay). `MousepadPlugin` handles `mousepad.request` (clamped/scaled deltas,
+  click/hold flags, key/specialKey with modifiers, `mousepad.echo {isAck:true}` when
+  sendAck, `mousepad.keyboardstate`) and exposes outgoing remote keyboard/mouse
+  helpers. `PresenterPlugin` maps `kdeconnect.presenter` dx/dy to normalized 0...1
+  position (clamped, reset to 0.5/0.5 after stop), hides overlay on stop/disconnect/
+  deactivate and exposes remote pointer helpers. `DigitizerPlugin` tracks
+  `digitizer.session` start/end and maps `digitizer` x/y/pressure/touching into
+  normalized pointer events. Input without Accessibility permission is a safe no-op
+  and publishes `remoteInputPermissionRequired` for guidance. AppModel registers all
+  three plugins sharing one injector.
 - **Task 13 implementation notes (`MPRISPlugin.swift`, `SystemVolumePlugin.swift`)**:
   `MPRISPlugin` handles `kdeconnect.mpris` (playerList/fallbackPlayer/
   supportAlbumArtPayload and incremental player state merging) and

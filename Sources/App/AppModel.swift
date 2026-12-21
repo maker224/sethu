@@ -58,6 +58,10 @@ final class AppModel {
                     await manager.registerPlugin(MPRISPlugin())
                     await manager.registerPlugin(PauseMusicPlugin())
                     await manager.registerPlugin(SystemVolumePlugin())
+                    let inputInjector = SystemRemoteInputInjector()
+                    await manager.registerPlugin(MousepadPlugin(injector: inputInjector))
+                    await manager.registerPlugin(PresenterPlugin(injector: inputInjector))
+                    await manager.registerPlugin(DigitizerPlugin(injector: inputInjector))
                     try await manager.start()
                     await self?.refresh()
                 } catch {

@@ -139,7 +139,11 @@ project. Re-read it at the start of every session and after any context compacti
 - Task 13 (MPRISPlugin with local control/remote state/requests, SystemMediaController
   media keys + AppleScript, PauseMusicPlugin telephony pause/resume, SystemVolumePlugin
   + CoreAudio SystemAudioController; registered in AppModel; 93/93 tests) is complete.
-- Awaiting user approval before starting Task 14 (remote input plugins: Mousepad,
-  Remote Keyboard, Presenter, Digitizer).
+- Task 14 (RemoteInputInjecting + SystemRemoteInputInjector CGEvent/presenter overlay;
+  MousepadPlugin with remote keyboard/mouse helpers and echo/keyboardstate;
+  PresenterPlugin normalized laser pointer; DigitizerPlugin sessions/pointer mapping;
+  Accessibility-denied safe no-op + guidance event; registered in AppModel; 102/102
+  tests) is complete.
+- Awaiting user approval before starting Task 15 (Telephony, SMS, Contacts).
 - Update this section after each task completes, and always mark tasks done in Flowlist
   first (Flowlist is the source of truth for task state).

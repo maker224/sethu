@@ -393,6 +393,23 @@ public actor DeviceManager {
                 device.pluginState.callMediaPaused = true
             case .callMediaResumed:
                 device.pluginState.callMediaPaused = false
+            case .remoteKeyboardStateUpdated(_, let ready):
+                device.pluginState.remoteKeyboardReady = ready
+            case .presenterPointerMoved(_, let x, let y):
+                device.pluginState.presenterActive = true
+                device.pluginState.presenterX = x
+                device.pluginState.presenterY = y
+            case .presenterPointerStopped:
+                device.pluginState.presenterActive = false
+                device.pluginState.presenterX = nil
+                device.pluginState.presenterY = nil
+            case .digitizerSessionChanged(_, let active):
+                device.pluginState.digitizerActive = active
+                if !active { device.pluginState.digitizerLastPoint = nil }
+            case .digitizerPoint(_, let point):
+                device.pluginState.digitizerLastPoint = point
+            case .remoteInputPermissionRequired:
+                break
             }
             devices[deviceId] = device
         }
