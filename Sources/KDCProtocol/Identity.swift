@@ -196,7 +196,12 @@ public struct PairRequest: Sendable, Equatable {
 
     public func isFresh(now: Int64 = Int64(Date().timeIntervalSince1970)) -> Bool {
         guard let timestamp else { return false }
-        return abs(timestamp - now) <= PairRequest.maxTimestampSkewSeconds
+        // Avoid overflow traps on hostile timestamps such as Int64.min/max.
+        let (lower, lowerOverflow) = now.subtractingReportingOverflow(Self.maxTimestampSkewSeconds)
+        let (upper, upperOverflow) = now.addingReportingOverflow(Self.maxTimestampSkewSeconds)
+        if lowerOverflow { return timestamp <= upper }
+        if upperOverflow { return timestamp >= lower }
+        return timestamp >= lower && timestamp <= upper
     }
 }
 

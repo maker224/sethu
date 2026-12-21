@@ -174,6 +174,32 @@ final class BreakTests: XCTestCase {
         }
     }
 
+    func testPairRequestFreshnessHandlesOverflowingTimestamps() throws {
+        let now: Int64 = 1_700_000_000
+        XCTAssertFalse(PairRequest(pair: true, timestamp: nil).isFresh(now: now))
+        XCTAssertFalse(PairRequest(pair: true, timestamp: Int64.min).isFresh(now: now))
+        XCTAssertFalse(PairRequest(pair: true, timestamp: Int64.max).isFresh(now: now))
+        XCTAssertFalse(PairRequest(pair: true, timestamp: Int64.min + 1).isFresh(now: now))
+        XCTAssertFalse(PairRequest(pair: true, timestamp: Int64.max - 1).isFresh(now: now))
+        XCTAssertTrue(PairRequest(pair: true, timestamp: now).isFresh(now: now))
+        XCTAssertTrue(PairRequest(pair: true, timestamp: now - 1800).isFresh(now: now))
+        XCTAssertTrue(PairRequest(pair: true, timestamp: now + 1800).isFresh(now: now))
+        XCTAssertFalse(PairRequest(pair: true, timestamp: now - 1801).isFresh(now: now))
+        XCTAssertFalse(PairRequest(pair: true, timestamp: now + 1801).isFresh(now: now))
+        // Extreme `now` values must not overflow either.
+        XCTAssertTrue(PairRequest(pair: true, timestamp: Int64.max).isFresh(now: Int64.max))
+        XCTAssertTrue(PairRequest(pair: true, timestamp: Int64.min).isFresh(now: Int64.min))
+        XCTAssertFalse(PairRequest(pair: true, timestamp: Int64.min).isFresh(now: Int64.max))
+        // Wire parse of Int64.min timestamp reaches isFresh safely.
+        let packet = try NetworkPacket(type: PacketTypes.pair, body: [
+            "pair": .bool(true),
+            "timestamp": .number(Double(Int64.min))
+        ])
+        let request = try packet.parsePairRequest()
+        XCTAssertEqual(request.timestamp, Int64.min)
+        XCTAssertFalse(request.isFresh(now: now))
+    }
+
     // MARK: - Sanitizers / endpoint parser
 
     func testShareFilenameSanitizerHostileInputs() {
