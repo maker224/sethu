@@ -498,4 +498,57 @@ final class BreakTests: XCTestCase {
     }
 
 
+
+    // MARK: - Shell command executor stress
+
+    func testSystemCommandExecutorRepeatedAndConcurrentRuns() async throws {
+        let executor = SystemCommandExecutor()
+        for index in 0..<25 {
+            let collector = BreakTranscriptCollector()
+            let result = try await executor.execute(command: "printf 'line-\(index)\n'") { out, err in
+                collector.append(stdout: out, stderr: err)
+            }
+            XCTAssertEqual(result.exitCode, 0)
+            XCTAssertEqual(collector.stdout, ["line-\(index)"])
+            XCTAssertTrue(collector.stderr.isEmpty)
+        }
+        try await withThrowingTaskGroup(of: Int32.self) { group in
+            for index in 0..<10 {
+                group.addTask {
+                    let collector = BreakTranscriptCollector()
+                    let result = try await executor.execute(command: "printf 'concurrent-\(index)\n'") { out, err in
+                        collector.append(stdout: out, stderr: err)
+                    }
+                    XCTAssertEqual(collector.stdout, ["concurrent-\(index)"])
+                    return result.exitCode
+                }
+            }
+            for try await code in group {
+                XCTAssertEqual(code, 0)
+            }
+        }
+        // Larger streamed output still chunks and completes.
+        let bigCollector = BreakTranscriptCollector()
+        let big = try await executor.execute(command: "i=0; while [ $i -lt 120 ]; do echo row-$i; i=$((i+1)); done") { out, err in
+            bigCollector.append(stdout: out, stderr: err)
+        }
+        XCTAssertEqual(big.exitCode, 0)
+        XCTAssertEqual(bigCollector.stdout.count, 120)
+        XCTAssertEqual(bigCollector.stdout.first, "row-0")
+        XCTAssertEqual(bigCollector.stdout.last, "row-119")
+    }
+}
+
+private final class BreakTranscriptCollector: @unchecked Sendable {
+    private let lock = NSLock()
+    private var out: [String] = []
+    private var err: [String] = []
+    func append(stdout: [String], stderr: [String]) {
+        lock.withLock {
+            out.append(contentsOf: stdout)
+            err.append(contentsOf: stderr)
+        }
+    }
+    var stdout: [String] { lock.withLock { out } }
+    var stderr: [String] { lock.withLock { err } }
 }

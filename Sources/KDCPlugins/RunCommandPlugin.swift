@@ -117,6 +117,36 @@ public protocol CommandExecuting: Sendable {
     ) async throws -> CommandExecutionResult
 }
 
+/// Resumes exactly once when a Process reports termination, even if the handler
+/// fires before `wait()` is called.
+private final class ProcessExitWaiter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var exitCode: Int32?
+    private var continuation: CheckedContinuation<Int32, Never>?
+
+    func complete(exitCode: Int32) {
+        lock.lock()
+        let pending = continuation
+        continuation = nil
+        self.exitCode = exitCode
+        lock.unlock()
+        pending?.resume(returning: exitCode)
+    }
+
+    func wait() async -> Int32 {
+        await withCheckedContinuation { continuation in
+            lock.lock()
+            if let exitCode {
+                lock.unlock()
+                continuation.resume(returning: exitCode)
+            } else {
+                self.continuation = continuation
+                lock.unlock()
+            }
+        }
+    }
+}
+
 /// Runs a user-approved command via `/bin/sh -c` and delivers stdout/stderr lines.
 public final class SystemCommandExecutor: CommandExecuting, @unchecked Sendable {
     public init() {}
@@ -133,6 +163,15 @@ public final class SystemCommandExecutor: CommandExecuting, @unchecked Sendable 
         process.standardOutput = stdoutPipe
         process.standardError = stderrPipe
         process.standardInput = FileHandle.nullDevice
+
+        // Never call blocking Foundation waitUntilExit(): from main/run-loop
+        // backed async contexts it can deadlock waiting for a termination
+        // notification that is delivered via the run loop. A termination
+        // handler + continuation works from any executor.
+        let exitWaiter = ProcessExitWaiter()
+        process.terminationHandler = { finished in
+            exitWaiter.complete(exitCode: finished.terminationStatus)
+        }
         try process.run()
 
         let outHandle = stdoutPipe.fileHandleForReading
@@ -141,7 +180,7 @@ public final class SystemCommandExecutor: CommandExecuting, @unchecked Sendable 
         let errTask = Task.detached { errHandle.readDataToEndOfFile() }
         let stdoutData = await outTask.value
         let stderrData = await errTask.value
-        process.waitUntilExit()
+        let exitCode = await exitWaiter.wait()
 
         let stdoutLines = Self.lines(from: stdoutData)
         let stderrLines = Self.lines(from: stderrData)
@@ -156,7 +195,7 @@ public final class SystemCommandExecutor: CommandExecuting, @unchecked Sendable 
             await onOutput(outChunk, errChunk)
             index += chunkSize
         }
-        return CommandExecutionResult(exitCode: process.terminationStatus)
+        return CommandExecutionResult(exitCode: exitCode)
     }
 
     static func lines(from data: Data) -> [String] {
