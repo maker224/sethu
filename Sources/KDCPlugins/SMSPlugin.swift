@@ -16,8 +16,11 @@ public final class SMSPlugin: PacketPlugin, @unchecked Sendable {
         ]
     )
 
+    public static let defaultMaxAttachmentSize: Int64 = 100 * 1024 * 1024
+
     private let attachmentDirectory: URL
     private let fileManager: FileManager
+    private let maxAttachmentSize: Int64
     private let lock = NSLock()
     private var context: PluginContext?
     private var connectedDevices: Set<String> = []
@@ -26,11 +29,13 @@ public final class SMSPlugin: PacketPlugin, @unchecked Sendable {
 
     public init(
         attachmentDirectory: URL? = nil,
-        fileManager: FileManager = .default
+        fileManager: FileManager = .default,
+        maxAttachmentSize: Int64 = SMSPlugin.defaultMaxAttachmentSize
     ) {
         self.attachmentDirectory = attachmentDirectory
             ?? IdentityStore.defaultDirectoryURL.appendingPathComponent("sms-attachments", isDirectory: true)
         self.fileManager = fileManager
+        self.maxAttachmentSize = max(0, maxAttachmentSize)
     }
 
     public func conversations(for deviceId: String) -> [SMSConversation] {
@@ -103,6 +108,22 @@ public final class SMSPlugin: PacketPlugin, @unchecked Sendable {
             guard let rawFilename = packet.body["filename"]?.stringValue else { return }
             let filename = ShareFilenameSanitizer.sanitize(rawFilename)
             guard let currentContext else { return }
+            guard let payloadSize = packet.payloadSize, payloadSize >= 0 else {
+                await currentContext.publish(.pluginError(
+                    deviceId: deviceId,
+                    pluginId: "sms",
+                    message: "Invalid SMS attachment metadata (missing payload size)"
+                ))
+                return
+            }
+            guard payloadSize <= maxAttachmentSize else {
+                await currentContext.publish(.pluginError(
+                    deviceId: deviceId,
+                    pluginId: "sms",
+                    message: "SMS attachment exceeds maximum size of \(maxAttachmentSize) bytes"
+                ))
+                return
+            }
             do {
                 let data = try await currentContext.receivePayload(packet, deviceId, nil, nil)
                 let savedURL = try saveAttachment(data: data, filename: filename)

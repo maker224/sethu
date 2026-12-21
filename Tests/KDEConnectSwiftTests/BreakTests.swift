@@ -405,6 +405,76 @@ final class BreakTests: XCTestCase {
         }
     }
 
+    func testSMSSAttachmentSizeLimitAndPayloadReserveCap() async throws {
+        // Untrusted payloadSize must not drive unbounded upfront allocation.
+        XCTAssertEqual(TransportLink.initialReserveCapacity(for: -1), 0)
+        XCTAssertEqual(TransportLink.initialReserveCapacity(for: 0), 0)
+        XCTAssertEqual(TransportLink.initialReserveCapacity(for: 1024), 1024)
+        XCTAssertEqual(
+            TransportLink.initialReserveCapacity(for: Int64.max),
+            TransportLink.maxPayloadInitialReserveBytes
+        )
+
+        final class PayloadRecordingContext: @unchecked Sendable {
+            private let lock = NSLock()
+            private var payloadCalls = 0
+            private var events: [PluginEvent] = []
+            var context: PluginContext {
+                PluginContext(
+                    localDeviceId: "local-device-id-0000000000000000",
+                    localDeviceName: "Local Mac",
+                    localDeviceType: .desktop,
+                    sendPacket: { _, _ in },
+                    receivePayload: { [weak self] _, _, _, _ in
+                        self?.lock.withLock { self?.payloadCalls += 1 }
+                        return Data("should-not-be-called".utf8)
+                    },
+                    publish: { [weak self] event in
+                        self?.lock.withLock { self?.events.append(event) }
+                    }
+                )
+            }
+            var calls: Int { lock.withLock { payloadCalls } }
+            var published: [PluginEvent] { lock.withLock { events } }
+        }
+
+        let dir = tempDirectory("sms-limit")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let receiver = PayloadRecordingContext()
+        let plugin = SMSPlugin(attachmentDirectory: dir, maxAttachmentSize: 1024)
+        await plugin.activate(context: receiver.context)
+        let oversized = try NetworkPacket(
+            type: PacketTypes.smsAttachmentFile,
+            body: ["filename": .string("huge.bin")],
+            payloadSize: Int64(Int.max),
+            payloadTransferInfo: ["port": .number(1739)]
+        )
+        await plugin.handlePacket(oversized, from: deviceId)
+        XCTAssertEqual(receiver.calls, 0, "oversized attachment must be rejected before receivePayload")
+        XCTAssertTrue(receiver.published.contains { event in
+            if case .pluginError(_, let pluginId, let message) = event {
+                return pluginId == "sms" && message.contains("exceeds maximum size")
+            }
+            return false
+        })
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path).count, 0)
+
+        // Missing payload size is rejected cleanly too.
+        let missingSize = try NetworkPacket(
+            type: PacketTypes.smsAttachmentFile,
+            body: ["filename": .string("nosize.bin")]
+        )
+        await plugin.handlePacket(missingSize, from: deviceId)
+        XCTAssertEqual(receiver.calls, 0)
+        XCTAssertTrue(receiver.published.contains { event in
+            if case .pluginError(_, let pluginId, let message) = event {
+                return pluginId == "sms" && message.contains("missing payload size")
+            }
+            return false
+        })
+    }
+
     // MARK: - Crypto parser malformed DER
 
     func testX509InspectorRejectsMalformedDERWithoutCrashing() {

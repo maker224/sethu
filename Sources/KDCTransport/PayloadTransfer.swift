@@ -30,6 +30,16 @@ private final class AcceptedConnectionBox: @unchecked Sendable {
 }
 
 extension TransportLink {
+    /// Upper bound for upfront buffer reservation when receiving a payload.
+    /// The peer-supplied payloadSize is untrusted; never reserve gigabytes
+    /// before bytes actually arrive (the buffer still grows as data streams in).
+    static let maxPayloadInitialReserveBytes = 16 * 1024 * 1024
+
+    static func initialReserveCapacity(for payloadSize: Int64) -> Int {
+        guard payloadSize > 0 else { return 0 }
+        return Int(min(payloadSize, Int64(maxPayloadInitialReserveBytes)))
+    }
+
     /// Sends a packet with an attached binary payload over a separate TLS
     /// side-channel connection (sender = TLS server), as KDE Connect plugins
     /// expect for `kdeconnect.share.request` and similar packets.
@@ -161,7 +171,7 @@ extension TransportLink {
         ))
 
         var data = Data()
-        if size > 0 { data.reserveCapacity(Int(min(size, Int64(Int.max)))) }
+        if size > 0 { data.reserveCapacity(Self.initialReserveCapacity(for: size)) }
         var remaining = size
         while remaining > 0 {
             if shouldCancel?() == true {
