@@ -84,6 +84,35 @@ final class DiscoveryTests: XCTestCase {
         XCTAssertTrue(DiscoveryCodec.parseTXTRecord(Data()).isEmpty)
     }
 
+    func testTCPListenerFallsBackWhenIPv6WildcardPortIsOccupied() throws {
+        let basePort = UInt16.random(in: 41_000...60_000)
+        // Simulate official kdeconnectd: dual-stack IPv6 wildcard listener with SO_REUSEADDR.
+        let fd = Darwin.socket(AF_INET6, SOCK_STREAM, 0)
+        XCTAssertGreaterThanOrEqual(fd, 0)
+        defer { Darwin.close(fd) }
+        var reuse: Int32 = 1
+        Darwin.setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &reuse, socklen_t(MemoryLayout<Int32>.size))
+        var v6Only: Int32 = 0
+        Darwin.setsockopt(fd, IPPROTO_IPV6, IPV6_V6ONLY, &v6Only, socklen_t(MemoryLayout<Int32>.size))
+        var addr = sockaddr_in6()
+        addr.sin6_len = UInt8(MemoryLayout<sockaddr_in6>.size)
+        addr.sin6_family = sa_family_t(AF_INET6)
+        addr.sin6_port = basePort.bigEndian
+        addr.sin6_addr = in6addr_any
+        let bindResult = withUnsafePointer(to: &addr) { pointer in
+            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { sockaddrPointer in
+                Darwin.bind(fd, sockaddrPointer, socklen_t(MemoryLayout<sockaddr_in6>.size))
+            }
+        }
+        XCTAssertEqual(bindResult, 0, "test setup: IPv6 wildcard bind should succeed (errno \(errno))")
+        XCTAssertEqual(Darwin.listen(fd, 4), 0)
+
+        let listener = try TCPListener(portRange: basePort...(basePort + 4)) { _ in }
+        defer { listener.stop() }
+        XCTAssertNotEqual(listener.boundPort, basePort, "TCPListener must skip a port occupied by an IPv6 wildcard listener")
+        XCTAssertEqual(listener.boundPort, basePort + 1)
+    }
+
     // MARK: - Manual endpoints
 
     func testManualEndpointParsing() throws {

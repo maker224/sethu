@@ -190,7 +190,11 @@ public final class TCPListener: @unchecked Sendable {
                 continue
             }
             var yes: Int32 = 1
-            setsockopt(sock, SOL_SOCKET, SO_REUSEADDR, &yes, socklen_t(MemoryLayout<Int32>.size))
+            // Do NOT set SO_REUSEADDR on TCP listeners: on macOS it lets an
+            // IPv4 wildcard listener bind the same port as an existing IPv6
+            // wildcard listener (e.g. official kdeconnectd on 1716), capturing
+            // its own outgoing connection instead of falling through to the next
+            // port in the range.
             setsockopt(sock, SOL_SOCKET, SO_NOSIGPIPE, &yes, socklen_t(MemoryLayout<Int32>.size))
 
             var address = sockaddr_in()
