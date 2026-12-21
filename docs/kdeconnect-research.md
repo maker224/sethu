@@ -180,7 +180,7 @@ realistically implement (see section 4 for constraints).
   - `KDCUI`: device list, pairing flow (verification code comparison, accept/reject),
     device detail panels per plugin, transfers view, notifications view, command editor,
     settings.
-- **Persistence**: JSON config in `~/Library/Application Support/KDE Connect Swift/`
+- **Persistence**: JSON config in `~/Library/Application Support/Sethu/`
   (devices, trusted certs base64, plugin settings, commands allowlist, download dir);
   certificates private key in Keychain or file with 0600 permissions.
 - **Task 4 implementation notes (`Sources/KDCDiscovery`)**: BSD UDP socket on 1716
@@ -208,7 +208,7 @@ realistically implement (see section 4 for constraints).
     hardened runtime if `SIGN_IDENTITY`/`TEAM_ID` are available (otherwise
     ad-hoc signs for local execution), stages app + `/Applications` symlink,
     adds a clearly labeled `READ ME - UNSIGNED BUILD.txt`, creates UDZO DMG
-    (`KDEConnectSwift-1.0.0-unsigned.dmg` when no Developer ID), signs/notarizes/
+    (`Sethu-1.0.0-unsigned.dmg` when no Developer ID), signs/notarizes/
     staples when `NOTARY_PROFILE` is set, and writes `dist/SHA256SUMS.txt`.
   - GitHub automation: `.github/workflows/release.yml` triggers on `v*` tags (or
     manual dispatch); imports optional Developer ID cert/notary secrets, calls
@@ -220,10 +220,10 @@ realistically implement (see section 4 for constraints).
     known issues, build/test/package commands, release workflow secrets, layout),
     added `CHANGELOG.md` and `docs/release-notes.md`; appended fresh-install
     verification to `docs/test-matrix.md`. Local unsigned artifact:
-    `dist/KDEConnectSwift-1.0.0-unsigned.dmg` (2.2 MB, SHA-256
+    `dist/Sethu-1.0.0-unsigned.dmg` (2.2 MB, SHA-256
     `294cac107b9a201cb762aeff9b93126da9858ca647299d070e88fe61e42ad4b8`).
   - Fresh-install test from DMG: checksum verified, mounted, copied to
-    `/Applications/KDE Connect Swift.app`, `codesign --verify --deep --strict`
+    `/Applications/Sethu.app`, `codesign --verify --deep --strict`
     passed (`spctl` rejected as expected unsigned/not notarized). With fresh app
     support/preferences, app generated identity/cert/preferences, showed
     Onboarding (Local Network running on 1717, Accessibility required, Notification
@@ -264,7 +264,7 @@ realistically implement (see section 4 for constraints).
     consumes Swift's command list and `triggerCommand` works; official macOS
     headless clipboard DBus is broken/offscreen and not usable for automated
     clipboard interop.
-  - Live tests found three bugs logged in Flowlist `KDE Connect Swift/Bugs`:
+  - Live tests found three bugs logged in Flowlist `Sethu/Bugs`:
     HIGH 6BN2MC0N (UDP broadcast missing deviceName), MEDIUM ADED0PNG
     (post-pairing initial plugin state not resent; battery stays -1 on peer
     until forced refresh), LOW 64N75288 (runcommand.output sent to peers that
@@ -278,7 +278,7 @@ realistically implement (see section 4 for constraints).
   `Sources/KDCAppSupport/ConfigSupport.swift` (`KDCAppSupport` source path in
   `project.yml`) provides:
   - `KeychainSecretStore` (generic-password items, service
-    `com.kdeconnect.swift.identity`, non-interactive Keychain access),
+    `com.maker224.sethu.identity`, non-interactive Keychain access),
     `FileSecretStore` (0600 files under Application Support, 0700 dir),
     `UnavailableSecretStore`, and `BoundedSecretStore` (runs Keychain operations
     on a serial background queue with a 0.75 s deadline so a locked/wedged
@@ -569,7 +569,7 @@ realistically implement (see section 4 for constraints).
 - **Permissions/entitlements**: local network usage description, incoming/outgoing
   connections (non-sandboxed for CGEvent/Accessibility + Apple Events), Accessibility
   prompt for remote input, notifications permission for alerts.
-- **App identity**: bundle `com.kdeconnect.swift` (or similar), display name "KDE Connect
+- **App identity**: bundle `com.maker224.sethu` (or similar), display name "KDE Connect
   Swift", new app icon, DMG + optional notarization via GitHub Actions.
 
 ## 5. Milestones and Flowlist task estimates

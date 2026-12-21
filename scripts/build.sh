@@ -6,8 +6,8 @@ cd "$(dirname "$0")/.."
 CONFIGURATION="${CONFIGURATION:-Debug}"
 xcodegen generate
 xcodebuild \
-  -project KDEConnectSwift.xcodeproj \
-  -scheme KDEConnectSwift \
+  -project Sethu.xcodeproj \
+  -scheme Sethu \
   -configuration "$CONFIGURATION" \
   -destination 'platform=macOS' \
   CODE_SIGNING_ALLOWED="${CODE_SIGNING_ALLOWED:-YES}" \

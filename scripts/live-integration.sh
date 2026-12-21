@@ -71,8 +71,8 @@ if lsof -nP -iTCP:1716 -sTCP:LISTEN >/dev/null 2>&1; then
     echo "Port 1716 is already in use; stop any KDE Connect daemon/app first." >&2
     exit 2
 fi
-if pgrep -f 'KDE Connect Swift.app/Contents/MacOS/KDE Connect Swift' >/dev/null 2>&1; then
-    echo "A KDE Connect Swift app instance is running; stop it before running the live daemon test." >&2
+if pgrep -f 'Sethu.app/Contents/MacOS/Sethu' >/dev/null 2>&1; then
+    echo "A Sethu app instance is running; stop it before running the live daemon test." >&2
     exit 2
 fi
 

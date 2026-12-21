@@ -194,7 +194,7 @@ public struct AcceptedConnection: @unchecked Sendable {
 public final class TCPListener: @unchecked Sendable {
     public let boundPort: UInt16
     private let listenFD: Int32
-    private let queue = DispatchQueue(label: "com.kdeconnect.swift.tcp.listener")
+    private let queue = DispatchQueue(label: "com.maker224.sethu.tcp.listener")
     private let lock = NSLock()
     private var source: DispatchSourceRead?
     private let onConnection: @Sendable (AcceptedConnection) -> Void

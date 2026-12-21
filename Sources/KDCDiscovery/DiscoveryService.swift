@@ -50,7 +50,7 @@ public final class DiscoveryService: @unchecked Sendable {
     private var tcpListener: TCPListener?
     private var pathMonitor: NWPathMonitor?
     private var broadcastTimer: DispatchSourceTimer?
-    private let timerQueue = DispatchQueue(label: "com.kdeconnect.swift.discovery.timer")
+    private let timerQueue = DispatchQueue(label: "com.maker224.sethu.discovery.timer")
     private let log = Logger(subsystem: AppInfo.bundleIdentifier, category: "discovery")
     private var started = false
     public private(set) var boundTCPPort: UInt16 = AppInfo.defaultTCPPort

@@ -8,7 +8,8 @@ project. Re-read it at the start of every session and after any context compacti
 - **Goal:** Build a native KDE Connect-compatible app in Swift (macOS first, SwiftUI +
   AppKit; iOS companion possible later) that interoperates with the official KDE Connect
   clients (Android, desktop/Linux/Windows, iOS) over the KDE Connect protocol v8.
-- **Workspace:** `/Volumes/mydisk/kdeconnect-swift` (git repo).
+- **Workspace:** `/Volumes/mydisk/kdeconnect-swift` (git repo, app renamed locally
+  to **Sethu**; the old `/Volumes/mydisk/sethu` project folder is untouched).
 - **Research:** `docs/kdeconnect-research.md` — protocol, discovery, pairing, TLS,
   plugin catalogue, packet types, macOS feasibility and architecture.
 - **Previous project (Sethu):** discarded on 2026-12-21. Do not resume Sethu work or
@@ -17,8 +18,8 @@ project. Re-read it at the start of every session and after any context compacti
 ## Non-negotiable working rules
 
 1. **Track everything in Flowlist.** All research, implementation, testing, bugs and
-   release work lives in Flowlist under the folder `KDE Connect Swift` and project
-   `KDE Connect Swift` (sequential). Never keep a task only in chat or memory.
+   release work lives in Flowlist under the folder `Sethu` and project
+   `Sethu` (sequential). Never keep a task only in chat or memory.
 2. **One task at a time.** Work on exactly one Flowlist task, in the project's sequential
    order. Do not start task N+1 until the user explicitly approves.
 3. **Ask approval after every task.** When a task is finished: update its Flowlist
@@ -37,10 +38,10 @@ project. Re-read it at the start of every session and after any context compacti
    estimates, checklists (acceptance criteria), attachments/links, flagged milestones,
    review intervals, saved perspectives and project notes. Keep the library tidy.
 7. **Bugs are documented immediately.** When testing breaks something, add a bug task to
-   `KDE Connect Swift/Bugs` with priority, estimate, rich notes (WHAT HAPPENED / HOW TO
+   `Sethu/Bugs` with priority, estimate, rich notes (WHAT HAPPENED / HOW TO
    REPRODUCE / EXPECTED / WHY / FIX / VERIFIED / STATUS), and stop for approval before
    fixing unless the current approved task is explicitly to fix it.
-8. **Record test results.** Add testing records to `KDE Connect Swift/Testing` with
+8. **Record test results.** Add testing records to `Sethu/Testing` with
    commands, environment, results and PASS/FAIL notes.
 9. **Keep the research doc current.** If protocol details are discovered during
    implementation, update `docs/kdeconnect-research.md`.
@@ -64,8 +65,8 @@ project. Re-read it at the start of every session and after any context compacti
 
   ACCEPTANCE
   • ..."`
-- Project path `KDE Connect Swift` lives in folder `KDE Connect Swift`.
-- Saved perspective `KDE Connect Swift — Next Task` shows available tasks grouped by
+- Project path `Sethu` lives in folder `Sethu`.
+- Saved perspective `Sethu — Next Task` shows available tasks grouped by
   project (the sequential project exposes only the current task).
 
 ## Engineering conventions
@@ -90,8 +91,8 @@ project. Re-read it at the start of every session and after any context compacti
   possible; keep a manual test matrix.
 - **Build commands (expected once scaffolded):**
   - `xcodegen generate`
-  - `xcodebuild -scheme KDEConnectSwift -configuration Debug build`
-  - `xcodebuild -scheme KDEConnectSwift test`
+  - `xcodebuild -scheme Sethu -configuration Debug build`
+  - `xcodebuild -scheme Sethu test`
 - **Code style:** small focused types, protocol/plugin registry pattern, no force
   unwraps in network code, structured logging via `os.Logger`, clear doc comments on
   protocol types.
@@ -179,7 +180,7 @@ project. Re-read it at the start of every session and after any context compacti
   secrets; README/CHANGELOG/docs/release-notes; fresh-install from DMG verified
   [onboarding permissions incl. notification prompt, discovery + pairing code
   match with official 26.08.2 daemon, paired + battery]; local unsigned artifact
-  dist/KDEConnectSwift-1.0.0-unsigned.dmg verified) is complete locally.
+  dist/Sethu-1.0.0-unsigned.dmg verified) is complete locally.
   Encountered/logged MEDIUM bug FBBB1FV6 (TCP listener IPv4/IPv6 1716
   coexistence race). Open bugs: HIGH 6BN2MC0N, MEDIUM ADED0PNG, LOW 64N75288,
   MEDIUM FBBB1FV6.
@@ -231,12 +232,12 @@ project. Re-read it at the start of every session and after any context compacti
   integration passed 3 consecutive runs (Phase 0 1/1, Phase 1 5/5, Phase 2 27
   passed/0 failed/2 skipped, no unsupported run-command output). Flowlist Bugs
   9/9 done; no open HIGH bugs from test rounds.
-- Rebuilt and verified unsigned DMG: dist/KDEConnectSwift-1.0.0-unsigned.dmg,
-  SHA-256 758650381ba3f85e5cc6fb655a983e6131b7cc7b1951066a6e262ea6184568ec;
+- Rebuilt and verified unsigned DMG: dist/Sethu-1.0.0-unsigned.dmg,
+  SHA-256 3643eb4cdfb766f4e1de1118a3b6a4a7dc6a55fcc04bac1a0bf343d9443de87e;
   checksum OK, codesign verify valid (ad-hoc, spctl rejected expected), version
   1.0.0 build 1, AppIcon.icns present, unsigned README; fresh launch smoke from
   DMG passed (listener 1716, window 1080x720, fresh identity/prefs/cert created),
-  prior app data restored. /Applications/KDE Connect Swift.app replaced with the
+  prior app data restored. /Applications/Sethu.app replaced with the
   rebuilt build.
 - Remaining external release actions (blocked on user/maintainer): confirm a git
   remote before pushing; create/push tag v1.0.0 and let release workflow publish
@@ -244,3 +245,18 @@ project. Re-read it at the start of every session and after any context compacti
   signed/notarized release). No remote/tag/public release was created or pushed.
 - Update this section after each task completes, and always mark tasks done in Flowlist
   first (Flowlist is the source of truth for task state).
+
+- Local rename to Sethu completed (2026-12-22): product/project/target/scheme/test
+  target `Sethu`/`SethuTests`, app display name Sethu, bundle id
+  `com.maker224.sethu`, app icon kept, Info.plist/docs/scripts/workflows/DMG
+  names updated, KDC* internal source folders/type prefixes and KDE Connect
+  protocol/official-peer references kept for compatibility. 139/139 tests pass;
+  live integration passes; unsigned DMG rebuilt as
+  `dist/Sethu-1.0.0-unsigned.dmg` (SHA-256
+  `3643eb4cdfb766f4e1de1118a3b6a4a7dc6a55fcc04bac1a0bf343d9443de87e`), installed
+  to `/Applications/Sethu.app` and launch-verified. Old `/Volumes/mydisk/sethu`
+  untouched; old `~/Library/Application Support/KDE Connect Swift` preserved;
+  existing `~/Library/Application Support/Sethu` already existed (old Sethu app
+  data) so new app files coexist there. GitHub `maker224/sethu` not touched yet;
+  no git remote configured; old Flowlist folder renamed `Sethu (old)`, current
+  folder/project renamed `Sethu`.

@@ -1,4 +1,4 @@
-# KDE Connect Swift
+# Sethu
 
 A native KDE Connect–compatible macOS app written in Swift (SwiftUI + AppKit).
 It talks to official KDE Connect clients (Android, desktop, iOS) over protocol
@@ -47,17 +47,17 @@ commands, SMS/contacts, SFTP and more.
 Download the DMG from the GitHub release (once a remote is configured) or use
 the local artifact produced by `./scripts/package-release.sh` in `dist/`:
 
-1. Open `KDEConnectSwift-<version>[-unsigned].dmg`.
-2. Drag **KDE Connect Swift.app** onto **Applications**.
+1. Open `Sethu-<version>[-unsigned].dmg`.
+2. Drag **Sethu.app** onto **Applications**.
 3. Launch it from Applications.
 
 **Unsigned builds:** without a Developer ID Application certificate, the script
-produces `KDEConnectSwift-<version>-unsigned.dmg`, ad-hoc signed for local
+produces `Sethu-<version>-unsigned.dmg`, ad-hoc signed for local
 execution and clearly labeled. macOS Gatekeeper will warn on other Macs:
 right-click the app → **Open** → **Open**, or remove the quarantine attribute:
 
 ```bash
-xattr -dr com.apple.quarantine "/Applications/KDE Connect Swift.app"
+xattr -dr com.apple.quarantine "/Applications/Sethu.app"
 ```
 
 Signed and notarized builds are produced automatically when the release workflow
@@ -102,7 +102,7 @@ and permission status. Grant permissions in **System Settings → Privacy &
 Security**:
 
 - **Local Network** — required for discovery (UDP 1716, mDNS `_kdeconnect._udp`)
-  and connections (TCP 1716–1764). Allow KDE Connect Swift if devices do not
+  and connections (TCP 1716–1764). Allow Sethu if devices do not
   appear. The onboarding view shows the computer's LAN IP for manual add-by-IP.
 - **Notifications** — used for mirrored phone notifications, call alerts, pings,
   and test notifications. Enable notification permission from the onboarding or
@@ -118,7 +118,7 @@ Security**:
 ### Pairing and basic use
 
 1. Put your phone/other computer on the same Wi-Fi network and open KDE Connect.
-2. KDE Connect Swift lists discovered devices in the sidebar; you can also enter
+2. Sethu lists discovered devices in the sidebar; you can also enter
    an IP/host (optionally `:port`) under **Add device by IP**.
 3. Select the device and click **Pair** (or accept an incoming pairing request),
    compare the 8-character verification code, and confirm. The certificate is
@@ -184,9 +184,9 @@ verified in the unreleased post-1.0.0 commits (Flowlist `Bugs` 9/9 done):
   iterative; concurrent read/write stress test passes (3 rounds × 3 writers ×
   80 packets each direction) and live integration passed 3 consecutive runs.
 
-**Current artifact:** `dist/KDEConnectSwift-1.0.0-unsigned.dmg` (rebuilt with all
+**Current artifact:** `dist/Sethu-1.0.0-unsigned.dmg` (rebuilt with all
 fixes) — SHA-256
-`758650381ba3f85e5cc6fb655a983e6131b7cc7b1951066a6e262ea6184568ec`.
+`3643eb4cdfb766f4e1de1118a3b6a4a7dc6a55fcc04bac1a0bf343d9443de87e`.
 Fresh launch smoke from the DMG passed (version 1.0.0, window 1080×720, TCP
 listener 1716, fresh identity/cert/preferences). The artifact is ad-hoc signed
 and clearly labeled `-unsigned`; signed/notarized public release still needs a
@@ -217,7 +217,7 @@ with the maintainer before pushing/tagging a public release.
   `KDCPairing/`, `KDCDeviceManager/`, `KDCPlugins/`, `KDCAppSupport/` — core
   protocol, security, discovery, TLS, pairing, manager, plugins, persistence
 - `Resources/` — `Info.plist`, entitlements, asset catalog (app icon + accent)
-- `Tests/KDEConnectSwiftTests/` — unit tests
+- `Tests/SethuTests/` — unit tests
 - `Tools/LivePeerHarness/` + `scripts/live-integration.sh` — real-peer harness
 - `scripts/` — build, test, packaging and icon generation helpers
 - `docs/kdeconnect-research.md` — protocol/plugin research and implementation notes

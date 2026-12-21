@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to KDE Connect Swift are documented here.
+All notable changes to Sethu are documented here.
 
 ## [Unreleased]
 
@@ -34,8 +34,8 @@ All notable changes to KDE Connect Swift are documented here.
 - Live integration against official KDE Connect 26.08.2 desktop daemon passed 3
   consecutive runs (Phase 0 1/1, Phase 1 5/5, Phase 2 27 passed / 0 failed /
   2 skipped, no unsupported run-command output warnings).
-- Rebuilt unsigned DMG: `dist/KDEConnectSwift-1.0.0-unsigned.dmg`, SHA-256
-  `758650381ba3f85e5cc6fb655a983e6131b7cc7b1951066a6e262ea6184568ec`; checksum,
+- Rebuilt unsigned DMG: `dist/Sethu-1.0.0-unsigned.dmg`, SHA-256
+  `3643eb4cdfb766f4e1de1118a3b6a4a7dc6a55fcc04bac1a0bf343d9443de87e`; checksum,
   codesign verify, DMG contents (version 1.0.0, icon, unsigned readme) and fresh
   launch smoke passed.
 

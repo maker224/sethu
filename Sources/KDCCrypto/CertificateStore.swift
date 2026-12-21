@@ -22,7 +22,7 @@ public struct CertificateStore: Sendable {
         fallbackStore: (any SecretStoring)? = nil
     ) {
         self.directoryURL = directoryURL
-        self.primaryStore = primaryStore ?? KeychainSecretStore(service: "com.kdeconnect.swift.identity")
+        self.primaryStore = primaryStore ?? KeychainSecretStore(service: "com.maker224.sethu.identity")
         self.fallbackStore = fallbackStore ?? FileSecretStore(directoryURL: directoryURL)
     }
 
@@ -36,7 +36,7 @@ public struct CertificateStore: Sendable {
         let primary: any SecretStoring = isTesting
             ? UnavailableSecretStore()
             : BoundedSecretStore(
-                underlying: KeychainSecretStore(service: "com.kdeconnect.swift.identity"),
+                underlying: KeychainSecretStore(service: "com.maker224.sethu.identity"),
                 timeout: 0.75
             )
         return CertificateStore(

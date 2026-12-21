@@ -34,7 +34,7 @@ private func kdcMDNSBrowseCallback(
 /// Advertises `_kdeconnect._udp` with service name = deviceId and TXT records
 /// `id=<deviceId>` and `protocol=<version>` using DNS-SD.
 final class MDNSAdvertiser: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "com.kdeconnect.swift.mdns.advertise")
+    private let queue = DispatchQueue(label: "com.maker224.sethu.mdns.advertise")
     private let lock = NSLock()
     private var serviceRef: DNSServiceRef?
     private var readSource: DispatchSourceRead?
@@ -103,7 +103,7 @@ final class MDNSAdvertiser: @unchecked Sendable {
 
 /// Browses for `_kdeconnect._udp` services. Service names are device IDs.
 final class MDNSBrowser: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "com.kdeconnect.swift.mdns.browse")
+    private let queue = DispatchQueue(label: "com.maker224.sethu.mdns.browse")
     private let lock = NSLock()
     private var serviceRef: DNSServiceRef?
     private var readSource: DispatchSourceRead?

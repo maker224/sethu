@@ -1,10 +1,10 @@
 import XCTest
-@testable import KDEConnectSwift
+@testable import Sethu
 
 final class ScaffoldTests: XCTestCase {
     func testAppIdentity() {
-        XCTAssertEqual(AppInfo.appName, "KDE Connect Swift")
-        XCTAssertEqual(AppInfo.bundleIdentifier, "com.kdeconnect.swift")
+        XCTAssertEqual(AppInfo.appName, "Sethu")
+        XCTAssertEqual(AppInfo.bundleIdentifier, "com.maker224.sethu")
     }
 
     func testProtocolDefaults() {

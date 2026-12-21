@@ -5,7 +5,7 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>
-	<string>KDE Connect Swift</string>
+	<string>Sethu</string>
 	<key>CFBundleExecutable</key>
 	<string>$(EXECUTABLE_NAME)</string>
 	<key>CFBundleIdentifier</key>
@@ -13,7 +13,7 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>KDE Connect Swift</string>
+	<string>Sethu</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -25,19 +25,19 @@
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>NSAppleEventsUsageDescription</key>
-	<string>KDE Connect Swift controls Music and Spotify playback on this Mac when requested from your paired devices.</string>
+	<string>Sethu controls Music and Spotify playback on this Mac when requested from your paired devices.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_kdeconnect._udp</string>
 	</array>
 	<key>NSDownloadsFolderUsageDescription</key>
-	<string>KDE Connect Swift saves files received from your paired devices into your Downloads folder unless you choose another incoming folder.</string>
+	<string>Sethu saves files received from your paired devices into your Downloads folder unless you choose another incoming folder.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>Copyright © 2026 KDE Connect Swift contributors</string>
+	<string>Copyright © 2026 Sethu contributors</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>KDE Connect Swift discovers and connects to your paired devices on the local network to share notifications, files, clipboard and remote controls.</string>
+	<string>Sethu discovers and connects to your paired devices on the local network to share notifications, files, clipboard and remote controls.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 </dict>

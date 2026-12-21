@@ -31,7 +31,7 @@ enum ManualProbe {
                     break
                 }
             }
-            connection.start(queue: DispatchQueue(label: "com.kdeconnect.swift.manualprobe"))
+            connection.start(queue: DispatchQueue(label: "com.maker224.sethu.manualprobe"))
             DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
                 state.finish(ManualProbeResult(reachable: false, message: "Timed out"))
                 connection.cancel()

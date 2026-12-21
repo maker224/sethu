@@ -49,7 +49,7 @@ public struct IdentityStore: Sendable {
     public static var defaultDirectoryURL: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support", isDirectory: true)
-        return base.appendingPathComponent("KDE Connect Swift", isDirectory: true)
+        return base.appendingPathComponent("Sethu", isDirectory: true)
     }
 
     public static func defaultStore() -> IdentityStore {

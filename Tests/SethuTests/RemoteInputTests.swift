@@ -1,5 +1,5 @@
 import XCTest
-@testable import KDEConnectSwift
+@testable import Sethu
 
 private final class RemoteInputRecorder: @unchecked Sendable {
     private let lock = NSLock()

@@ -56,8 +56,8 @@ xcodegen generate >/dev/null
 
 echo "==> Building Release app"
 BUILD_ARGS=(
-    -project KDEConnectSwift.xcodeproj
-    -scheme KDEConnectSwift
+    -project Sethu.xcodeproj
+    -scheme Sethu
     -configuration Release
     -destination 'platform=macOS'
     -derivedDataPath "$BUILD_DIR/DerivedData"
@@ -75,7 +75,7 @@ else
     xcodebuild "${BUILD_ARGS[@]}" CODE_SIGNING_ALLOWED=NO build
 fi
 
-APP="$BUILD_DIR/DerivedData/Build/Products/Release/KDE Connect Swift.app"
+APP="$BUILD_DIR/DerivedData/Build/Products/Release/Sethu.app"
 if [ ! -d "$APP" ]; then
     echo "Release app not found at $APP" >&2
     exit 1
@@ -87,16 +87,16 @@ if [ "$BUILT_VERSION" != "$VERSION" ]; then
     echo "Version mismatch: expected $VERSION, built $BUILT_VERSION" >&2
     exit 1
 fi
-echo "    Built KDE Connect Swift $BUILT_VERSION ($BUILT_BUILD)"
+echo "    Built Sethu $BUILT_VERSION ($BUILT_BUILD)"
 
 if [ "$IS_SIGNED" -eq 1 ]; then
     echo "==> Signing app with '$SIGN_IDENTITY'"
     codesign --force --sign "$SIGN_IDENTITY" --timestamp --options runtime \
-        --entitlements Resources/KDEConnectSwift.entitlements "$APP"
+        --entitlements Resources/Sethu.entitlements "$APP"
     codesign --verify --deep --strict --verbose=2 "$APP"
 else
     echo "==> Ad-hoc signing app for local execution (unsigned distribution build)"
-    codesign --force --sign - --entitlements Resources/KDEConnectSwift.entitlements "$APP"
+    codesign --force --sign - --entitlements Resources/Sethu.entitlements "$APP"
     codesign --verify --deep --strict --verbose=2 "$APP"
 fi
 
@@ -117,27 +117,27 @@ fi
 
 if [ -n "$LABEL" ]; then
     printf '%s\n' \
-        "KDE Connect Swift $VERSION — UNSIGNED BUILD" \
+        "Sethu $VERSION — UNSIGNED BUILD" \
         "" \
         "This DMG was built without a Developer ID Application certificate" \
         "and is not notarized by Apple. The app is ad-hoc signed so it can run" \
         "on the Mac that built it; macOS Gatekeeper will warn on other Macs." \
         "" \
         "To open on another Mac:" \
-        "  1. Drag KDE Connect Swift.app to Applications." \
+        "  1. Drag Sethu.app to Applications." \
         "  2. Right-click the app and choose Open, then confirm Open." \
         "  3. Or remove the quarantine attribute:" \
-        "       xattr -dr com.apple.quarantine \"/Applications/KDE Connect Swift.app\"" \
+        "       xattr -dr com.apple.quarantine \"/Applications/Sethu.app\"" \
         "" \
         "See README.md for permissions (Local Network, Notifications, Accessibility)." \
         > "$STAGING/READ ME - UNSIGNED BUILD.txt"
 fi
 
-ARTIFACT_NAME="KDEConnectSwift-${VERSION}${LABEL}.dmg"
+ARTIFACT_NAME="Sethu-${VERSION}${LABEL}.dmg"
 ARTIFACT_PATH="$DIST_DIR/$ARTIFACT_NAME"
 echo "==> Creating DMG $ARTIFACT_NAME"
 hdiutil create \
-    -volname "KDE Connect Swift $VERSION" \
+    -volname "Sethu $VERSION" \
     -srcfolder "$STAGING" \
     -ov -format UDZO \
     "$ARTIFACT_PATH" >/dev/null

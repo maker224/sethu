@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the KDE Connect Swift app icon set (macOS 16-1024 px)."""
+"""Generate the Sethu app icon set (macOS 16-1024 px)."""
 from __future__ import annotations
 
 import json

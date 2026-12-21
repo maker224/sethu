@@ -1,5 +1,5 @@
 import XCTest
-@testable import KDEConnectSwift
+@testable import Sethu
 
 final class MockNotificationPresenter: NotificationPresenting, @unchecked Sendable {
     struct Presented {
@@ -300,7 +300,7 @@ final class NotificationTests: XCTestCase {
 
         let notification = try await plugin.sendLocalNotification(
             id: "local-1",
-            appName: "KDE Connect Swift",
+            appName: "Sethu",
             title: "Test notification",
             text: "Hello from the Mac",
             isClearable: true,
@@ -316,7 +316,7 @@ final class NotificationTests: XCTestCase {
         let packet = try XCTUnwrap(recorder.sent.last)
         XCTAssertEqual(packet.type, PacketTypes.notification)
         XCTAssertEqual(packet.body["id"], .string("local-1"))
-        XCTAssertEqual(packet.body["appName"], .string("KDE Connect Swift"))
+        XCTAssertEqual(packet.body["appName"], .string("Sethu"))
         XCTAssertEqual(packet.body["title"], .string("Test notification"))
         XCTAssertEqual(packet.body["text"], .string("Hello from the Mac"))
         XCTAssertEqual(packet.body["ticker"], .string("Test notification: Hello from the Mac"))

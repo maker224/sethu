@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct KDEConnectSwiftApp: App {
+struct SethuApp: App {
     @State private var model = AppModel()
 
     var body: some Scene {

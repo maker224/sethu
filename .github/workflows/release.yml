@@ -77,7 +77,7 @@ jobs:
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: KDEConnectSwift-${{ steps.version.outputs.version }}
+          name: Sethu-${{ steps.version.outputs.version }}
           path: dist/*
           if-no-files-found: error
 
@@ -91,6 +91,6 @@ jobs:
             gh release upload "$TAG" dist/* --clobber
           else
             gh release create "$TAG" dist/* \
-              --title "KDE Connect Swift ${TAG}" \
+              --title "Sethu ${TAG}" \
               --notes-file docs/release-notes.md
           fi

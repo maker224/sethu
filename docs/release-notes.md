@@ -1,11 +1,11 @@
-# KDE Connect Swift 1.0.0 — Release Notes
+# Sethu 1.0.0 — Release Notes
 
 > **Post-release hardening complete (unreleased commits):** all nine bugs found
 > across Tasks 20/21 and break-testing rounds are fixed and verified, including
 > the final concurrent `TLSChannel` SSLRead/SSLWrite crash (`4T21WAJ2`). 139/139
 > unit tests pass; live integration passed 3 consecutive runs; the unsigned DMG
-> was rebuilt and smoke-tested (`dist/KDEConnectSwift-1.0.0-unsigned.dmg`,
-> SHA-256 `758650381ba3f85e5cc6fb655a983e6131b7cc7b1951066a6e262ea6184568ec`).
+> was rebuilt and smoke-tested (`dist/Sethu-1.0.0-unsigned.dmg`,
+> SHA-256 `3643eb4cdfb766f4e1de1118a3b6a4a7dc6a55fcc04bac1a0bf343d9443de87e`).
 > Signed/notarized public release still requires a Developer ID certificate and
 > confirmed GitHub remote. See `CHANGELOG.md` [Unreleased] and
 > `docs/test-matrix.md`.
@@ -29,20 +29,20 @@
 
 ## Installation
 
-1. Download `KDEConnectSwift-1.0.0.dmg` (signed/notarized build when available)
-   or `KDEConnectSwift-1.0.0-unsigned.dmg` (unsigned local build).
+1. Download `Sethu-1.0.0.dmg` (signed/notarized build when available)
+   or `Sethu-1.0.0-unsigned.dmg` (unsigned local build).
    Verify the download with `SHA256SUMS.txt`:
    ```bash
    shasum -a 256 -c SHA256SUMS.txt
    ```
-2. Open the DMG and drag **KDE Connect Swift** to **Applications**.
+2. Open the DMG and drag **Sethu** to **Applications**.
 3. Launch the app.
 
 **Unsigned build:** this artifact is ad-hoc signed for local testing and **not
 Developer ID signed or notarized**. On another Mac, right-click the app → **Open**
 → **Open**, or run:
 ```bash
-xattr -dr com.apple.quarantine "/Applications/KDE Connect Swift.app"
+xattr -dr com.apple.quarantine "/Applications/Sethu.app"
 ```
 
 ## First run

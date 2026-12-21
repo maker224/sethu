@@ -83,7 +83,7 @@ public final class ScreensaverInhibitPlugin: PacketPlugin, @unchecked Sendable {
 
     public init(
         powerManager: any PowerAssertionManaging = SystemPowerAssertionManager(),
-        reason: String = "KDE Connect Swift — device connected"
+        reason: String = "Sethu — device connected"
     ) {
         self.powerManager = powerManager
         self.reason = reason

@@ -1,4 +1,4 @@
-# KDE Connect Swift — Test Matrix (Task 20)
+# Sethu — Test Matrix (Task 20)
 
 Date: 2026-12-21
 Host: macOS 27.3 (26C62), Apple silicon, Xcode 27.2, Swift 6 strict concurrency
@@ -15,8 +15,8 @@ task's "Android emulator and/or desktop daemon" integration requirement.
 | Check | Command | Result |
 |---|---|---|
 | Unit tests (CI-equivalent, unsigned) | `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` | **PASS** — 121/121 tests |
-| Debug build | `xcodebuild -project KDEConnectSwift.xcodeproj -scheme KDEConnectSwift -configuration Debug -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build` | **PASS** — BUILD SUCCEEDED |
-| App launch smoke | `open -n ".../KDE Connect Swift.app"` | **PASS** — window 1080×720, TCP listener ready on 1716, no Keychain prompt; idle RSS ≈ 111 MB, 0% CPU |
+| Debug build | `xcodebuild -project Sethu.xcodeproj -scheme Sethu -configuration Debug -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build` | **PASS** — BUILD SUCCEEDED |
+| App launch smoke | `open -n ".../Sethu.app"` | **PASS** — window 1080×720, TCP listener ready on 1716, no Keychain prompt; idle RSS ≈ 111 MB, 0% CPU |
 | Live peer integration (reproducible script) | `./scripts/live-integration.sh` | **PASS** — phase 1: 4 passed / 0 failed; phase 2: 27 passed / 0 failed / 2 skipped |
 | Live peer harness (latest manual run, fresh pair) | `/tmp/kdc-live-harness` built from `Tools/LivePeerHarness/main.swift` | **PASS** — 28 passed / 0 failed / 2 skipped |
 
@@ -63,7 +63,7 @@ harness).
 ## Plugin / flow matrix
 
 Legend: **PASS** = verified (unit + live API where applicable); **FAIL** = defect
-found and logged in Flowlist `KDE Connect Swift/Bugs`; **SKIP** = not executable
+found and logged in Flowlist `Sethu/Bugs`; **SKIP** = not executable
 in this headless/desktop-peer environment, covered by unit tests or noted gap.
 UI wiring was build/preview inspected; deep interactive click-through of every
 panel was not automated (API and protocol layers were exercised live).
@@ -150,7 +150,7 @@ panel was not automated (API and protocol layers were exercised live).
 | Corrupt persisted JSON backed up and recovered safely | PASS | PersistenceTests |
 | Invalid SFTP state/missing connection errors | PASS | SFTPTests |
 
-## Bugs found (logged in Flowlist `KDE Connect Swift/Bugs`)
+## Bugs found (logged in Flowlist `Sethu/Bugs`)
 
 | ID | Priority | Summary | Status |
 |---|---|---|---|
@@ -178,9 +178,9 @@ headless official-daemon limitations, not app failures.
 
 ## Task 21 fresh-install verification
 
-Performed from the packaged `dist/KDEConnectSwift-1.0.0-unsigned.dmg`
+Performed from the packaged `dist/Sethu-1.0.0-unsigned.dmg`
 (checksum verified with `shasum -a 256 -c SHA256SUMS.txt`, mounted, copied to
-`/Applications/KDE Connect Swift.app`, ad-hoc signature verified with
+`/Applications/Sethu.app`, ad-hoc signature verified with
 `codesign --verify --deep --strict`; `spctl` rejected as expected for an
 unsigned/not-notarized build).
 
@@ -192,7 +192,7 @@ unsigned/not-notarized build).
   required with Open Settings/Re-check, Notification permission status/request
   button, computer LAN IP and device ID. Clicking **Request Permission** produced
   the macOS notification permission prompt (`com.apple.notificationcenter.askpermissions`
-  for `com.kdeconnect.swift`).
+  for `com.maker224.sethu`).
 - Against the official KDE Connect 26.08.2 desktop daemon, the installed app
   discovered the daemon, connected, showed the pairing sheet with code `63AD C09C`
   matching the official `verificationKey`, accepted with Return, and reached
@@ -224,7 +224,7 @@ run-command output warnings.
 
 ### Break-testing results (new bugs logged)
 
-- Added `Tests/KDEConnectSwiftTests/BreakTests.swift`: malformed packet/framer
+- Added `Tests/SethuTests/BreakTests.swift`: malformed packet/framer
   fuzz cases, hostile identity bodies, filename traversal/control-char/length
   cases, manual endpoint fuzz, malformed bodies routed through all plugin
   handlers (plugins remain functional after), extreme plugin model values,
@@ -301,8 +301,8 @@ Live verification after all eight fixes:
   27 passed / 0 failed / 2 skipped, no unsupported run-command output warnings,
   no SIGABRT/crash.
 - **Rebuilt DMG:** `./scripts/package-release.sh 1.0.0` succeeded —
-  `dist/KDEConnectSwift-1.0.0-unsigned.dmg` (2.2 MB) + `SHA256SUMS.txt`;
-  SHA-256 `758650381ba3f85e5cc6fb655a983e6131b7cc7b1951066a6e262ea6184568ec`;
+  `dist/Sethu-1.0.0-unsigned.dmg` (2.2 MB) + `SHA256SUMS.txt`;
+  SHA-256 `3643eb4cdfb766f4e1de1118a3b6a4a7dc6a55fcc04bac1a0bf343d9443de87e`;
   `shasum -a 256 -c` OK; mounted DMG contents verified (Applications symlink,
   app, `READ ME - UNSIGNED BUILD.txt`, Info version 1.0.0 build 1, AppIcon.icns
   71 KB, codesign --verify --deep --strict valid, spctl rejected as expected

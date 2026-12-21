@@ -1,5 +1,5 @@
 import XCTest
-@testable import KDEConnectSwift
+@testable import Sethu
 
 final class DiscoveryTests: XCTestCase {
     // MARK: - Codec

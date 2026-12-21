@@ -20,8 +20,8 @@ jobs:
       - name: Build
         run: |
           xcodebuild \
-            -project KDEConnectSwift.xcodeproj \
-            -scheme KDEConnectSwift \
+            -project Sethu.xcodeproj \
+            -scheme Sethu \
             -configuration Debug \
             -destination 'platform=macOS' \
             CODE_SIGNING_ALLOWED=NO \
@@ -30,8 +30,8 @@ jobs:
       - name: Test
         run: |
           xcodebuild \
-            -project KDEConnectSwift.xcodeproj \
-            -scheme KDEConnectSwift \
+            -project Sethu.xcodeproj \
+            -scheme Sethu \
             -configuration Debug \
             -destination 'platform=macOS' \
             CODE_SIGNING_ALLOWED=NO \

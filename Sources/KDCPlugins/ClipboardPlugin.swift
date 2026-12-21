@@ -40,7 +40,7 @@ public final class ClipboardPlugin: PacketPlugin, @unchecked Sendable {
     private let clipboard: any ClipboardAccess
     private let pollInterval: TimeInterval
     private let now: @Sendable () -> Date
-    private let timerQueue = DispatchQueue(label: "com.kdeconnect.swift.clipboard.timer")
+    private let timerQueue = DispatchQueue(label: "com.maker224.sethu.clipboard.timer")
     private let lock = NSLock()
     private var context: PluginContext?
     private var timer: DispatchSourceTimer?

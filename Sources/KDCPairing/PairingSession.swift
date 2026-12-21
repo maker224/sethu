@@ -40,7 +40,7 @@ public final class PairingSession: @unchecked Sendable {
     private let store: PairedDeviceStore
     private let timeout: TimeInterval
     private let now: @Sendable () -> Date
-    private let timerQueue = DispatchQueue(label: "com.kdeconnect.swift.pairing.timer")
+    private let timerQueue = DispatchQueue(label: "com.maker224.sethu.pairing.timer")
     private let lock = NSLock()
     private var state: PairingState = .idle
     private var timer: DispatchSourceTimer?

@@ -49,7 +49,7 @@ public final class BatteryPlugin: PacketPlugin, @unchecked Sendable {
     private let provider: any BatteryProvider
     private let pollInterval: TimeInterval
     private let now: @Sendable () -> Date
-    private let timerQueue = DispatchQueue(label: "com.kdeconnect.swift.battery.timer")
+    private let timerQueue = DispatchQueue(label: "com.maker224.sethu.battery.timer")
     private let lock = NSLock()
     private var context: PluginContext?
     private var timer: DispatchSourceTimer?

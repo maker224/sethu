@@ -8,7 +8,7 @@ import Foundation
 /// - Sends broadcasts to 255.255.255.255 plus each IPv4 interface's directed
 ///   broadcast address (and optional extra addresses for tests).
 final class UDPDiscoverySocket: @unchecked Sendable {
-    private let queue = DispatchQueue(label: "com.kdeconnect.swift.udp.discovery")
+    private let queue = DispatchQueue(label: "com.maker224.sethu.udp.discovery")
     private let lock = NSLock()
     private var fd: Int32 = -1
     private var source: DispatchSourceRead?

@@ -5,8 +5,8 @@ cd "$(dirname "$0")/.."
 
 xcodegen generate
 xcodebuild \
-  -project KDEConnectSwift.xcodeproj \
-  -scheme KDEConnectSwift \
+  -project Sethu.xcodeproj \
+  -scheme Sethu \
   -configuration Debug \
   -destination 'platform=macOS' \
   CODE_SIGNING_ALLOWED="${CODE_SIGNING_ALLOWED:-YES}" \

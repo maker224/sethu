@@ -23,7 +23,7 @@ public protocol SecretStoring: Sendable {
 public struct KeychainSecretStore: SecretStoring {
     public let service: String
 
-    public init(service: String = "com.kdeconnect.swift.identity") {
+    public init(service: String = "com.maker224.sethu.identity") {
         self.service = service
     }
 
@@ -121,7 +121,7 @@ public final class BoundedSecretStore: SecretStoring, @unchecked Sendable {
     public init(
         underlying: any SecretStoring,
         timeout: TimeInterval = 1.0,
-        label: String = "com.kdeconnect.swift.secret-store"
+        label: String = "com.maker224.sethu.secret-store"
     ) {
         self.underlying = underlying
         self.timeout = timeout

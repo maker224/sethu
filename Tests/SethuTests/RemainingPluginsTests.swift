@@ -1,5 +1,5 @@
 import XCTest
-@testable import KDEConnectSwift
+@testable import Sethu
 
 private final class MockPowerAssertionManager: PowerAssertionManaging, @unchecked Sendable {
     private let lock = NSLock()
@@ -121,12 +121,12 @@ final class RemainingPluginsTests: XCTestCase {
 
     func testSystemPowerAssertionManagerAcquireReleaseIsSafe() {
         let manager = SystemPowerAssertionManager()
-        _ = manager.acquire(reason: "KDE Connect Swift test assertion")
-        _ = manager.acquire(reason: "KDE Connect Swift test assertion duplicate")
+        _ = manager.acquire(reason: "Sethu test assertion")
+        _ = manager.acquire(reason: "Sethu test assertion duplicate")
         manager.release()
         manager.release()
         // Re-acquire and release after cleaning up should not crash.
-        _ = manager.acquire(reason: "KDE Connect Swift test assertion 2")
+        _ = manager.acquire(reason: "Sethu test assertion 2")
         manager.release()
     }
 }
