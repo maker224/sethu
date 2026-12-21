@@ -193,6 +193,24 @@ realistically implement (see section 4 for constraints).
   re-broadcast on network changes; manual add-by-IP parses IPv4/IPv6/host[:port],
   sends a unicast UDP identity trigger and probes TCP reachability; stale devices are
   pruned after 180 s. Discovery events are exposed as an `AsyncStream`.
+- **Task 15 implementation notes (`TelephonyPlugin.swift`, `SMSPlugin.swift`,
+  `ContactsPlugin.swift`)**: `TelephonyEvent` parses `kdeconnect.telephony` events;
+  `TelephonyPlugin` publishes `telephonyEventReceived`, presents incoming/missed/
+  talking/sms call notifications via the injectable presenter, dismisses active call
+  notifications on `isCancel`, and sends `telephony.request_mute` (PauseMusicPlugin
+  separately receives the same telephony packets via routing). SMS models cover
+  addresses, attachments, messages (packetBody round-trip) and conversations grouped
+  by thread sorted by latest message; `SMSPlugin` handles `sms.messages` merging,
+  request_conversations/request_conversation/request_attachment, `sms.request`
+  sending (addresses, messageBody, subID, version, attachments with
+  `base64EncodedFile`), and `sms.attachment_file` payload downloads with sanitized
+  filenames/atomic writes. `VCardContact` parses vCards (CRLF/folding, FN/N fallback,
+  TEL, EMAIL, UID, X-KDECONNECT-TIMESTAMP, escaped chars) with normalized phone
+  matching; `ContactsStore` persists `contacts.json` (0600/0700); `ContactsPlugin`
+  requests UID/timestamp lists, diffs against cached timestamps, requests only
+  changed/new vCards, caches and resolves contact names, and reports a clear
+  `pluginError` event when the peer lacks capability/permission. AppModel registers
+  all three plugins.
 - **Task 14 implementation notes (`RemoteInputModels.swift`, `MousepadPlugin.swift`,
   `PresenterPlugin.swift`, `DigitizerPlugin.swift`)**: injectable
   `RemoteInputInjecting` abstraction (`SystemRemoteInputInjector` uses CGEvent + 

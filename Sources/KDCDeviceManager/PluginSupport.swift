@@ -57,6 +57,12 @@ public enum PluginEvent: Sendable, Equatable {
     case digitizerSessionChanged(deviceId: String, active: Bool)
     case digitizerPoint(deviceId: String, point: DigitizerPoint)
     case remoteInputPermissionRequired(deviceId: String)
+    case telephonyEventReceived(deviceId: String, event: TelephonyEvent)
+    case smsUpdated(deviceId: String, conversations: [SMSConversation])
+    case smsMessageSent(deviceId: String, addresses: [String], body: String)
+    case smsAttachmentReceived(deviceId: String, filename: String, savedURL: URL)
+    case contactsUpdated(deviceId: String, contacts: [VCardContact])
+    case pluginError(deviceId: String, pluginId: String, message: String)
 
     public var deviceId: String {
         switch self {
@@ -92,7 +98,13 @@ public enum PluginEvent: Sendable, Equatable {
              .presenterPointerStopped(let deviceId),
              .digitizerSessionChanged(let deviceId, _),
              .digitizerPoint(let deviceId, _),
-             .remoteInputPermissionRequired(let deviceId):
+             .remoteInputPermissionRequired(let deviceId),
+             .telephonyEventReceived(let deviceId, _),
+             .smsUpdated(let deviceId, _),
+             .smsMessageSent(let deviceId, _, _),
+             .smsAttachmentReceived(let deviceId, _, _),
+             .contactsUpdated(let deviceId, _),
+             .pluginError(let deviceId, _, _):
             return deviceId
         }
     }

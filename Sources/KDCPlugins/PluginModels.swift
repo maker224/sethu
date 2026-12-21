@@ -865,6 +865,343 @@ public struct DigitizerPoint: Sendable, Equatable {
     }
 }
 
+public struct TelephonyEvent: Sendable, Equatable {
+    public var event: String
+    public var contactName: String?
+    public var phoneNumber: String?
+    public var messageBody: String?
+    public var phoneThumbnail: String?
+    public var isCancel: Bool
+
+    public init(
+        event: String,
+        contactName: String? = nil,
+        phoneNumber: String? = nil,
+        messageBody: String? = nil,
+        phoneThumbnail: String? = nil,
+        isCancel: Bool = false
+    ) {
+        self.event = event
+        self.contactName = contactName
+        self.phoneNumber = phoneNumber
+        self.messageBody = messageBody
+        self.phoneThumbnail = phoneThumbnail
+        self.isCancel = isCancel
+    }
+
+    public init(body: [String: JSONValue]) {
+        self.init(
+            event: body["event"]?.stringValue ?? "",
+            contactName: body["contactName"]?.stringValue,
+            phoneNumber: body["phoneNumber"]?.stringValue,
+            messageBody: body["messageBody"]?.stringValue,
+            phoneThumbnail: body["phoneThumbnail"]?.stringValue,
+            isCancel: body["isCancel"]?.boolValue ?? false
+        )
+    }
+
+    public var body: [String: JSONValue] {
+        var result: [String: JSONValue] = ["event": .string(event)]
+        if let contactName { result["contactName"] = .string(contactName) }
+        if let phoneNumber { result["phoneNumber"] = .string(phoneNumber) }
+        if let messageBody { result["messageBody"] = .string(messageBody) }
+        if let phoneThumbnail { result["phoneThumbnail"] = .string(phoneThumbnail) }
+        if isCancel { result["isCancel"] = .bool(true) }
+        return result
+    }
+}
+
+public struct SMSAddress: Sendable, Equatable {
+    public let address: String
+
+    public init(address: String) {
+        self.address = address
+    }
+
+    public init?(body: [String: JSONValue]) {
+        guard let address = body["address"]?.stringValue, !address.isEmpty else { return nil }
+        self.address = address
+    }
+
+    public var body: [String: JSONValue] { ["address": .string(address)] }
+}
+
+public struct SMSAttachment: Sendable, Equatable, Identifiable {
+    public let partId: Int?
+    public let mimeType: String?
+    public let encodedThumbnail: String?
+    public let uniqueIdentifier: String?
+
+    public var id: String { uniqueIdentifier ?? "\(partId ?? -1)" }
+
+    public init(partId: Int? = nil, mimeType: String? = nil, encodedThumbnail: String? = nil, uniqueIdentifier: String? = nil) {
+        self.partId = partId
+        self.mimeType = mimeType
+        self.encodedThumbnail = encodedThumbnail
+        self.uniqueIdentifier = uniqueIdentifier
+    }
+
+    public init?(body: [String: JSONValue]) {
+        let partId = body["part_id"]?.intValue.map { Int($0) }
+        let mimeType = body["mime_type"]?.stringValue
+        let thumbnail = body["encoded_thumbnail"]?.stringValue
+        let identifier = body["unique_identifier"]?.stringValue
+        guard partId != nil || mimeType != nil || thumbnail != nil || identifier != nil else { return nil }
+        self.init(partId: partId, mimeType: mimeType, encodedThumbnail: thumbnail, uniqueIdentifier: identifier)
+    }
+
+    public var body: [String: JSONValue] {
+        var result: [String: JSONValue] = [:]
+        if let partId { result["part_id"] = .number(Double(partId)) }
+        if let mimeType { result["mime_type"] = .string(mimeType) }
+        if let encodedThumbnail { result["encoded_thumbnail"] = .string(encodedThumbnail) }
+        if let uniqueIdentifier { result["unique_identifier"] = .string(uniqueIdentifier) }
+        return result
+    }
+}
+
+public struct SMSMessage: Sendable, Equatable, Identifiable {
+    public let id: Int64
+    public var threadId: Int64
+    public var addresses: [SMSAddress]
+    public var body: String
+    public var date: Date?
+    public var type: Int
+    public var read: Bool
+    public var subId: Int?
+    public var event: Int?
+    public var attachments: [SMSAttachment]
+
+    public init(
+        id: Int64,
+        threadId: Int64,
+        addresses: [SMSAddress],
+        body: String,
+        date: Date? = nil,
+        type: Int = 1,
+        read: Bool = true,
+        subId: Int? = nil,
+        event: Int? = nil,
+        attachments: [SMSAttachment] = []
+    ) {
+        self.id = id
+        self.threadId = threadId
+        self.addresses = addresses
+        self.body = body
+        self.date = date
+        self.type = type
+        self.read = read
+        self.subId = subId
+        self.event = event
+        self.attachments = attachments
+    }
+
+    public init?(body: [String: JSONValue]) {
+        guard let rawId = body["_id"]?.intValue else { return nil }
+        let threadId = body["thread_id"]?.intValue ?? 0
+        let addresses = body["addresses"]?.arrayValue?.compactMap { value -> SMSAddress? in
+            guard case .object(let object) = value else { return nil }
+            return SMSAddress(body: object)
+        } ?? []
+        let text = body["body"]?.stringValue ?? ""
+        let date: Date?
+        if let ms = body["date"]?.intValue {
+            date = Date(timeIntervalSince1970: Double(ms) / 1000.0)
+        } else {
+            date = nil
+        }
+        let type = Int(body["type"]?.intValue ?? 1)
+        let read = (body["read"]?.intValue ?? 1) != 0
+        let subId = body["sub_id"]?.intValue.map { Int($0) }
+        let event = body["event"]?.intValue.map { Int($0) }
+        let attachments = body["attachments"]?.arrayValue?.compactMap { value -> SMSAttachment? in
+            guard case .object(let object) = value else { return nil }
+            return SMSAttachment(body: object)
+        } ?? []
+        self.init(
+            id: rawId,
+            threadId: threadId,
+            addresses: addresses,
+            body: text,
+            date: date,
+            type: type,
+            read: read,
+            subId: subId,
+            event: event,
+            attachments: attachments
+        )
+    }
+
+    public var packetBody: [String: JSONValue] {
+        var result: [String: JSONValue] = [
+            "_id": .number(Double(id)),
+            "thread_id": .number(Double(threadId)),
+            "addresses": .array(addresses.map { .object($0.body) }),
+            "body": .string(body),
+            "type": .number(Double(type)),
+            "read": .number(read ? 1 : 0)
+        ]
+        if let date { result["date"] = .number(Double(Int64((date.timeIntervalSince1970 * 1000).rounded()))) }
+        if let subId { result["sub_id"] = .number(Double(subId)) }
+        if let event { result["event"] = .number(Double(event)) }
+        if !attachments.isEmpty {
+            result["attachments"] = .array(attachments.map { .object($0.body) })
+        }
+        return result
+    }
+
+    public var isIncoming: Bool { type == 1 }
+    public var isOutgoing: Bool { type == 2 }
+}
+
+public struct SMSConversation: Sendable, Equatable, Identifiable {
+    public var threadId: Int64
+    public var addresses: [String]
+    public var messages: [SMSMessage]
+
+    public var id: Int64 { threadId }
+    public var lastMessage: SMSMessage? { messages.last }
+    public var unreadCount: Int { messages.filter { $0.isIncoming && !$0.read }.count }
+
+    public init(threadId: Int64, addresses: [String], messages: [SMSMessage]) {
+        self.threadId = threadId
+        self.addresses = addresses
+        self.messages = messages
+    }
+
+    public static func build(threadId: Int64, messages: [SMSMessage]) -> SMSConversation {
+        let sorted = messages.sorted { lhs, rhs in
+            let lhsDate = lhs.date ?? .distantPast
+            let rhsDate = rhs.date ?? .distantPast
+            if lhsDate != rhsDate { return lhsDate < rhsDate }
+            return lhs.id < rhs.id
+        }
+        var addresses: [String] = []
+        for message in sorted {
+            for address in message.addresses where !addresses.contains(address.address) {
+                addresses.append(address.address)
+            }
+        }
+        return SMSConversation(threadId: threadId, addresses: addresses, messages: sorted)
+    }
+}
+
+public struct OutgoingSMSAttachment: Sendable, Equatable {
+    public let fileName: String
+    public let base64EncodedFile: String
+    public let mimeType: String
+
+    public init(fileName: String, base64EncodedFile: String, mimeType: String) {
+        self.fileName = fileName
+        self.base64EncodedFile = base64EncodedFile
+        self.mimeType = mimeType
+    }
+
+    public var body: [String: JSONValue] {
+        [
+            "fileName": .string(fileName),
+            "base64EncodedFile": .string(base64EncodedFile),
+            "mimeType": .string(mimeType)
+        ]
+    }
+}
+
+public struct VCardContact: Codable, Sendable, Equatable, Identifiable {
+    public var uid: String
+    public var name: String
+    public var phoneNumbers: [String]
+    public var emails: [String]
+    public var timestamp: Int64?
+
+    public var id: String { uid }
+
+    public init(uid: String, name: String, phoneNumbers: [String] = [], emails: [String] = [], timestamp: Int64? = nil) {
+        self.uid = uid
+        self.name = name
+        self.phoneNumbers = phoneNumbers
+        self.emails = emails
+        self.timestamp = timestamp
+    }
+
+    public static func normalizePhone(_ number: String) -> String {
+        number.filter { $0.isNumber }
+    }
+
+    public func matches(phoneNumber: String) -> Bool {
+        let target = Self.normalizePhone(phoneNumber)
+        guard !target.isEmpty else { return false }
+        for number in phoneNumbers {
+            let digits = Self.normalizePhone(number)
+            guard !digits.isEmpty else { continue }
+            if digits == target { return true }
+            let shorter = min(digits.count, target.count)
+            if shorter >= 7 && digits.suffix(9) == target.suffix(9) { return true }
+        }
+        return false
+    }
+
+    public static func parse(vcard: String, uidFallback: String) -> VCardContact? {
+        let normalized = vcard
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        var unfolded: [String] = []
+        for rawLine in normalized.components(separatedBy: "\n") {
+            if let first = rawLine.first, first == " " || first == "\t", !unfolded.isEmpty {
+                unfolded[unfolded.count - 1] += String(rawLine.dropFirst())
+            } else {
+                unfolded.append(rawLine)
+            }
+        }
+        var formattedName: String?
+        var structuredName: String?
+        var phones: [String] = []
+        var emails: [String] = []
+        var timestamp: Int64?
+        var uid: String?
+
+        for line in unfolded {
+            guard let colon = line.firstIndex(of: ":") else { continue }
+            let left = String(line[..<colon])
+            let value = String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
+            let property = left.split(separator: ";").first.map { String($0).uppercased() } ?? ""
+            switch property {
+            case "FN":
+                if !value.isEmpty { formattedName = unescape(value) }
+            case "N":
+                let parts = value.components(separatedBy: ";")
+                let last = parts.count > 0 ? unescape(parts[0]) : ""
+                let first = parts.count > 1 ? unescape(parts[1]) : ""
+                let combined = [first, last].filter { !$0.isEmpty }.joined(separator: " ")
+                if !combined.isEmpty { structuredName = combined }
+            case "TEL":
+                if !value.isEmpty { phones.append(value) }
+            case "EMAIL":
+                if !value.isEmpty { emails.append(value) }
+            case "X-KDECONNECT-TIMESTAMP":
+                timestamp = Int64(value)
+            case "UID":
+                if !value.isEmpty { uid = value }
+            default:
+                break
+            }
+        }
+        let finalUID = !uidFallback.isEmpty ? uidFallback : (uid ?? "")
+        guard !finalUID.isEmpty else { return nil }
+        let name = formattedName ?? structuredName ?? phones.first ?? finalUID
+        guard formattedName != nil || structuredName != nil || !phones.isEmpty || !emails.isEmpty else { return nil }
+        return VCardContact(uid: finalUID, name: name, phoneNumbers: phones, emails: emails, timestamp: timestamp)
+    }
+
+    private static func unescape(_ value: String) -> String {
+        value
+            .replacingOccurrences(of: "\\n", with: " ")
+            .replacingOccurrences(of: "\\N", with: " ")
+            .replacingOccurrences(of: "\\,", with: ",")
+            .replacingOccurrences(of: "\\;", with: ";")
+            .replacingOccurrences(of: "\\\\", with: "\\")
+    }
+}
+
 public struct DevicePluginState: Sendable, Equatable {
     public var battery: BatteryState?
     public var connectivity: ConnectivityReport?
@@ -889,6 +1226,10 @@ public struct DevicePluginState: Sendable, Equatable {
     public var presenterY: Double?
     public var digitizerActive: Bool
     public var digitizerLastPoint: DigitizerPoint?
+    public var lastTelephonyEvent: TelephonyEvent?
+    public var smsConversations: [SMSConversation]
+    public var contacts: [VCardContact]
+    public var lastSMSAttachmentURL: URL?
 
     public init() {
         self.shareTransfers = []
@@ -905,5 +1246,9 @@ public struct DevicePluginState: Sendable, Equatable {
         self.presenterY = nil
         self.digitizerActive = false
         self.digitizerLastPoint = nil
+        self.lastTelephonyEvent = nil
+        self.smsConversations = []
+        self.contacts = []
+        self.lastSMSAttachmentURL = nil
     }
 }

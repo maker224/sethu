@@ -62,6 +62,9 @@ final class AppModel {
                     await manager.registerPlugin(MousepadPlugin(injector: inputInjector))
                     await manager.registerPlugin(PresenterPlugin(injector: inputInjector))
                     await manager.registerPlugin(DigitizerPlugin(injector: inputInjector))
+                    await manager.registerPlugin(TelephonyPlugin())
+                    await manager.registerPlugin(SMSPlugin())
+                    await manager.registerPlugin(ContactsPlugin())
                     try await manager.start()
                     await self?.refresh()
                 } catch {

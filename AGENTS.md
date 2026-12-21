@@ -144,6 +144,10 @@ project. Re-read it at the start of every session and after any context compacti
   PresenterPlugin normalized laser pointer; DigitizerPlugin sessions/pointer mapping;
   Accessibility-denied safe no-op + guidance event; registered in AppModel; 102/102
   tests) is complete.
-- Awaiting user approval before starting Task 15 (Telephony, SMS, Contacts).
+- Task 15 (TelephonyPlugin call notifications/mute; SMSPlugin conversation models/
+  requests/send/attachments; ContactsPlugin + vCard parser + ContactsStore sync/cache;
+  pluginError for missing capabilities; registered in AppModel; 108/108 tests) is
+  complete.
+- Awaiting user approval before starting Task 16 (SFTP file browser integration).
 - Update this section after each task completes, and always mark tasks done in Flowlist
   first (Flowlist is the source of truth for task state).

@@ -410,6 +410,18 @@ public actor DeviceManager {
                 device.pluginState.digitizerLastPoint = point
             case .remoteInputPermissionRequired:
                 break
+            case .telephonyEventReceived(_, let event):
+                device.pluginState.lastTelephonyEvent = event
+            case .smsUpdated(_, let conversations):
+                device.pluginState.smsConversations = conversations
+            case .smsMessageSent:
+                break
+            case .smsAttachmentReceived(_, _, let savedURL):
+                device.pluginState.lastSMSAttachmentURL = savedURL
+            case .contactsUpdated(_, let contacts):
+                device.pluginState.contacts = contacts
+            case .pluginError:
+                break
             }
             devices[deviceId] = device
         }
