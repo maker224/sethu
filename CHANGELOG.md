@@ -24,6 +24,10 @@ All notable changes to Sethu are documented here.
 
 ### Changed
 
+- Branding: replaced remaining user-visible “KDE Connect” text in the macOS app
+  (Permissions & Onboarding and empty-device prompts) and Android UI with
+  **Sethu**. KDE Connect protocol identifiers (`kdeconnect.*`), KDC* internal
+  type names, and compatibility documentation remain unchanged.
 - Permissions & Onboarding: removed the Accessibility **Re-check** button and
   the Notifications **Request Permission** button; Notifications now shows a
   green ready signal with the permission status caption and keeps **Open

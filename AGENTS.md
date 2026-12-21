@@ -289,3 +289,12 @@ project. Re-read it at the start of every session and after any context compacti
   with permission status caption, keeping **Open Notification Settings**.
   139/139 unit tests pass; Release app rebuilt and installed to
   `/Applications/Sethu.app` locally (GitHub release assets not re-uploaded).
+
+- Branding cleanup (2026-12-22, Flowlist task 01MAD4FWWSNCAK3GF7Z52JKX65):
+  replaced remaining user-visible "KDE Connect" text in macOS UI
+  (`ContentView.swift`, `SupportViews.swift`) and Android UI
+  (`MainActivity.java`) with Sethu; protocol identifiers (`kdeconnect.*`) and
+  docs compatibility references kept. 139/139 macOS tests pass; Release app
+  rebuilt/installed to `/Applications/Sethu.app`; Android 8/8 unit tests and
+  release APK build verified in a temp dist dir (GitHub release artifacts not
+  re-uploaded).

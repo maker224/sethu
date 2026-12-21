@@ -10,7 +10,7 @@ import android.os.Build;
 import android.os.IBinder;
 
 /**
- * Low-importance foreground service that keeps the KDE Connect engine alive
+ * Low-importance foreground service that keeps the Sethu engine alive
  * while Sethu is running in the background so the Mac can stay connected.
  */
 public final class SethuForegroundService extends Service {

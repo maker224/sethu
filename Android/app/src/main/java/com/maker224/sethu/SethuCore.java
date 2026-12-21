@@ -66,7 +66,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Process-wide KDE Connect protocol v8 engine for the Sethu Android app.
+ * Process-wide Sethu protocol v8 engine for the Sethu Android app.
  *
  * Joins UDP discovery, TCP + TLS transport, pairing, and the supported
  * ping / battery / clipboard / notification / findmyphone plugins. All public

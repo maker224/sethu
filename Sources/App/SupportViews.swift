@@ -238,7 +238,7 @@ struct OnboardingView: View {
             VStack(alignment: .leading, spacing: 16) {
                 Text("Permissions & Onboarding")
                     .font(.largeTitle.weight(.semibold))
-                Text("Grant these permissions for the full KDE Connect experience. You can change them any time in System Settings.")
+                Text("Grant these permissions for the full Sethu experience. You can change them any time in System Settings.")
                     .foregroundStyle(.secondary)
 
                 GroupBox("1. Local Network") {
@@ -307,7 +307,7 @@ struct OnboardingView: View {
 
                 GroupBox("4. Find your device") {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Make sure your phone is on the same Wi-Fi network and KDE Connect is open on both devices.")
+                        Text("Make sure your phone is on the same Wi-Fi network and Sethu is open on both devices.")
                             .font(.callout)
                         if let identity = model.localIdentity {
                             Text("Computer IP for the phone: \(LANAddress.current() ?? "check Wi-Fi / Local Network permission")")

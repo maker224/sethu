@@ -217,7 +217,7 @@ public final class MainActivity extends Activity {
 
         TextView title = textView("Sethu", 30f, COLOR_TEXT, true);
         content.addView(title);
-        TextView subtitle = textView("Android ↔ MacBook • KDE Connect protocol v8", 13f, COLOR_MUTED, false);
+        TextView subtitle = textView("Android ↔ MacBook • Sethu protocol v8", 13f, COLOR_MUTED, false);
         LinearLayout.LayoutParams subtitleParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         subtitleParams.bottomMargin = dp(14);
@@ -374,7 +374,7 @@ public final class MainActivity extends Activity {
         content.addView(activityCard);
 
         TextView footer = textView(
-                "Sethu speaks KDE Connect protocol v8 over TLS. Pairing requires confirming the same code on both devices.",
+                "Sethu syncs over TLS using protocol v8. Pairing requires confirming the same code on both devices.",
                 11f, COLOR_MUTED, false);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(dp(6), dp(4), dp(6), dp(4));
@@ -648,7 +648,7 @@ public final class MainActivity extends Activity {
 
             if (d.discovered) {
                 addressView.setText(d.address + ":" + d.tcpPort + "  •  "
-                        + (d.initiator ? "outbound link" : (d.connected ? "inbound link" : "KDE Connect peer")));
+                        + (d.initiator ? "outbound link" : (d.connected ? "inbound link" : "Sethu peer")));
             } else if (d.paired) {
                 addressView.setText("Open Sethu on your Mac on the same Wi-Fi, or add its IP above.");
             } else {

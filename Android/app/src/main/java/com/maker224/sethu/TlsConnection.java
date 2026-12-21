@@ -41,7 +41,7 @@ public final class TlsConnection {
         this.engine.setUseClientMode(clientSide);
         this.engine.setEnabledProtocols(new String[] { "TLSv1.2" });
         if (!clientSide) {
-            // TCP initiator = TLS server; KDE Connect uses mutual TLS.
+            // TCP initiator = TLS server; Sethu uses mutual TLS.
             this.engine.setNeedClientAuth(true);
         }
     }
