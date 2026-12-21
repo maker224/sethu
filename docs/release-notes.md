@@ -1,13 +1,14 @@
 # KDE Connect Swift 1.0.0 — Release Notes
 
-> **Post-release hardening in progress (unreleased):** four bugs from Task 20/21
-> were fixed and verified (UDP broadcast deviceName, post-pairing resend, run
-> command output capability, TCP listener coexistence). Break-testing also found
-> four new HIGH issues logged in Flowlist Bugs (large-integer JSON crash, pairing
-> timestamp overflow, SMS attachment payload OOM, SystemCommandExecutor hang);
-> these remain open pending approval. See `CHANGELOG.md` [Unreleased] and
-> `docs/test-matrix.md`.
-
+> **Post-release hardening in progress (unreleased):** eight bugs from Tasks 20/21
+> and break-testing rounds were fixed and verified (UDP broadcast deviceName,
+> post-pairing resend, run command output capability, TCP listener coexistence,
+> JSON large-integer trap, pairing timestamp overflow, SMS attachment payload
+> OOM, SystemCommandExecutor hang). Final live verification then found one new
+> HIGH issue in Flowlist Bugs: concurrent `TLSChannel` SSLRead/SSLWrite can
+> intermittently abort during reconnect/plugin traffic (`4T21WAJ2`); fix pending
+> approval. The local `dist/` DMG predates these fixes and must be rebuilt before
+> release. See `CHANGELOG.md` [Unreleased] and `docs/test-matrix.md`.
 
 **Release date:** 2026-12-21
 **Requires:** macOS 14 or newer (Apple silicon or Intel)

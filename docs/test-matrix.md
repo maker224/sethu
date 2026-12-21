@@ -256,3 +256,26 @@ run-command output warnings.
     `Process.waitUntilExit()`; reproduced with a 20 sequential + 8 concurrent
     stress test (>15 min hang; sample stack waitUntilExit); same cause as
     earlier intermittent live run-command timeouts.
+
+
+## Bug-fix round 2 (four new HIGH fixes) and final live verification
+
+| Bug | Fix | Verification |
+|---|---|---|
+| HIGH `TD8ABE5W` JSONValue Int64.max trap | finite + exclusive 2^63 upper bound in `intValue` and `encode`; hostile id/payloadSize/protocolVersion reject cleanly | 135/135 tests; BreakTests large-integer cases; live UDP probe with Int64.max id/protocolVersion stayed alive and listening |
+| HIGH `3ZHT9YBA` PairRequest timestamp overflow | `subtractingReportingOverflow`/`addingReportingOverflow` range check in `isFresh` | 136/136 tests; Int64.min/max/nil/boundary/extreme-now cases; wire parse of Int64.min safe |
+| HIGH `APJ5HCT8` SMS attachment OOM | `SMSPlugin.maxAttachmentSize` (100 MB default) rejects missing/oversized metadata before receivePayload; `TransportLink.initialReserveCapacity` caps reservation at 16 MB | 137/137 tests; oversized/missing attachment rejection with zero receivePayload calls, no files, pluginError; reserve cap assertions |
+| HIGH `J7GE5PMW` SystemCommandExecutor hang | replaced blocking `Process.waitUntilExit()` with `Process.terminationHandler` + continuation waiter; pipes still drained concurrently | 138/138 tests; 25 sequential + 10 concurrent + 120-line streamed stress passes in ~0.06 s (previously hung >15 min); first live run PASS |
+
+Live verification after all eight fixes:
+- Run 1: `./scripts/live-integration.sh` exit 0 — Phase 0 1/1; Phase 1 5/5
+  (battery auto-resend); Phase 2 27 passed / 0 failed / 2 skipped; no
+  unsupported run-command output warnings.
+- Run 2: Phase 0 PASS, Phase 1 PASS, then Phase 2 crashed the Swift harness with
+  SIGABRT during reconnect/plugin initial-state traffic. Crash report
+  `kdc-live-harness-2026-12-22-001525.ips` shows:
+  `TLSChannel.readRaw` -> `SSLRead` -> `SSLRecordServiceWriteQueueInternal` ->
+  malloc abort "pointer being freed was not allocated".
+- New HIGH bug logged: `4T21WAJ2` (TLSChannel concurrent SSLRead/SSLWrite corrupts
+  SecureTransport; intermittent SIGABRT under concurrent send/receive). Not
+  fixed pending approval; DMG rebuild held until resolved.

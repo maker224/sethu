@@ -157,41 +157,45 @@ Security**:
 
 ## Post-release bug fixes and known issues
 
-**Fixed in the post-1.0.0 bug-fix round (unreleased commits):**
+**Fixed in the post-1.0.0 bug-fix rounds (unreleased commits):**
 
-- **HIGH — UDP discovery broadcast:** broadcasts now include sanitized
-  `deviceName`/`deviceType` (and empty capability arrays), so official KDE
-  Connect 26.08.2 discovers Swift and initiates connections. Verified live.
-- **MEDIUM — post-pairing initial state:** added a `devicePaired` plugin hook;
-  enabled plugins resend initial state after pairing (battery verified live,
-  plus clipboard, connectivity, MPRIS, run commands, notifications, lock,
-  mousepad, system volume, contacts, SMS, SFTP).
-- **LOW — run-command output capability:** `kdeconnect.runcommand.output`
-  packets are sent only when the peer advertised the capability; local output
-  events still publish. Official daemon no longer logs discarded output packets.
-- **MEDIUM — TCP listener IPv4/IPv6 coexistence:** removed `SO_REUSEADDR` from
-  TCP listeners so Swift reliably falls through to 1717 when official
-  kdeconnectd holds 1716; regression test with dual-stack IPv6 listener added.
+- **HIGH — UDP discovery broadcast:** includes sanitized `deviceName`/`deviceType`
+  + empty capability arrays; official 26.08.2 discovers Swift and initiates
+  connections (verified live).
+- **MEDIUM — post-pairing initial state:** `PacketPlugin.devicePaired` hook
+  resends initial state after pairing (battery verified live automatically).
+- **LOW — run-command output capability:** `runcommand.output` packets only sent
+  when peer advertised the capability; official daemon no longer logs discarded
+  output packets.
+- **MEDIUM — TCP listener IPv4/IPv6 coexistence:** removed `SO_REUSEADDR`;
+  falls back to 1717 with a dual-stack IPv6 wildcard listener regression test.
+- **HIGH — large-integer JSON crash (`TD8ABE5W`):** `JSONValue.intValue`/`encode`
+  use safe finite/exclusive bounds; hostile `Int64.max` UDP/peer fields rejected
+  cleanly (tested; live UDP probe stayed alive).
+- **HIGH — pairing timestamp overflow (`3ZHT9YBA`):** `PairRequest.isFresh` uses
+  overflow-reporting arithmetic; `Int64.min` pair timestamps rejected safely.
+- **HIGH — SMS attachment OOM (`APJ5HCT8`):** SMS attachments capped (100 MB
+  default) before receiving; payload initial reserveCapacity capped at 16 MB.
+- **HIGH — Run Commands hang (`J7GE5PMW`):** `SystemCommandExecutor` uses a
+  `Process.terminationHandler` continuation instead of blocking
+  `waitUntilExit()`; repeated/concurrent stress test completes in ~0.06 s.
 
-**Open issues found during break-testing (logged in Flowlist `Bugs`; fixes
-pending approval — do not treat as released):**
+**Open issue found during final live verification (logged in Flowlist `Bugs`,
+fix pending approval — not released):**
 
-- **HIGH — malformed large integer JSON crash:** `JSONValue.intValue` traps on
-  integers that round to 2^63 (e.g. `9223372036854775807`); a single crafted LAN
-  UDP identity packet or peer packet can crash the app. (`TD8ABE5W`)
-- **HIGH — pairing timestamp overflow:** `PairRequest.isFresh` traps on
-  `Int64.min` timestamps from an unpaired peer's `kdeconnect.pair` packet.
-  (`3ZHT9YBA`)
-- **HIGH — SMS attachment OOM/crash:** SMS attachment receiving has no size
-  limit and `TransportLink.receivePayloadSync` reserves peer-supplied
-  `payloadSize` upfront (e.g. `reserveCapacity(Int.max)` crashes). (`APJ5HCT8`)
-- **HIGH — Run Commands intermittent hang:** `SystemCommandExecutor` can hang
-  in `Process.waitUntilExit()` after streaming output; reproduced by repeated
-  and concurrent command runs in tests/live harness. (`J7GE5PMW`)
+- **HIGH — concurrent TLS crash (`4T21WAJ2`):** `TLSChannel` can intermittently
+  abort (malloc: pointer being freed was not allocated in `SSLRead` inside
+  `SSLRecordServiceWriteQueueInternal`) when plugin writes run concurrently with
+  the DeviceManager read loop during reconnect/initial-state resend traffic.
+  Live integration phase 2 passed on one run and crashed on the next; fix is to
+  serialize all SecureTransport access with one lock/queue and remove recursive
+  `readRaw` retry.
+
+The local `dist/` DMG predates these bug fixes and should be rebuilt after the
+TLS concurrency issue is resolved.
 
 See [`docs/test-matrix.md`](docs/test-matrix.md) for full PASS/FAIL/SKIP
-coverage, bug-fix verification and residual test notes (Android peer live tests,
-headless clipboard limits, network-change/sleep-wake live checks).
+coverage, bug-fix verification and residual test notes.
 
 ## Release workflow
 

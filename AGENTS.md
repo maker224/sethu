@@ -208,10 +208,26 @@ project. Re-read it at the start of every session and after any context compacti
   Additional break results PASS: corrupt persisted files launch recovery,
   malformed UDP/TCP probes, port exhaustion graceful failure, BreakTests fuzz.
   README/CHANGELOG/release-notes/test-matrix updated accordingly.
+- Bug-fix round 2 (approved by user): fixed and tested the four break-testing
+  HIGH bugs — TD8ABE5W (JSONValue safe finite/exclusive int bounds; live UDP
+  Int64.max probe alive), 3ZHT9YBA (overflow-safe PairRequest.isFresh),
+  APJ5HCT8 (SMS attachment max 100 MB + payload reserveCapacity cap 16 MB),
+  J7GE5PMW (SystemCommandExecutor terminationHandler continuation; stress test
+  25 seq + 10 concurrent + streamed output passes in 0.06 s). Unit tests
+  138/138 pass. Live suite run 1 exit 0 (Phase 0 1/1, Phase 1 5/5, Phase 2 27
+  passed/0 failed/2 skipped).
+- Final live verification run 2 crashed Swift harness with SIGABRT in
+  TLSChannel.readRaw -> SSLRead -> SSLRecordServiceWriteQueueInternal (malloc
+  pointer being freed was not allocated) during reconnect/plugin initial-state
+  traffic. Logged as NEW open HIGH bug 4T21WAJ2 (concurrent SSLRead/SSLWrite
+  on non-thread-safe SecureTransport SSLContext; separate writeLock only
+  protects writes; readRaw recursive retry also needs loop). Not fixed pending
+  approval. Flowlist Bugs active 1/9 (only 4T21WAJ2 open).
 - Remaining external release actions (blocked on user/maintainer): approve/fix
-  the 4 new HIGH bugs; confirm a git remote before pushing; create/push tag
-  v1.0.0 and optionally configure Developer ID/notary secrets. No remote/tag/
-  public release was created or pushed; dist/ artifact predates the bug fixes
-  and should be rebuilt before any release.
+  HIGH 4T21WAJ2 (serialize TLSChannel SSLContext access, add concurrent
+  read/write stress test); then re-run full live suite and rebuild dist/ DMG
+  (current dist artifact predates all bug fixes); confirm a git remote before
+  pushing; create/push tag v1.0.0 and optionally configure Developer ID/notary
+  secrets. No remote/tag/public release was created or pushed.
 - Update this section after each task completes, and always mark tasks done in Flowlist
   first (Flowlist is the source of truth for task state).

@@ -14,17 +14,23 @@ All notable changes to KDE Connect Swift are documented here.
   capability; local output events and command execution unchanged.
 - MEDIUM: TCP listener no longer sets `SO_REUSEADDR`, preventing IPv4/IPv6
   duplicate port 1716 binding and reliably falling back to 1717.
+- HIGH: `JSONValue.intValue`/`encode` use safe finite/exclusive numeric bounds;
+  malformed large integers (Int64.max / 2^63) from LAN/peer packets no longer
+  trap or crash.
+- HIGH: `PairRequest.isFresh` uses overflow-reporting timestamp arithmetic;
+  `Int64.min` pair packets from unpaired peers no longer trap.
+- HIGH: SMS attachment receive enforces a maximum size (100 MB default) and
+  payload `reserveCapacity` is capped at 16 MB; huge payloadSize cannot OOM/crash.
+- HIGH: `SystemCommandExecutor` no longer blocks in `Process.waitUntilExit()`;
+  uses a termination-handler continuation and passes repeated/concurrent stress.
 
-### Known issues (open, found by break-testing; pending approval)
+### Known issues (open, found during final live verification; pending approval)
 
-- HIGH: `JSONValue.intValue` traps on large integers (e.g. Int64.max) from
-  malformed LAN/peer packets.
-- HIGH: `PairRequest.isFresh` timestamp arithmetic overflows on Int64.min pair
-  packets from unpaired peers.
-- HIGH: SMS attachment payloads have no size limit and `receivePayloadSync`
-  reserves peer-supplied payloadSize upfront (OOM/crash).
-- HIGH: `SystemCommandExecutor` can intermittently hang in
-  `Process.waitUntilExit()` (Run Commands stuck after started event).
+- HIGH: `TLSChannel` concurrent `SSLRead`/`SSLWrite` can corrupt SecureTransport
+  state and abort intermittently during reconnect/initial-state traffic
+  (malloc abort inside `SSLRecordServiceWriteQueueInternal`; live phase 2 passed
+  once then crashed). Fix requires serializing all SSLContext access and removing
+  recursive `readRaw` retry. (`4T21WAJ2`)
 
 ## [1.0.0] - 2026-12-21
 
