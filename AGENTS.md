@@ -263,3 +263,21 @@ project. Re-read it at the start of every session and after any context compacti
   recreated fresh public; `origin` configured and `main` pushed (commit 574d49d
   plus docs update); old Flowlist folder renamed `Sethu (old)`, current
   folder/project renamed `Sethu`.
+
+- Android companion app (added 2026-12-22, task 01MAD2C8HWMN0P77H8G6SGBRYP /
+  Testing record 01MAD3ZRQXF8AQHSP0K20EYZY2 complete): native Java Android app
+  in `Android/` (package `com.maker224.sethu`, version 1.0.0, AGP 8.9.2 /
+  Gradle 8.11.1 wrapper, minSdk 26, targetSdk 35) implementing KDE Connect
+  protocol v8: UDP discovery + manual hosts, TCP listener 1716–1764, TLS mutual
+  auth with on-device RSA-2048 cert (`CN=deviceId`), pairing
+  verification-code/accept/reject/timeout/unpair, SPKI pinning + auto-reconnect,
+  foreground service, and Ping/Battery/Clipboard/Notifications/Find My Phone.
+  Android JVM unit tests 8/8 pass; `scripts/android-live-test.sh` passes 25/25
+  checks on a fresh install of `dist/Sethu-1.0.0-android.apk` against official
+  KDE Connect 26.08.2 daemon; inbound Swift KDC harness and Python test peer
+  checks passed; APK Signature Scheme v2 verified with Android debug key.
+  APK SHA-256 `02c9d62e93a061777c34d5a4d49904dd6d9550a20a5df0bc9695e08cd6eaaac9`
+  published to GitHub release `v1.0.0` with combined `SHA256SUMS.txt` (CI DMG
+  `1f1447fe...` + APK); README/CHANGELOG/release notes/test matrix/CI+release
+  workflows updated; commit pushed to `main`. Old `/Volumes/mydisk/sethu`
+  untouched.
