@@ -9,6 +9,12 @@ public final class TransportSocket: @unchecked Sendable {
     public let remotePort: UInt16
     private let lock = NSLock()
     private var closed = false
+    private var timeoutSecondsStorage: TimeInterval = 0
+
+    /// Last configured receive/send timeout in seconds (0 = no timeout).
+    public var receiveTimeoutSeconds: TimeInterval {
+        lock.withLock { timeoutSecondsStorage }
+    }
 
     init(fd: Int32, remoteAddress: String, remotePort: UInt16) {
         self.fd = fd
@@ -31,11 +37,27 @@ public final class TransportSocket: @unchecked Sendable {
         }
         closed = true
         lock.unlock()
-        shutdown(fd, SHUT_RDWR)
+        Darwin.shutdown(fd, SHUT_RDWR)
         Darwin.close(fd)
     }
 
+    /// Shuts down both directions without closing the descriptor yet, waking
+    /// blocked poll()/recv() calls before the owning channel finishes cleanup.
+    public func shutdown() {
+        Darwin.shutdown(fd, SHUT_RDWR)
+    }
+
+    /// Toggles O_NONBLOCK on the socket (used by TLSChannel after handshake so
+    /// SSLRead/SSLWrite can be serialized without blocking other operations).
+    public func setNonBlocking(_ enabled: Bool) {
+        let flags = fcntl(fd, F_GETFL, 0)
+        guard flags >= 0 else { return }
+        let updated = enabled ? (flags | O_NONBLOCK) : (flags & ~O_NONBLOCK)
+        _ = fcntl(fd, F_SETFL, updated)
+    }
+
     public func setReceiveTimeout(seconds: TimeInterval) {
+        lock.withLock { timeoutSecondsStorage = seconds }
         var timeout = timeval(
             tv_sec: Int(seconds),
             tv_usec: Int32((seconds - Double(Int(seconds))) * 1_000_000)

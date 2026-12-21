@@ -499,6 +499,121 @@ final class BreakTests: XCTestCase {
 
 
 
+    // MARK: - Concurrent TLS read/write stress
+
+    func testTLSChannelConcurrentReadWriteStress() async throws {
+        final class LinkResultBox: @unchecked Sendable {
+            private let lock = NSLock()
+            private var result: Result<TransportLink, Error>?
+            func set(_ value: Result<TransportLink, Error>) { lock.withLock { result = value } }
+            func get() throws -> TransportLink {
+                guard let value = lock.withLock({ result }) else { throw TransportError.connectionClosed }
+                return try value.get()
+            }
+        }
+
+        func makePeer(_ name: String) throws -> (identity: LocalIdentity, tls: TLSIdentity) {
+            let deviceId = DeviceID.generate()
+            let identity = try LocalIdentity(deviceId: deviceId, deviceName: name, deviceType: .desktop)
+            let certificate = try CertificateFactory.generate(deviceId: deviceId)
+            return (identity, try TLSIdentity(generated: certificate))
+        }
+
+        let peerA = try makePeer("TLS A")
+        let peerB = try makePeer("TLS B")
+        let caps = Capabilities(incoming: [PacketTypes.ping], outgoing: [PacketTypes.ping])
+
+        for round in 0..<3 {
+            let basePort = UInt16.random(in: 44_000...60_000)
+            let box = LinkResultBox()
+            let accepted = expectation(description: "accepted round \(round)")
+            let listener = try TCPListener(portRange: basePort...(basePort + 4)) { connection in
+                DispatchQueue.global().async {
+                    do {
+                        let link = try TransportLinkFactory.accept(
+                            connection: connection,
+                            localIdentity: peerB.identity,
+                            tlsIdentity: peerB.tls,
+                            capabilities: caps,
+                            trustPolicyProvider: { id in PeerTrustPolicy(expectedDeviceId: id) },
+                            isPairedProvider: { _ in true },
+                            timeout: 5
+                        )
+                        box.set(.success(link))
+                    } catch {
+                        box.set(.failure(error))
+                    }
+                    accepted.fulfill()
+                }
+            }
+            defer { listener.stop() }
+
+            let linkA = try TransportLinkFactory.connect(
+                host: "127.0.0.1",
+                port: listener.boundPort,
+                localIdentity: peerA.identity,
+                tlsIdentity: peerA.tls,
+                capabilities: caps,
+                expectedPeer: PeerTrustPolicy(expectedDeviceId: peerB.identity.deviceId),
+                expectedPeerProtocolVersion: peerB.identity.protocolVersion,
+                isPaired: true,
+                timeout: 5
+            )
+            await fulfillment(of: [accepted], timeout: 10)
+            let linkB = try box.get()
+            defer { linkA.close(); linkB.close() }
+
+            let writersPerDirection = 3
+            let perWriter = 80
+            let totalPerDirection = writersPerDirection * perWriter
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                for writer in 0..<writersPerDirection {
+                    group.addTask {
+                        for index in 0..<perWriter {
+                            let packet = try NetworkPacket(
+                                type: PacketTypes.ping,
+                                body: ["message": .string("a-\(round)-\(writer)-\(index)")]
+                            )
+                            try linkA.send(packet)
+                        }
+                    }
+                    group.addTask {
+                        for index in 0..<perWriter {
+                            let packet = try NetworkPacket(
+                                type: PacketTypes.ping,
+                                body: ["message": .string("b-\(round)-\(writer)-\(index)")]
+                            )
+                            try linkB.send(packet)
+                        }
+                    }
+                }
+                group.addTask {
+                    var count = 0
+                    while count < totalPerDirection {
+                        guard let packet = try linkB.readNextPacket() else {
+                            throw TransportError.connectionClosed
+                        }
+                        let message = packet.body["message"]?.stringValue ?? ""
+                        XCTAssertTrue(message.hasPrefix("a-"), "unexpected packet on B: \(message)")
+                        count += 1
+                    }
+                }
+                group.addTask {
+                    var count = 0
+                    while count < totalPerDirection {
+                        guard let packet = try linkA.readNextPacket() else {
+                            throw TransportError.connectionClosed
+                        }
+                        let message = packet.body["message"]?.stringValue ?? ""
+                        XCTAssertTrue(message.hasPrefix("b-"), "unexpected packet on A: \(message)")
+                        count += 1
+                    }
+                }
+                try await group.waitForAll()
+            }
+        }
+    }
+
     // MARK: - Shell command executor stress
 
     func testSystemCommandExecutorRepeatedAndConcurrentRuns() async throws {

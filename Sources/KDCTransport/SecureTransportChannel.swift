@@ -75,7 +75,9 @@ public final class TLSChannel: @unchecked Sendable {
     private let role: TLSRole
     private let box: TLSSocketBox
     private let lock = NSLock()
-    private let writeLock = NSLock()
+    /// Serializes every SecureTransport SSLContext call (handshake, read, write,
+    /// close). SecureTransport contexts are not safe for concurrent access.
+    private let ioLock = NSLock()
     private var context: SSLContext?
     private var framer = PacketFramer()
     private var pendingPackets: [NetworkPacket] = []
@@ -99,12 +101,18 @@ public final class TLSChannel: @unchecked Sendable {
             return
         }
         closed = true
+        lock.unlock()
+        // Wake any poll()/blocked handshake I/O before waiting for ioLock.
+        socket.shutdown()
+        ioLock.lock()
+        lock.lock()
         let currentContext = context
         context = nil
         lock.unlock()
         if let currentContext {
             SSLClose(currentContext)
         }
+        ioLock.unlock()
         socket.close()
     }
 
@@ -150,16 +158,35 @@ public final class TLSChannel: @unchecked Sendable {
             if attempts > 32 {
                 throw TransportError.tlsHandshakeFailed(errSSLInternal)
             }
+            ioLock.lock()
             let handshakeStatus = SSLHandshake(createdContext)
+            ioLock.unlock()
             if handshakeStatus == errSecSuccess {
+                ioLock.lock()
                 if verifiedPeer == nil {
-                    verifiedPeer = try verifyPeer(context: createdContext, policy: policy)
+                    do {
+                        verifiedPeer = try verifyPeer(context: createdContext, policy: policy)
+                    } catch {
+                        ioLock.unlock()
+                        throw error
+                    }
                 }
+                // Post-handshake I/O is non-blocking so SSLRead/SSLWrite can be
+                // serialized by ioLock with poll() waits outside the lock.
+                socket.setNonBlocking(true)
+                ioLock.unlock()
                 return verifiedPeer!
             }
             if handshakeStatus == errSSLPeerAuthCompleted {
                 if verifiedPeer == nil {
-                    verifiedPeer = try verifyPeer(context: createdContext, policy: policy)
+                    ioLock.lock()
+                    do {
+                        verifiedPeer = try verifyPeer(context: createdContext, policy: policy)
+                    } catch {
+                        ioLock.unlock()
+                        throw error
+                    }
+                    ioLock.unlock()
                 }
                 continue
             }
@@ -205,28 +232,37 @@ public final class TLSChannel: @unchecked Sendable {
     // MARK: - Raw encrypted I/O
 
     public func writeRaw(_ data: Data) throws {
-        writeLock.lock()
-        defer { writeLock.unlock() }
-        guard let currentContext = currentContext() else {
-            throw TransportError.connectionClosed
-        }
+        guard !data.isEmpty else { return }
         var offset = 0
         while offset < data.count {
             var processed = 0
+            ioLock.lock()
+            if isClosed() {
+                ioLock.unlock()
+                throw TransportError.connectionClosed
+            }
+            guard let currentContext = currentContext() else {
+                ioLock.unlock()
+                throw TransportError.connectionClosed
+            }
             let status: OSStatus = data.withUnsafeBytes { rawBuffer in
                 guard let base = rawBuffer.baseAddress else { return errSecSuccess }
                 return SSLWrite(currentContext, base.advanced(by: offset), data.count - offset, &processed)
             }
+            ioLock.unlock()
             if processed > 0 {
                 offset += processed
             }
             if status == errSecSuccess {
-                if processed == 0 && data.count > 0 {
-                    throw TransportError.tlsWriteFailed(errSSLInternal)
+                if offset >= data.count { return }
+                if processed == 0 {
+                    try waitForIO(events: Int16(POLLOUT))
                 }
                 continue
             }
             if status == errSSLWouldBlock {
+                if offset >= data.count { return }
+                try waitForIO(events: Int16(POLLOUT))
                 continue
             }
             throw TransportError.tlsWriteFailed(status)
@@ -235,26 +271,78 @@ public final class TLSChannel: @unchecked Sendable {
 
     /// Reads up to `maxBytes` decrypted bytes. Returns nil on clean EOF.
     public func readRaw(maxBytes: Int) throws -> Data? {
-        guard let currentContext = currentContext() else {
-            throw TransportError.connectionClosed
-        }
         let size = max(1, maxBytes)
-        var buffer = [UInt8](repeating: 0, count: size)
-        var processed = 0
-        let status: OSStatus = buffer.withUnsafeMutableBytes { rawBuffer in
-            guard let base = rawBuffer.baseAddress else { return errSecSuccess }
-            return SSLRead(currentContext, base, size, &processed)
+        while true {
+            var buffer = [UInt8](repeating: 0, count: size)
+            var processed = 0
+            ioLock.lock()
+            if isClosed() {
+                ioLock.unlock()
+                throw TransportError.connectionClosed
+            }
+            guard let currentContext = currentContext() else {
+                ioLock.unlock()
+                throw TransportError.connectionClosed
+            }
+            let status: OSStatus = buffer.withUnsafeMutableBytes { rawBuffer in
+                guard let base = rawBuffer.baseAddress else { return errSecSuccess }
+                return SSLRead(currentContext, base, size, &processed)
+            }
+            ioLock.unlock()
+            if processed > 0 {
+                return Data(buffer[0..<processed])
+            }
+            switch status {
+            case errSecSuccess, errSSLWouldBlock:
+                // Release ioLock and wait for socket readability so concurrent
+                // writers can use the SSLContext while we wait for peer data.
+                try waitForIO(events: Int16(POLLIN))
+            case errSSLClosedGraceful, errSSLClosedNoNotify, errSSLClosedAbort:
+                return nil
+            default:
+                throw TransportError.tlsReadFailed(status)
+            }
         }
-        if processed > 0 {
-            return Data(buffer[0..<processed])
-        }
-        switch status {
-        case errSecSuccess, errSSLWouldBlock:
-            return try readRaw(maxBytes: maxBytes)
-        case errSSLClosedGraceful, errSSLClosedNoNotify, errSSLClosedAbort:
-            return nil
-        default:
-            throw TransportError.tlsReadFailed(status)
+    }
+
+    private func isClosed() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return closed
+    }
+
+    /// Waits for socket readiness outside ioLock while respecting the socket's
+    /// receive timeout (used by payload side channels) and close() shutdown.
+    private func waitForIO(events: Int16) throws {
+        let timeout = socket.receiveTimeoutSeconds
+        let deadline = timeout > 0 ? Date().addingTimeInterval(timeout) : nil
+        while true {
+            if isClosed() {
+                throw TransportError.connectionClosed
+            }
+            var sliceMs: Int32 = 100
+            if let deadline {
+                let remaining = deadline.timeIntervalSinceNow
+                if remaining <= 0 {
+                    throw TransportError.ioFailed("TLS I/O timed out")
+                }
+                sliceMs = Int32(min(Double(sliceMs), max(1, remaining * 1000)))
+            }
+            var descriptor = pollfd(fd: socket.fd, events: events, revents: 0)
+            let result = poll(&descriptor, 1, sliceMs)
+            if result > 0 {
+                if (descriptor.revents & Int16(POLLNVAL)) != 0 {
+                    throw TransportError.connectionClosed
+                }
+                return
+            }
+            if result == 0 {
+                continue
+            }
+            if errno == EINTR {
+                continue
+            }
+            throw TransportError.ioFailed("TLS poll failed: \(String(cString: strerror(errno)))")
         }
     }
 
