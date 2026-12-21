@@ -103,6 +103,9 @@ project. Re-read it at the start of every session and after any context compacti
   build/test scripts, CI workflow) is complete.
 - Task 3 (KDCProtocol packet codec/framer/identity/pair models + KDCrypto RSA-2048
   self-signed cert, certificate/identity stores, pairing verification code) is complete.
-- Awaiting user approval before starting Task 4 (LAN discovery).
+- Task 4 (KDCDiscovery: UDP 1716 broadcast/listen, mDNS _kdeconnect._udp advertise/browse,
+  TCP listener 1716-1764, manual add-by-IP, staleness pruning, AppModel device list) is
+  complete.
+- Awaiting user approval before starting Task 5 (TLS transport + pinning + identity handshake).
 - Update this section after each task completes, and always mark tasks done in Flowlist
   first (Flowlist is the source of truth for task state).

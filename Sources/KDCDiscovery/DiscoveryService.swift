@@ -1,0 +1,355 @@
+import Foundation
+import Network
+import os
+
+/// Coordinates LAN discovery: UDP broadcast/listen, mDNS advertise/browse,
+/// TCP listener binding, manual add-by-IP and device staleness tracking.
+public final class DiscoveryService: @unchecked Sendable {
+    public struct Configuration: Sendable {
+        public var udpPort: UInt16
+        public var tcpPortRange: ClosedRange<UInt16>
+        public var broadcastInterval: TimeInterval
+        public var deviceTimeout: TimeInterval
+        public var enableUDP: Bool
+        public var enableMDNS: Bool
+        public var enableTCPListener: Bool
+        public var extraBroadcastAddresses: [String]
+
+        public init(
+            udpPort: UInt16 = AppInfo.defaultUDPPort,
+            tcpPortRange: ClosedRange<UInt16> = AppInfo.defaultTCPPort...1764,
+            broadcastInterval: TimeInterval = 30,
+            deviceTimeout: TimeInterval = 180,
+            enableUDP: Bool = true,
+            enableMDNS: Bool = true,
+            enableTCPListener: Bool = true,
+            extraBroadcastAddresses: [String] = []
+        ) {
+            self.udpPort = udpPort
+            self.tcpPortRange = tcpPortRange
+            self.broadcastInterval = broadcastInterval
+            self.deviceTimeout = deviceTimeout
+            self.enableUDP = enableUDP
+            self.enableMDNS = enableMDNS
+            self.enableTCPListener = enableTCPListener
+            self.extraBroadcastAddresses = extraBroadcastAddresses
+        }
+    }
+
+    public let events: AsyncStream<DiscoveryEvent>
+    public let localIdentity: LocalIdentity
+    public let configuration: Configuration
+
+    private let continuation: AsyncStream<DiscoveryEvent>.Continuation
+    private let lock = NSLock()
+    private var devices: [String: DiscoveredDevice] = [:]
+    private var manualEndpoints: [ManualEndpoint] = []
+    private var udpSocket: UDPDiscoverySocket?
+    private var mdnsAdvertiser: MDNSAdvertiser?
+    private var mdnsBrowser: MDNSBrowser?
+    private var tcpListener: TCPListenerService?
+    private var pathMonitor: NWPathMonitor?
+    private var broadcastTimer: DispatchSourceTimer?
+    private let timerQueue = DispatchQueue(label: "com.kdeconnect.swift.discovery.timer")
+    private let log = Logger(subsystem: AppInfo.bundleIdentifier, category: "discovery")
+    private var started = false
+    public private(set) var boundTCPPort: UInt16 = AppInfo.defaultTCPPort
+
+    public init(localIdentity: LocalIdentity, configuration: Configuration = Configuration()) {
+        self.localIdentity = localIdentity
+        self.configuration = configuration
+        var captured: AsyncStream<DiscoveryEvent>.Continuation!
+        self.events = AsyncStream { continuation in
+            captured = continuation
+        }
+        self.continuation = captured
+    }
+
+    deinit {
+        stop()
+    }
+
+    public func start() throws {
+        lock.lock()
+        if started {
+            lock.unlock()
+            return
+        }
+        started = true
+        lock.unlock()
+
+        if configuration.enableUDP {
+            do {
+                let socket = try UDPDiscoverySocket(port: configuration.udpPort) { [weak self] data, address in
+                    self?.handleUDPPacket(data, from: address)
+                }
+                lock.lock()
+                udpSocket = socket
+                lock.unlock()
+            } catch {
+                log.error("UDP discovery bind failed: \(String(describing: error), privacy: .public)")
+                emit(.error("UDP discovery unavailable: \(error)"))
+            }
+        }
+
+        if configuration.enableTCPListener {
+            let listener = TCPListenerService(
+                ports: configuration.tcpPortRange,
+                onReady: { [weak self] port in
+                    guard let self else { return }
+                    self.lock.lock()
+                    self.boundTCPPort = port
+                    self.lock.unlock()
+                    self.log.info("TCP listener ready on port \(port, privacy: .public)")
+                    self.emit(.listenerReady(port: port))
+                    self.broadcastIdentity()
+                },
+                onConnection: { [weak self] connection in
+                    self?.emit(.incomingConnection(connection))
+                },
+                onFailure: { [weak self] error in
+                    self?.log.error("TCP listener failed: \(String(describing: error), privacy: .public)")
+                    self?.emit(.error("TCP listener unavailable: \(error)"))
+                }
+            )
+            lock.lock()
+            tcpListener = listener
+            lock.unlock()
+            listener.start()
+        } else {
+            broadcastIdentity()
+        }
+
+        if configuration.enableMDNS {
+            do {
+                let advertiser = try MDNSAdvertiser(
+                    deviceId: localIdentity.deviceId,
+                    protocolVersion: localIdentity.protocolVersion,
+                    port: configuration.udpPort
+                )
+                let browser = try MDNSBrowser(
+                    onFound: { [weak self] serviceName in
+                        self?.handleMDNSServiceFound(serviceName)
+                    },
+                    onRemoved: { _ in }
+                )
+                lock.lock()
+                mdnsAdvertiser = advertiser
+                mdnsBrowser = browser
+                lock.unlock()
+            } catch {
+                log.error("mDNS unavailable: \(String(describing: error), privacy: .public)")
+                emit(.error("mDNS discovery unavailable: \(error)"))
+            }
+        }
+
+        startPathMonitor()
+        startBroadcastTimer()
+    }
+
+    public func stop() {
+        lock.lock()
+        guard started else {
+            lock.unlock()
+            return
+        }
+        started = false
+        let socket = udpSocket; udpSocket = nil
+        let advertiser = mdnsAdvertiser; mdnsAdvertiser = nil
+        let browser = mdnsBrowser; mdnsBrowser = nil
+        let listener = tcpListener; tcpListener = nil
+        let monitor = pathMonitor; pathMonitor = nil
+        let timer = broadcastTimer; broadcastTimer = nil
+        lock.unlock()
+
+        timer?.cancel()
+        monitor?.cancel()
+        socket?.stop()
+        advertiser?.stop()
+        browser?.stop()
+        listener?.stop()
+        continuation.finish()
+    }
+
+    public func devicesSnapshot() -> [DiscoveredDevice] {
+        lock.lock()
+        let values = Array(devices.values)
+        lock.unlock()
+        return values.sorted { lhs, rhs in
+            if lhs.name != rhs.name {
+                return (lhs.name ?? lhs.address) < (rhs.name ?? rhs.address)
+            }
+            return lhs.deviceId < rhs.deviceId
+        }
+    }
+
+    /// Adds a device by IP/hostname, probes TCP reachability, registers it in
+    /// the device list and sends a unicast UDP discovery trigger.
+    @discardableResult
+    public func addManualDevice(_ input: String) async throws -> ManualEndpoint {
+        let endpoint = try ManualEndpoint.parse(input)
+        let socket: UDPDiscoverySocket? = lock.withLock {
+            if !manualEndpoints.contains(endpoint) {
+                manualEndpoints.append(endpoint)
+            }
+            return udpSocket
+        }
+
+        // Trigger the peer's discovery handler with a unicast identity packet.
+        if let socket {
+            if let packet = try? DiscoveryCodec.encodeBroadcast(BroadcastIdentity(
+                deviceId: localIdentity.deviceId,
+                protocolVersion: localIdentity.protocolVersion,
+                tcpPort: boundTCPPort
+            )) {
+                socket.send(packet, to: endpoint.host, port: configuration.udpPort)
+            }
+        }
+
+        let probe = await ManualProbe.probe(host: endpoint.host, port: endpoint.port)
+        emit(.manualProbe(endpoint: endpoint, reachable: probe.reachable, message: probe.message))
+
+        let syntheticId = "manual:\(endpoint.host):\(endpoint.port)"
+        let device = DiscoveredDevice(
+            deviceId: syntheticId,
+            name: endpoint.host,
+            protocolVersion: DeviceIdentity.currentProtocolVersion,
+            address: endpoint.host,
+            tcpPort: endpoint.port,
+            source: .manual,
+            lastSeen: Date()
+        )
+        upsert(device)
+        return endpoint
+    }
+
+    public func removeManualDevice(_ endpoint: ManualEndpoint) {
+        lock.lock()
+        manualEndpoints.removeAll { $0 == endpoint }
+        let id = "manual:\(endpoint.host):\(endpoint.port)"
+        let removed = devices.removeValue(forKey: id)
+        lock.unlock()
+        if removed != nil {
+            emit(.deviceLost(deviceId: id))
+        }
+    }
+
+    /// Broadcasts this device's `kdeconnect.identity` packet on UDP.
+    public func broadcastIdentity() {
+        lock.lock()
+        let socket = udpSocket
+        let port = boundTCPPort
+        lock.unlock()
+        guard let socket else { return }
+        do {
+            let identity = try BroadcastIdentity(
+                deviceId: localIdentity.deviceId,
+                protocolVersion: localIdentity.protocolVersion,
+                tcpPort: port
+            )
+            let data = try DiscoveryCodec.encodeBroadcast(identity)
+            socket.broadcast(data, port: configuration.udpPort, extraAddresses: configuration.extraBroadcastAddresses)
+        } catch {
+            log.error("Failed to broadcast identity: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    /// Processes a received UDP datagram (also callable directly from tests).
+    public func handleUDPPacket(_ data: Data, from address: String) {
+        do {
+            let identity = try DiscoveryCodec.decodeBroadcast(data)
+            guard identity.deviceId != localIdentity.deviceId else { return }
+            guard let tcpPort = identity.tcpPort else { return }
+            let device = DiscoveredDevice(
+                deviceId: identity.deviceId,
+                protocolVersion: identity.protocolVersion,
+                address: address,
+                tcpPort: tcpPort,
+                source: .udpBroadcast,
+                lastSeen: Date()
+            )
+            log.info("Discovered device \(identity.deviceId, privacy: .public) at \(address, privacy: .public):\(tcpPort, privacy: .public)")
+            upsert(device)
+        } catch {
+            log.debug("Ignoring invalid UDP discovery packet: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    // MARK: - Internals
+
+    private func handleMDNSServiceFound(_ serviceName: String) {
+        guard serviceName != localIdentity.deviceId else { return }
+        log.info("mDNS service found: \(serviceName, privacy: .public)")
+        emit(.mdnsServiceFound(deviceId: serviceName))
+        // v7-compatible trigger: a UDP broadcast makes the peer answer with its identity.
+        broadcastIdentity()
+    }
+
+    private func upsert(_ device: DiscoveredDevice) {
+        lock.lock()
+        let existing = devices[device.deviceId]
+        // Keep a known manual entry when the same address later answers via UDP.
+        var merged = device
+        if let existing {
+            merged.name = existing.name ?? device.name
+            merged.deviceType = existing.deviceType ?? device.deviceType
+        }
+        devices[device.deviceId] = merged
+        lock.unlock()
+        if existing == nil {
+            emit(.deviceFound(merged))
+        } else {
+            emit(.deviceUpdated(merged))
+        }
+    }
+
+    private func pruneStaleDevices(now: Date = Date()) {
+        lock.lock()
+        let manualIds = Set(manualEndpoints.map { "manual:\($0.host):\($0.port)" })
+        var removedIds: [String] = []
+        for (id, device) in devices where !manualIds.contains(id) {
+            if now.timeIntervalSince(device.lastSeen) > configuration.deviceTimeout {
+                devices.removeValue(forKey: id)
+                removedIds.append(id)
+            }
+        }
+        lock.unlock()
+        for id in removedIds {
+            emit(.deviceLost(deviceId: id))
+        }
+    }
+
+    private func emit(_ event: DiscoveryEvent) {
+        continuation.yield(event)
+    }
+
+    private func startPathMonitor() {
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] path in
+            guard let self else { return }
+            if path.status == .satisfied {
+                self.log.info("Network path satisfied; re-broadcasting discovery identity")
+                self.broadcastIdentity()
+            }
+        }
+        monitor.start(queue: timerQueue)
+        lock.lock()
+        pathMonitor = monitor
+        lock.unlock()
+    }
+
+    private func startBroadcastTimer() {
+        let timer = DispatchSource.makeTimerSource(queue: timerQueue)
+        let interval = max(1, configuration.broadcastInterval)
+        timer.schedule(deadline: .now() + interval, repeating: interval)
+        timer.setEventHandler { [weak self] in
+            guard let self else { return }
+            self.broadcastIdentity()
+            self.pruneStaleDevices()
+        }
+        timer.resume()
+        lock.lock()
+        broadcastTimer = timer
+        lock.unlock()
+    }
+}

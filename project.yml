@@ -26,6 +26,7 @@ targets:
       - path: Sources/App
       - path: Sources/KDCProtocol
       - path: Sources/KDCCrypto
+      - path: Sources/KDCDiscovery
       - path: Resources/Assets.xcassets
     info:
       path: Resources/Info.plist

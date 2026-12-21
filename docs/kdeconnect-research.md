@@ -183,6 +183,16 @@ realistically implement (see section 4 for constraints).
 - **Persistence**: JSON config in `~/Library/Application Support/KDE Connect Swift/`
   (devices, trusted certs base64, plugin settings, commands allowlist, download dir);
   certificates private key in Keychain or file with 0600 permissions.
+- **Task 4 implementation notes (`Sources/KDCDiscovery`)**: BSD UDP socket on 1716
+  (SO_REUSEADDR + SO_REUSEPORT + SO_BROADCAST) broadcasts to 255.255.255.255 and every
+  IPv4 interface's directed broadcast address; listens for identity datagrams and
+  ignores own deviceId. DNS-SD via `dns_sd` C API registers `_kdeconnect._udp` with
+  service name = deviceId and length-prefixed TXT `id=...`, `protocol=8`, and browses
+  the same service type (mDNS find triggers a UDP broadcast for v7 compatibility).
+  `NWListener` binds TCP 1716 with fallback through 1764; `NWPathMonitor` triggers
+  re-broadcast on network changes; manual add-by-IP parses IPv4/IPv6/host[:port],
+  sends a unicast UDP identity trigger and probes TCP reachability; stale devices are
+  pruned after 180 s. Discovery events are exposed as an `AsyncStream`.
 - **Task 3 implementation choice**: no external packages. Packets/identity live in
   `Sources/KDCProtocol`; RSA-2048 keys + X.509 v3 certificate DER are built with
   Security.framework (`SecKeyCreateRandomKey`/`SecKeyCreateSignature`) plus a small DER
