@@ -325,6 +325,9 @@ public struct DevicePluginState: Sendable, Equatable {
     public var lastSharedText: String?
     public var lastSharedURL: URL?
     public var notifications: [DeviceNotification]
+    public var ringingDeviceId: String?
+    public var peerLocked: Bool?
+    public var lastLockResult: Bool?
 
     public init() {
         self.shareTransfers = []

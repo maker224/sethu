@@ -38,6 +38,11 @@ public enum PluginEvent: Sendable, Equatable {
     case notificationActivated(deviceId: String, notificationId: String, action: String)
     case notificationReplySent(deviceId: String, requestReplyId: String, message: String)
     case notificationSent(deviceId: String, notification: DeviceNotification)
+    case findMyPhoneRequested(deviceId: String)
+    case findThisDeviceRinging(deviceId: String)
+    case findThisDeviceStopped(deviceId: String)
+    case lockStateUpdated(deviceId: String, isLocked: Bool)
+    case lockResult(deviceId: String, success: Bool)
 
     public var deviceId: String {
         switch self {
@@ -54,7 +59,12 @@ public enum PluginEvent: Sendable, Equatable {
              .notificationCancelled(let deviceId, _),
              .notificationActivated(let deviceId, _, _),
              .notificationReplySent(let deviceId, _, _),
-             .notificationSent(let deviceId, _):
+             .notificationSent(let deviceId, _),
+             .findMyPhoneRequested(let deviceId),
+             .findThisDeviceRinging(let deviceId),
+             .findThisDeviceStopped(let deviceId),
+             .lockStateUpdated(let deviceId, _),
+             .lockResult(let deviceId, _):
             return deviceId
         }
     }

@@ -340,6 +340,18 @@ public actor DeviceManager {
                 device.pluginState.notifications.removeAll { $0.id == notificationId && $0.deviceId == deviceId }
             case .notificationActivated, .notificationReplySent:
                 break
+            case .findMyPhoneRequested:
+                break
+            case .findThisDeviceRinging(let deviceId):
+                device.pluginState.ringingDeviceId = deviceId
+            case .findThisDeviceStopped(let deviceId):
+                if device.pluginState.ringingDeviceId == deviceId {
+                    device.pluginState.ringingDeviceId = nil
+                }
+            case .lockStateUpdated(_, let isLocked):
+                device.pluginState.peerLocked = isLocked
+            case .lockResult(_, let success):
+                device.pluginState.lastLockResult = success
             }
             devices[deviceId] = device
         }

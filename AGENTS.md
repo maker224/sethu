@@ -129,7 +129,10 @@ project. Re-read it at the start of every session and after any context compacti
   cancel/dismiss, reply/action packets, notification.request sync, sendLocalNotification
   manual/test send, injectable system presenter; macOS auto-capture limitation
   documented; manager integration + 73/73 tests) is complete.
-- Awaiting user approval before starting Task 11 (Find My Phone, Find This Device,
-  Lock Device).
+- Task 11 (FindMyPhonePlugin + FindThisDevice alarm with stop/timeout; LockDevicePlugin
+  with lock/lock.request, injectable screen locker, opt-in Cmd+Ctrl+Q lock, unlock
+  unsupported; registered in AppModel; 80/80 tests) is complete.
+- Awaiting user approval before starting Task 12 (Run Commands plugins with local
+  allowlist and command output).
 - Update this section after each task completes, and always mark tasks done in Flowlist
   first (Flowlist is the source of truth for task state).

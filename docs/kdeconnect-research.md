@@ -193,6 +193,19 @@ realistically implement (see section 4 for constraints).
   re-broadcast on network changes; manual add-by-IP parses IPv4/IPv6/host[:port],
   sends a unicast UDP identity trigger and probes TCP reachability; stale devices are
   pruned after 180 s. Discovery events are exposed as an `AsyncStream`.
+- **Task 11 implementation notes (`FindMyPhonePlugin.swift`, `LockDevicePlugin.swift`)**:
+  Find My Phone / Find This Device share `kdeconnect.findmyphone.request` (both
+  directions). Sending rings the peer; receiving plays a looping alarm through an
+  injectable `AlarmPlaying` (`SystemAlarmPlayer` loops an NSSound) with a safety
+  timeout, stops on a second request (protocol cancel convention), device disconnect,
+  deactivation, or `stopRinging()`; events/state expose `ringingDeviceId`. Lock Device
+  implements `kdeconnect.lock` (isLocked/lockResult) and `kdeconnect.lock.request`
+  (requestLocked/setLocked): on connect reports local state and requests peer state;
+  incoming setLocked true calls injectable `ScreenLocking` (`SystemScreenLocker` reads
+  `CGSessionCopyCurrentDictionary`, locking is opt-in via `allowLock` and requires
+  Accessibility because it posts Cmd+Ctrl+Q; remote unlock is unsupported and reported
+  as lockResult false); events/state track `peerLocked`/`lastLockResult`. AppModel
+  registers both plugins.
 - **Task 10 implementation notes (`Sources/KDCPlugins/NotificationPlugin.swift`)**:
   `DeviceNotification` parses/encodes `kdeconnect.notification` bodies (id, appName,
   title, text, ticker, time ms string, isClearable, silent, onlyOnce, groupName,
