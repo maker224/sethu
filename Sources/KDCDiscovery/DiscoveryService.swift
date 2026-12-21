@@ -191,6 +191,8 @@ public final class DiscoveryService: @unchecked Sendable {
         if let socket {
             if let packet = try? DiscoveryCodec.encodeBroadcast(BroadcastIdentity(
                 deviceId: localIdentity.deviceId,
+                deviceName: localIdentity.deviceName,
+                deviceType: localIdentity.deviceType,
                 protocolVersion: localIdentity.protocolVersion,
                 tcpPort: boundTCPPort
             )) {
@@ -236,6 +238,8 @@ public final class DiscoveryService: @unchecked Sendable {
         do {
             let identity = try BroadcastIdentity(
                 deviceId: localIdentity.deviceId,
+                deviceName: localIdentity.deviceName,
+                deviceType: localIdentity.deviceType,
                 protocolVersion: localIdentity.protocolVersion,
                 tcpPort: port
             )
@@ -254,6 +258,8 @@ public final class DiscoveryService: @unchecked Sendable {
             guard let tcpPort = identity.tcpPort else { return }
             let device = DiscoveredDevice(
                 deviceId: identity.deviceId,
+                name: identity.deviceName,
+                deviceType: identity.deviceType,
                 protocolVersion: identity.protocolVersion,
                 address: address,
                 tcpPort: tcpPort,

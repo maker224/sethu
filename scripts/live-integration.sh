@@ -141,6 +141,17 @@ fi
 ROOT="$WORK/harness-root"
 rm -rf "$ROOT"
 export DBUS_SESSION_BUS_ADDRESS="unix:path=$DBUS_SOCKET"
+
+echo "=== Phase 0: Swift UDP broadcast discovered by official daemon (incoming connection) ==="
+KDC_LIVE_ROOT="$WORK/discovery-root" KDC_LIVE_NO_AUTOCONNECT=1 KDC_LIVE_DISCOVERY_CHECK=1 \
+    "$HARNESS" >"$WORK/phase0.out" 2>&1 || {
+        echo "Phase 0 failed:" >&2
+        tail -60 "$WORK/phase0.out" >&2
+        tail -40 "$WORK/daemon.log" >&2
+        exit 1
+    }
+grep -E '^(PASS|FAIL|SKIP|LIVE_SUMMARY|EVENT connected)' "$WORK/phase0.out"
+
 echo "=== Phase 1: fresh pairing (official initiates, Swift accepts) ==="
 KDC_LIVE_ROOT="$ROOT" KDC_LIVE_PAIR_ONLY=1 KDC_LIVE_KEEP_PAIRED=1 \
     "$HARNESS" >"$WORK/phase1.out" 2>&1 || {

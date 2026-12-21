@@ -144,6 +144,8 @@ public enum DiscoveryCodec {
         if identity.tcpPort == nil {
             return try BroadcastIdentity(
                 deviceId: identity.deviceId,
+                deviceName: identity.deviceName,
+                deviceType: identity.deviceType,
                 protocolVersion: identity.protocolVersion,
                 tcpPort: defaultPort
             )

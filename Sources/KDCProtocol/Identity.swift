@@ -105,17 +105,34 @@ public struct DeviceIdentity: Codable, Sendable, Equatable {
 }
 
 /// Pre-TLS discovery/identity packet body fields.
+///
+/// Official Qt clients (26.08.2+) validate `deviceName` on every identity
+/// packet, including UDP broadcasts, so new broadcasts include the sanitized
+/// device name and type. Legacy/minimal peers that omit them still decode.
 public struct BroadcastIdentity: Sendable, Equatable {
     public var deviceId: String
+    public var deviceName: String?
+    public var deviceType: DeviceType?
     public var protocolVersion: Int
     public var tcpPort: UInt16?
 
-    public init(deviceId: String, protocolVersion: Int = DeviceIdentity.currentProtocolVersion, tcpPort: UInt16?) throws {
+    public init(
+        deviceId: String,
+        deviceName: String? = nil,
+        deviceType: DeviceType? = nil,
+        protocolVersion: Int = DeviceIdentity.currentProtocolVersion,
+        tcpPort: UInt16?
+    ) throws {
         guard DeviceID.isValid(deviceId) else { throw IdentityError.invalidDeviceId(deviceId) }
+        if let deviceName {
+            guard DeviceName.isValid(deviceName) else { throw IdentityError.invalidDeviceName(deviceName) }
+        }
         guard DeviceIdentity.supportedProtocolVersions.contains(protocolVersion) else {
             throw IdentityError.unsupportedProtocolVersion(protocolVersion)
         }
         self.deviceId = deviceId
+        self.deviceName = deviceName
+        self.deviceType = deviceType
         self.protocolVersion = protocolVersion
         self.tcpPort = tcpPort
     }
@@ -189,8 +206,18 @@ public extension NetworkPacket {
     static func identityBroadcast(_ identity: BroadcastIdentity) throws -> NetworkPacket {
         var body: [String: JSONValue] = [
             "deviceId": .string(identity.deviceId),
-            "protocolVersion": .number(Double(identity.protocolVersion))
+            "protocolVersion": .number(Double(identity.protocolVersion)),
+            // Official Qt broadcasts include empty capability arrays even
+            // though capabilities are negotiated after TLS.
+            "incomingCapabilities": .array([]),
+            "outgoingCapabilities": .array([])
         ]
+        if let deviceName = identity.deviceName {
+            body["deviceName"] = .string(deviceName)
+        }
+        if let deviceType = identity.deviceType {
+            body["deviceType"] = .string(deviceType.rawValue)
+        }
         if let tcpPort = identity.tcpPort {
             body["tcpPort"] = .number(Double(tcpPort))
         }
@@ -245,7 +272,22 @@ public extension NetworkPacket {
             throw IdentityError.missingField("protocolVersion")
         }
         let tcpPort = body["tcpPort"]?.intValue.map { UInt16(clamping: $0) }
-        return try BroadcastIdentity(deviceId: deviceId, protocolVersion: protocolVersion, tcpPort: tcpPort)
+        let rawDeviceName = body["deviceName"]?.stringValue
+        let deviceName: String?
+        if let rawDeviceName, !rawDeviceName.isEmpty {
+            let sanitized = DeviceName.sanitize(rawDeviceName, fallback: "")
+            deviceName = sanitized.isEmpty ? nil : sanitized
+        } else {
+            deviceName = nil
+        }
+        let deviceType = body["deviceType"]?.stringValue.flatMap(DeviceType.init(rawValue:))
+        return try BroadcastIdentity(
+            deviceId: deviceId,
+            deviceName: deviceName,
+            deviceType: deviceType,
+            protocolVersion: protocolVersion,
+            tcpPort: tcpPort
+        )
     }
 
     func parseTargetedIdentity() throws -> TargetedIdentity {

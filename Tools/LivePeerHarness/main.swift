@@ -222,12 +222,14 @@ struct LivePeerHarness {
                 enableTCPListener: true
             )
         )
+        let autoConnect = environment["KDC_LIVE_NO_AUTOCONNECT"] != "1"
         let manager = DeviceManager(
             localIdentity: identity,
             tlsIdentity: tlsIdentity,
             store: pairedStore,
             pluginSettings: pluginSettings,
-            discovery: discovery
+            discovery: discovery,
+            configuration: DeviceManagerConfiguration(autoConnect: autoConnect)
         )
 
         let recorder = EventRecorder()
@@ -308,6 +310,33 @@ struct LivePeerHarness {
         }
 
         try await manager.start()
+
+        // Optional discovery-only check: with autoConnect disabled, the official
+        // daemon must discover Swift's UDP broadcast (which now includes
+        // deviceName/deviceType) and initiate the incoming TCP/TLS connection.
+        if environment["KDC_LIVE_DISCOVERY_CHECK"] == "1" {
+            let officialSawSwift = await waitUntil(timeout: 10) {
+                let devices = gdbus([
+                    "call", "--session", "--dest", "org.kde.kdeconnect",
+                    "--object-path", "/modules/kdeconnect",
+                    "--method", "org.kde.kdeconnect.daemon.devices"
+                ]) ?? ""
+                return devices.contains(identity.deviceId)
+            }
+            let incomingConnected = await waitUntil(timeout: 10) {
+                let snapshot = await manager.snapshot()
+                return snapshot.devices.contains { $0.deviceId != identity.deviceId && $0.state == .connected }
+            }
+            counts.expect(
+                "discovery broadcast accepted by official daemon (official-initiated connection)",
+                officialSawSwift && incomingConnected,
+                "officialSawSwift=\(officialSawSwift) incomingConnected=\(incomingConnected)"
+            )
+            await manager.stop()
+            print("LIVE_SUMMARY \(counts.summary)")
+            return counts.hasFailures
+        }
+
         _ = gdbus([
             "call", "--session", "--dest", "org.kde.kdeconnect",
             "--object-path", "/modules/kdeconnect",

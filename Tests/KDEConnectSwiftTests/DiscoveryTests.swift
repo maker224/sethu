@@ -6,7 +6,13 @@ final class DiscoveryTests: XCTestCase {
 
     func testBroadcastIdentityPacketEncodingAndParsing() throws {
         let deviceId = DeviceID.generate()
-        let identity = try BroadcastIdentity(deviceId: deviceId, protocolVersion: 8, tcpPort: 1716)
+        let identity = try BroadcastIdentity(
+            deviceId: deviceId,
+            deviceName: "My Mac",
+            deviceType: .laptop,
+            protocolVersion: 8,
+            tcpPort: 1716
+        )
         let data = try DiscoveryCodec.encodeBroadcast(identity)
         XCTAssertEqual(data.last, 0x0A)
 
@@ -14,9 +20,30 @@ final class DiscoveryTests: XCTestCase {
         XCTAssertTrue(text.contains("\"type\":\"kdeconnect.identity\""))
         XCTAssertTrue(text.contains(deviceId))
         XCTAssertTrue(text.contains("\"tcpPort\":1716"))
+        // Official Qt 26.08.2 validates deviceName on UDP identity packets.
+        XCTAssertTrue(text.contains("\"deviceName\":\"My Mac\""))
+        XCTAssertTrue(text.contains("\"deviceType\":\"laptop\""))
+        XCTAssertTrue(text.contains("\"incomingCapabilities\":[]"))
+        XCTAssertTrue(text.contains("\"outgoingCapabilities\":[]"))
 
         let parsed = try DiscoveryCodec.decodeBroadcast(data)
         XCTAssertEqual(parsed, identity)
+
+        // Official Qt broadcasts carry an unsanitized hostname with dots; decode
+        // sanitizes it for display and accepts the packet.
+        let officialLike = try NetworkPacket(type: PacketTypes.identity, body: [
+            "deviceId": .string(deviceId),
+            "deviceName": .string("my-MacBook-Air.local"),
+            "deviceType": .string("desktop"),
+            "incomingCapabilities": .array([]),
+            "outgoingCapabilities": .array([]),
+            "protocolVersion": .number(8),
+            "tcpPort": .number(1716)
+        ]).encodeLine()
+        let parsedOfficial = try DiscoveryCodec.decodeBroadcast(officialLike)
+        XCTAssertEqual(parsedOfficial.deviceName, "my-MacBook-Airlocal")
+        XCTAssertEqual(parsedOfficial.deviceType, .desktop)
+        XCTAssertEqual(parsedOfficial.deviceId, deviceId)
 
         // Missing tcpPort falls back to 1716.
         let minimal = try NetworkPacket(type: PacketTypes.identity, body: [
@@ -76,6 +103,21 @@ final class DiscoveryTests: XCTestCase {
     }
 
     // MARK: - Service behaviour
+
+    func testDiscoveryBroadcastIncludesLocalDeviceNameAndType() throws {
+        let local = try LocalIdentity(deviceId: DeviceID.generate(), deviceName: "Broadcast Mac", deviceType: .phone)
+        let encoded = try BroadcastIdentity(
+            deviceId: local.deviceId,
+            deviceName: local.deviceName,
+            deviceType: local.deviceType,
+            protocolVersion: local.protocolVersion,
+            tcpPort: 1717
+        )
+        let packet = try NetworkPacket.identityBroadcast(encoded)
+        XCTAssertEqual(packet.body["deviceName"]?.stringValue, "Broadcast Mac")
+        XCTAssertEqual(packet.body["deviceType"]?.stringValue, "phone")
+        XCTAssertEqual(try DiscoveryCodec.decodeBroadcast(try packet.encodeLine()).deviceName, "Broadcast Mac")
+    }
 
     func testServiceIgnoresSelfAndDeduplicatesDevices() async throws {
         let local = try LocalIdentity(deviceId: DeviceID.generate(), deviceName: "Local Mac")
