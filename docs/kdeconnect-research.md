@@ -193,6 +193,52 @@ realistically implement (see section 4 for constraints).
   re-broadcast on network changes; manual add-by-IP parses IPv4/IPv6/host[:port],
   sends a unicast UDP identity trigger and probes TCP reachability; stale devices are
   pruned after 180 s. Discovery events are exposed as an `AsyncStream`.
+- **Task 21 implementation notes (packaging & release)**:
+  - App icon finalized: `scripts/make-app-icon.py` generates a 2048 px master
+    (gradient squircle + white phone/signal arcs) downsampled to all macOS
+    AppIcon slots in `Resources/Assets.xcassets/AppIcon.appiconset`
+    (`16x16`–`512x512@2x`, 10 PNGs + `Contents.json`).
+  - Versioning/metadata: `project.yml`/`Info.plist` now version `1.0.0` (build 1)
+    using `$(MARKETING_VERSION)`/`$(CURRENT_PROJECT_VERSION)`, plus
+    `NSHumanReadableCopyright`, `NSAppleEventsUsageDescription` (Music/Spotify),
+    and `NSDownloadsFolderUsageDescription` (incoming files). Verified built app
+    Info.plist + compiled `AppIcon.icns`/`Assets.car`.
+  - Packaging: `scripts/package-release.sh` regenerates the project, builds
+    Release with `MARKETING_VERSION`, verifies version, signs with Developer ID +
+    hardened runtime if `SIGN_IDENTITY`/`TEAM_ID` are available (otherwise
+    ad-hoc signs for local execution), stages app + `/Applications` symlink,
+    adds a clearly labeled `READ ME - UNSIGNED BUILD.txt`, creates UDZO DMG
+    (`KDEConnectSwift-1.0.0-unsigned.dmg` when no Developer ID), signs/notarizes/
+    staples when `NOTARY_PROFILE` is set, and writes `dist/SHA256SUMS.txt`.
+  - GitHub automation: `.github/workflows/release.yml` triggers on `v*` tags (or
+    manual dispatch); imports optional Developer ID cert/notary secrets, calls
+    the package script, uploads `dist/*` artifact, and creates/updates the GitHub
+    Release via `gh`. No remote exists in this checkout, so no push/tag/public
+    release was performed (needs maintainer-confirmed remote + bug gate).
+  - Docs: rewrote `README.md` (features, requirements, install, unsigned
+    Gatekeeper instructions, permissions, pairing/use, platform/plugin notes,
+    known issues, build/test/package commands, release workflow secrets, layout),
+    added `CHANGELOG.md` and `docs/release-notes.md`; appended fresh-install
+    verification to `docs/test-matrix.md`. Local unsigned artifact:
+    `dist/KDEConnectSwift-1.0.0-unsigned.dmg` (2.2 MB, SHA-256
+    `294cac107b9a201cb762aeff9b93126da9858ca647299d070e88fe61e42ad4b8`).
+  - Fresh-install test from DMG: checksum verified, mounted, copied to
+    `/Applications/KDE Connect Swift.app`, `codesign --verify --deep --strict`
+    passed (`spctl` rejected as expected unsigned/not notarized). With fresh app
+    support/preferences, app generated identity/cert/preferences, showed
+    Onboarding (Local Network running on 1717, Accessibility required, Notification
+    permission Not requested, LAN IP + device ID), clicking Request Permission
+    produced the macOS notification permission prompt. Against official KDE
+    Connect 26.08.2 desktop daemon, the installed app discovered/connected,
+    showed pairing sheet code `63AD C09C` matching official verificationKey,
+    accepted via Return, became Paired, official `isPaired=true`, paired store
+    written, battery 98% shown. Encountered TCP listener IPv4/IPv6 coexistence
+    race (logged as Medium bug FBBB1FV6); second launch picked 1717. App support/
+    prefs restored afterward. 121/121 unit tests still pass; Debug build OK.
+  - Open bugs after Task 21: HIGH 6BN2MC0N (UDP broadcast missing deviceName;
+    blocks official-initiated discovery/public release gate), MEDIUM ADED0PNG
+    (post-pairing initial state/battery resend), LOW 64N75288 (runcommand.output
+    capability), MEDIUM FBBB1FV6 (TCP listener IPv4 1716 coexistence).
 - **Task 20 implementation notes (thorough testing)**:
   - Live integration harness `Tools/LivePeerHarness/main.swift` + reproducible
     `scripts/live-integration.sh` (downloads/caches official KDE Connect 26.08.2

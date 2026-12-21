@@ -1,58 +1,212 @@
 # KDE Connect Swift
 
-A native KDE Connect-compatible app for macOS, written in Swift (SwiftUI + AppKit).
-It interoperates with official KDE Connect clients (Android, desktop/Linux/Windows,
-iOS) over the KDE Connect protocol v8: LAN discovery, TLS-encrypted links, pairing,
-and plugins for notifications, file sharing, clipboard, remote input, media control,
+A native KDE Connect–compatible macOS app written in Swift (SwiftUI + AppKit).
+It talks to official KDE Connect clients (Android, desktop, iOS) over protocol
+v8: LAN discovery, TLS-encrypted links with certificate pinning, pairing, and
+plugins for notifications, file sharing, clipboard, remote input, media control,
 commands, SMS/contacts, SFTP and more.
 
-> Status: project scaffold (Task 2 of the Flowlist plan). Features are implemented
-> one task at a time; see `docs/kdeconnect-research.md` for the full feature catalogue
-> and architecture, and `AGENTS.md` for the working rules.
+**Version:** 1.0.0 (build 1). See [`CHANGELOG.md`](CHANGELOG.md) and
+[`docs/release-notes.md`](docs/release-notes.md).
+
+## Features
+
+- **Discovery & connection:** UDP broadcast/multicast and mDNS (`_kdeconnect._udp`)
+  discovery, manual add-by-IP, TCP listener on 1716–1764, TLS StartTLS with
+  self-signed RSA-2048 certificates, certificate pinning after pairing, automatic
+  reconnect with backoff, sleep/wake handling.
+- **Pairing:** verification-code comparison, accept/reject, 30 s timeout,
+  timestamp freshness check, persistent trust store, unpair from either side.
+- **Plugins:**
+  - Ping, Battery, Clipboard, Connectivity Report
+  - Share & Receive (files, text, URLs; progress, cancel, collision-safe saves)
+  - Notifications (mirror/display, dismiss, reply, actions; manual/test sends)
+  - Find My Phone / Find This Device (ring/stop) and Lock Device (opt-in)
+  - Run Commands (local allowlist only; streamed output) and remote command list
+  - MPRIS media remote, Pause Music during calls, System Volume
+  - Mousepad/Remote Keyboard, Presenter pointer, Digitizer tablet input
+  - Telephony events/mute, SMS conversations/send/attachments, Contacts sync
+  - SFTP browsing request, Screensaver inhibit (local display sleep prevention)
+- **UI:** SwiftUI main window with device sidebar, device detail header, quick
+  actions, per-device plugin toggles, all plugin panels, pairing sheet, transfers
+  view, settings, permissions onboarding, help, and a rich `MenuBarExtra`.
+- **Persistence & preferences:** versioned `preferences.json` with migration and
+  corrupt-file recovery, Keychain-first certificate storage with 0600 file
+  fallback, persisted device trust, plugin settings, contacts, command allowlist,
+  incoming folder, appearance, device name/type, and launch at login.
 
 ## Requirements
 
-- macOS 14 or newer
-- Xcode 16+ (developed with Xcode 27 / Swift 6)
-- [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`)
+- macOS 14 or newer.
+- Building from source: Xcode 16+ (developed with Xcode 27 / Swift 6) and
+  [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`).
+- Optional for live peer tests: `gdbus` (`brew install glib`).
 
-## Build, run and test
+## Install
+
+Download the DMG from the GitHub release (once a remote is configured) or use
+the local artifact produced by `./scripts/package-release.sh` in `dist/`:
+
+1. Open `KDEConnectSwift-<version>[-unsigned].dmg`.
+2. Drag **KDE Connect Swift.app** onto **Applications**.
+3. Launch it from Applications.
+
+**Unsigned builds:** without a Developer ID Application certificate, the script
+produces `KDEConnectSwift-<version>-unsigned.dmg`, ad-hoc signed for local
+execution and clearly labeled. macOS Gatekeeper will warn on other Macs:
+right-click the app → **Open** → **Open**, or remove the quarantine attribute:
+
+```bash
+xattr -dr com.apple.quarantine "/Applications/KDE Connect Swift.app"
+```
+
+Signed and notarized builds are produced automatically when the release workflow
+has the Developer ID and notarization secrets configured (see below).
+
+## Build, test and package
 
 ```bash
 # Generate the Xcode project from project.yml
 xcodegen generate
 
-# Build (Debug)
+# Debug build
 ./scripts/build.sh
 
-# Run unit tests
+# Unit tests (121 tests; uses file fallback for Keychain under XCTest)
 ./scripts/test.sh
 
-# Open in Xcode
-open KDEConnectSwift.xcodeproj
+# Release DMG + SHA256SUMS.txt in dist/
+./scripts/package-release.sh 1.0.0
+
+# Regenerate the app icon set from the 1024 px design
+python3 scripts/make-app-icon.py
+
+# Live integration against official KDE Connect 26.08.2 desktop daemon
+# (requires gdbus, port 1716 free; backs up/restores official prefs and cleans up)
+./scripts/live-integration.sh
 ```
 
-The app target is `KDEConnectSwift`, bundle identifier `com.kdeconnect.swift`,
-display name **KDE Connect Swift**. It is intentionally non-sandboxed so later tasks
-can use Accessibility (remote input via CGEvent), Apple Events (media control) and
-local-network listeners/broadcasts.
+To build with a Developer ID certificate and notarize locally:
+
+```bash
+SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
+TEAM_ID="TEAMID" \
+NOTARY_PROFILE="kdc-notary" \
+./scripts/package-release.sh 1.0.0
+```
+
+## First run and permissions
+
+On first launch the app shows a welcome/onboarding view with its device identity
+and permission status. Grant permissions in **System Settings → Privacy &
+Security**:
+
+- **Local Network** — required for discovery (UDP 1716, mDNS `_kdeconnect._udp`)
+  and connections (TCP 1716–1764). Allow KDE Connect Swift if devices do not
+  appear. The onboarding view shows the computer's LAN IP for manual add-by-IP.
+- **Notifications** — used for mirrored phone notifications, call alerts, pings,
+  and test notifications. Enable notification permission from the onboarding or
+  Settings.
+- **Accessibility** — required for remote pointer/keyboard control, presenter
+  pointer, drawing-tablet input, media keys, and opt-in screen lock. Without it
+  those features are safe no-ops and a guidance event is shown.
+- **Apple Events** — needed for Music/Spotify playback control via AppleScript
+  (`NSAppleEventsUsageDescription`).
+- **Downloads folder** — incoming files are saved to `~/Downloads` by default;
+  choose another folder in Settings (`NSDownloadsFolderUsageDescription`).
+
+### Pairing and basic use
+
+1. Put your phone/other computer on the same Wi-Fi network and open KDE Connect.
+2. KDE Connect Swift lists discovered devices in the sidebar; you can also enter
+   an IP/host (optionally `:port`) under **Add device by IP**.
+3. Select the device and click **Pair** (or accept an incoming pairing request),
+   compare the 8-character verification code, and confirm. The certificate is
+   pinned on both sides.
+4. Use quick actions and plugin panels from the device detail view:
+   Ping (⇧⌘P), Find Phone, Lock Device, Mute Ringer, test notification, share
+   files/text/URLs, notifications, media/volume, SMS/contacts, run commands, SFTP,
+   and remote input.
+5. **Transfers** shows all incoming/outgoing file transfers with progress,
+   cancel, open and reveal. **Settings** edits this Mac's name/type, appearance,
+   incoming folder, launch at login, and reset/unpair-all actions. **Help** lists
+   setup and platform notes. The menu bar extra offers quick device actions.
+
+## Platform and plugin notes
+
+- **KDE Connect protocol v8**: JSON packets over TLS 1.2 on TCP 1716; TLS role
+  mapping follows official clients (TCP initiator = TLS server).
+- **MPRIS on macOS**: no system MPRIS; mapped to media keys and AppleScript for
+  Music/Spotify. Album art/stop capabilities are advertised honestly as
+  unsupported.
+- **Notification capture**: macOS has no public API to capture other apps'
+  notifications. Incoming phone notifications are displayed; sending local
+  notifications is available via manual/test send and a presenter hook for a
+  future bridge.
+- **SMS, Contacts, Telephony** require the official Android app's permissions;
+  the desktop daemon does not expose them. **SFTP** asks the peer to start a
+  session and opens the returned `sftp://` URL in the system default handler
+  (Finder has no built-in SFTP client).
+- **Lock Device** is opt-in (`Cmd+Ctrl+Q` / opt-in setting) and requires
+  Accessibility; unlocking is not supported.
+- **Share input devices / virtual monitor / ModemManager** are deferred or
+  unsupported; the app does not advertise capabilities it cannot fulfill.
+- **Incoming files** are filename-sanitized (no path traversal), collision-safe
+  and size-limited. **Run Commands** only execute commands in the local
+  allowlist.
+
+## Known issues in 1.0.0
+
+These were found during the Task 20 live testing round and are logged in Flowlist
+`KDE Connect Swift/Bugs`:
+
+- **HIGH — UDP discovery broadcast:** Swift's `kdeconnect.identity` broadcast
+  omits `deviceName`, which official KDE Connect 26.08.2 validates; the official
+  desktop daemon logs "Invalid identity packet received" and does not initiate a
+  connection. Swift can still discover the official peer and initiate the
+  connection/pairing from its own side. Fix is pending before public release.
+- **MEDIUM — initial battery state after first pairing:** the initial battery
+  packet is sent before the link is paired and dropped; the peer may show no
+  battery until the Mac's battery changes or a forced refresh occurs.
+- **LOW — run-command output capability:** `kdeconnect.runcommand.output` packets
+  are sent even when the peer did not advertise the capability (official desktop
+  daemon logs "discarding unsupported packet"); command execution is unaffected.
+- **MEDIUM — TCP listener coexistence:** when the official desktop daemon is
+  already listening on IPv6 `*:1716`, the Swift listener can occasionally also
+  bind IPv4 `*:1716` (due to `SO_REUSEADDR`), capturing its own outgoing
+  connection instead of falling through to 1717. Logged as `FBBB1FV6`; workaround
+  for local coexistence testing is to ensure port 1716 is unavailable before
+  launching Swift.
+
+See [`docs/test-matrix.md`](docs/test-matrix.md) for full PASS/FAIL/SKIP
+coverage and residual test notes (Android peer live tests, headless clipboard
+limits, network-change/sleep-wake live checks).
+
+## Release workflow
+
+`.github/workflows/release.yml` runs on `v*` tags (or manual dispatch):
+
+- builds and packages the DMG + `SHA256SUMS.txt` via `scripts/package-release.sh`;
+- builds an unsigned, clearly labeled DMG if signing secrets are absent;
+- optionally signs with a Developer ID Application certificate and notarizes
+  with `notarytool` when these repository secrets are configured:
+  `MACOS_CERTIFICATE_P12_BASE64`, `MACOS_CERTIFICATE_PASSWORD`,
+  `KEYCHAIN_PASSWORD`, `NOTARY_APPLE_ID`, `NOTARY_TEAM_ID`, `NOTARY_PASSWORD`;
+- uploads the artifacts and creates/updates the GitHub Release.
+
+There is currently no git remote configured in this checkout; confirm the remote
+with the maintainer before pushing/tagging a public release.
 
 ## Project layout
 
-- `project.yml` — XcodeGen project definition (app + unit test targets)
-- `Sources/App/` — SwiftUI app entry point, placeholder UI, logging, app constants
-- `Resources/Info.plist`, `Resources/KDEConnectSwift.entitlements` — bundle metadata,
-  local network usage description and `_kdeconnect._udp` Bonjour service
-- `Resources/Assets.xcassets/` — placeholder app icon and accent color
+- `Sources/App/` — SwiftUI/AppKit app entry, AppModel, views, panels
+- `Sources/KDCProtocol/`, `KDCCrypto/`, `KDCDiscovery/`, `KDCTransport/`,
+  `KDCPairing/`, `KDCDeviceManager/`, `KDCPlugins/`, `KDCAppSupport/` — core
+  protocol, security, discovery, TLS, pairing, manager, plugins, persistence
+- `Resources/` — `Info.plist`, entitlements, asset catalog (app icon + accent)
 - `Tests/KDEConnectSwiftTests/` — unit tests
-- `scripts/` — build/test helpers
-- `.github/workflows/ci.yml` — CI build + test on macOS runners
-- `docs/kdeconnect-research.md` — KDE Connect protocol, plugins, macOS feasibility,
-  Swift architecture and task plan
-- `AGENTS.md` — workflow rules (one Flowlist task at a time, approval gate, notes)
-
-## Permissions used later
-
-- **Local Network** — discovery (UDP 1716, mDNS `_kdeconnect._udp`) and device links.
-- **Accessibility** — remote input plugins (phone as touchpad/keyboard, presenter).
-- **Notifications** — mirroring phone notifications on the Mac.
+- `Tools/LivePeerHarness/` + `scripts/live-integration.sh` — real-peer harness
+- `scripts/` — build, test, packaging and icon generation helpers
+- `docs/kdeconnect-research.md` — protocol/plugin research and implementation notes
+- `docs/test-matrix.md`, `docs/release-notes.md` — testing and release docs
+- `.github/workflows/` — CI build/test and release workflows

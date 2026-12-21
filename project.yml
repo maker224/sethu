@@ -38,8 +38,9 @@ targets:
       properties:
         CFBundleDisplayName: KDE Connect Swift
         CFBundleName: KDE Connect Swift
-        CFBundleShortVersionString: "0.1.0"
-        CFBundleVersion: "1"
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        NSHumanReadableCopyright: "Copyright © 2026 KDE Connect Swift contributors"
         CFBundlePackageType: APPL
         LSMinimumSystemVersion: "14.0"
         LSApplicationCategoryType: public.app-category.utilities
@@ -48,6 +49,12 @@ targets:
         NSLocalNetworkUsageDescription: >-
           KDE Connect Swift discovers and connects to your paired devices on the
           local network to share notifications, files, clipboard and remote controls.
+        NSAppleEventsUsageDescription: >-
+          KDE Connect Swift controls Music and Spotify playback on this Mac when
+          requested from your paired devices.
+        NSDownloadsFolderUsageDescription: >-
+          KDE Connect Swift saves files received from your paired devices into
+          your Downloads folder unless you choose another incoming folder.
         NSBonjourServices:
           - _kdeconnect._udp
     entitlements:
@@ -61,7 +68,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.kdeconnect.swift
         PRODUCT_NAME: KDE Connect Swift
         PRODUCT_MODULE_NAME: KDEConnectSwift
-        MARKETING_VERSION: "0.1.0"
+        MARKETING_VERSION: "1.0.0"
         CURRENT_PROJECT_VERSION: "1"
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: Resources/Info.plist

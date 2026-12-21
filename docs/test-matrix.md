@@ -174,3 +174,33 @@ headless official-daemon limitations, not app failures.
 * Remote pointer/presenter/digitizer live injection was not performed against
   the user's desktop session to avoid moving the pointer/typing; mock injector
   tests plus a live remote-keyboard packet pass cover the protocol path.
+
+
+## Task 21 fresh-install verification
+
+Performed from the packaged `dist/KDEConnectSwift-1.0.0-unsigned.dmg`
+(checksum verified with `shasum -a 256 -c SHA256SUMS.txt`, mounted, copied to
+`/Applications/KDE Connect Swift.app`, ad-hoc signature verified with
+`codesign --verify --deep --strict`; `spctl` rejected as expected for an
+unsigned/not-notarized build).
+
+- Backed up and removed existing app support/preferences, launched the app from
+  `/Applications`: it created fresh `identity.json`, `preferences.json`, and
+  0600 certificate/private-key fallback files; 1.0.0 Info.plist bundle version,
+  icon and permission usage strings verified inside the DMG.
+- Onboarding view rendered Local Network running (TCP listener 1717), Accessibility
+  required with Open Settings/Re-check, Notification permission status/request
+  button, computer LAN IP and device ID. Clicking **Request Permission** produced
+  the macOS notification permission prompt (`com.apple.notificationcenter.askpermissions`
+  for `com.kdeconnect.swift`).
+- Against the official KDE Connect 26.08.2 desktop daemon, the installed app
+  discovered the daemon, connected, showed the pairing sheet with code `63AD C09C`
+  matching the official `verificationKey`, accepted with Return, and reached
+  Paired state; official `isPaired` became true and `paired-devices.json` was
+  written. Paired device detail showed Battery 98%, quick actions, plugin toggles
+  and panels.
+- Encountered the TCP listener IPv4/IPv6 coexistence race (`FBBB1FV6`, logged
+  MEDIUM); second launch picked 1717 and pairing completed. App support and
+  preferences were restored after the test.
+- Screenshots captured: pairing sheet, paired device detail, onboarding, and
+  notification permission prompt.

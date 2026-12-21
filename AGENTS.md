@@ -171,8 +171,22 @@ project. Re-read it at the start of every session and after any context compacti
   6BN2MC0N UDP broadcast missing deviceName, MEDIUM ADED0PNG post-pairing
   initial state not resent [battery], LOW 64N75288 runcommand.output sent
   without peer capability) is complete.
-- Awaiting user direction: fix the logged bugs before Task 21 (packaging &
-  release) or explicitly accept/defer them. Open HIGH bug 6BN2MC0N is a release
-  gate.
+- Task 21 (packaging & release: finalized 10-size app icon via
+  scripts/make-app-icon.py; version 1.0.0/build 1 + permission usage strings;
+  scripts/package-release.sh unsigned/Developer ID + optional notarization DMG
+  with drag-to-Applications layout, unsigned readme label and SHA256SUMS;
+  .github/workflows/release.yml tag workflow with optional signing/notary
+  secrets; README/CHANGELOG/docs/release-notes; fresh-install from DMG verified
+  [onboarding permissions incl. notification prompt, discovery + pairing code
+  match with official 26.08.2 daemon, paired + battery]; local unsigned artifact
+  dist/KDEConnectSwift-1.0.0-unsigned.dmg verified) is complete locally.
+  Encountered/logged MEDIUM bug FBBB1FV6 (TCP listener IPv4/IPv6 1716
+  coexistence race). Open bugs: HIGH 6BN2MC0N, MEDIUM ADED0PNG, LOW 64N75288,
+  MEDIUM FBBB1FV6.
+- Remaining external release actions (blocked on user/maintainer): confirm a
+  git remote before pushing; fix or explicitly accept HIGH bug 6BN2MC0N before
+  public release; create/push tag v1.0.0 and configure optional Developer
+  ID/notary secrets for a signed/notarized GitHub release. No remote/tag/public
+  release was created or pushed.
 - Update this section after each task completes, and always mark tasks done in Flowlist
   first (Flowlist is the source of truth for task state).
