@@ -124,6 +124,37 @@ final class BreakTests: XCTestCase {
         XCTAssertThrowsError(try reallyBad.append(Data("not-json\n".utf8)))
     }
 
+    func testJSONValueLargeIntegersDoNotTrap() throws {
+        let json = Data("""
+        {"max":9223372036854775807,"min":-9223372036854775808,"overflow":9223372036854775808,"normal":42,"stringMax":"9223372036854775807"}
+        """.utf8)
+        let values = try JSONDecoder().decode([String: JSONValue].self, from: json)
+        // Int64.max rounds to 2^63 as Double and must be rejected rather than trapping.
+        XCTAssertNil(values["max"]?.intValue)
+        XCTAssertNil(values["overflow"]?.intValue)
+        XCTAssertEqual(values["min"]?.intValue, Int64.min)
+        XCTAssertEqual(values["normal"]?.intValue, 42)
+        XCTAssertEqual(values["stringMax"]?.intValue, Int64.max)
+        // Encoding extreme values must not trap either.
+        let extremeValues: [JSONValue] = [
+            .number(Double(Int64.max)),
+            .number(Double(Int64.min)),
+            .number(1e300),
+            .number(-1e300)
+        ]
+        for value in extremeValues {
+            XCTAssertNoThrow(try JSONEncoder().encode(value))
+        }
+        // Malformed network packets with huge id/payloadSize are rejected cleanly.
+        let hostileId = Data("{\"id\":9223372036854775807,\"type\":\"kdeconnect.ping\",\"body\":{}}".utf8)
+        XCTAssertThrowsError(try NetworkPacket.decode(from: hostileId))
+        let hostileSize = Data("{\"id\":1,\"type\":\"kdeconnect.share.request\",\"body\":{\"filename\":\"x\"},\"payloadSize\":9223372036854775807,\"payloadTransferInfo\":{\"port\":1739}}".utf8)
+        XCTAssertThrowsError(try NetworkPacket.decode(from: hostileSize))
+        // Hostile UDP identity broadcast with huge protocolVersion is rejected cleanly.
+        let hostileIdentity = Data("{\"id\":1,\"type\":\"kdeconnect.identity\",\"body\":{\"deviceId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"protocolVersion\":9223372036854775807,\"tcpPort\":1716}}".utf8)
+        XCTAssertThrowsError(try DiscoveryCodec.decodeBroadcast(hostileIdentity))
+    }
+
     func testBroadcastDecodeAdversarialBodies() throws {
         let bodies: [[String: JSONValue]] = [
             [:],

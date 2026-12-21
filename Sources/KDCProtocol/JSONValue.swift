@@ -45,8 +45,10 @@ extension JSONValue: Codable {
         case .bool(let value):
             try container.encode(value)
         case .number(let value):
-            if value.rounded(.towardZero) == value,
-               value >= Double(Int64.min), value <= Double(Int64.max),
+            if value.isFinite,
+               value.rounded(.towardZero) == value,
+               value >= -9_223_372_036_854_775_808.0,
+               value < 9_223_372_036_854_775_808.0,
                abs(value) <= 9_007_199_254_740_992 {
                 try container.encode(Int64(value))
             } else {
@@ -71,8 +73,13 @@ public extension JSONValue {
     var intValue: Int64? {
         switch self {
         case .number(let value):
-            guard value.rounded(.towardZero) == value,
-                  value >= Double(Int64.min), value <= Double(Int64.max) else { return nil }
+            // Int64.max is not exactly representable as Double: Double(Int64.max)
+            // rounds up to 2^63, so an inclusive <= check would pass 2^63 and trap
+            // in Int64(value). Use an exclusive upper bound (and finite check).
+            guard value.isFinite,
+                  value.rounded(.towardZero) == value,
+                  value >= -9_223_372_036_854_775_808.0,
+                  value < 9_223_372_036_854_775_808.0 else { return nil }
             return Int64(value)
         case .string(let value):
             return Int64(value)
