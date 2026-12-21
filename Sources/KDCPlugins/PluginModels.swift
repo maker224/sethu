@@ -1202,6 +1202,88 @@ public struct VCardContact: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
+public struct SFTPConnectionInfo: Sendable, Equatable {
+    public var ip: String?
+    public var port: Int?
+    public var user: String?
+    public var password: String?
+    public var path: String?
+    public var multiPaths: [String]
+    public var pathNames: [String]
+    public var errorMessage: String?
+
+    public init(
+        ip: String? = nil,
+        port: Int? = nil,
+        user: String? = nil,
+        password: String? = nil,
+        path: String? = nil,
+        multiPaths: [String] = [],
+        pathNames: [String] = [],
+        errorMessage: String? = nil
+    ) {
+        self.ip = ip
+        self.port = port
+        self.user = user
+        self.password = password
+        self.path = path
+        self.multiPaths = multiPaths
+        self.pathNames = pathNames
+        self.errorMessage = errorMessage
+    }
+
+    public init(body: [String: JSONValue]) {
+        self.init(
+            ip: body["ip"]?.stringValue,
+            port: body["port"]?.intValue.map { Int($0) },
+            user: body["user"]?.stringValue,
+            password: body["password"]?.stringValue,
+            path: body["path"]?.stringValue,
+            multiPaths: body["multiPaths"]?.arrayValue?.compactMap(\.stringValue) ?? [],
+            pathNames: body["pathNames"]?.arrayValue?.compactMap(\.stringValue) ?? [],
+            errorMessage: body["errorMessage"]?.stringValue
+        )
+    }
+
+    public var available: Bool {
+        if let errorMessage, !errorMessage.isEmpty { return false }
+        guard let ip, !ip.isEmpty,
+              let port, port > 0,
+              let user, !user.isEmpty,
+              let password, !password.isEmpty else {
+            return false
+        }
+        return true
+    }
+
+    public var body: [String: JSONValue] {
+        var result: [String: JSONValue] = [:]
+        if let ip { result["ip"] = .string(ip) }
+        if let port { result["port"] = .number(Double(port)) }
+        if let user { result["user"] = .string(user) }
+        if let password { result["password"] = .string(password) }
+        if let path { result["path"] = .string(path) }
+        if !multiPaths.isEmpty { result["multiPaths"] = .array(multiPaths.map(JSONValue.string)) }
+        if !pathNames.isEmpty { result["pathNames"] = .array(pathNames.map(JSONValue.string)) }
+        if let errorMessage { result["errorMessage"] = .string(errorMessage) }
+        return result
+    }
+
+    public func browseURL(path overridePath: String? = nil) -> URL? {
+        guard available, let ip, let port, let user, let password else { return nil }
+        var components = URLComponents()
+        components.scheme = "sftp"
+        components.host = ip
+        components.port = port
+        components.user = user
+        components.password = password
+        var targetPath = overridePath ?? path ?? multiPaths.first ?? "/"
+        if !targetPath.hasPrefix("/") { targetPath = "/" + targetPath }
+        components.path = targetPath
+        return components.url
+    }
+}
+
 public struct DevicePluginState: Sendable, Equatable {
     public var battery: BatteryState?
     public var connectivity: ConnectivityReport?
@@ -1230,6 +1312,8 @@ public struct DevicePluginState: Sendable, Equatable {
     public var smsConversations: [SMSConversation]
     public var contacts: [VCardContact]
     public var lastSMSAttachmentURL: URL?
+    public var sftpAvailable: Bool
+    public var sftpErrorMessage: String?
 
     public init() {
         self.shareTransfers = []
@@ -1250,5 +1334,7 @@ public struct DevicePluginState: Sendable, Equatable {
         self.smsConversations = []
         self.contacts = []
         self.lastSMSAttachmentURL = nil
+        self.sftpAvailable = false
+        self.sftpErrorMessage = nil
     }
 }

@@ -193,6 +193,20 @@ realistically implement (see section 4 for constraints).
   re-broadcast on network changes; manual add-by-IP parses IPv4/IPv6/host[:port],
   sends a unicast UDP identity trigger and probes TCP reachability; stale devices are
   pruned after 180 s. Discovery events are exposed as an `AsyncStream`.
+- **Task 16 implementation notes (`SFTPPlugin.swift`)**: `SFTPConnectionInfo` parses
+  `kdeconnect.sftp` details (ip, port, user, password, path, multiPaths, pathNames,
+  errorMessage) and builds a percent-encoded `sftp://` URL. `SFTPPlugin` sends
+  `kdeconnect.sftp.request {startBrowsing:true}` on connect when supported, keeps
+  one-time credentials in memory only (never persisted/logged; cleared on disconnect
+  and deactivate), publishes non-credential availability/error events
+  (`sftpConnectionUpdated`, `pluginError`) and state (`sftpAvailable`,
+  `sftpErrorMessage`), and opens the URL via an injectable `SFTPOpening`
+  (`SystemSFTPOpener` uses `NSWorkspace.shared.open`, delegating to the default SFTP
+  handler such as FileZilla/Cyberduck; failure shows guidance). Evaluation: macOS has
+  no public SFTP client API and Finder does not natively mount sftp:// (SMB/AFP/NFS/
+  WebDAV only), so an in-app SFTP browser is deferred (would need libssh2 or a
+  third-party package); UI can also show the connection details from the plugin.
+  AppModel registers the plugin.
 - **Task 15 implementation notes (`TelephonyPlugin.swift`, `SMSPlugin.swift`,
   `ContactsPlugin.swift`)**: `TelephonyEvent` parses `kdeconnect.telephony` events;
   `TelephonyPlugin` publishes `telephonyEventReceived`, presents incoming/missed/

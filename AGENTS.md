@@ -148,6 +148,10 @@ project. Re-read it at the start of every session and after any context compacti
   requests/send/attachments; ContactsPlugin + vCard parser + ContactsStore sync/cache;
   pluginError for missing capabilities; registered in AppModel; 108/108 tests) is
   complete.
-- Awaiting user approval before starting Task 16 (SFTP file browser integration).
+- Task 16 (SFTPPlugin: startBrowsing request, in-memory credentials cleared on
+  disconnect/deactivate, sftp URL builder, injected opener/default handler with
+  guidance, error events/state; AppModel registers; 110/110 tests) is complete.
+- Awaiting user approval before starting Task 17 (remaining plugins: screensaver
+  inhibit, share input devices, virtual monitor).
 - Update this section after each task completes, and always mark tasks done in Flowlist
   first (Flowlist is the source of truth for task state).

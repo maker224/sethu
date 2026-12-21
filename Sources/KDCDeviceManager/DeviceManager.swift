@@ -422,6 +422,9 @@ public actor DeviceManager {
                 device.pluginState.contacts = contacts
             case .pluginError:
                 break
+            case .sftpConnectionUpdated(_, let available, let errorMessage):
+                device.pluginState.sftpAvailable = available
+                device.pluginState.sftpErrorMessage = errorMessage
             }
             devices[deviceId] = device
         }
