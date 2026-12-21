@@ -157,42 +157,40 @@ Security**:
 
 ## Post-release bug fixes and known issues
 
-**Fixed in the post-1.0.0 bug-fix rounds (unreleased commits):**
+All bugs found in the Task 20/21 and break-testing rounds were fixed and
+verified in the unreleased post-1.0.0 commits (Flowlist `Bugs` 9/9 done):
 
-- **HIGH — UDP discovery broadcast:** includes sanitized `deviceName`/`deviceType`
+- **HIGH — UDP discovery broadcast:** added sanitized `deviceName`/`deviceType`
   + empty capability arrays; official 26.08.2 discovers Swift and initiates
   connections (verified live).
 - **MEDIUM — post-pairing initial state:** `PacketPlugin.devicePaired` hook
   resends initial state after pairing (battery verified live automatically).
 - **LOW — run-command output capability:** `runcommand.output` packets only sent
-  when peer advertised the capability; official daemon no longer logs discarded
-  output packets.
+  when peer advertised the capability; no unsupported-output warnings live.
 - **MEDIUM — TCP listener IPv4/IPv6 coexistence:** removed `SO_REUSEADDR`;
-  falls back to 1717 with a dual-stack IPv6 wildcard listener regression test.
-- **HIGH — large-integer JSON crash (`TD8ABE5W`):** `JSONValue.intValue`/`encode`
-  use safe finite/exclusive bounds; hostile `Int64.max` UDP/peer fields rejected
-  cleanly (tested; live UDP probe stayed alive).
-- **HIGH — pairing timestamp overflow (`3ZHT9YBA`):** `PairRequest.isFresh` uses
-  overflow-reporting arithmetic; `Int64.min` pair timestamps rejected safely.
-- **HIGH — SMS attachment OOM (`APJ5HCT8`):** SMS attachments capped (100 MB
-  default) before receiving; payload initial reserveCapacity capped at 16 MB.
+  falls back to 1717 with an IPv6 wildcard regression test.
+- **HIGH — large-integer JSON crash (`TD8ABE5W`):** safe finite/exclusive bounds
+  in `JSONValue`; hostile `Int64.max` fields rejected cleanly.
+- **HIGH — pairing timestamp overflow (`3ZHT9YBA`):** overflow-safe
+  `PairRequest.isFresh`; `Int64.min` timestamps rejected safely.
+- **HIGH — SMS attachment OOM (`APJ5HCT8`):** attachment max size 100 MB and
+  payload initial reserveCapacity capped at 16 MB.
 - **HIGH — Run Commands hang (`J7GE5PMW`):** `SystemCommandExecutor` uses a
-  `Process.terminationHandler` continuation instead of blocking
-  `waitUntilExit()`; repeated/concurrent stress test completes in ~0.06 s.
+  `Process.terminationHandler` continuation instead of blocking `waitUntilExit`;
+  repeated/concurrent stress test completes in ~0.06 s.
+- **HIGH — concurrent TLS crash (`4T21WAJ2`):** `TLSChannel` serializes all
+  SecureTransport `SSLContext` access with one `ioLock`; post-handshake TLS uses
+  non-blocking sockets with `poll` waits outside the lock; `readRaw` retry is
+  iterative; concurrent read/write stress test passes (3 rounds × 3 writers ×
+  80 packets each direction) and live integration passed 3 consecutive runs.
 
-**Open issue found during final live verification (logged in Flowlist `Bugs`,
-fix pending approval — not released):**
-
-- **HIGH — concurrent TLS crash (`4T21WAJ2`):** `TLSChannel` can intermittently
-  abort (malloc: pointer being freed was not allocated in `SSLRead` inside
-  `SSLRecordServiceWriteQueueInternal`) when plugin writes run concurrently with
-  the DeviceManager read loop during reconnect/initial-state resend traffic.
-  Live integration phase 2 passed on one run and crashed on the next; fix is to
-  serialize all SecureTransport access with one lock/queue and remove recursive
-  `readRaw` retry.
-
-The local `dist/` DMG predates these bug fixes and should be rebuilt after the
-TLS concurrency issue is resolved.
+**Current artifact:** `dist/KDEConnectSwift-1.0.0-unsigned.dmg` (rebuilt with all
+fixes) — SHA-256
+`758650381ba3f85e5cc6fb655a983e6131b7cc7b1951066a6e262ea6184568ec`.
+Fresh launch smoke from the DMG passed (version 1.0.0, window 1080×720, TCP
+listener 1716, fresh identity/cert/preferences). The artifact is ad-hoc signed
+and clearly labeled `-unsigned`; signed/notarized public release still needs a
+Developer ID certificate + confirmed git remote.
 
 See [`docs/test-matrix.md`](docs/test-matrix.md) for full PASS/FAIL/SKIP
 coverage, bug-fix verification and residual test notes.

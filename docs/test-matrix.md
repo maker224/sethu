@@ -279,3 +279,35 @@ Live verification after all eight fixes:
 - New HIGH bug logged: `4T21WAJ2` (TLSChannel concurrent SSLRead/SSLWrite corrupts
   SecureTransport; intermittent SIGABRT under concurrent send/receive). Not
   fixed pending approval; DMG rebuild held until resolved.
+
+
+## Final HIGH fix (`4T21WAJ2`) and stable live verification
+
+- **Fix:** `TLSChannel` now serializes all SecureTransport calls (`SSLHandshake`,
+  `SSLRead`, `SSLWrite`, `SSLClose`) with a single `ioLock`; removed separate
+  `writeLock`. After handshake the socket is non-blocking (`TransportSocket.setNonBlocking`),
+  and `readRaw`/`writeRaw` wait with `poll()` outside `ioLock` (100 ms slices,
+  respecting receive timeout and close wakeup). `readRaw` retry is iterative;
+  `close()` marks closed, shuts down the socket to wake poll, then SSLClose +
+  socket.close under `ioLock`. `TransportSocket` gained `receiveTimeoutSeconds`,
+  `shutdown()`, `setNonBlocking()`.
+- **Regression/stress test:** `BreakTests.testTLSChannelConcurrentReadWriteStress`
+  — 3 rounds of a real TLS link pair with 3 writers × 80 pings in each direction
+  concurrently with both read loops receiving all 240 packets (concurrent
+  readers/writers and multiple writers per channel). PASS (~1.17 s).
+- **Unit suite:** **139/139 tests pass**.
+- **Live suite:** `./scripts/live-integration.sh` run **3 consecutive times**,
+  all exit 0 — Phase 0 1/1, Phase 1 5/5 (automatic post-pairing battery), Phase 2
+  27 passed / 0 failed / 2 skipped, no unsupported run-command output warnings,
+  no SIGABRT/crash.
+- **Rebuilt DMG:** `./scripts/package-release.sh 1.0.0` succeeded —
+  `dist/KDEConnectSwift-1.0.0-unsigned.dmg` (2.2 MB) + `SHA256SUMS.txt`;
+  SHA-256 `758650381ba3f85e5cc6fb655a983e6131b7cc7b1951066a6e262ea6184568ec`;
+  `shasum -a 256 -c` OK; mounted DMG contents verified (Applications symlink,
+  app, `READ ME - UNSIGNED BUILD.txt`, Info version 1.0.0 build 1, AppIcon.icns
+  71 KB, codesign --verify --deep --strict valid, spctl rejected as expected
+  unsigned).
+- **Fresh launch smoke from rebuilt DMG:** copied to `/Applications`, launched
+  with fresh app support/preferences; listener ready on port 1716, window
+  1080×720, fresh identity/preferences/0600 cert+key files created, idle RSS
+  ~123 MB / ~0.1% CPU; previous app data restored afterward.

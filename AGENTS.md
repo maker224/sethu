@@ -223,11 +223,24 @@ project. Re-read it at the start of every session and after any context compacti
   on non-thread-safe SecureTransport SSLContext; separate writeLock only
   protects writes; readRaw recursive retry also needs loop). Not fixed pending
   approval. Flowlist Bugs active 1/9 (only 4T21WAJ2 open).
-- Remaining external release actions (blocked on user/maintainer): approve/fix
-  HIGH 4T21WAJ2 (serialize TLSChannel SSLContext access, add concurrent
-  read/write stress test); then re-run full live suite and rebuild dist/ DMG
-  (current dist artifact predates all bug fixes); confirm a git remote before
-  pushing; create/push tag v1.0.0 and optionally configure Developer ID/notary
-  secrets. No remote/tag/public release was created or pushed.
+- Final bug-fix round (approved by user): fixed HIGH 4T21WAJ2 — TLSChannel now
+  serializes all SecureTransport calls with one ioLock, post-handshake TLS is
+  non-blocking with poll waits outside the lock, readRaw/writeRaw are iterative,
+  and close shuts down before cleanup. Added concurrent TLS read/write stress
+  test (3 rounds x 3 writers x 80 pings each way). Unit tests 139/139 pass; live
+  integration passed 3 consecutive runs (Phase 0 1/1, Phase 1 5/5, Phase 2 27
+  passed/0 failed/2 skipped, no unsupported run-command output). Flowlist Bugs
+  9/9 done; no open HIGH bugs from test rounds.
+- Rebuilt and verified unsigned DMG: dist/KDEConnectSwift-1.0.0-unsigned.dmg,
+  SHA-256 758650381ba3f85e5cc6fb655a983e6131b7cc7b1951066a6e262ea6184568ec;
+  checksum OK, codesign verify valid (ad-hoc, spctl rejected expected), version
+  1.0.0 build 1, AppIcon.icns present, unsigned README; fresh launch smoke from
+  DMG passed (listener 1716, window 1080x720, fresh identity/prefs/cert created),
+  prior app data restored. /Applications/KDE Connect Swift.app replaced with the
+  rebuilt build.
+- Remaining external release actions (blocked on user/maintainer): confirm a git
+  remote before pushing; create/push tag v1.0.0 and let release workflow publish
+  the unsigned DMG (or configure Developer ID/notary secrets for a
+  signed/notarized release). No remote/tag/public release was created or pushed.
 - Update this section after each task completes, and always mark tasks done in Flowlist
   first (Flowlist is the source of truth for task state).

@@ -1,14 +1,14 @@
 # KDE Connect Swift 1.0.0 — Release Notes
 
-> **Post-release hardening in progress (unreleased):** eight bugs from Tasks 20/21
-> and break-testing rounds were fixed and verified (UDP broadcast deviceName,
-> post-pairing resend, run command output capability, TCP listener coexistence,
-> JSON large-integer trap, pairing timestamp overflow, SMS attachment payload
-> OOM, SystemCommandExecutor hang). Final live verification then found one new
-> HIGH issue in Flowlist Bugs: concurrent `TLSChannel` SSLRead/SSLWrite can
-> intermittently abort during reconnect/plugin traffic (`4T21WAJ2`); fix pending
-> approval. The local `dist/` DMG predates these fixes and must be rebuilt before
-> release. See `CHANGELOG.md` [Unreleased] and `docs/test-matrix.md`.
+> **Post-release hardening complete (unreleased commits):** all nine bugs found
+> across Tasks 20/21 and break-testing rounds are fixed and verified, including
+> the final concurrent `TLSChannel` SSLRead/SSLWrite crash (`4T21WAJ2`). 139/139
+> unit tests pass; live integration passed 3 consecutive runs; the unsigned DMG
+> was rebuilt and smoke-tested (`dist/KDEConnectSwift-1.0.0-unsigned.dmg`,
+> SHA-256 `758650381ba3f85e5cc6fb655a983e6131b7cc7b1951066a6e262ea6184568ec`).
+> Signed/notarized public release still requires a Developer ID certificate and
+> confirmed GitHub remote. See `CHANGELOG.md` [Unreleased] and
+> `docs/test-matrix.md`.
 
 **Release date:** 2026-12-21
 **Requires:** macOS 14 or newer (Apple silicon or Intel)
