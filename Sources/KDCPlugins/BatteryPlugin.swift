@@ -104,6 +104,13 @@ public final class BatteryPlugin: PacketPlugin, @unchecked Sendable {
         }
     }
 
+    public func devicePaired(deviceId: String, peerCapabilities: Capabilities) async {
+        guard peerCapabilities.incoming.contains(PacketTypes.battery) else { return }
+        // The initial packet sent from deviceConnected was refused while the
+        // link was unpaired; force a fresh battery update now that it is paired.
+        await refresh(to: deviceId, force: true)
+    }
+
     public func deviceDisconnected(deviceId: String) async {
         lock.withLock { connectedDevices.remove(deviceId) }
     }

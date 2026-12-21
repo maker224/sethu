@@ -208,6 +208,26 @@ final class PluginTests: XCTestCase {
 
     // MARK: - Battery plugin
 
+    func testBatteryPluginDevicePairedForcesResend() async throws {
+        let recorder = PluginContextRecorder()
+        let provider = MockBatteryProvider(state: BatteryState(currentCharge: 80, isCharging: true))
+        let plugin = BatteryPlugin(provider: provider, pollInterval: 0)
+        await plugin.activate(context: recorder.context)
+        let caps = Capabilities(incoming: [PacketTypes.battery], outgoing: [PacketTypes.battery])
+        await plugin.deviceConnected(deviceId: deviceId, peerCapabilities: caps)
+        XCTAssertEqual(recorder.sent.filter { $0.type == PacketTypes.battery }.count, 1)
+
+        recorder.clear()
+        await plugin.devicePaired(deviceId: deviceId, peerCapabilities: caps)
+        let resent = recorder.sent.filter { $0.type == PacketTypes.battery }
+        XCTAssertEqual(resent.count, 1, "paired link should receive the battery state even when unchanged")
+        XCTAssertEqual(resent.first?.body["currentCharge"], .number(80))
+
+        recorder.clear()
+        await plugin.devicePaired(deviceId: deviceId, peerCapabilities: Capabilities())
+        XCTAssertTrue(recorder.sent.isEmpty, "do not send battery packets the peer cannot receive")
+    }
+
     func testBatteryPluginConnectRefreshAndPeerUpdate() async throws {
         let recorder = PluginContextRecorder()
         let provider = MockBatteryProvider(state: BatteryState(currentCharge: 80, isCharging: true))

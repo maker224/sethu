@@ -881,7 +881,7 @@ public actor DeviceManager {
         continuation.yield(.packetRouted(deviceId: deviceId, type: type, pluginId: pluginId))
     }
 
-    private func handlePairingEvent(_ event: PairingEvent, deviceId: String) {
+    private func handlePairingEvent(_ event: PairingEvent, deviceId: String) async {
         switch event {
         case .requestSent(let id, let code, let deadline):
             continuation.yield(.pairingRequest(deviceId: id, code: code, deadline: deadline, incoming: false))
@@ -905,6 +905,17 @@ public actor DeviceManager {
             }
             emitSnapshot()
             continuation.yield(.pairingCompleted(device))
+
+            // Initial state sent in deviceConnected before pairing was dropped
+            // by the unpaired transport filter. Let enabled plugins resend it now.
+            let pairedCapabilities = Capabilities(
+                incoming: device.incomingCapabilities,
+                outgoing: device.outgoingCapabilities
+            )
+            let sortedPlugins = plugins.values.sorted { $0.descriptor.id < $1.descriptor.id }
+            for plugin in sortedPlugins where pluginSettings.isEnabled(pluginId: plugin.descriptor.id, deviceId: deviceId) {
+                await plugin.devicePaired(deviceId: deviceId, peerCapabilities: pairedCapabilities)
+            }
         case .rejected(let id):
             continuation.yield(.pairingRejected(deviceId: id))
         case .timedOut(let id):

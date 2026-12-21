@@ -64,6 +64,11 @@ public final class SFTPPlugin: PacketPlugin, @unchecked Sendable {
         }
     }
 
+    public func devicePaired(deviceId: String, peerCapabilities: Capabilities) async {
+        guard peerCapabilities.incoming.contains(PacketTypes.sftpRequest) else { return }
+        try? await startBrowsing(deviceId: deviceId)
+    }
+
     public func deviceDisconnected(deviceId: String) async {
         let removal = lock.withLock { () -> (Bool, PluginContext?) in
             let hadConnection = connections.removeValue(forKey: deviceId) != nil

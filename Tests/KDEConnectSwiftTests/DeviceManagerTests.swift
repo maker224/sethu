@@ -53,6 +53,7 @@ private final class MockPlugin: PacketPlugin, @unchecked Sendable {
     let descriptor: PluginDescriptor
     private let lock = NSLock()
     private var packets: [NetworkPacket] = []
+    private var paired: [String] = []
 
     init(id: String = "mock.ping", incoming: Set<String> = [PacketTypes.ping], outgoing: Set<String> = [PacketTypes.ping]) {
         self.descriptor = PluginDescriptor(
@@ -69,8 +70,16 @@ private final class MockPlugin: PacketPlugin, @unchecked Sendable {
         }
     }
 
+    func devicePaired(deviceId: String, peerCapabilities: Capabilities) async {
+        lock.withLock { paired.append(deviceId) }
+    }
+
     var received: [NetworkPacket] {
         lock.withLock { packets }
+    }
+
+    var pairedCalls: [String] {
+        lock.withLock { paired }
     }
 }
 
@@ -106,7 +115,7 @@ private final class PeerServer: @unchecked Sendable {
     let listener: TCPListener
     let links = LinkBox()
 
-    init(peer: TestPeer, onAccept: (@Sendable (TransportLink) -> Void)? = nil) throws {
+    init(peer: TestPeer, paired: Bool = true, onAccept: (@Sendable (TransportLink) -> Void)? = nil) throws {
         self.peer = peer
         var boundPort: UInt16 = 0
         let base = UInt16.random(in: 44_000...60_000)
@@ -122,11 +131,11 @@ private final class PeerServer: @unchecked Sendable {
                         trustPolicyProvider: { deviceId in
                             PeerTrustPolicy(expectedDeviceId: deviceId, pinnedCertificateDER: nil)
                         },
-                        isPairedProvider: { _ in true },
+                        isPairedProvider: { _ in paired },
                         timeout: 5
                     )
                     // Mark peer-side link paired so it can send protected packets in tests.
-                    link.isPaired = true
+                    link.isPaired = paired
                     // Note: links box is captured after init below; use onAccept.
                     onAccept?(link)
                     if let box = PeerServerLinkBoxRegistry.shared.box(for: listenerRef) {
@@ -486,6 +495,83 @@ final class DeviceManagerTests: XCTestCase {
         }
         XCTAssertGreaterThanOrEqual(connectedEvents.count, 2)
 
+        await manager.stop()
+    }
+
+    func testPairingNotifiesPluginsToResendInitialState() async throws {
+        let local = try makePeer(name: "Local Mac")
+        let remote = try makePeer(name: "Remote Phone")
+        let storeDir = tempDirectory("pair-hook-store")
+        let settingsDir = tempDirectory("pair-hook-settings")
+        defer {
+            try? FileManager.default.removeItem(at: storeDir)
+            try? FileManager.default.removeItem(at: settingsDir)
+        }
+        let store = PairedDeviceStore(directoryURL: storeDir)
+        let settings = PluginSettingsStore(directoryURL: settingsDir)
+        let server = try PeerServer(peer: remote, paired: false)
+        defer { server.stop() }
+
+        let manager = DeviceManager(
+            localIdentity: local.identity,
+            tlsIdentity: local.tls,
+            store: store,
+            pluginSettings: settings,
+            discovery: nil,
+            configuration: DeviceManagerConfiguration(
+                autoConnect: true,
+                autoReconnect: false,
+                connectTimeout: 5,
+                pairingTimeout: 5
+            )
+        )
+        let plugin = MockPlugin()
+        await manager.registerPlugin(plugin)
+        let events = ManagerEventLog()
+        let eventTask = Task {
+            for await event in manager.events { events.append(event) }
+        }
+        defer { eventTask.cancel() }
+        try await manager.start()
+
+        await manager.recordDiscoveredDevice(DiscoveredDevice(
+            deviceId: remote.identity.deviceId,
+            name: "Remote Phone",
+            deviceType: .phone,
+            protocolVersion: 8,
+            address: "127.0.0.1",
+            tcpPort: server.port,
+            source: .manual
+        ))
+        let connected = await waitFor {
+            if let device = await manager.device(remote.identity.deviceId) {
+                return device.state == .connected && !device.isPaired
+            }
+            return false
+        }
+        XCTAssertTrue(connected)
+        let peerLink = try XCTUnwrap(server.links.first())
+        defer { peerLink.close() }
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertTrue(plugin.pairedCalls.isEmpty, "devicePaired must not fire before pairing")
+
+        // Manager requests pairing; peer replies pair:true, completing pairing.
+        try await manager.requestPairing(deviceId: remote.identity.deviceId)
+        let pairRequest = try XCTUnwrap(try peerLink.readNextPacket())
+        XCTAssertEqual(pairRequest.type, PacketTypes.pair)
+        XCTAssertEqual(pairRequest.body["pair"], .bool(true))
+        try peerLink.send(try NetworkPacket.pair(PairRequest(pair: true)))
+
+        let paired = await waitFor {
+            plugin.pairedCalls.contains(remote.identity.deviceId)
+        }
+        XCTAssertTrue(paired, "DeviceManager should call plugin.devicePaired after pairing completes")
+        let managed = await manager.device(remote.identity.deviceId)
+        XCTAssertEqual(managed?.isPaired, true)
+        let sawCompleted = await waitFor {
+            events.snapshot.contains { if case .pairingCompleted = $0 { return true }; return false }
+        }
+        XCTAssertTrue(sawCompleted)
         await manager.stop()
     }
 

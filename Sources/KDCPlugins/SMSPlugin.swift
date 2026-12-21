@@ -62,6 +62,11 @@ public final class SMSPlugin: PacketPlugin, @unchecked Sendable {
         }
     }
 
+    public func devicePaired(deviceId: String, peerCapabilities: Capabilities) async {
+        guard peerCapabilities.incoming.contains(PacketTypes.smsRequestConversations) else { return }
+        try? await requestConversations(deviceId: deviceId)
+    }
+
     public func deviceDisconnected(deviceId: String) async {
         lock.withLock { connectedDevices.remove(deviceId) }
     }

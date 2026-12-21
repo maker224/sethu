@@ -214,6 +214,10 @@ public final class NotificationPlugin: PacketPlugin, @unchecked Sendable {
         }
     }
 
+    public func devicePaired(deviceId: String, peerCapabilities: Capabilities) async {
+        await deviceConnected(deviceId: deviceId, peerCapabilities: peerCapabilities)
+    }
+
     public func handlePacket(_ packet: NetworkPacket, from deviceId: String) async {
         switch packet.type {
         case PacketTypes.notification:

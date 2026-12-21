@@ -236,6 +236,10 @@ public final class RunCommandPlugin: PacketPlugin, @unchecked Sendable {
         }
     }
 
+    public func devicePaired(deviceId: String, peerCapabilities: Capabilities) async {
+        await deviceConnected(deviceId: deviceId, peerCapabilities: peerCapabilities)
+    }
+
     public func deviceDisconnected(deviceId: String) async {
         lock.withLock { connectedDevices.remove(deviceId) }
     }

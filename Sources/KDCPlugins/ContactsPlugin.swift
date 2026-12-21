@@ -139,6 +139,11 @@ public final class ContactsPlugin: PacketPlugin, @unchecked Sendable {
         }
     }
 
+    public func devicePaired(deviceId: String, peerCapabilities: Capabilities) async {
+        guard peerCapabilities.incoming.contains(PacketTypes.contactsRequestAllUIDsTimestamps) else { return }
+        try? await requestAllUIDsTimestamps(deviceId: deviceId)
+    }
+
     public func deviceDisconnected(deviceId: String) async {
         lock.withLock { connectedDevices.remove(deviceId) }
     }

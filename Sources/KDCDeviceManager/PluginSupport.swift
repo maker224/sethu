@@ -149,6 +149,10 @@ public protocol PacketPlugin: Sendable {
     func activate(context: PluginContext) async
     func deactivate() async
     func deviceConnected(deviceId: String, peerCapabilities: Capabilities) async
+    /// Called after an existing unpaired link completes pairing. Plugins that
+    /// sent protected initial-state packets on `deviceConnected` (which the
+    /// transport drops before pairing) should resend them here.
+    func devicePaired(deviceId: String, peerCapabilities: Capabilities) async
     func deviceDisconnected(deviceId: String) async
     func handlePacket(_ packet: NetworkPacket, from deviceId: String) async
 }
@@ -157,6 +161,7 @@ public extension PacketPlugin {
     func activate(context: PluginContext) async {}
     func deactivate() async {}
     func deviceConnected(deviceId: String, peerCapabilities: Capabilities) async {}
+    func devicePaired(deviceId: String, peerCapabilities: Capabilities) async {}
     func deviceDisconnected(deviceId: String) async {}
 }
 

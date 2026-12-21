@@ -438,6 +438,18 @@ struct LivePeerHarness {
 
         try? await Task.sleep(nanoseconds: 1_500_000_000)
         if environment["KDC_LIVE_PAIR_ONLY"] == "1" {
+            // Bug ADED0PNG: initial state sent before pairing must be resent
+            // after pairing completes, without a manual refresh.
+            let batteryAutoPushed = await waitUntil(timeout: 4) {
+                let value = officialProperty("org.kde.kdeconnect.device.battery", suffix: "/battery", property: "charge") ?? ""
+                return !value.isEmpty && !value.contains("-1")
+            }
+            let charge = officialProperty("org.kde.kdeconnect.device.battery", suffix: "/battery", property: "charge") ?? "nil"
+            counts.expect(
+                "post-pairing initial state resent automatically (battery)",
+                batteryAutoPushed,
+                "official charge=\(charge)"
+            )
             counts.pass("pair-only mode", "skipped plugin tests")
             await manager.stop()
             print("LIVE_SUMMARY \(counts.summary)")
