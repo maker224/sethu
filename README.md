@@ -44,7 +44,7 @@ commands, SMS/contacts, SFTP and more.
 
 ## Install
 
-Download the DMG from the GitHub release (once a remote is configured) or use
+Download the DMG from the GitHub release when published (repository: https://github.com/maker224/sethu) or use
 the local artifact produced by `./scripts/package-release.sh` in `dist/`:
 
 1. Open `Sethu-<version>[-unsigned].dmg`.
@@ -190,7 +190,8 @@ fixes) — SHA-256
 Fresh launch smoke from the DMG passed (version 1.0.0, window 1080×720, TCP
 listener 1716, fresh identity/cert/preferences). The artifact is ad-hoc signed
 and clearly labeled `-unsigned`; signed/notarized public release still needs a
-Developer ID certificate + confirmed git remote.
+Developer ID certificate + notarization secrets; the source repository is
+https://github.com/maker224/sethu and `main` is pushed.
 
 See [`docs/test-matrix.md`](docs/test-matrix.md) for full PASS/FAIL/SKIP
 coverage, bug-fix verification and residual test notes.
@@ -207,8 +208,10 @@ coverage, bug-fix verification and residual test notes.
   `KEYCHAIN_PASSWORD`, `NOTARY_APPLE_ID`, `NOTARY_TEAM_ID`, `NOTARY_PASSWORD`;
 - uploads the artifacts and creates/updates the GitHub Release.
 
-There is currently no git remote configured in this checkout; confirm the remote
-with the maintainer before pushing/tagging a public release.
+Git remote `origin` is configured to https://github.com/maker224/sethu.git and
+`main` is pushed to the fresh public repository. Tagging `v1.0.0` will trigger the
+release workflow to publish the unsigned DMG (or add Developer ID/notary secrets
+for a signed/notarized release).
 
 ## Project layout
 

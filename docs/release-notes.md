@@ -6,8 +6,8 @@
 > unit tests pass; live integration passed 3 consecutive runs; the unsigned DMG
 > was rebuilt and smoke-tested (`dist/Sethu-1.0.0-unsigned.dmg`,
 > SHA-256 `3643eb4cdfb766f4e1de1118a3b6a4a7dc6a55fcc04bac1a0bf343d9443de87e`).
-> Signed/notarized public release still requires a Developer ID certificate and
-> confirmed GitHub remote. See `CHANGELOG.md` [Unreleased] and
+> Source repository: https://github.com/maker224/sethu. Signed/notarized public
+> release still requires a Developer ID certificate and notarization secrets. See `CHANGELOG.md` [Unreleased] and
 > `docs/test-matrix.md`.
 
 **Release date:** 2026-12-21

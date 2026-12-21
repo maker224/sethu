@@ -239,10 +239,12 @@ project. Re-read it at the start of every session and after any context compacti
   DMG passed (listener 1716, window 1080x720, fresh identity/prefs/cert created),
   prior app data restored. /Applications/Sethu.app replaced with the
   rebuilt build.
-- Remaining external release actions (blocked on user/maintainer): confirm a git
-  remote before pushing; create/push tag v1.0.0 and let release workflow publish
-  the unsigned DMG (or configure Developer ID/notary secrets for a
-  signed/notarized release). No remote/tag/public release was created or pushed.
+- GitHub: old `maker224/sethu` repo was deleted by the user; new public repository
+  `maker224/sethu` created (https://github.com/maker224/sethu), local `origin`
+  configured and `main` pushed. Remaining release actions (blocked on
+  user/maintainer): create/push tag v1.0.0 to trigger release workflow/publish the
+  unsigned DMG (or configure Developer ID/notary secrets for signed/notarized).
+  No tag/public Release has been created yet; dist/ is gitignored and not pushed.
 - Update this section after each task completes, and always mark tasks done in Flowlist
   first (Flowlist is the source of truth for task state).
 
@@ -257,6 +259,7 @@ project. Re-read it at the start of every session and after any context compacti
   to `/Applications/Sethu.app` and launch-verified. Old `/Volumes/mydisk/sethu`
   untouched; old `~/Library/Application Support/KDE Connect Swift` preserved;
   existing `~/Library/Application Support/Sethu` already existed (old Sethu app
-  data) so new app files coexist there. GitHub `maker224/sethu` not touched yet;
-  no git remote configured; old Flowlist folder renamed `Sethu (old)`, current
+  data) so new app files coexist there. GitHub `maker224/sethu` was deleted and
+  recreated fresh public; `origin` configured and `main` pushed (commit 574d49d
+  plus docs update); old Flowlist folder renamed `Sethu (old)`, current
   folder/project renamed `Sethu`.
