@@ -2,6 +2,30 @@
 
 All notable changes to KDE Connect Swift are documented here.
 
+## [Unreleased]
+
+### Fixed
+
+- HIGH: UDP discovery broadcast now includes `deviceName`/`deviceType` (and
+  empty capabilities), accepted by official KDE Connect 26.08.2 (verified live).
+- MEDIUM: initial plugin state is resent after first pairing via new
+  `PacketPlugin.devicePaired` hook; official peer battery updates automatically.
+- LOW: `runcommand.output` packets are only sent when the peer advertises the
+  capability; local output events and command execution unchanged.
+- MEDIUM: TCP listener no longer sets `SO_REUSEADDR`, preventing IPv4/IPv6
+  duplicate port 1716 binding and reliably falling back to 1717.
+
+### Known issues (open, found by break-testing; pending approval)
+
+- HIGH: `JSONValue.intValue` traps on large integers (e.g. Int64.max) from
+  malformed LAN/peer packets.
+- HIGH: `PairRequest.isFresh` timestamp arithmetic overflows on Int64.min pair
+  packets from unpaired peers.
+- HIGH: SMS attachment payloads have no size limit and `receivePayloadSync`
+  reserves peer-supplied payloadSize upfront (OOM/crash).
+- HIGH: `SystemCommandExecutor` can intermittently hang in
+  `Process.waitUntilExit()` (Run Commands stuck after started event).
+
 ## [1.0.0] - 2026-12-21
 
 ### Added

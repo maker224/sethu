@@ -155,32 +155,43 @@ Security**:
   and size-limited. **Run Commands** only execute commands in the local
   allowlist.
 
-## Known issues in 1.0.0
+## Post-release bug fixes and known issues
 
-These were found during the Task 20 live testing round and are logged in Flowlist
-`KDE Connect Swift/Bugs`:
+**Fixed in the post-1.0.0 bug-fix round (unreleased commits):**
 
-- **HIGH — UDP discovery broadcast:** Swift's `kdeconnect.identity` broadcast
-  omits `deviceName`, which official KDE Connect 26.08.2 validates; the official
-  desktop daemon logs "Invalid identity packet received" and does not initiate a
-  connection. Swift can still discover the official peer and initiate the
-  connection/pairing from its own side. Fix is pending before public release.
-- **MEDIUM — initial battery state after first pairing:** the initial battery
-  packet is sent before the link is paired and dropped; the peer may show no
-  battery until the Mac's battery changes or a forced refresh occurs.
-- **LOW — run-command output capability:** `kdeconnect.runcommand.output` packets
-  are sent even when the peer did not advertise the capability (official desktop
-  daemon logs "discarding unsupported packet"); command execution is unaffected.
-- **MEDIUM — TCP listener coexistence:** when the official desktop daemon is
-  already listening on IPv6 `*:1716`, the Swift listener can occasionally also
-  bind IPv4 `*:1716` (due to `SO_REUSEADDR`), capturing its own outgoing
-  connection instead of falling through to 1717. Logged as `FBBB1FV6`; workaround
-  for local coexistence testing is to ensure port 1716 is unavailable before
-  launching Swift.
+- **HIGH — UDP discovery broadcast:** broadcasts now include sanitized
+  `deviceName`/`deviceType` (and empty capability arrays), so official KDE
+  Connect 26.08.2 discovers Swift and initiates connections. Verified live.
+- **MEDIUM — post-pairing initial state:** added a `devicePaired` plugin hook;
+  enabled plugins resend initial state after pairing (battery verified live,
+  plus clipboard, connectivity, MPRIS, run commands, notifications, lock,
+  mousepad, system volume, contacts, SMS, SFTP).
+- **LOW — run-command output capability:** `kdeconnect.runcommand.output`
+  packets are sent only when the peer advertised the capability; local output
+  events still publish. Official daemon no longer logs discarded output packets.
+- **MEDIUM — TCP listener IPv4/IPv6 coexistence:** removed `SO_REUSEADDR` from
+  TCP listeners so Swift reliably falls through to 1717 when official
+  kdeconnectd holds 1716; regression test with dual-stack IPv6 listener added.
+
+**Open issues found during break-testing (logged in Flowlist `Bugs`; fixes
+pending approval — do not treat as released):**
+
+- **HIGH — malformed large integer JSON crash:** `JSONValue.intValue` traps on
+  integers that round to 2^63 (e.g. `9223372036854775807`); a single crafted LAN
+  UDP identity packet or peer packet can crash the app. (`TD8ABE5W`)
+- **HIGH — pairing timestamp overflow:** `PairRequest.isFresh` traps on
+  `Int64.min` timestamps from an unpaired peer's `kdeconnect.pair` packet.
+  (`3ZHT9YBA`)
+- **HIGH — SMS attachment OOM/crash:** SMS attachment receiving has no size
+  limit and `TransportLink.receivePayloadSync` reserves peer-supplied
+  `payloadSize` upfront (e.g. `reserveCapacity(Int.max)` crashes). (`APJ5HCT8`)
+- **HIGH — Run Commands intermittent hang:** `SystemCommandExecutor` can hang
+  in `Process.waitUntilExit()` after streaming output; reproduced by repeated
+  and concurrent command runs in tests/live harness. (`J7GE5PMW`)
 
 See [`docs/test-matrix.md`](docs/test-matrix.md) for full PASS/FAIL/SKIP
-coverage and residual test notes (Android peer live tests, headless clipboard
-limits, network-change/sleep-wake live checks).
+coverage, bug-fix verification and residual test notes (Android peer live tests,
+headless clipboard limits, network-change/sleep-wake live checks).
 
 ## Release workflow
 

@@ -204,3 +204,55 @@ unsigned/not-notarized build).
   preferences were restored after the test.
 - Screenshots captured: pairing sheet, paired device detail, onboarding, and
   notification permission prompt.
+
+
+## Post-Task-21 bug-fix verification and break-testing round
+
+### Fixed bugs (verified)
+
+| Bug | Fix | Verification |
+|---|---|---|
+| HIGH `6BN2MC0N` UDP broadcast omitted deviceName | `BroadcastIdentity` carries sanitized deviceName/deviceType; `identityBroadcast` includes them + empty capability arrays; DiscoveryService sends/parses name/type | 122/122 tests; live Phase 0 PASS: official 26.08.2 daemon discovers Swift broadcast (autoConnect disabled) and initiates incoming TCP/TLS connection |
+| MEDIUM `ADED0PNG` post-pairing state not resent | `PacketPlugin.devicePaired` hook invoked by DeviceManager on pairing; Battery force-refreshes; Clipboard/Connectivity/MPRIS/RunCommand/Notification/Lock/Mousepad/SystemVolume/Contacts/SMS/SFTP resend initial state | 124/124 tests; live Phase 1 PASS: official battery DBus charge updates automatically (e.g. 94) after fresh pairing with no manual refresh |
+| LOW `64N75288` runcommand.output sent without capability | RunCommandPlugin tracks per-device incoming capabilities; only sends `runcommand.output` packets when advertised; local events always publish | 125/125 tests incl. no-capability output test; live script asserts official daemon log has no `discarding unsupported packet "kdeconnect.runcommand.output"` |
+| MEDIUM `FBBB1FV6` TCP listener IPv4/IPv6 1716 coexistence | Removed `SO_REUSEADDR` from TCPListener; regression test binds dual-stack IPv6 wildcard listener then asserts fallback to next port | 126/126 tests; live script passes end-to-end; script also refuses to run while another app instance is active |
+
+Live suite after all four fixes: `./scripts/live-integration.sh` exit 0 —
+Phase 0 discovery 1/1; Phase 1 pairing + auto battery 5/5; Phase 2 pinned
+reconnect/plugin matrix 27 passed / 0 failed / 2 skipped; no unsupported
+run-command output warnings.
+
+### Break-testing results (new bugs logged)
+
+- Added `Tests/KDEConnectSwiftTests/BreakTests.swift`: malformed packet/framer
+  fuzz cases, hostile identity bodies, filename traversal/control-char/length
+  cases, manual endpoint fuzz, malformed bodies routed through all plugin
+  handlers (plugins remain functional after), extreme plugin model values,
+  malformed DER certificate cases. **134/134 tests pass.**
+- Live corrupt-data recovery test: corrupted `identity.json`,
+  `preferences.json`, `paired-devices.json`, `plugin-settings.json`,
+  `run-commands.json`, `contacts.json` and secret cert/key files with invalid
+  contents; launched app — it backed up damaged files as `*.corrupt-*`,
+  regenerated identity/certificate/preferences, listened on 1716 and rendered
+  the 1080×720 window; app support restored afterward.
+- Live malformed network probe: sent hostile UDP datagrams (empty, invalid JSON,
+  invalid identity fields, 5000-deep nested arrays, 64KB random) and TCP probes
+  (empty, garbage, 100KB line, random bytes, 50 short connections) to the running
+  app — process stayed alive, listener remained, window stayed rendered, logs
+  showed only expected discovery ignores.
+- Port exhaustion test: occupied all TCP ports 1716–1764; app logged
+  `TCP listener failed: bindFailed(... code: 48)` but stayed alive and rendered
+  the window gracefully (no listener).
+- Reproduced new crash/hang issues (logged in Flowlist Bugs, not fixed pending
+  approval):
+  - HIGH `TD8ABE5W` — `JSONValue.intValue` traps on large integers (Int64.max /
+    2^63) from hostile packet JSON; standalone repo-source probe exits SIGTRAP.
+  - HIGH `3ZHT9YBA` — `PairRequest.isFresh` overflows `timestamp - now` on
+    `Int64.min` pair request, crashable from an unpaired LAN peer.
+  - HIGH `APJ5HCT8` — SMS attachment receive has no size limit and
+    `TransportLink.receivePayloadSync` reserves peer-supplied `payloadSize`
+    (`reserveCapacity(Int.max)` crashes; verified standalone).
+  - HIGH `J7GE5PMW` — `SystemCommandExecutor` intermittently hangs in
+    `Process.waitUntilExit()`; reproduced with a 20 sequential + 8 concurrent
+    stress test (>15 min hang; sample stack waitUntilExit); same cause as
+    earlier intermittent live run-command timeouts.

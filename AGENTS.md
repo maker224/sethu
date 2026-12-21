@@ -183,10 +183,35 @@ project. Re-read it at the start of every session and after any context compacti
   Encountered/logged MEDIUM bug FBBB1FV6 (TCP listener IPv4/IPv6 1716
   coexistence race). Open bugs: HIGH 6BN2MC0N, MEDIUM ADED0PNG, LOW 64N75288,
   MEDIUM FBBB1FV6.
-- Remaining external release actions (blocked on user/maintainer): confirm a
-  git remote before pushing; fix or explicitly accept HIGH bug 6BN2MC0N before
-  public release; create/push tag v1.0.0 and configure optional Developer
-  ID/notary secrets for a signed/notarized GitHub release. No remote/tag/public
-  release was created or pushed.
+- Post-Task-21 bug-fix round (explicitly approved by user): fixed and live-verified
+  HIGH 6BN2MC0N (UDP broadcast deviceName/deviceType/capabilities; official
+  discovers Swift and initiates connection), MEDIUM ADED0PNG (devicePaired hook
+  resends initial state; official battery auto-updates after first pairing), LOW
+  64N75288 (runcommand.output capability gating; official no longer logs
+  unsupported output packets), MEDIUM FBBB1FV6 (TCPListener SO_REUSEADDR
+  removed; IPv6 wildcard fallback regression test; live script guards running
+  apps). Unit tests 134/134 pass (added BreakTests + fix regression tests); live
+  integration script passes Phase 0 1/1, Phase 1 5/5, Phase 2 27 passed/0
+  failed/2 skipped.
+- Break-testing after fixes found 4 NEW open HIGH bugs (logged in Flowlist Bugs,
+  NOT fixed pending approval; Bugs project reactivated):
+  - TD8ABE5W: JSONValue.intValue traps on large integers (Int64.max / 2^63) from
+    malformed LAN/peer packet JSON (standalone SIGTRAP confirmed).
+  - 3ZHT9YBA: PairRequest.isFresh timestamp subtraction overflows on Int64.min
+    pair packet from unpaired peer (SIGTRAP confirmed).
+  - APJ5HCT8: SMS attachment no size limit + TransportLink.receivePayloadSync
+    reserves peer payloadSize upfront -> OOM/crash (reserveCapacity(Int.max)
+    SIGTRAP confirmed).
+  - J7GE5PMW: SystemCommandExecutor intermittently hangs in
+    Process.waitUntilExit (stress test >15 min hang; same cause as earlier
+    intermittent live run-command timeouts).
+  Additional break results PASS: corrupt persisted files launch recovery,
+  malformed UDP/TCP probes, port exhaustion graceful failure, BreakTests fuzz.
+  README/CHANGELOG/release-notes/test-matrix updated accordingly.
+- Remaining external release actions (blocked on user/maintainer): approve/fix
+  the 4 new HIGH bugs; confirm a git remote before pushing; create/push tag
+  v1.0.0 and optionally configure Developer ID/notary secrets. No remote/tag/
+  public release was created or pushed; dist/ artifact predates the bug fixes
+  and should be rebuilt before any release.
 - Update this section after each task completes, and always mark tasks done in Flowlist
   first (Flowlist is the source of truth for task state).
