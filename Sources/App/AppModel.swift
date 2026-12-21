@@ -54,6 +54,7 @@ final class AppModel {
                     await manager.registerPlugin(NotificationPlugin())
                     await manager.registerPlugin(FindMyPhonePlugin())
                     await manager.registerPlugin(LockDevicePlugin())
+                    await manager.registerPlugin(RunCommandPlugin())
                     try await manager.start()
                     await self?.refresh()
                 } catch {

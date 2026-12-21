@@ -352,6 +352,33 @@ public actor DeviceManager {
                 device.pluginState.peerLocked = isLocked
             case .lockResult(_, let success):
                 device.pluginState.lastLockResult = success
+            case .runCommandListUpdated(_, let commands):
+                device.pluginState.remoteCommands = commands
+            case .runCommandOutput(_, let output):
+                if let index = device.pluginState.runCommandOutputs.firstIndex(where: { $0.commandId == output.commandId }) {
+                    var merged = device.pluginState.runCommandOutputs[index]
+                    if let command = output.command { merged.command = command }
+                    if output.started {
+                        merged.started = true
+                        merged.finished = false
+                        merged.success = nil
+                        merged.exitCode = nil
+                        merged.stdout = []
+                        merged.stderr = []
+                    }
+                    if !output.stdout.isEmpty { merged.stdout.append(contentsOf: output.stdout) }
+                    if !output.stderr.isEmpty { merged.stderr.append(contentsOf: output.stderr) }
+                    if output.finished {
+                        merged.finished = true
+                        merged.success = output.success
+                        merged.exitCode = output.exitCode
+                    }
+                    device.pluginState.runCommandOutputs[index] = merged
+                } else {
+                    device.pluginState.runCommandOutputs.append(output)
+                }
+            case .runCommandRejected:
+                break
             }
             devices[deviceId] = device
         }

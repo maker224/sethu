@@ -193,6 +193,20 @@ realistically implement (see section 4 for constraints).
   re-broadcast on network changes; manual add-by-IP parses IPv4/IPv6/host[:port],
   sends a unicast UDP identity trigger and probes TCP reachability; stale devices are
   pruned after 180 s. Discovery events are exposed as an `AsyncStream`.
+- **Task 12 implementation notes (`RunCommandPlugin.swift`)**: `RunCommandStore` persists
+  the local allowlist (`run-commands.json`, 0600/0700, validates non-empty id/name/
+  command). `SystemCommandExecutor` runs user-approved commands via `/bin/sh -c` with
+  separate stdout/stderr pipes, emits line chunks (50 lines/packet) and returns the exit
+  code. `RunCommandPlugin` broadcasts the local command list as
+  `kdeconnect.runcommand {commandList: JSON string}` on connect and whenever the list
+  changes; receives `kdeconnect.runcommand.request {key}` and executes only a key found
+  in the store (unknown keys are rejected with a `runCommandRejected` event and never
+  executed), streaming `kdeconnect.runcommand.output` commandStarted /
+  commandOutput(stdout, stderr) / commandFinished(success, exitCode) with a per-command
+  numeric id. It also parses remote command lists, requests them when supported,
+  triggers remote commands, and parses remote output packets; DeviceManager merges
+  output state into `DevicePluginState.remoteCommands`/`runCommandOutputs`. AppModel
+  registers the plugin.
 - **Task 11 implementation notes (`FindMyPhonePlugin.swift`, `LockDevicePlugin.swift`)**:
   Find My Phone / Find This Device share `kdeconnect.findmyphone.request` (both
   directions). Sending rings the peer; receiving plays a looping alarm through an

@@ -132,7 +132,11 @@ project. Re-read it at the start of every session and after any context compacti
 - Task 11 (FindMyPhonePlugin + FindThisDevice alarm with stop/timeout; LockDevicePlugin
   with lock/lock.request, injectable screen locker, opt-in Cmd+Ctrl+Q lock, unlock
   unsupported; registered in AppModel; 80/80 tests) is complete.
-- Awaiting user approval before starting Task 12 (Run Commands plugins with local
-  allowlist and command output).
+- Task 12 (RunCommandPlugin + RunCommandStore allowlist + SystemCommandExecutor;
+  command list broadcast/parse, allowlisted execution with started/output/finished
+  packets, unknown-key rejection, remote command list/output state merge; registered
+  in AppModel; 87/87 tests) is complete.
+- Awaiting user approval before starting Task 13 (media control: MPRIS + pause during
+  calls + remote system volume).
 - Update this section after each task completes, and always mark tasks done in Flowlist
   first (Flowlist is the source of truth for task state).

@@ -468,7 +468,8 @@ extension PluginTests {
             PacketTypes.clipboard, PacketTypes.clipboardConnect,
             PacketTypes.connectivityReport, PacketTypes.connectivityReportRequest,
             PacketTypes.notification, PacketTypes.notificationAction,
-            PacketTypes.notificationReply, PacketTypes.notificationRequest
+            PacketTypes.notificationReply, PacketTypes.notificationRequest,
+            PacketTypes.runCommand, PacketTypes.runCommandRequest, PacketTypes.runCommandOutput
         ]
         let remoteCaps = Capabilities(incoming: Array(allTypes), outgoing: Array(allTypes))
         let remoteDeviceIdentity = try DeviceIdentity(
@@ -528,6 +529,9 @@ extension PluginTests {
         await manager.registerPlugin(clipboardPlugin)
         await manager.registerPlugin(connectivityPlugin)
         await manager.registerPlugin(notificationPlugin)
+        let runCommandStore = RunCommandStore(directoryURL: baseDir.appendingPathComponent("runcommands"))
+        let runCommandPlugin = RunCommandPlugin(store: runCommandStore, executor: SystemCommandExecutor())
+        await manager.registerPlugin(runCommandPlugin)
         try await manager.start()
 
         await manager.recordDiscoveredDevice(DiscoveredDevice(
@@ -559,22 +563,26 @@ extension PluginTests {
         let managed = try XCTUnwrap(connectedDevice)
         XCTAssertEqual(
             Set(managed.availablePlugins.map(\.id)),
-            ["ping", "battery", "clipboard", "connectivity_report", "notifications"]
+            ["ping", "battery", "clipboard", "connectivity_report", "notifications", "runcommand"]
         )
 
         // Plugins announce themselves on connect.
-        var initialTypes = Set<String>()
-        for _ in 0..<5 {
+        var initialTypes: [String] = []
+        for _ in 0..<7 {
             if let packet = try peerLink.readNextPacket() {
-                initialTypes.insert(packet.type)
+                initialTypes.append(packet.type)
             }
         }
-        XCTAssertEqual(initialTypes, [
+        XCTAssertEqual(initialTypes.filter { $0 == PacketTypes.runCommandRequest }.count, 1)
+        XCTAssertEqual(initialTypes.filter { $0 == PacketTypes.runCommand }.count, 1)
+        XCTAssertEqual(Set(initialTypes), [
             PacketTypes.battery,
             PacketTypes.batteryRequest,
             PacketTypes.clipboardConnect,
             PacketTypes.connectivityReportRequest,
-            PacketTypes.notificationRequest
+            PacketTypes.notificationRequest,
+            PacketTypes.runCommand,
+            PacketTypes.runCommandRequest
         ])
         // Peer -> manager: ping.
         try peerLink.send(try NetworkPacket(type: PacketTypes.ping, body: ["message": .string("ping from peer")]))
@@ -656,6 +664,26 @@ extension PluginTests {
         }
         XCTAssertTrue(activeNotifications.isEmpty)
         XCTAssertEqual(presenter.dismissed.last?.notificationId, "n1")
+
+        // Peer -> manager: run command output packets merge into state.
+        for body: [String: JSONValue] in [
+            ["commandStarted": .bool(true), "command": .string("echo merged"), "id": .number(9)],
+            ["commandOutput": .bool(true), "stdout": .array([.string("merged")]), "stderr": .array([]), "id": .number(9)],
+            ["commandFinished": .bool(true), "success": .bool(true), "exitCode": .number(0), "id": .number(9)]
+        ] {
+            try peerLink.send(try NetworkPacket(type: PacketTypes.runCommandOutput, body: body))
+        }
+        var mergedOutput: RunCommandOutput?
+        while Date() < deadline {
+            mergedOutput = await manager.device(remoteId)?.pluginState.runCommandOutputs.first(where: { $0.commandId == 9 })
+            if mergedOutput?.finished == true { break }
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        XCTAssertEqual(mergedOutput?.command, "echo merged")
+        XCTAssertEqual(mergedOutput?.stdout, ["merged"])
+        XCTAssertEqual(mergedOutput?.finished, true)
+        XCTAssertEqual(mergedOutput?.success, true)
+        XCTAssertEqual(mergedOutput?.exitCode, 0)
 
         // Disable ping for this device: subsequent ping is not routed/notified.
         try await manager.setPluginEnabled(false, pluginId: "ping", deviceId: remoteId)

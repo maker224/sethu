@@ -316,6 +316,71 @@ public struct DeviceNotification: Sendable, Equatable, Identifiable {
     }
 }
 
+public struct RunCommand: Codable, Sendable, Equatable, Identifiable {
+    public let id: String
+    public var name: String
+    public var command: String
+
+    public init(id: String = UUID().uuidString, name: String, command: String) {
+        self.id = id
+        self.name = name
+        self.command = command
+    }
+}
+
+public struct RunCommandOutput: Sendable, Equatable {
+    public let commandId: Int64
+    public var command: String?
+    public var stdout: [String]
+    public var stderr: [String]
+    public var started: Bool
+    public var finished: Bool
+    public var success: Bool?
+    public var exitCode: Int32?
+
+    public init(
+        commandId: Int64,
+        command: String? = nil,
+        stdout: [String] = [],
+        stderr: [String] = [],
+        started: Bool = false,
+        finished: Bool = false,
+        success: Bool? = nil,
+        exitCode: Int32? = nil
+    ) {
+        self.commandId = commandId
+        self.command = command
+        self.stdout = stdout
+        self.stderr = stderr
+        self.started = started
+        self.finished = finished
+        self.success = success
+        self.exitCode = exitCode
+    }
+
+    public init?(packetBody: [String: JSONValue]) {
+        guard let commandId = packetBody["id"]?.intValue else { return nil }
+        let started = packetBody["commandStarted"]?.boolValue == true
+        let isOutput = packetBody["commandOutput"]?.boolValue == true
+        let finished = packetBody["commandFinished"]?.boolValue == true
+        guard started || isOutput || finished else { return nil }
+        let stdout = packetBody["stdout"]?.arrayValue?.compactMap(\.stringValue) ?? []
+        let stderr = packetBody["stderr"]?.arrayValue?.compactMap(\.stringValue) ?? []
+        let success = packetBody["success"]?.boolValue
+        let exitCode = packetBody["exitCode"]?.intValue.map { Int32(clamping: $0) }
+        self.init(
+            commandId: commandId,
+            command: packetBody["command"]?.stringValue,
+            stdout: stdout,
+            stderr: stderr,
+            started: started,
+            finished: finished,
+            success: success,
+            exitCode: exitCode
+        )
+    }
+}
+
 public struct DevicePluginState: Sendable, Equatable {
     public var battery: BatteryState?
     public var connectivity: ConnectivityReport?
@@ -328,9 +393,13 @@ public struct DevicePluginState: Sendable, Equatable {
     public var ringingDeviceId: String?
     public var peerLocked: Bool?
     public var lastLockResult: Bool?
+    public var remoteCommands: [RunCommand]
+    public var runCommandOutputs: [RunCommandOutput]
 
     public init() {
         self.shareTransfers = []
         self.notifications = []
+        self.remoteCommands = []
+        self.runCommandOutputs = []
     }
 }
