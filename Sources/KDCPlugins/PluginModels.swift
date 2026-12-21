@@ -381,6 +381,263 @@ public struct RunCommandOutput: Sendable, Equatable {
     }
 }
 
+public struct MPRISPlayerState: Sendable, Equatable {
+    public var player: String
+    public var canPause: Bool?
+    public var canPlay: Bool?
+    public var canStop: Bool?
+    public var canGoNext: Bool?
+    public var canGoPrevious: Bool?
+    public var canFastForward: Bool?
+    public var canRewind: Bool?
+    public var canSeek: Bool?
+    public var isPlaying: Bool?
+    public var loopStatus: String?
+    public var shuffle: Bool?
+    public var pos: Int64?
+    public var rate: Double?
+    public var albumArtUrl: String?
+    public var nowPlaying: String?
+    public var artist: String?
+    public var title: String?
+    public var album: String?
+    public var length: Int64?
+    public var volume: Int?
+
+    public init(
+        player: String,
+        canPause: Bool? = nil,
+        canPlay: Bool? = nil,
+        canStop: Bool? = nil,
+        canGoNext: Bool? = nil,
+        canGoPrevious: Bool? = nil,
+        canFastForward: Bool? = nil,
+        canRewind: Bool? = nil,
+        canSeek: Bool? = nil,
+        isPlaying: Bool? = nil,
+        loopStatus: String? = nil,
+        shuffle: Bool? = nil,
+        pos: Int64? = nil,
+        rate: Double? = nil,
+        albumArtUrl: String? = nil,
+        nowPlaying: String? = nil,
+        artist: String? = nil,
+        title: String? = nil,
+        album: String? = nil,
+        length: Int64? = nil,
+        volume: Int? = nil
+    ) {
+        self.player = player
+        self.canPause = canPause
+        self.canPlay = canPlay
+        self.canStop = canStop
+        self.canGoNext = canGoNext
+        self.canGoPrevious = canGoPrevious
+        self.canFastForward = canFastForward
+        self.canRewind = canRewind
+        self.canSeek = canSeek
+        self.isPlaying = isPlaying
+        self.loopStatus = loopStatus
+        self.shuffle = shuffle
+        self.pos = pos
+        self.rate = rate
+        self.albumArtUrl = albumArtUrl
+        self.nowPlaying = nowPlaying
+        self.artist = artist
+        self.title = title
+        self.album = album
+        self.length = length
+        self.volume = volume
+    }
+
+    public init?(body: [String: JSONValue]) {
+        guard let player = body["player"]?.stringValue else { return nil }
+        self.init(
+            player: player,
+            canPause: body["canPause"]?.boolValue,
+            canPlay: body["canPlay"]?.boolValue,
+            canStop: body["canStop"]?.boolValue,
+            canGoNext: body["canGoNext"]?.boolValue,
+            canGoPrevious: body["canGoPrevious"]?.boolValue,
+            canFastForward: body["canFastForward"]?.boolValue,
+            canRewind: body["canRewind"]?.boolValue,
+            canSeek: body["canSeek"]?.boolValue,
+            isPlaying: body["isPlaying"]?.boolValue,
+            loopStatus: body["loopStatus"]?.stringValue,
+            shuffle: body["shuffle"]?.boolValue,
+            pos: body["pos"]?.intValue,
+            rate: body["rate"]?.numberValue,
+            albumArtUrl: body["albumArtUrl"]?.stringValue,
+            nowPlaying: body["nowPlaying"]?.stringValue,
+            artist: body["artist"]?.stringValue,
+            title: body["title"]?.stringValue,
+            album: body["album"]?.stringValue,
+            length: body["length"]?.intValue,
+            volume: body["volume"]?.intValue.map { Int($0) }
+        )
+    }
+
+    public var body: [String: JSONValue] {
+        var result: [String: JSONValue] = ["player": .string(player)]
+        if let canPause { result["canPause"] = .bool(canPause) }
+        if let canPlay { result["canPlay"] = .bool(canPlay) }
+        if let canStop { result["canStop"] = .bool(canStop) }
+        if let canGoNext { result["canGoNext"] = .bool(canGoNext) }
+        if let canGoPrevious { result["canGoPrevious"] = .bool(canGoPrevious) }
+        if let canFastForward { result["canFastForward"] = .bool(canFastForward) }
+        if let canRewind { result["canRewind"] = .bool(canRewind) }
+        if let canSeek { result["canSeek"] = .bool(canSeek) }
+        if let isPlaying { result["isPlaying"] = .bool(isPlaying) }
+        if let loopStatus { result["loopStatus"] = .string(loopStatus) }
+        if let shuffle { result["shuffle"] = .bool(shuffle) }
+        if let pos { result["pos"] = .number(Double(pos)) }
+        if let rate { result["rate"] = .number(rate) }
+        if let albumArtUrl { result["albumArtUrl"] = .string(albumArtUrl) }
+        if let nowPlaying { result["nowPlaying"] = .string(nowPlaying) }
+        if let artist { result["artist"] = .string(artist) }
+        if let title { result["title"] = .string(title) }
+        if let album { result["album"] = .string(album) }
+        if let length { result["length"] = .number(Double(length)) }
+        if let volume { result["volume"] = .number(Double(volume)) }
+        return result
+    }
+
+    public mutating func merge(_ update: MPRISPlayerState) {
+        if let value = update.canPause { canPause = value }
+        if let value = update.canPlay { canPlay = value }
+        if let value = update.canStop { canStop = value }
+        if let value = update.canGoNext { canGoNext = value }
+        if let value = update.canGoPrevious { canGoPrevious = value }
+        if let value = update.canFastForward { canFastForward = value }
+        if let value = update.canRewind { canRewind = value }
+        if let value = update.canSeek { canSeek = value }
+        if let value = update.isPlaying { isPlaying = value }
+        if let value = update.loopStatus { loopStatus = value }
+        if let value = update.shuffle { shuffle = value }
+        if let value = update.pos { pos = value }
+        if let value = update.rate { rate = value }
+        if let value = update.albumArtUrl { albumArtUrl = value }
+        if let value = update.nowPlaying { nowPlaying = value }
+        if let value = update.artist { artist = value }
+        if let value = update.title { title = value }
+        if let value = update.album { album = value }
+        if let value = update.length { length = value }
+        if let value = update.volume { volume = value }
+    }
+}
+
+public struct MPRISRequest: Sendable, Equatable {
+    public var player: String?
+    public var requestNowPlaying: Bool?
+    public var requestPlayerList: Bool?
+    public var requestVolume: Bool?
+    public var seekMicroseconds: Int64?
+    public var setLoopStatus: String?
+    public var setPositionMs: Int64?
+    public var setShuffle: Bool?
+    public var setVolume: Int?
+    public var action: String?
+    public var albumArtUrl: String?
+
+    public init(
+        player: String? = nil,
+        requestNowPlaying: Bool? = nil,
+        requestPlayerList: Bool? = nil,
+        requestVolume: Bool? = nil,
+        seekMicroseconds: Int64? = nil,
+        setLoopStatus: String? = nil,
+        setPositionMs: Int64? = nil,
+        setShuffle: Bool? = nil,
+        setVolume: Int? = nil,
+        action: String? = nil,
+        albumArtUrl: String? = nil
+    ) {
+        self.player = player
+        self.requestNowPlaying = requestNowPlaying
+        self.requestPlayerList = requestPlayerList
+        self.requestVolume = requestVolume
+        self.seekMicroseconds = seekMicroseconds
+        self.setLoopStatus = setLoopStatus
+        self.setPositionMs = setPositionMs
+        self.setShuffle = setShuffle
+        self.setVolume = setVolume
+        self.action = action
+        self.albumArtUrl = albumArtUrl
+    }
+
+    public init?(body: [String: JSONValue]) {
+        self.init(
+            player: body["player"]?.stringValue,
+            requestNowPlaying: body["requestNowPlaying"]?.boolValue,
+            requestPlayerList: body["requestPlayerList"]?.boolValue,
+            requestVolume: body["requestVolume"]?.boolValue,
+            seekMicroseconds: body["Seek"]?.intValue,
+            setLoopStatus: body["setLoopStatus"]?.stringValue,
+            setPositionMs: body["SetPosition"]?.intValue,
+            setShuffle: body["setShuffle"]?.boolValue,
+            setVolume: body["setVolume"]?.intValue.map { Int($0) },
+            action: body["action"]?.stringValue,
+            albumArtUrl: body["albumArtUrl"]?.stringValue
+        )
+    }
+
+    public var body: [String: JSONValue] {
+        var result: [String: JSONValue] = [:]
+        if let player { result["player"] = .string(player) }
+        if let requestNowPlaying { result["requestNowPlaying"] = .bool(requestNowPlaying) }
+        if let requestPlayerList { result["requestPlayerList"] = .bool(requestPlayerList) }
+        if let requestVolume { result["requestVolume"] = .bool(requestVolume) }
+        if let seekMicroseconds { result["Seek"] = .number(Double(seekMicroseconds)) }
+        if let setLoopStatus { result["setLoopStatus"] = .string(setLoopStatus) }
+        if let setPositionMs { result["SetPosition"] = .number(Double(setPositionMs)) }
+        if let setShuffle { result["setShuffle"] = .bool(setShuffle) }
+        if let setVolume { result["setVolume"] = .number(Double(setVolume)) }
+        if let action { result["action"] = .string(action) }
+        if let albumArtUrl { result["albumArtUrl"] = .string(albumArtUrl) }
+        return result
+    }
+}
+
+public struct AudioOutputDevice: Sendable, Equatable, Identifiable {
+    public var id: String { name }
+    public let name: String
+    public let description: String
+    public let muted: Bool
+    public let volume: Int
+    public let maxVolume: Int
+    public let enabled: Bool
+
+    public init(name: String, description: String = "", muted: Bool, volume: Int, maxVolume: Int = 100, enabled: Bool) {
+        self.name = name
+        self.description = description.isEmpty ? name : description
+        self.muted = muted
+        self.volume = volume
+        self.maxVolume = maxVolume
+        self.enabled = enabled
+    }
+
+    public init?(body: [String: JSONValue]) {
+        guard let name = body["name"]?.stringValue, !name.isEmpty else { return nil }
+        let muted = body["muted"]?.boolValue ?? false
+        let volume = Int(body["volume"]?.intValue ?? 0)
+        let maxVolume = Int(body["maxVolume"]?.intValue ?? 100)
+        let description = body["description"]?.stringValue ?? name
+        let enabled = body["enabled"]?.boolValue ?? false
+        self.init(name: name, description: description, muted: muted, volume: volume, maxVolume: maxVolume, enabled: enabled)
+    }
+
+    public var body: [String: JSONValue] {
+        [
+            "name": .string(name),
+            "description": .string(description),
+            "muted": .bool(muted),
+            "volume": .number(Double(volume)),
+            "maxVolume": .number(Double(maxVolume)),
+            "enabled": .bool(enabled)
+        ]
+    }
+}
+
 public struct DevicePluginState: Sendable, Equatable {
     public var battery: BatteryState?
     public var connectivity: ConnectivityReport?
@@ -395,11 +652,19 @@ public struct DevicePluginState: Sendable, Equatable {
     public var lastLockResult: Bool?
     public var remoteCommands: [RunCommand]
     public var runCommandOutputs: [RunCommandOutput]
+    public var remoteMprisPlayers: [String]
+    public var remoteMprisStates: [MPRISPlayerState]
+    public var remoteAudioOutputs: [AudioOutputDevice]
+    public var callMediaPaused: Bool
 
     public init() {
         self.shareTransfers = []
         self.notifications = []
         self.remoteCommands = []
         self.runCommandOutputs = []
+        self.remoteMprisPlayers = []
+        self.remoteMprisStates = []
+        self.remoteAudioOutputs = []
+        self.callMediaPaused = false
     }
 }

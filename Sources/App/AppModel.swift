@@ -55,6 +55,9 @@ final class AppModel {
                     await manager.registerPlugin(FindMyPhonePlugin())
                     await manager.registerPlugin(LockDevicePlugin())
                     await manager.registerPlugin(RunCommandPlugin())
+                    await manager.registerPlugin(MPRISPlugin())
+                    await manager.registerPlugin(PauseMusicPlugin())
+                    await manager.registerPlugin(SystemVolumePlugin())
                     try await manager.start()
                     await self?.refresh()
                 } catch {

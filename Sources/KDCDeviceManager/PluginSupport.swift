@@ -46,6 +46,11 @@ public enum PluginEvent: Sendable, Equatable {
     case runCommandListUpdated(deviceId: String, commands: [RunCommand])
     case runCommandOutput(deviceId: String, output: RunCommandOutput)
     case runCommandRejected(deviceId: String, key: String)
+    case mprisPlayerListUpdated(deviceId: String, players: [String])
+    case mprisPlayerStateUpdated(deviceId: String, state: MPRISPlayerState)
+    case systemVolumeUpdated(deviceId: String, outputs: [AudioOutputDevice])
+    case callMediaPaused(deviceId: String)
+    case callMediaResumed(deviceId: String)
 
     public var deviceId: String {
         switch self {
@@ -70,7 +75,12 @@ public enum PluginEvent: Sendable, Equatable {
              .lockResult(let deviceId, _),
              .runCommandListUpdated(let deviceId, _),
              .runCommandOutput(let deviceId, _),
-             .runCommandRejected(let deviceId, _):
+             .runCommandRejected(let deviceId, _),
+             .mprisPlayerListUpdated(let deviceId, _),
+             .mprisPlayerStateUpdated(let deviceId, _),
+             .systemVolumeUpdated(let deviceId, _),
+             .callMediaPaused(let deviceId),
+             .callMediaResumed(let deviceId):
             return deviceId
         }
     }

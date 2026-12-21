@@ -193,6 +193,24 @@ realistically implement (see section 4 for constraints).
   re-broadcast on network changes; manual add-by-IP parses IPv4/IPv6/host[:port],
   sends a unicast UDP identity trigger and probes TCP reachability; stale devices are
   pruned after 180 s. Discovery events are exposed as an `AsyncStream`.
+- **Task 13 implementation notes (`MPRISPlugin.swift`, `SystemVolumePlugin.swift`)**:
+  `MPRISPlugin` handles `kdeconnect.mpris` (playerList/fallbackPlayer/
+  supportAlbumArtPayload and incremental player state merging) and
+  `kdeconnect.mpris.request` (player list, Play/Pause/PlayPause/Stop/Next/Previous
+  actions, Seek in microseconds, SetPosition ms, setVolume, setShuffle,
+  setLoopStatus, requestNowPlaying/requestVolume). macOS has no MPRIS, so
+  `SystemMediaController` injectable adapter controls Music/Spotify via system media
+  keys (NSEvent/CGEvent) and AppleScript for now-playing metadata/seek/position/volume/
+  shuffle/loop, advertising honest capabilities (no album art payload, no stop). It
+  also exposes remote player lists/states and remote-control request helpers. The
+  `PauseMusicPlugin` listens to telephony ringing/talking packets, pauses local media
+  once per call and resumes when `isCancel` arrives (configurable pauseOnlyWhenTalking/
+  autoResume; events/state `callMediaPaused`). `SystemVolumePlugin` implements
+  `kdeconnect.systemvolume`/`systemvolume.request` over an injectable
+  `AudioControlling` (`SystemAudioController` uses CoreAudio default output device,
+  volume 0...100 with maxVolume 100, mute, default-device switching, sinkList +
+  single-stream merges, broadcasts updated sinkList after changes) and remote
+  sink/volume/mute/default request helpers. AppModel registers all three plugins.
 - **Task 12 implementation notes (`RunCommandPlugin.swift`)**: `RunCommandStore` persists
   the local allowlist (`run-commands.json`, 0600/0700, validates non-empty id/name/
   command). `SystemCommandExecutor` runs user-approved commands via `/bin/sh -c` with

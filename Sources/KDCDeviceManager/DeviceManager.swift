@@ -379,6 +379,20 @@ public actor DeviceManager {
                 }
             case .runCommandRejected:
                 break
+            case .mprisPlayerListUpdated(_, let players):
+                device.pluginState.remoteMprisPlayers = players
+            case .mprisPlayerStateUpdated(_, let state):
+                if let index = device.pluginState.remoteMprisStates.firstIndex(where: { $0.player == state.player }) {
+                    device.pluginState.remoteMprisStates[index] = state
+                } else {
+                    device.pluginState.remoteMprisStates.append(state)
+                }
+            case .systemVolumeUpdated(_, let outputs):
+                device.pluginState.remoteAudioOutputs = outputs
+            case .callMediaPaused:
+                device.pluginState.callMediaPaused = true
+            case .callMediaResumed:
+                device.pluginState.callMediaPaused = false
             }
             devices[deviceId] = device
         }

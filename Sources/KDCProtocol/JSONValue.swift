@@ -81,6 +81,14 @@ public extension JSONValue {
         }
     }
 
+    var numberValue: Double? {
+        switch self {
+        case .number(let value): return value
+        case .string(let value): return Double(value)
+        default: return nil
+        }
+    }
+
     var boolValue: Bool? {
         switch self {
         case .bool(let value): return value

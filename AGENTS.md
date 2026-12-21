@@ -136,7 +136,10 @@ project. Re-read it at the start of every session and after any context compacti
   command list broadcast/parse, allowlisted execution with started/output/finished
   packets, unknown-key rejection, remote command list/output state merge; registered
   in AppModel; 87/87 tests) is complete.
-- Awaiting user approval before starting Task 13 (media control: MPRIS + pause during
-  calls + remote system volume).
+- Task 13 (MPRISPlugin with local control/remote state/requests, SystemMediaController
+  media keys + AppleScript, PauseMusicPlugin telephony pause/resume, SystemVolumePlugin
+  + CoreAudio SystemAudioController; registered in AppModel; 93/93 tests) is complete.
+- Awaiting user approval before starting Task 14 (remote input plugins: Mousepad,
+  Remote Keyboard, Presenter, Digitizer).
 - Update this section after each task completes, and always mark tasks done in Flowlist
   first (Flowlist is the source of truth for task state).
