@@ -89,9 +89,13 @@ hyphens), deviceName 1-32 chars without punctuation `"',;:.!?()[]<>`, protocolVe
   reference; some implementations use shorter request timeouts, convention 30 s).
 - Receiver prompts user to accept/reject; replies `{ "pair": true }` or
   `{ "pair": false }`.
-- Verification code (protocol v8): first 8 hex characters of SHA-256 of concatenation of
-  (both devices' TLS public keys in alphabetical order, then the timestamp as string).
-  Shown on both devices for out-of-band comparison.
+- Verification code (protocol v8, confirmed from official Android `PairingHandler.kt`
+  and desktop `pairinghandler.cpp`): take both certificates' public keys as DER
+  SubjectPublicKeyInfo (`PublicKey.getEncoded()` / `publicKey().toDer()`), sort them by
+  unsigned byte comparison **larger first** (`if a < b swap`), append the pairing
+  timestamp as decimal ASCII, SHA-256 the result, take the first 8 hex characters and
+  uppercase them. v7 compatibility omits the timestamp. Shown on both devices for
+  out-of-band comparison.
 - On accept both sides store the peer TLS certificate; unpair = send `pair: false`.
 - Certificate pinning on every later connection detects MITM.
 
@@ -176,9 +180,16 @@ realistically implement (see section 4 for constraints).
   - `KDCUI`: device list, pairing flow (verification code comparison, accept/reject),
     device detail panels per plugin, transfers view, notifications view, command editor,
     settings.
-- **Persistence**: JSON config in `~/Library/Application Support/KDEConnectSwift/`
+- **Persistence**: JSON config in `~/Library/Application Support/KDE Connect Swift/`
   (devices, trusted certs base64, plugin settings, commands allowlist, download dir);
   certificates private key in Keychain or file with 0600 permissions.
+- **Task 3 implementation choice**: no external packages. Packets/identity live in
+  `Sources/KDCProtocol`; RSA-2048 keys + X.509 v3 certificate DER are built with
+  Security.framework (`SecKeyCreateRandomKey`/`SecKeyCreateSignature`) plus a small DER
+  encoder (`Sources/KDCCrypto/DER.swift`). Certificate has CN = deviceId,
+  sha256WithRSAEncryption, basicConstraints CA:FALSE, keyUsage digitalSignature +
+  keyEncipherment, extKeyUsage serverAuth + clientAuth, 10-year validity. Verified with
+  OpenSSL and `SecCertificateCreateWithData`.
 - **Concurrency**: Swift actors for device/link state; AsyncStream for incoming packets;
   strict concurrency clean under Swift 6.
 - **Permissions/entitlements**: local network usage description, incoming/outgoing

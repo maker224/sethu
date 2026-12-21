@@ -24,6 +24,8 @@ targets:
     platform: macOS
     sources:
       - path: Sources/App
+      - path: Sources/KDCProtocol
+      - path: Sources/KDCCrypto
       - path: Resources/Assets.xcassets
     info:
       path: Resources/Info.plist

@@ -101,6 +101,8 @@ project. Re-read it at the start of every session and after any context compacti
 - Task 1 (research + research doc + Flowlist plan) is complete.
 - Task 2 (SwiftUI/XcodeGen scaffold, Info.plist, entitlements, placeholder UI + icon,
   build/test scripts, CI workflow) is complete.
-- Awaiting user approval before starting Task 3 (packet model, identity, certificate).
+- Task 3 (KDCProtocol packet codec/framer/identity/pair models + KDCrypto RSA-2048
+  self-signed cert, certificate/identity stores, pairing verification code) is complete.
+- Awaiting user approval before starting Task 4 (LAN discovery).
 - Update this section after each task completes, and always mark tasks done in Flowlist
   first (Flowlist is the source of truth for task state).
