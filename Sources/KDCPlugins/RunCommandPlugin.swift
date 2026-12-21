@@ -196,6 +196,7 @@ public final class RunCommandPlugin: PacketPlugin, @unchecked Sendable {
     private let lock = NSLock()
     private var context: PluginContext?
     private var connectedDevices: Set<String> = []
+    private var peerIncomingCapabilities: [String: Set<String>] = [:]
     private var remoteCommands: [String: [RunCommand]] = [:]
     private var nextCommandId: Int64 = 0
 
@@ -223,11 +224,15 @@ public final class RunCommandPlugin: PacketPlugin, @unchecked Sendable {
         lock.withLock {
             context = nil
             connectedDevices.removeAll()
+            peerIncomingCapabilities.removeAll()
         }
     }
 
     public func deviceConnected(deviceId: String, peerCapabilities: Capabilities) async {
-        lock.withLock { _ = connectedDevices.insert(deviceId) }
+        lock.withLock {
+            _ = connectedDevices.insert(deviceId)
+            peerIncomingCapabilities[deviceId] = Set(peerCapabilities.incoming)
+        }
         if peerCapabilities.incoming.contains(PacketTypes.runCommand) {
             try? await sendCommandList(to: deviceId)
         }
@@ -241,7 +246,10 @@ public final class RunCommandPlugin: PacketPlugin, @unchecked Sendable {
     }
 
     public func deviceDisconnected(deviceId: String) async {
-        lock.withLock { connectedDevices.remove(deviceId) }
+        lock.withLock {
+            connectedDevices.remove(deviceId)
+            peerIncomingCapabilities.removeValue(forKey: deviceId)
+        }
     }
 
     // MARK: - Local allowlist management
@@ -377,13 +385,17 @@ public final class RunCommandPlugin: PacketPlugin, @unchecked Sendable {
         }
         guard let currentContext = lock.withLock({ context }) else { return }
         let commandId = nextID()
+        let canSendOutput = lock.withLock {
+            peerIncomingCapabilities[deviceId]?.contains(PacketTypes.runCommandOutput) ?? false
+        }
 
         let started = RunCommandOutput(
             commandId: commandId,
             command: command.command,
             started: true
         )
-        if let packet = try? NetworkPacket(
+        if canSendOutput,
+           let packet = try? NetworkPacket(
             type: PacketTypes.runCommandOutput,
             body: [
                 "commandStarted": .bool(true),
@@ -402,7 +414,8 @@ public final class RunCommandPlugin: PacketPlugin, @unchecked Sendable {
                     stdout: stdout,
                     stderr: stderr,
                     deviceId: deviceId,
-                    context: currentContext
+                    context: currentContext,
+                    canSendOutput: canSendOutput
                 )
             }
             if !result.stdout.isEmpty || !result.stderr.isEmpty {
@@ -411,7 +424,8 @@ public final class RunCommandPlugin: PacketPlugin, @unchecked Sendable {
                     stdout: result.stdout,
                     stderr: result.stderr,
                     deviceId: deviceId,
-                    context: currentContext
+                    context: currentContext,
+                    canSendOutput: canSendOutput
                 )
             }
             await sendFinished(
@@ -419,7 +433,8 @@ public final class RunCommandPlugin: PacketPlugin, @unchecked Sendable {
                 success: result.exitCode == 0,
                 exitCode: result.exitCode,
                 deviceId: deviceId,
-                context: currentContext
+                context: currentContext,
+                canSendOutput: canSendOutput
             )
         } catch {
             await sendFinished(
@@ -427,7 +442,8 @@ public final class RunCommandPlugin: PacketPlugin, @unchecked Sendable {
                 success: false,
                 exitCode: -1,
                 deviceId: deviceId,
-                context: currentContext
+                context: currentContext,
+                canSendOutput: canSendOutput
             )
         }
     }
@@ -437,14 +453,16 @@ public final class RunCommandPlugin: PacketPlugin, @unchecked Sendable {
         stdout: [String],
         stderr: [String],
         deviceId: String,
-        context: PluginContext
+        context: PluginContext,
+        canSendOutput: Bool
     ) async {
         let output = RunCommandOutput(
             commandId: commandId,
             stdout: stdout,
             stderr: stderr
         )
-        if let packet = try? NetworkPacket(
+        if canSendOutput,
+           let packet = try? NetworkPacket(
             type: PacketTypes.runCommandOutput,
             body: [
                 "commandOutput": .bool(true),
@@ -463,7 +481,8 @@ public final class RunCommandPlugin: PacketPlugin, @unchecked Sendable {
         success: Bool,
         exitCode: Int32,
         deviceId: String,
-        context: PluginContext
+        context: PluginContext,
+        canSendOutput: Bool
     ) async {
         let output = RunCommandOutput(
             commandId: commandId,
@@ -471,7 +490,8 @@ public final class RunCommandPlugin: PacketPlugin, @unchecked Sendable {
             success: success,
             exitCode: exitCode
         )
-        if let packet = try? NetworkPacket(
+        if canSendOutput,
+           let packet = try? NetworkPacket(
             type: PacketTypes.runCommandOutput,
             body: [
                 "commandFinished": .bool(true),

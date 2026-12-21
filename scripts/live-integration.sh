@@ -174,4 +174,9 @@ if grep -q 'LIVE_SUMMARY.*failed=[1-9]' "$WORK/phase2.out"; then
     echo "Live integration reported failures." >&2
     exit 1
 fi
+if grep -q 'discarding unsupported packet "kdeconnect.runcommand.output"' "$WORK/daemon.log"; then
+    echo "FAIL: official daemon logged unsupported kdeconnect.runcommand.output packets (bug 64N75288)." >&2
+    exit 1
+fi
+echo "PASS no unsupported kdeconnect.runcommand.output packets were sent to the official peer"
 echo "Live integration complete: all checks passed."

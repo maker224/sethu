@@ -232,6 +232,14 @@ final class RunCommandTests: XCTestCase {
         }
         let plugin = RunCommandPlugin(store: store, executor: executor)
         await plugin.activate(context: recorder.context)
+        await plugin.deviceConnected(
+            deviceId: deviceId,
+            peerCapabilities: Capabilities(
+                incoming: [PacketTypes.runCommand, PacketTypes.runCommandRequest, PacketTypes.runCommandOutput],
+                outgoing: [PacketTypes.runCommand, PacketTypes.runCommandRequest, PacketTypes.runCommandOutput]
+            )
+        )
+        recorder.clear()
 
         let request = try NetworkPacket(type: PacketTypes.runCommandRequest, body: ["key": .string("c1")])
         await plugin.handlePacket(request, from: deviceId)
@@ -295,6 +303,14 @@ final class RunCommandTests: XCTestCase {
         }
         let plugin = RunCommandPlugin(store: store, executor: executor)
         await plugin.activate(context: recorder.context)
+        await plugin.deviceConnected(
+            deviceId: deviceId,
+            peerCapabilities: Capabilities(
+                incoming: [PacketTypes.runCommand, PacketTypes.runCommandRequest, PacketTypes.runCommandOutput],
+                outgoing: [PacketTypes.runCommand, PacketTypes.runCommandRequest]
+            )
+        )
+        recorder.clear()
         await plugin.handlePacket(
             try NetworkPacket(type: PacketTypes.runCommandRequest, body: ["key": .string("c1")]),
             from: deviceId
@@ -303,6 +319,63 @@ final class RunCommandTests: XCTestCase {
         XCTAssertEqual(recorder.sent[1].body["stdout"], .array([.string("direct")]))
         XCTAssertEqual(recorder.sent[1].body["stderr"], .array([.string("warn")]))
         XCTAssertEqual(recorder.sent[2].body["exitCode"]?.intValue, 0)
+    }
+
+    func testLocalCommandOutputRespectsPeerCapabilities() async throws {
+        let dir = tempDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = RunCommandStore(directoryURL: dir)
+        try store.save(RunCommand(id: "c1", name: "Echo", command: "echo hi"))
+        let recorder = RunCommandRecorder()
+        let executor = MockCommandExecutor()
+        executor.setHandler { _, onOutput in
+            await onOutput(["hi"], [])
+            return CommandExecutionResult(exitCode: 0)
+        }
+        let plugin = RunCommandPlugin(store: store, executor: executor)
+        await plugin.activate(context: recorder.context)
+        // Official desktop 26.08.2 advertises runcommand/request but not output.
+        await plugin.deviceConnected(
+            deviceId: deviceId,
+            peerCapabilities: Capabilities(
+                incoming: [PacketTypes.runCommand, PacketTypes.runCommandRequest],
+                outgoing: [PacketTypes.runCommand, PacketTypes.runCommandRequest]
+            )
+        )
+        recorder.clear()
+
+        await plugin.handlePacket(
+            try NetworkPacket(type: PacketTypes.runCommandRequest, body: ["key": .string("c1")]),
+            from: deviceId
+        )
+
+        XCTAssertEqual(executor.executedCommands, ["echo hi"])
+        XCTAssertTrue(recorder.sent.isEmpty, "must not send runcommand.output to peers that did not advertise it")
+        let outputs = recorder.published.compactMap { event -> RunCommandOutput? in
+            if case .runCommandOutput(_, let output) = event { return output }
+            return nil
+        }
+        XCTAssertEqual(outputs.count, 3)
+        XCTAssertTrue(outputs[0].started)
+        XCTAssertEqual(outputs[1].stdout, ["hi"])
+        XCTAssertTrue(outputs[2].finished)
+        XCTAssertEqual(outputs[2].success, true)
+
+        // After a new connection that does advertise output, packets are sent again.
+        recorder.clear()
+        await plugin.deviceConnected(
+            deviceId: deviceId,
+            peerCapabilities: Capabilities(
+                incoming: [PacketTypes.runCommand, PacketTypes.runCommandRequest, PacketTypes.runCommandOutput],
+                outgoing: [PacketTypes.runCommand, PacketTypes.runCommandRequest]
+            )
+        )
+        recorder.clear()
+        await plugin.handlePacket(
+            try NetworkPacket(type: PacketTypes.runCommandRequest, body: ["key": .string("c1")]),
+            from: deviceId
+        )
+        XCTAssertEqual(recorder.sent.map(\.type), [PacketTypes.runCommandOutput, PacketTypes.runCommandOutput, PacketTypes.runCommandOutput])
     }
 
     func testUnknownKeyIsRejectedAndNeverExecuted() async throws {
