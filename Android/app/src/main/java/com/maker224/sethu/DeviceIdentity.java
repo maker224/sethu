@@ -17,7 +17,8 @@ public final class DeviceIdentity {
             "kdeconnect.notification.request",
             "kdeconnect.notification.reply",
             "kdeconnect.notification.action",
-            "kdeconnect.findmyphone.request"
+            "kdeconnect.findmyphone.request",
+            "kdeconnect.telephony.request_mute"
     };
 
     public static final String[] OUTGOING_CAPABILITIES = new String[] {
@@ -29,7 +30,8 @@ public final class DeviceIdentity {
             "kdeconnect.notification.request",
             "kdeconnect.notification.reply",
             "kdeconnect.notification.action",
-            "kdeconnect.findmyphone.request"
+            "kdeconnect.findmyphone.request",
+            "kdeconnect.telephony"
     };
 
     public String deviceId;

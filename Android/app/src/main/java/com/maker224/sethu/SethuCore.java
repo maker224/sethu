@@ -1,5 +1,7 @@
 package com.maker224.sethu;
 
+import android.Manifest;
+import android.annotation.TargetApi;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -12,7 +14,10 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.media.AudioAttributes;
+import android.media.AudioManager;
 import android.media.Ringtone;
 import android.media.RingtoneManager;
 import android.net.Uri;
@@ -22,7 +27,11 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
+import android.provider.CallLog;
 import android.service.notification.StatusBarNotification;
+import android.telephony.PhoneStateListener;
+import android.telephony.TelephonyCallback;
+import android.telephony.TelephonyManager;
 import android.util.Base64;
 
 import org.json.JSONArray;
@@ -69,7 +78,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  * Process-wide Sethu protocol v8 engine for the Sethu Android app.
  *
  * Joins UDP discovery, TCP + TLS transport, pairing, and the supported
- * ping / battery / clipboard / notification / findmyphone plugins. All public
+ * ping / battery / clipboard / notification / findmyphone / telephony plugins. All public
  * methods are safe to call from the UI thread; blocking I/O runs on worker
  * threads and shared state is guarded by {@link #lock}.
  */
@@ -110,6 +119,7 @@ public final class SethuCore {
     private final ExecutorService workers = Executors.newCachedThreadPool(daemonFactory("sethu-worker"));
     private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(2, daemonFactory("sethu-scheduler"));
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final CallStateTracker callStateTracker;
 
     private final Map<String, Discovered> discovered = new LinkedHashMap<>();
     private final Map<String, PairedRecord> paired = new LinkedHashMap<>();
@@ -138,9 +148,18 @@ public final class SethuCore {
     private Ringtone ringtone;
     private Vibrator vibrator;
     private ScheduledFuture<?> ringTimeoutFuture;
+    private TelephonyManager telephonyManager;
+    private Object telephonyCallback;
+    private PhoneStateListener phoneStateListener;
+    private volatile boolean telephonyListenerRegistered = false;
+    private int savedRingVolume = -1;
+    private int savedRingerMode = -1;
+    private boolean ringerMuted = false;
+    private volatile long ringStartedAtMs = 0;
 
     private SethuCore(Context app) {
         this.app = app;
+        this.callStateTracker = new CallStateTracker(this::onCallEvent);
     }
 
     private static ThreadFactory daemonFactory(final String prefix) {
@@ -305,6 +324,7 @@ public final class SethuCore {
             synchronized (lock) {
                 initialized = true;
             }
+            refreshCallSyncPermission();
             log("Ready as " + deviceName + " (port " + tcpPort + ")");
         } catch (Exception e) {
             initError = friendlyMessage(e);
@@ -1323,6 +1343,9 @@ public final class SethuCore {
             case NetworkPacket.TYPE_FIND_MY_PHONE:
                 handleFindMyPhone(connection);
                 break;
+            case NetworkPacket.TYPE_TELEPHONY_REQUEST_MUTE:
+                handleTelephonyRequestMute();
+                break;
             default:
                 break;
         }
@@ -2037,6 +2060,236 @@ public final class SethuCore {
         } catch (Exception ignored) {}
     }
 
+    // MARK: - Telephony / call sync
+
+    public boolean hasCallStatePermission() {
+        return app.checkSelfPermission(Manifest.permission.READ_PHONE_STATE)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    public boolean hasCallLogPermission() {
+        return app.checkSelfPermission(Manifest.permission.READ_CALL_LOG)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** Registers or unregisters the phone call-state listener based on runtime permissions. */
+    public void refreshCallSyncPermission() {
+        if (initialized && hasCallStatePermission()) {
+            registerTelephonyListenerIfNeeded();
+        } else {
+            unregisterTelephonyListenerIfNeeded();
+        }
+        notifyChanged();
+    }
+
+    private void registerTelephonyListenerIfNeeded() {
+        mainHandler.post(() -> {
+            if (!initialized || telephonyListenerRegistered || !hasCallStatePermission()) return;
+            try {
+                if (telephonyManager == null) {
+                    telephonyManager = (TelephonyManager) app.getSystemService(Context.TELEPHONY_SERVICE);
+                }
+                if (telephonyManager == null) return;
+                if (Build.VERSION.SDK_INT >= 31) {
+                    ModernCallStateCallback callback = new ModernCallStateCallback();
+                    telephonyManager.registerTelephonyCallback(app.getMainExecutor(), callback);
+                    telephonyCallback = callback;
+                } else {
+                    PhoneStateListener listener = new PhoneStateListener() {
+                        @Override
+                        public void onCallStateChanged(int state, String phoneNumber) {
+                            SethuCore.this.onCallStateChanged(state, phoneNumber);
+                        }
+                    };
+                    telephonyManager.listen(listener, PhoneStateListener.LISTEN_CALL_STATE);
+                    phoneStateListener = listener;
+                }
+                telephonyListenerRegistered = true;
+                log("Call sync enabled");
+            } catch (Exception e) {
+                log("Call sync unavailable: " + friendlyMessage(e));
+            }
+        });
+    }
+
+    private void unregisterTelephonyListenerIfNeeded() {
+        if (!telephonyListenerRegistered && telephonyCallback == null && phoneStateListener == null) return;
+        mainHandler.post(() -> {
+            try {
+                if (telephonyManager != null) {
+                    if (Build.VERSION.SDK_INT >= 31 && telephonyCallback instanceof TelephonyCallback) {
+                        telephonyManager.unregisterTelephonyCallback((TelephonyCallback) telephonyCallback);
+                    }
+                    if (phoneStateListener != null) {
+                        telephonyManager.listen(phoneStateListener, PhoneStateListener.LISTEN_NONE);
+                    }
+                }
+            } catch (Exception ignored) {
+            }
+            telephonyCallback = null;
+            phoneStateListener = null;
+            telephonyListenerRegistered = false;
+        });
+    }
+
+    @TargetApi(Build.VERSION_CODES.S)
+    private final class ModernCallStateCallback extends TelephonyCallback
+            implements TelephonyCallback.CallStateListener {
+        @Override
+        public void onCallStateChanged(int state) {
+            SethuCore.this.onCallStateChanged(state, "");
+        }
+    }
+
+    private void onCallStateChanged(int state, String phoneNumber) {
+        if (state == TelephonyManager.CALL_STATE_RINGING && !callStateTracker.isRinging()) {
+            ringStartedAtMs = System.currentTimeMillis();
+        }
+        callStateTracker.onCallState(state, phoneNumber);
+        if (state != TelephonyManager.CALL_STATE_RINGING) {
+            restoreRingerIfNeeded();
+        }
+    }
+
+    private void onCallEvent(String event, String phoneNumber, boolean isCancel) {
+        workers.execute(() -> {
+            String resolvedNumber = phoneNumber == null ? "" : phoneNumber;
+            if (!isCancel && "missedCall".equals(event) && resolvedNumber.isEmpty()) {
+                resolvedNumber = queryLastMissedCallNumber();
+            }
+            sendTelephonyEvent(event, resolvedNumber, isCancel);
+        });
+    }
+
+    private void sendTelephonyEvent(String event, String phoneNumber, boolean isCancel) {
+        List<Connection> targets = pairedConnectionsSnapshot();
+        if (targets.isEmpty()) return;
+        boolean sent = false;
+        try {
+            JSONObject body = new JSONObject();
+            body.put("event", event);
+            if (phoneNumber != null && !phoneNumber.isEmpty()) body.put("phoneNumber", phoneNumber);
+            if (isCancel) body.put("isCancel", true);
+            NetworkPacket telephonyPacket = packet(NetworkPacket.TYPE_TELEPHONY, body);
+            for (Connection connection : targets) {
+                if (sendToPaired(connection, telephonyPacket, true)) sent = true;
+            }
+        } catch (Exception e) {
+            log("Call event failed: " + friendlyMessage(e));
+            return;
+        }
+        if (!sent || isCancel) return;
+        if ("ringing".equals(event)) {
+            log(phoneNumber == null || phoneNumber.isEmpty()
+                    ? "Incoming call" : "Incoming call: " + phoneNumber);
+        } else if ("missedCall".equals(event)) {
+            log(phoneNumber == null || phoneNumber.isEmpty()
+                    ? "Missed call" : "Missed call: " + phoneNumber);
+        } else if ("talking".equals(event)) {
+            log("Call in progress");
+        }
+    }
+
+    private String queryLastMissedCallNumber() {
+        if (!hasCallLogPermission()) return "";
+        long ringStart = ringStartedAtMs;
+        for (int attempt = 0; attempt < 3; attempt++) {
+            Cursor cursor = null;
+            try {
+                String selection = CallLog.Calls.TYPE + " IN (?, ?)";
+                String[] args;
+                if (ringStart > 0) {
+                    selection += " AND " + CallLog.Calls.DATE + " >= ?";
+                    args = new String[] {
+                            String.valueOf(CallLog.Calls.MISSED_TYPE),
+                            String.valueOf(CallLog.Calls.REJECTED_TYPE),
+                            String.valueOf(ringStart - 5_000L)
+                    };
+                } else {
+                    args = new String[] {
+                            String.valueOf(CallLog.Calls.MISSED_TYPE),
+                            String.valueOf(CallLog.Calls.REJECTED_TYPE)
+                    };
+                }
+                cursor = app.getContentResolver().query(
+                        CallLog.Calls.CONTENT_URI,
+                        new String[] { CallLog.Calls.NUMBER, CallLog.Calls.DATE },
+                        selection, args, CallLog.Calls.DATE + " DESC");
+                if (cursor != null && cursor.moveToFirst()) {
+                    String number = cursor.getString(0);
+                    if (number != null && !number.trim().isEmpty()) return number.trim();
+                }
+            } catch (Exception ignored) {
+            } finally {
+                if (cursor != null) {
+                    try { cursor.close(); } catch (Exception ignored) {}
+                }
+            }
+            if (attempt < 2) {
+                try { Thread.sleep(400); } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    return "";
+                }
+            }
+        }
+        return "";
+    }
+
+    private void handleTelephonyRequestMute() {
+        if (!callStateTracker.isRinging()) {
+            log("Mute requested (no incoming call)");
+            return;
+        }
+        try {
+            AudioManager audio = (AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
+            if (audio == null) return;
+            synchronized (lock) {
+                if (!ringerMuted) {
+                    savedRingVolume = audio.getStreamVolume(AudioManager.STREAM_RING);
+                    savedRingerMode = audio.getRingerMode();
+                    ringerMuted = true;
+                }
+            }
+            try {
+                audio.setRingerMode(AudioManager.RINGER_MODE_SILENT);
+            } catch (Exception ignored) {
+            }
+            try {
+                audio.setStreamVolume(AudioManager.STREAM_RING, 0, 0);
+            } catch (Exception ignored) {
+            }
+            log("Call ringer muted");
+        } catch (Exception e) {
+            log("Could not mute ringer: " + friendlyMessage(e));
+        }
+    }
+
+    private void restoreRingerIfNeeded() {
+        final int volume;
+        final int mode;
+        synchronized (lock) {
+            if (!ringerMuted) return;
+            ringerMuted = false;
+            volume = savedRingVolume;
+            mode = savedRingerMode;
+            savedRingVolume = -1;
+            savedRingerMode = -1;
+        }
+        mainHandler.post(() -> {
+            try {
+                AudioManager audio = (AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
+                if (audio == null) return;
+                if (mode >= 0) {
+                    try { audio.setRingerMode(mode); } catch (Exception ignored) {}
+                }
+                if (volume >= 0) {
+                    try { audio.setStreamVolume(AudioManager.STREAM_RING, volume, 0); } catch (Exception ignored) {}
+                }
+            } catch (Exception ignored) {
+            }
+        });
+    }
+
     // MARK: - Reconnect / housekeeping
 
     private void tickTask() {
@@ -2080,6 +2333,8 @@ public final class SethuCore {
             snapshot.listenPort = tcpPort;
             snapshot.ringing = ringing;
             snapshot.notificationAccess = notificationListenerConnected;
+            snapshot.callSyncEnabled = hasCallStatePermission();
+            snapshot.callLogPermission = hasCallLogPermission();
             snapshot.localClipboard = lastLocalClipboard;
             snapshot.manualHosts.addAll(manualHosts);
             snapshot.events.addAll(events);

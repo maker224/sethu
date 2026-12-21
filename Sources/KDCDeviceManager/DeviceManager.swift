@@ -434,7 +434,11 @@ public actor DeviceManager {
             case .remoteInputPermissionRequired:
                 break
             case .telephonyEventReceived(_, let event):
-                device.pluginState.lastTelephonyEvent = event
+                if event.isCancel {
+                    device.pluginState.lastTelephonyEvent = nil
+                } else {
+                    device.pluginState.lastTelephonyEvent = event
+                }
             case .smsUpdated(_, let conversations):
                 device.pluginState.smsConversations = conversations
             case .smsMessageSent:

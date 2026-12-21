@@ -46,6 +46,8 @@ public final class SethuState {
         public int listenPort = 1716;
         public boolean ringing = false;
         public boolean notificationAccess = false;
+        public boolean callSyncEnabled = false;
+        public boolean callLogPermission = false;
         public String localClipboard = "";
         public List<DeviceUi> devices = new ArrayList<>();
         public List<EventItem> events = new ArrayList<>();

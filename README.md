@@ -40,9 +40,10 @@ See [`CHANGELOG.md`](CHANGELOG.md) and [`docs/release-notes.md`](docs/release-no
   discovery, manual add-by-IP, TCP + TLS mutual authentication with a persistent
   RSA-2048 certificate (`CN=deviceId`), pairing verification code, certificate
   pinning, pairing accept/reject/timeout/unpair, foreground service for background
-  connectivity, and Ping, Battery, Clipboard, Notifications (Android notification
-  listener forwarding and Mac notification display/reply/actions), and Find My
-  Phone (ring/stop). See [Android app](#android-app) below.
+  connectivity, Ping, Battery, Clipboard, Notifications (Android notification
+  listener forwarding and Mac notification display/reply/actions), Find My Phone
+  (ring/stop), and Telephony (incoming/missed/answered/ended call alerts and
+  remote ringer mute). See [Android app](#android-app) below.
 
 ## Requirements
 
@@ -131,7 +132,7 @@ python3 scripts/make-app-icon.py
 # (requires gdbus, port 1716 free; backs up/restores official prefs and cleans up)
 ./scripts/live-integration.sh
 
-# Android JVM unit tests (8) + debug-signed release APK + checksum in dist/
+# Android JVM unit tests (13) + debug-signed release APK + checksum in dist/
 ./scripts/build-android.sh 1.0.0
 
 # Android live integration on an emulator (booted, or starts AVD Medium_Phone)
@@ -154,6 +155,10 @@ dependencies). Source layout:
 - `TlsConnection` — serialized Java `SSLEngine` stream with newline framing.
 - `SethuNotificationListener` / `NotificationActionReceiver` — Android
   notification forwarding/cancel and Reply/action/dismiss handling.
+- `CallStateTracker` + telephony listener in `SethuCore` — TelephonyManager
+  call-state tracking (modern `TelephonyCallback` API 31+ / legacy
+  `PhoneStateListener`), CallLog missed-call number lookup, and
+  `kdeconnect.telephony` / `kdeconnect.telephony.request_mute` handling.
 - `SethuForegroundService` — low-importance ongoing notification keeping the
   engine alive when the app is not in the foreground.
 - `MainActivity` — single-screen programmatic UI: identity/name, notification
@@ -162,18 +167,24 @@ dependencies). Source layout:
 
 Supported plugin capabilities (advertised in identity): Ping, Battery (receive +
 send, legacy battery.request), Clipboard (`clipboard` + `clipboard.connect`),
-Notifications (`notification`, `notification.request`/`reply`/`action`), and Find
-My Phone (`findmyphone.request`). Unsupported KDE Connect plugins (file share,
-SMS/contacts/telephony, MPRIS, run commands, remote input, SFTP) are not
-advertised.
+Notifications (`notification`, `notification.request`/`reply`/`action`), Find My
+Phone (`findmyphone.request`), and Telephony (`telephony` outgoing events +
+`telephony.request_mute` incoming). Unsupported KDE Connect plugins (file share,
+SMS/contacts, MPRIS, run commands, remote input, SFTP) are not advertised.
 
 **Android limitations:** background clipboard reads are restricted by Android
 10+ (sync works while Sethu is focused; use **Send clipboard** to force a send);
-notification sync requires Notification access; reply/action delivery to a
-third-party Android notification depends on that app exposing `RemoteInput`/
-actions; the app runs a foreground service while active but aggressive OEM
-battery managers may still need Sethu exempted from battery optimization for
-always-on background sync.
+notification sync requires Notification access; call sync requires the runtime
+Phone permission and shows a **Call sync** button (Call log permission adds
+missed-call numbers; incoming-ring caller ID is not available through
+`TelephonyCallback` on newer Android); cellular calls are detected via
+TelephonyManager, while VoIP app calls still arrive as ordinary notifications;
+call sync alerts/mutes the ringer but cannot answer or decline calls; the Mac
+receives call notifications through its Telephony plugin and shows the latest
+call state in the device header; reply/action delivery to a third-party Android
+notification depends on that app exposing `RemoteInput`/actions; the app runs a
+foreground service while active but aggressive OEM battery managers may still
+need Sethu exempted from battery optimization for always-on background sync.
 
 To build with a Developer ID certificate and notarize locally:
 
@@ -278,6 +289,7 @@ verified in the unreleased post-1.0.0 commits (Flowlist `Bugs` 9/9 done):
 **Android companion (added 2026-12-22):** `dist/Sethu-1.0.0-android.apk`
 (SHA-256 `f2374887fb6f98fad9eec39df441a0dc24907efd22005e5539b0e860c51087ef`,
 rebuilt with the Sethu branding cleanup), APK Signature Scheme v2 verified
+(source now also adds call sync, 13/13 Android JVM tests; release APK refresh pending)
 (Android debug key), 8/8 Android JVM unit tests pass, and
 `./scripts/android-live-test.sh` passed 25/25 checks against the official KDE
 Connect 26.08.2 daemon on the protocol-identical build (fresh install:

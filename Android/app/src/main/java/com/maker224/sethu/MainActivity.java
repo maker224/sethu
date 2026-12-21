@@ -12,6 +12,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.net.Uri;
 import android.os.Looper;
 import android.provider.Settings;
 import android.text.InputType;
@@ -64,6 +65,7 @@ public final class MainActivity extends Activity {
     private EditText nameInput;
     private EditText manualInput;
     private Button notificationButton;
+    private Button callSyncButton;
     private Button stopRingingButton;
     private LinearLayout cardsContainer;
     private boolean initialNameLoaded = false;
@@ -104,6 +106,7 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         core.addListener(coreListener);
+        core.refreshCallSyncPermission();
         handler.removeCallbacks(clipboardTick);
         handler.postDelayed(clipboardTick, 600);
         refresh();
@@ -120,6 +123,24 @@ public final class MainActivity extends Activity {
         core.removeListener(coreListener);
         handler.removeCallbacksAndMessages(null);
         super.onDestroy();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == 101) {
+            core.refreshCallSyncPermission();
+            refresh();
+            if (core.hasCallStatePermission()) {
+                Toast.makeText(this, core.hasCallLogPermission()
+                        ? "Call sync enabled (incoming & missed calls)"
+                        : "Call sync enabled; allow Call log for caller numbers",
+                        Toast.LENGTH_SHORT).show();
+            } else {
+                Toast.makeText(this, "Phone permission is required for call sync",
+                        Toast.LENGTH_SHORT).show();
+            }
+        }
     }
 
     private void requestNotificationPermissionIfNeeded() {
@@ -278,6 +299,28 @@ public final class MainActivity extends Activity {
             }
         });
         statusCard.addView(notificationButton, notifParams);
+
+        callSyncButton = button("Enable call sync", false, false);
+        LinearLayout.LayoutParams callParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        callParams.topMargin = dp(8);
+        callSyncButton.setOnClickListener(v -> {
+            if (!core.hasCallStatePermission() || !core.hasCallLogPermission()) {
+                requestPermissions(new String[] {
+                        Manifest.permission.READ_PHONE_STATE,
+                        Manifest.permission.READ_CALL_LOG
+                }, 101);
+            } else {
+                try {
+                    startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:" + getPackageName())));
+                } catch (Exception e) {
+                    Toast.makeText(this, "Call sync is enabled", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+        statusCard.addView(callSyncButton, callParams);
+
         stopRingingButton = button("Stop ringing", true, true);
         LinearLayout.LayoutParams stopParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -420,6 +463,13 @@ public final class MainActivity extends Activity {
         notificationButton.setText(snapshot.notificationAccess
                 ? "Notification access enabled ✓ (tap to manage)"
                 : "Enable notification access for notification sync");
+        if (!snapshot.callSyncEnabled) {
+            callSyncButton.setText("Enable call sync for incoming & missed calls");
+        } else if (!snapshot.callLogPermission) {
+            callSyncButton.setText("Call sync enabled ✓ (allow Call log for caller numbers)");
+        } else {
+            callSyncButton.setText("Call sync enabled ✓ (tap to manage)");
+        }
         stopRingingButton.setVisibility(snapshot.ringing ? View.VISIBLE : View.GONE);
 
         if (snapshot.manualHosts.isEmpty()) {

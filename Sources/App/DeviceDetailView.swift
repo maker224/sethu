@@ -103,6 +103,10 @@ struct DeviceDetailView: View {
                 if let locked = device.pluginState.peerLocked {
                     Label(locked ? "Peer locked" : "Peer unlocked", systemImage: locked ? "lock.fill" : "lock.open")
                 }
+                if let call = device.pluginState.lastTelephonyEvent {
+                    Label(callSummary(call), systemImage: callIcon(call))
+                        .foregroundStyle(callColor(call))
+                }
                 if device.pluginState.callMediaPaused {
                     Label("Call in progress — media paused", systemImage: "phone")
                 }
@@ -263,6 +267,41 @@ struct DeviceDetailView: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(6)
+        }
+    }
+
+    private func callSummary(_ event: TelephonyEvent) -> String {
+        let caller = event.phoneNumber?.isEmpty == false ? event.phoneNumber : event.contactName
+        switch event.event.lowercased() {
+        case "ringing":
+            if let caller, !caller.isEmpty { return "Incoming call from \(caller)" }
+            return "Incoming call"
+        case "missedcall":
+            if let caller, !caller.isEmpty { return "Missed call from \(caller)" }
+            return "Missed call"
+        case "talking":
+            return "Call in progress"
+        case "sms":
+            return event.messageBody ?? "New message"
+        default:
+            return event.event
+        }
+    }
+
+    private func callIcon(_ event: TelephonyEvent) -> String {
+        switch event.event.lowercased() {
+        case "missedcall": return "phone.down.fill"
+        case "ringing": return "phone.arrow.down.left"
+        case "talking": return "phone.fill"
+        default: return "phone"
+        }
+    }
+
+    private func callColor(_ event: TelephonyEvent) -> Color {
+        switch event.event.lowercased() {
+        case "ringing": return .green
+        case "missedcall": return .orange
+        default: return .primary
         }
     }
 

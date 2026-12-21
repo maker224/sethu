@@ -71,7 +71,7 @@ if lsof -nP -iTCP:1716 -sTCP:LISTEN >/dev/null 2>&1; then
     echo "Port 1716 is already in use; stop any KDE Connect daemon/app first." >&2
     exit 2
 fi
-APK="$(ls -t "$ROOT"/dist/Sethu-*-android.apk 2>/dev/null | head -1 || true)"
+APK="${APK:-$(ls -t "$ROOT"/dist/Sethu-*-android.apk 2>/dev/null | head -1 || true)}"
 if [ -z "$APK" ]; then
     echo "No dist/Sethu-*-android.apk found; run scripts/build-android.sh first." >&2
     exit 2
@@ -136,19 +136,37 @@ def nodes(tree):
 def all_text(tree):
     return '\n'.join(n[0] for n in nodes(tree) if n[0])
 
+def swipe_content_up():
+    subprocess.run([ADB, 'shell', 'input', 'swipe', '540', '1800', '540', '900', '250'])
+
+def swipe_content_down():
+    subprocess.run([ADB, 'shell', 'input', 'swipe', '540', '700', '540', '1900', '250'])
+
 def wait_for(substr):
     deadline = time.time() + TIMEOUT
+    attempts = 0
     while time.time() < deadline:
         if substr in all_text(dump()):
             return True
+        if attempts % 4 == 1:
+            swipe_content_up()
+        elif attempts % 4 == 3:
+            swipe_content_down()
+        attempts += 1
         time.sleep(0.5)
     return False
 
 def wait_absent(substr):
     deadline = time.time() + TIMEOUT
+    attempts = 0
     while time.time() < deadline:
         if substr not in all_text(dump()):
             return True
+        if attempts % 4 == 1:
+            swipe_content_up()
+        elif attempts % 4 == 3:
+            swipe_content_down()
+        attempts += 1
         time.sleep(0.5)
     return False
 

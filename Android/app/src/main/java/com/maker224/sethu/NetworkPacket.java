@@ -16,6 +16,8 @@ public final class NetworkPacket {
     public static final String TYPE_NOTIFICATION_REPLY = "kdeconnect.notification.reply";
     public static final String TYPE_NOTIFICATION_ACTION = "kdeconnect.notification.action";
     public static final String TYPE_FIND_MY_PHONE = "kdeconnect.findmyphone.request";
+    public static final String TYPE_TELEPHONY = "kdeconnect.telephony";
+    public static final String TYPE_TELEPHONY_REQUEST_MUTE = "kdeconnect.telephony.request_mute";
 
     public long id;
     public String type;

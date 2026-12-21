@@ -451,3 +451,27 @@ tweak, Sethu branding cleanup and Settings in-app update checker:
 Historical Android live test results above were recorded on the pre-branding APK
 (`02c9d62e...`); protocol code is unchanged, while the refreshed branding APK
 passed unit tests, release build and signature verification.
+
+
+## Call sync testing (2026-12-22)
+
+Android telephony plugin + Mac call alert verification:
+
+| Check | Command / method | Result |
+|---|---|---|
+| Android unit tests | `DIST_DIR=<temp> ./scripts/build-android.sh 1.0.0` | **PASS** — 13/13 JVM tests (`ProtocolUnitTest` 8 + `CallStateTrackerTest` 5) |
+| macOS unit tests | `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` | **PASS** — 149/149 tests |
+| Release app build/install | Release `xcodebuild` + `codesign --verify --deep --strict` + launch smoke, copied to `/Applications/Sethu.app` | **PASS** — BUILD SUCCEEDED, signature valid, launched |
+| Official daemon regression | `APK=<call-sync-apk> ./scripts/android-live-test.sh` | **PASS** — 25 passed / 0 failed (fresh install; discovery, pairing, battery, ping, notifications, Find My Phone, pinned reconnect, unpair) |
+| Emulator call sequence via TLS test peer | `adb emu gsm call 5552222` → `adb emu gsm cancel 5552222`; `adb emu gsm call 5559876` → `gsm accept 5559876` → `gsm cancel 5559876` | **PASS** — peer received `kdeconnect.telephony` `ringing`, then `ringing` `isCancel:true` + `missedCall` with `phoneNumber:"5552222"`; answered call produced `ringing isCancel` + `talking`; hangup produced `talking isCancel` |
+| Ringer mute + restore | peer sends `kdeconnect.telephony.request_mute {}` on first ringing; inspect UI log + `dumpsys audio` | **PASS** — UI `Call ringer muted`; `STREAM_RING Muted: true`; after answer/hangup `Muted: false`, volume restored (5/7) |
+| Call sync permission UI | fresh install + `pm grant READ_PHONE_STATE/READ_CALL_LOG` (button requests both via runtime dialog) | **PASS** — `Call sync enabled ✓ (tap to manage)` shown; core logs `Call sync enabled`; permission functions also handle Call log denied (call events still fire, caller numbers omitted) |
+| Mac in-app call state | DeviceManager clears `lastTelephonyEvent` on `isCancel`; DeviceDetailView header renders ringing/missed/talking; existing TelephonyPlugin tests cover notifications + `muteRinger` packet | **PASS** — builds + 149 tests pass |
+
+Notes: Emulator API 37 `TelephonyCallback.CallStateListener` does not expose the
+incoming number during ringing (`ringing` event has no `phoneNumber`; Mac shows
+"Incoming call"). Missed-call numbers are resolved from `CallLog.Calls` with a
+ring-start time window when Call log permission is granted (verified
+`missedCall phoneNumber:"5552222"`). Emulator `gsm cancel/accept` require the
+phone number argument (`gsm cancel <number>`). Call sync is for cellular calls;
+VoIP app calls continue via notification sync.

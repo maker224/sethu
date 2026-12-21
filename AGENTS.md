@@ -318,3 +318,18 @@ project. Re-read it at the start of every session and after any context compacti
   checksums/signatures/DMG mount+launch, uploaded both + combined
   `SHA256SUMS.txt` to GitHub release `v1.0.0`, updated release notes body, and
   updated README/CHANGELOG/release-notes/test-matrix checksums.
+
+- Incoming/missed call sync (2026-12-22, Flowlist task 01MAD63RCHTH267CXE8B4J8HGZ):
+  Android `CallStateTracker` + telephony listener (`TelephonyCallback` API 31+ /
+  `PhoneStateListener` fallback) sends `kdeconnect.telephony`
+  ringing/missedCall/talking + isCancel cleanup; missed-call number resolved from
+  CallLog; `telephony.request_mute` mutes/restores ring volume/mode; manifest/UI
+  add READ_PHONE_STATE, READ_CALL_LOG, MODIFY_AUDIO_SETTINGS and **Enable call
+  sync** button; capabilities now advertise telephony + telephony.request_mute.
+  Mac DeviceManager clears `lastTelephonyEvent` on cancel and DeviceDetailView
+  shows incoming/missed/call-in-progress status (existing TelephonyPlugin handles
+  notifications + Mute Ringer; PauseMusic resumes on cancel). Android unit tests
+  13/13; macOS 149/149; emulator + TLS test-peer verified incoming/missed/
+  answered/hangup, missed number, ringer mute + restore; `android-live-test.sh`
+  passes 25/25 on the call-sync APK; local Release app installed to
+  `/Applications/Sethu.app`; release artifacts not refreshed yet.

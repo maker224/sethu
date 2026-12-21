@@ -6,6 +6,23 @@ All notable changes to Sethu are documented here.
 
 ### Added
 
+- **Incoming/missed call sync (Android telephony plugin + Mac call UI):**
+  Android now advertises `kdeconnect.telephony` (outgoing) and
+  `kdeconnect.telephony.request_mute` (incoming) and uses `TelephonyCallback`
+  (API 31+) / `PhoneStateListener` (API 26–30) with a `CallStateTracker` state
+  machine to send `ringing`, `missedCall`, and `talking` events with `isCancel`
+  cleanup packets. Missed-call numbers are resolved from CallLog when Call log
+  permission is granted; Mac receipt of ringing/talking/pause/resume media via
+  the existing PauseMusicPlugin, TelephonyPlugin presents call notifications,
+  the device header shows the current call state (cleared on cancel), and
+  **Mute Ringer** sends `telephony.request_mute`, which mutes the Android ring
+  stream/ringer mode for the ringing call and restores the previous volume/mode
+  afterward. Android manifest/UI add Phone state + Call log + Modify audio
+  permissions and an **Enable call sync** button. Added 5 `CallStateTrackerTest`
+  cases (Android total 13/13); emulator + TLS test-peer verification covered
+  incoming/missed/answered/ended sequences, missed-call caller number, ringer
+  mute, and volume restore; `scripts/android-live-test.sh` still passes 25/25;
+  README/AGENTS/test matrix updated. Release APK/DMG assets not refreshed yet.
 - **In-app update checker (Settings → Updates):** shows the current Sethu
   version/build and checks the public GitHub `releases/latest` endpoint for a
   newer release. Displays checking progress, up-to-date, update-available
@@ -67,7 +84,7 @@ All notable changes to Sethu are documented here.
 
 ### Verified
 
-- Android: 8/8 JVM unit tests pass; `./scripts/android-live-test.sh` passes
+- Android: 13/13 JVM unit tests pass (`ProtocolUnitTest` 8 + `CallStateTrackerTest` 5); `./scripts/android-live-test.sh` passes
   25/25 checks on a fresh install of `dist/Sethu-1.0.0-android.apk` against the
   official KDE Connect 26.08.2 daemon (discovery, TLS connect, pairing code
   match + pin, pinned reconnect after restart, battery both ways, ping both
