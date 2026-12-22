@@ -40,10 +40,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 /** Single-screen native Android UI for Sethu: discovery, pairing, plugins and activity. */
 public final class MainActivity extends Activity {
     private static final int REQUEST_SHARE_FILE = 201;
+    private static final int REQUEST_FULL_STORAGE = 103;
     private static final int COLOR_BG = 0xFFF3F5FA;
     private static final int COLOR_CARD = 0xFFFFFFFF;
     private static final int COLOR_BORDER = 0xFFDCE2EE;
@@ -57,6 +60,11 @@ public final class MainActivity extends Activity {
 
     private SethuCore core;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final ExecutorService updateExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread thread = new Thread(r, "sethu-update-check");
+        thread.setDaemon(true);
+        return thread;
+    });
     private final Map<String, DeviceCard> cards = new LinkedHashMap<>();
     private final SimpleDateFormat timeFormat = new SimpleDateFormat("HH:mm:ss", Locale.US);
 
@@ -74,9 +82,19 @@ public final class MainActivity extends Activity {
     private Button smsButton;
     private Button lockDeviceButton;
     private Button stopRingingButton;
+    private Button fullStorageButton;
+    private TextView sftpRootText;
+    private TextView versionText;
+    private TextView updateStatusText;
+    private TextView updateNotesText;
+    private Button checkUpdatesButton;
+    private Button downloadUpdateButton;
     private LinearLayout cardsContainer;
     private boolean initialNameLoaded = false;
     private String pendingSharePeerId = "";
+    private String currentVersionName = "1.0.0";
+    private String pendingUpdateUrl = "";
+    private boolean updateCheckRunning = false;
 
     private final SethuCore.Listener coreListener = new SethuCore.Listener() {
         @Override
@@ -100,6 +118,7 @@ public final class MainActivity extends Activity {
             getWindow().setStatusBarColor(COLOR_BLUE);
         } catch (Exception ignored) {}
         core = SethuCore.get(this);
+        currentVersionName = resolveVersionName();
         setContentView(buildRoot());
         core.addListener(coreListener);
         core.ensureStarted();
@@ -130,7 +149,19 @@ public final class MainActivity extends Activity {
     protected void onDestroy() {
         core.removeListener(coreListener);
         handler.removeCallbacksAndMessages(null);
+        try {
+            updateExecutor.shutdownNow();
+        } catch (Exception ignored) {}
         super.onDestroy();
+    }
+
+    private String resolveVersionName() {
+        try {
+            String name = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            if (name != null && !name.trim().isEmpty()) return name.trim();
+        } catch (Exception ignored) {
+        }
+        return "1.0.0";
     }
 
     @Override
@@ -157,6 +188,14 @@ public final class MainActivity extends Activity {
                 Toast.makeText(this, "SMS sync enabled", Toast.LENGTH_SHORT).show();
             } else {
                 Toast.makeText(this, "SMS read and send permissions are required for SMS sync",
+                        Toast.LENGTH_LONG).show();
+            }
+        } else if (requestCode == REQUEST_FULL_STORAGE) {
+            refresh();
+            if (core.hasFullStorageAccess()) {
+                Toast.makeText(this, "Full storage access enabled for SFTP", Toast.LENGTH_SHORT).show();
+            } else {
+                Toast.makeText(this, "Storage permission not granted; SFTP keeps app Downloads",
                         Toast.LENGTH_LONG).show();
             }
         }
@@ -422,6 +461,49 @@ public final class MainActivity extends Activity {
         });
         statusCard.addView(lockDeviceButton, lockParams);
 
+        fullStorageButton = button("Enable full storage access for SFTP (whole storage)", false, false);
+        LinearLayout.LayoutParams fullStorageParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        fullStorageParams.topMargin = dp(8);
+        fullStorageButton.setOnClickListener(v -> openFullStorageAccessSettings());
+        statusCard.addView(fullStorageButton, fullStorageParams);
+        sftpRootText = textView("SFTP shares: Sethu Downloads (app storage)", 12f, COLOR_MUTED, false);
+        LinearLayout.LayoutParams sftpRootParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        sftpRootParams.topMargin = dp(4);
+        statusCard.addView(sftpRootText, sftpRootParams);
+
+        versionText = textView("Current version: " + currentVersionName, 12f, COLOR_MUTED, true);
+        LinearLayout.LayoutParams versionParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        versionParams.topMargin = dp(12);
+        statusCard.addView(versionText, versionParams);
+        checkUpdatesButton = button("Check for Updates", false, false);
+        LinearLayout.LayoutParams updateParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        updateParams.topMargin = dp(6);
+        checkUpdatesButton.setOnClickListener(v -> checkForUpdates());
+        statusCard.addView(checkUpdatesButton, updateParams);
+        updateStatusText = textView("", 12f, COLOR_MUTED, false);
+        updateStatusText.setVisibility(View.GONE);
+        LinearLayout.LayoutParams updateStatusParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        updateStatusParams.topMargin = dp(6);
+        statusCard.addView(updateStatusText, updateStatusParams);
+        downloadUpdateButton = button("Download Update", true, false);
+        downloadUpdateButton.setVisibility(View.GONE);
+        LinearLayout.LayoutParams downloadParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        downloadParams.topMargin = dp(6);
+        downloadUpdateButton.setOnClickListener(v -> openPendingUpdate());
+        statusCard.addView(downloadUpdateButton, downloadParams);
+        updateNotesText = textView("", 11f, COLOR_MUTED, false);
+        updateNotesText.setVisibility(View.GONE);
+        LinearLayout.LayoutParams notesParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        notesParams.topMargin = dp(6);
+        statusCard.addView(updateNotesText, notesParams);
+
         stopRingingButton = button("Stop ringing", true, true);
         LinearLayout.LayoutParams stopParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -581,6 +663,14 @@ public final class MainActivity extends Activity {
         } else {
             smsButton.setText("Enable SMS sync (read & send messages)");
         }
+        if (snapshot.fullStorageAccess) {
+            fullStorageButton.setText("Full storage access for SFTP enabled ✓ (whole storage)");
+            sftpRootText.setText("SFTP shares: Internal shared storage");
+        } else {
+            fullStorageButton.setText("Enable full storage access for SFTP (whole storage)");
+            sftpRootText.setText("SFTP shares: Sethu Downloads (app storage)");
+        }
+        versionText.setText("Current version: " + currentVersionName);
         stopRingingButton.setVisibility(snapshot.ringing ? View.VISIBLE : View.GONE);
 
         if (snapshot.manualHosts.isEmpty()) {
@@ -668,6 +758,122 @@ public final class MainActivity extends Activity {
             Toast.makeText(this, "Clipboard is empty", Toast.LENGTH_SHORT).show();
         } else {
             core.forceSendClipboard(value);
+        }
+    }
+
+    private void openFullStorageAccessSettings() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                Intent intent = new Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                        Uri.parse("package:" + getPackageName()));
+                startActivity(intent);
+                return;
+            } catch (Exception ignored) {
+            }
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION));
+                return;
+            } catch (Exception ignored) {
+            }
+            try {
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + getPackageName())));
+                return;
+            } catch (Exception ignored) {
+            }
+            Toast.makeText(this, "Open Settings › Special app access › All files access to allow Sethu",
+                    Toast.LENGTH_LONG).show();
+        } else if (core.hasFullStorageAccess()) {
+            try {
+                startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.parse("package:" + getPackageName())));
+            } catch (Exception e) {
+                Toast.makeText(this, "Full storage access is enabled", Toast.LENGTH_SHORT).show();
+            }
+        } else {
+            requestPermissions(new String[] {
+                    Manifest.permission.READ_EXTERNAL_STORAGE,
+                    Manifest.permission.WRITE_EXTERNAL_STORAGE
+            }, REQUEST_FULL_STORAGE);
+        }
+    }
+
+    private void checkForUpdates() {
+        if (updateCheckRunning) return;
+        updateCheckRunning = true;
+        pendingUpdateUrl = "";
+        checkUpdatesButton.setEnabled(false);
+        checkUpdatesButton.setText("Checking for updates…");
+        updateStatusText.setVisibility(View.VISIBLE);
+        updateStatusText.setTextColor(COLOR_MUTED);
+        updateStatusText.setText("Checking GitHub for the latest release…");
+        downloadUpdateButton.setVisibility(View.GONE);
+        updateNotesText.setVisibility(View.GONE);
+        updateNotesText.setText("");
+        final String version = currentVersionName;
+        updateExecutor.execute(() -> {
+            final UpdateChecker.CheckResult result =
+                    UpdateChecker.checkForUpdate(version, UpdateChecker.RELEASES_URL);
+            handler.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                updateCheckRunning = false;
+                checkUpdatesButton.setEnabled(true);
+                checkUpdatesButton.setText("Check for Updates");
+                applyUpdateResult(result);
+            });
+        });
+    }
+
+    private void applyUpdateResult(UpdateChecker.CheckResult result) {
+        if (result == null) {
+            updateStatusText.setTextColor(COLOR_RED);
+            updateStatusText.setText("Update check failed: no response.");
+            downloadUpdateButton.setVisibility(View.GONE);
+            updateNotesText.setVisibility(View.GONE);
+            return;
+        }
+        updateStatusText.setVisibility(View.VISIBLE);
+        if (result.status == UpdateChecker.Status.UPDATE_AVAILABLE) {
+            updateStatusText.setTextColor(COLOR_BLUE);
+            updateStatusText.setText(result.message);
+            UpdateChecker.ReleaseInfo release = result.release;
+            pendingUpdateUrl = release == null ? "" : release.targetUrl();
+            if (!pendingUpdateUrl.isEmpty()) {
+                downloadUpdateButton.setVisibility(View.VISIBLE);
+                downloadUpdateButton.setText(release != null && release.hasApk()
+                        ? "Download Update (APK)" : "Open Release Page");
+            } else {
+                downloadUpdateButton.setVisibility(View.GONE);
+            }
+            String notes = release == null ? "" : release.notes.trim();
+            if (!notes.isEmpty()) {
+                updateNotesText.setVisibility(View.VISIBLE);
+                updateNotesText.setText("Release notes:\n" + shorten(notes, 600));
+            } else {
+                updateNotesText.setVisibility(View.GONE);
+            }
+        } else if (result.status == UpdateChecker.Status.UP_TO_DATE) {
+            updateStatusText.setTextColor(COLOR_GREEN);
+            updateStatusText.setText(result.message);
+            downloadUpdateButton.setVisibility(View.GONE);
+            updateNotesText.setVisibility(View.GONE);
+        } else {
+            updateStatusText.setTextColor(COLOR_RED);
+            updateStatusText.setText(result.message.isEmpty()
+                    ? "Update check failed." : result.message);
+            downloadUpdateButton.setVisibility(View.GONE);
+            updateNotesText.setVisibility(View.GONE);
+        }
+    }
+
+    private void openPendingUpdate() {
+        String url = pendingUpdateUrl;
+        if (url == null || url.isEmpty()) return;
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (Exception e) {
+            Toast.makeText(this, "No browser available to open the update link",
+                    Toast.LENGTH_LONG).show();
         }
     }
 

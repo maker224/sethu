@@ -2689,11 +2689,11 @@ public final class SethuCore {
         }
     }
 
-    private void sendMprisState(Connection connection, MediaController controller) {
-        if (connection == null || connection.closed || !connection.isPaired || controller == null) return;
+    private void sendMprisState(Connection connection, JSONObject stateBody) {
+        if (connection == null || connection.closed || !connection.isPaired || stateBody == null) return;
         if (!peerCanReceive(connection, NetworkPacket.TYPE_MPRIS)) return;
         try {
-            sendToPaired(connection, packet(NetworkPacket.TYPE_MPRIS, mpris.stateBody(controller)), false);
+            sendToPaired(connection, packet(NetworkPacket.TYPE_MPRIS, stateBody), false);
         } catch (Exception e) {
             log("Media state send failed: " + friendlyMessage(e));
         }
@@ -2710,10 +2710,39 @@ public final class SethuCore {
             if (!validPlayer) return;
         }
         if (controller == null) return;
-        mpris.applyRequest(controller, request);
-        // requestNowPlaying/requestVolume (and action setters) all receive a
-        // fresh state snapshot so the Mac UI stays in sync.
-        sendMprisState(connection, controller);
+        final Connection requestConnection = connection;
+        final MediaController target = controller;
+        workers.execute(() -> {
+            Connection current = activeConnection(requestConnection.deviceId);
+            if (current == null || current.closed || !current.isPaired) return;
+            mpris.applyRequest(target, request);
+            JSONObject state;
+            try {
+                state = mpris.stateBody(target);
+            } catch (Exception e) {
+                log("Media state read failed: " + friendlyMessage(e));
+                return;
+            }
+            // requestNowPlaying/requestVolume (and action setters) all receive a
+            // fresh normal state snapshot so the Mac UI stays in sync.
+            sendMprisState(current, state);
+            if (request.wantsRequestNowPlaying()) {
+                sendMprisAlbumArt(current, target, state);
+            }
+        });
+    }
+
+    private void sendMprisAlbumArt(Connection connection, MediaController controller,
+                                   JSONObject stateBody) {
+        if (connection == null || connection.closed || !connection.isPaired) return;
+        if (!peerCanReceive(connection, NetworkPacket.TYPE_MPRIS)) return;
+        MprisSupport.AlbumArt art = mpris.albumArt(controller);
+        if (art == null || !MprisAlbumArtSupport.isValidImageBytes(art.bytes)) return;
+        String albumArtUrl = art.albumArtUrl == null ? "" : art.albumArtUrl;
+        if (albumArtUrl.isEmpty() && stateBody != null) {
+            albumArtUrl = stateBody.optString("albumArtUrl", "");
+        }
+        sendMprisAlbumArtPayload(connection, stateBody, albumArtUrl, art.bytes);
     }
 
     // MARK: - Run commands
@@ -2984,6 +3013,51 @@ public final class SethuCore {
         }
     }
 
+    /**
+     * Sends an album-art payload packet (kdeconnect.mpris with payloadSize and
+     * an ephemeral TLS payload server, sender = TLS server) after the normal
+     * state packet. Runs on a worker thread; callers must not hold locks.
+     */
+    private boolean sendMprisAlbumArtPayload(Connection connection, JSONObject stateBody,
+                                             String albumArtUrl, byte[] artBytes) {
+        if (connection == null || connection.closed || !connection.isPaired) {
+            log("Pair and connect first");
+            return false;
+        }
+        if (!MprisAlbumArtSupport.isValidImageBytes(artBytes)) {
+            log("Album art payload skipped: invalid or oversized image");
+            return false;
+        }
+        ServerSocket payloadServer = null;
+        Socket accepted = null;
+        TlsConnection payloadTls = null;
+        try {
+            payloadServer = bindPayloadServer();
+            payloadServer.setSoTimeout(PAYLOAD_CONNECT_TIMEOUT_MS);
+            NetworkPacket packet = MprisAlbumArtSupport.buildAlbumArtPacket(
+                    stateBody, albumArtUrl, artBytes, payloadServer.getLocalPort());
+            if (!sendToPaired(connection, packet, false)) {
+                log("Album art send failed to " + connection.name);
+                return false;
+            }
+            accepted = payloadServer.accept();
+            accepted.setTcpNoDelay(true);
+            accepted.setSoTimeout(PAYLOAD_SOCKET_TIMEOUT_MS);
+            payloadTls = new TlsConnection(accepted, crypto.sslContext, false);
+            verifyPayloadPeer(payloadTls, connection);
+            payloadTls.writeBytes(artBytes, 0, artBytes.length);
+            log("Album art sent to " + connection.name + " (" + artBytes.length + " bytes)");
+            return true;
+        } catch (Exception e) {
+            log("Album art payload failed: " + friendlyMessage(e));
+            return false;
+        } finally {
+            if (payloadTls != null) payloadTls.close();
+            closeQuietly(accepted);
+            closeQuietly(payloadServer);
+        }
+    }
+
     private File shareDownloadDirectory() {
         File dir = null;
         try {
@@ -3243,9 +3317,45 @@ public final class SethuCore {
 
     // MARK: - SFTP server
 
-    private SftpServer ensureSftpServer(String peerId) throws Exception {
+    /** True when full shared storage is available for the SFTP root. */
+    public boolean hasFullStorageAccess() {
+        try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                return Environment.isExternalStorageManager();
+            }
+            return app.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    == PackageManager.PERMISSION_GRANTED
+                    && app.checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE)
+                    == PackageManager.PERMISSION_GRANTED;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private File sftpRootDirectory(boolean fullStorageAccess) {
+        File fullRoot = null;
+        try {
+            fullRoot = Environment.getExternalStorageDirectory();
+        } catch (Exception ignored) {
+        }
+        return SftpSupport.selectRootDirectory(fullRoot, fullStorageAccess,
+                shareDownloadDirectory());
+    }
+
+    private static boolean sameRoot(File first, File second) {
+        if (first == null || second == null) return first == second;
+        try {
+            return first.getCanonicalFile().equals(second.getCanonicalFile());
+        } catch (Exception e) {
+            return first.getAbsoluteFile().equals(second.getAbsoluteFile());
+        }
+    }
+
+    private SftpServer ensureSftpServer(String peerId, boolean fullStorageAccess) throws Exception {
         synchronized (sftpLock) {
-            if (sftpServer != null && sftpServer.isRunning() && peerId.equals(sftpOwnerPeerId)) {
+            File root = sftpRootDirectory(fullStorageAccess);
+            if (sftpServer != null && sftpServer.isRunning() && peerId.equals(sftpOwnerPeerId)
+                    && sameRoot(sftpServer.getRootDirectory(), root)) {
                 return sftpServer;
             }
             SftpServer previous = sftpServer;
@@ -3257,7 +3367,6 @@ public final class SethuCore {
             }
             if (previous != null) previous.stop();
 
-            File root = shareDownloadDirectory();
             File hostKey = new File(app.getFilesDir(), SftpSupport.HOST_KEY_FILE_NAME);
             SftpSupport.Credentials credentials =
                     SftpSupport.generateCredentials(secureRandom);
@@ -3351,7 +3460,8 @@ public final class SethuCore {
                     }
                     return;
                 }
-                SftpServer server = ensureSftpServer(peerId);
+                boolean fullStorageAccess = hasFullStorageAccess();
+                SftpServer server = ensureSftpServer(peerId, fullStorageAccess);
                 current = activeConnection(peerId);
                 if (current == null || current.closed || !current.isPaired) {
                     stopSftpForPeer(peerId, "SFTP session closed (disconnected)");
@@ -3359,9 +3469,10 @@ public final class SethuCore {
                 }
                 int port = server.getPort();
                 JSONObject reply = SftpSupport.buildResponseBody(
-                        ip, port, server.getCredentials());
+                        ip, port, server.getCredentials(), fullStorageAccess);
                 if (sendToPaired(current, packet(NetworkPacket.TYPE_SFTP, reply), true)) {
-                    log("SFTP server ready for " + current.name + " on port " + port);
+                    log("SFTP server ready for " + current.name + " on port " + port
+                            + (fullStorageAccess ? " (full storage)" : " (Sethu Downloads)"));
                 } else {
                     stopSftpForPeer(peerId, "SFTP session closed (response not delivered)");
                     log("SFTP response could not be delivered");
@@ -3532,6 +3643,7 @@ public final class SethuCore {
             snapshot.contactsPermission = hasContactsPermission();
             snapshot.smsPermission = hasSmsPermissions();
             snapshot.lockDeviceEnabled = hasDeviceAdmin();
+            snapshot.fullStorageAccess = hasFullStorageAccess();
             snapshot.localClipboard = lastLocalClipboard;
             snapshot.manualHosts.addAll(manualHosts);
             snapshot.events.addAll(events);

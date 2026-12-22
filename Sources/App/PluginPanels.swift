@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 // MARK: - Share
@@ -289,15 +290,25 @@ struct MediaPanel: View {
                     }
                 }
                 if let state = selectedState {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(state.title ?? "Unknown title")
-                            .font(.headline)
-                        Text([state.artist, state.album].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " — "))
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                        Label(state.isPlaying == true ? "Playing" : "Paused", systemImage: state.isPlaying == true ? "play.circle.fill" : "pause.circle")
-                            .font(.caption)
-                            .foregroundStyle(state.isPlaying == true ? .green : .secondary)
+                    HStack(alignment: .top, spacing: 10) {
+                        if let albumArtData = state.albumArtData, let image = NSImage(data: albumArtData) {
+                            Image(nsImage: image)
+                                .resizable()
+                                .aspectRatio(contentMode: .fill)
+                                .frame(width: 72, height: 72)
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
+                                .accessibilityLabel("Album art")
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(state.title ?? "Unknown title")
+                                .font(.headline)
+                            Text([state.artist, state.album].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " — "))
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                            Label(state.isPlaying == true ? "Playing" : "Paused", systemImage: state.isPlaying == true ? "play.circle.fill" : "pause.circle")
+                                .font(.caption)
+                                .foregroundStyle(state.isPlaying == true ? .green : .secondary)
+                        }
                     }
                     HStack(spacing: 8) {
                         Button { model.sendRemoteMprisAction(.previous, deviceId: device.deviceId, player: selectedPlayer) } label: { Image(systemName: "backward.fill") }

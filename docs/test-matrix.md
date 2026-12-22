@@ -590,3 +590,27 @@ error response (no bundled SFTP server).
   app extras/custom actions; SFTP root app-scoped Downloads.
 
 - Final APK live regression after connectivity report: `APK=dist/Sethu-1.0.0-android.apk ./scripts/android-live-test.sh` -> **25 passed / 0 failed** (UI helper updated to sweep tall device pages to activity log/top).
+
+
+## Phase 4: Android update checker, full-storage SFTP, MPRIS album art, release workflow (2026-12-22)
+
+- Android `UpdateChecker` + UI: numeric version compare/JSON parse tests 4;
+  browser APK/release links.
+- Android SFTP `selectRootDirectory` full-storage option (MANAGE_EXTERNAL_STORAGE
+  + legacy maxSdkVersion 29 perms, Settings flow, status button); SftpSupportTest
+  +2.
+- MPRIS album-art payload: Android sends PNG/JPEG payload (2 MiB cap) with state
+  packet; Mac MPRISPlugin receives via receivePayload (5 MiB cap), preserves art
+  across partial state updates, and MediaPanel renders 72x72 image. Swift
+  MPRISAlbumArtTests 4; Android MprisAlbumArtSupportTest 4.
+- Tests: macOS **153/153**; Android **47/47**; Android release build/v2 signature;
+  APK includes MANAGE_EXTERNAL_STORAGE + legacy storage permissions.
+- Release workflow dispatching on main verified Android job success; macOS job
+  was queued at verification time; local `./scripts/package-release.sh 1.0.0`
+  passed build, codesign, DMG mount and launch. Developer ID signing/notarization
+  still requires repository secrets (not present); release scripts already handle
+  optional SIGN_IDENTITY/NOTARY_PROFILE.
+- Final v1.0.0 assets: DMG 2,399,994 bytes SHA-256
+  `c3c35a42ef06005d2287b5b406351e75a6f6004056659ad57b4cc3cd3e34edaa`;
+  APK 932,323 bytes SHA-256
+  `a2ecf4b4960689934798efc7a73ea81f6bb6fd2e31a61041fa12943162bc713c`.

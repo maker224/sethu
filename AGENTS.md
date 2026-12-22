@@ -395,3 +395,13 @@ project. Re-read it at the start of every session and after any context compacti
 
 - Final live regression (2026-12-22): `APK=dist/Sethu-1.0.0-android.apk ./scripts/android-live-test.sh`
   -> 25/25 passed; improved UI helper scrolling for tall parity device page.
+
+- Phase 4 (2026-12-22): Android in-app update checker, full-storage SFTP option
+  (MANAGE_EXTERNAL_STORAGE + legacy perms + settings UI), MPRIS album-art payload
+  (Android sender + Swift receiver/UI, 2/5 MiB guards); macOS 153/153 tests,
+  Android 47/47 tests; release workflow dispatch verified Android job success
+  (macOS job queued at check); local package release verified. Final v1.0.0
+  assets: DMG 2,399,994 bytes c3c35a42ef06005d2287b5b406351e75a6f6004056659ad57b4cc3cd3e34edaa,
+  APK 932,323 bytes a2ecf4b4960689934798efc7a73ea81f6bb6fd2e31a61041fa12943162bc713c;
+  docs/release body updated. Developer ID signing/notarization remains blocked on
+  repository secrets.

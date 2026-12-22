@@ -56,6 +56,10 @@ final class SftpServer {
         return credentials;
     }
 
+    File getRootDirectory() {
+        return rootDirectory;
+    }
+
     int getPort() {
         return port;
     }

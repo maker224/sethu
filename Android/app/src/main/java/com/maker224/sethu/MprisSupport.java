@@ -2,17 +2,20 @@ package com.maker224.sethu;
 
 import android.content.ComponentName;
 import android.content.Context;
+import android.graphics.Bitmap;
 import android.media.AudioManager;
 import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
+import android.net.Uri;
 import android.os.Bundle;
 
-import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -25,11 +28,22 @@ import java.util.Locale;
  * sessions (requires Notification access for the listener component) and
  * translates MPRIS requests to TransportControls / music stream volume.
  *
- * Album art note: `supportAlbumArtPayload` stays false because Android does
- * not send the KDE Connect album-art payload; when MediaMetadata exposes an
- * album-art URI it is reported as `albumArtUrl` in state packets.
+ * Album art: `supportAlbumArtPayload` is advertised as true in player-list
+ * packets. When `requestNowPlaying` arrives and MediaMetadata exposes an
+ * album-art bitmap (or a readable albumArtUri fallback), SethuCore sends the
+ * normal state packet followed by a payload-bearing `kdeconnect.mpris` packet
+ * over the TLS payload side channel.
  */
 final class MprisSupport {
+    static final class AlbumArt {
+        final byte[] bytes;
+        final String albumArtUrl;
+
+        AlbumArt(byte[] bytes, String albumArtUrl) {
+            this.bytes = bytes;
+            this.albumArtUrl = albumArtUrl == null ? "" : albumArtUrl;
+        }
+    }
     interface Logger {
         void log(String message);
     }
@@ -84,17 +98,13 @@ final class MprisSupport {
 
     JSONObject playerListBody() throws JSONException {
         List<MediaController> controllers = activeControllers();
-        JSONArray players = new JSONArray();
+        List<String> players = new ArrayList<>(controllers.size());
         for (MediaController controller : controllers) {
-            players.put(controller.getPackageName());
+            String pkg = controller.getPackageName();
+            if (pkg != null && !pkg.isEmpty()) players.add(pkg);
         }
-        JSONObject body = new JSONObject();
-        body.put("playerList", players);
-        body.put("fallbackPlayer", controllers.isEmpty() ? "" : controllers.get(0).getPackageName());
-        // Album-art payload is intentionally not implemented; state may still
-        // report a metadata albumArtUrl string when available.
-        body.put("supportAlbumArtPayload", false);
-        return body;
+        String fallback = players.isEmpty() ? "" : players.get(0);
+        return MprisAlbumArtSupport.buildPlayerListBody(players, fallback);
     }
 
     MediaController findController(String player) {
@@ -128,10 +138,7 @@ final class MprisSupport {
             if (artist.isEmpty()) artist = safe(metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST));
             album = safe(metadata.getString(MediaMetadata.METADATA_KEY_ALBUM));
             try { durationMs = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION); } catch (Exception ignored) {}
-            try { albumArtUrl = safe(metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)); } catch (Exception ignored) {}
-            if (albumArtUrl.isEmpty()) {
-                try { albumArtUrl = safe(metadata.getString(MediaMetadata.METADATA_KEY_ART_URI)); } catch (Exception ignored) {}
-            }
+            albumArtUrl = albumArtUrl(metadata);
         }
         boolean isPlaying = playback != null && playback.getState() == PlaybackState.STATE_PLAYING;
         long positionMs = playback == null ? 0L : Math.max(0L, playback.getPosition());
@@ -161,6 +168,93 @@ final class MprisSupport {
         if (!albumArtUrl.isEmpty()) body.put("albumArtUrl", albumArtUrl);
         applyShuffleAndLoopState(body, playback);
         return body;
+    }
+
+    private static String albumArtUrl(MediaMetadata metadata) {
+        if (metadata == null) return "";
+        String url = "";
+        try { url = safe(metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)); } catch (Exception ignored) {}
+        if (url.isEmpty()) {
+            try { url = safe(metadata.getString(MediaMetadata.METADATA_KEY_ART_URI)); } catch (Exception ignored) {}
+        }
+        return url;
+    }
+
+    /**
+     * Extracts encoded PNG/JPEG album art bytes for the payload side channel.
+     * Prefers the MediaMetadata bitmap (ALBUM_ART then ART), falling back to
+     * reading a content/file albumArtUri through the content resolver.
+     */
+    AlbumArt albumArt(MediaController controller) {
+        if (controller == null) return null;
+        MediaMetadata metadata = null;
+        try { metadata = controller.getMetadata(); } catch (Exception ignored) {}
+        if (metadata == null) return null;
+        String url = albumArtUrl(metadata);
+        byte[] bytes = null;
+        Bitmap bitmap = null;
+        try { bitmap = metadata.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART); } catch (Exception ignored) {}
+        if (bitmap == null) {
+            try { bitmap = metadata.getBitmap(MediaMetadata.METADATA_KEY_ART); } catch (Exception ignored) {}
+        }
+        if (bitmap != null) bytes = encodeAlbumArtBitmap(bitmap);
+        if (bytes == null && !url.isEmpty()) bytes = readAlbumArtUri(url);
+        if (bytes == null || !MprisAlbumArtSupport.isValidImageBytes(bytes)) return null;
+        return new AlbumArt(bytes, url);
+    }
+
+    private static byte[] encodeAlbumArtBitmap(Bitmap bitmap) {
+        if (bitmap == null || bitmap.isRecycled()) return null;
+        try {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            if (bitmap.hasAlpha()) {
+                out.reset();
+                if (bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)) {
+                    byte[] png = out.toByteArray();
+                    if (MprisAlbumArtSupport.isValidImageBytes(png)) return png;
+                }
+            }
+            int[] qualities = new int[] { 85, 70, 50, 30 };
+            for (int quality : qualities) {
+                out.reset();
+                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, quality, out)) break;
+                byte[] jpeg = out.toByteArray();
+                if (MprisAlbumArtSupport.isValidImageBytes(jpeg)) return jpeg;
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    private byte[] readAlbumArtUri(String raw) {
+        if (raw == null || raw.trim().isEmpty()) return null;
+        try {
+            Uri uri = Uri.parse(raw.trim());
+            String scheme = uri.getScheme();
+            if (scheme == null) return null;
+            scheme = scheme.toLowerCase(Locale.US);
+            // Only local/content URIs; never fetch remote http album-art URLs here.
+            if (!scheme.equals("content") && !scheme.equals("file")
+                    && !scheme.equals("android.resource")) {
+                return null;
+            }
+            try (InputStream in = app.getContentResolver().openInputStream(uri)) {
+                if (in == null) return null;
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buffer = new byte[8192];
+                int total = 0;
+                int read;
+                while ((read = in.read(buffer)) > 0) {
+                    total += read;
+                    if (total > MprisAlbumArtSupport.MAX_ALBUM_ART_BYTES) return null;
+                    out.write(buffer, 0, read);
+                }
+                byte[] bytes = out.toByteArray();
+                return MprisAlbumArtSupport.isValidImageBytes(bytes) ? bytes : null;
+            }
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     /**

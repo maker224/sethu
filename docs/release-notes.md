@@ -6,9 +6,9 @@
 > checker and incoming/missed call sync. **149/149** macOS unit tests and
 > **37/37** Android JVM tests pass. Current downloadable artifacts:
 > `dist/Sethu-1.0.0-unsigned.dmg` (SHA-256
-> `2b7d4306d2bccb0232b176539fa8b91c367f11fbb8e9f599791396a87794bb71`) and
+> `c3c35a42ef06005d2287b5b406351e75a6f6004056659ad57b4cc3cd3e34edaa`) and
 > `dist/Sethu-1.0.0-android.apk` (SHA-256
-> `a1566b253621441d340e8e8d0cd186c278b38fad650c0cbce00b51798fd6b35a`).
+> `a2ecf4b4960689934798efc7a73ea81f6bb6fd2e31a61041fa12943162bc713c`).
 > Source repository: https://github.com/maker224/sethu. Signed/notarized public
 > release still requires a Developer ID certificate and notarization secrets.
 > See `CHANGELOG.md` [Unreleased] and `docs/test-matrix.md`.
@@ -45,7 +45,7 @@ The same `v1.0.0` release now includes **`Sethu-1.0.0-android.apk`** (package
 app implementing KDE Connect protocol v8 so an Android phone can connect to
 Sethu on the MacBook without installing an unrelated KDE Connect client.
 
-- **SHA-256:** `a1566b253621441d340e8e8d0cd186c278b38fad650c0cbce00b51798fd6b35a`
+- **SHA-256:** `a2ecf4b4960689934798efc7a73ea81f6bb6fd2e31a61041fa12943162bc713c`
   (rebuilt 2026-12-22 with Sethu branding and call sync; also listed in the
   release's combined `SHA256SUMS.txt` with the DMG).
 - **Signing:** signed with the standard Android debug keystore (APK Signature
@@ -65,16 +65,18 @@ Sethu on the MacBook without installing an unrelated KDE Connect client.
   permission fixes and plugin diagnostics, plus a low-importance foreground
   service for background connectivity, and real SFTP server (Apache MINA SSHD,
   random credentials, rooted Downloads, 30-minute timeout, app-private host key);
-  MPRIS reports shuffle/loop/albumArtUrl where media apps expose them. Remaining:
-  album-art payload unsupported; shuffle/loop depend on media-app custom actions.
+  MPRIS sends album art as a payload (Mac renders it in Remote Media) and reports
+  shuffle/loop where media apps expose them; Android has an in-app GitHub update
+  checker and optional All-files access for full shared-storage SFTP. Remaining:
+  shuffle/loop depend on media-app custom actions.
 - **Permissions:** Internet/network/Wi-Fi state, notifications, vibrate,
   Notification access (enabled in Android settings from the app button), and for
   call sync the runtime **Phone** + **Call log** permissions requested from the
   **Enable call sync** button plus Modify audio settings for ringer mute.
   Identity private key/certificate stay in app-private storage with Android
   backup disabled.
-- **Not yet implemented on Android:** MPRIS album-art payload; shuffle/loop control
-  depends on media-app custom actions/extras; SFTP root is app-scoped Downloads.
+- **Android limits:** shuffle/loop control depends on media-app custom actions/
+  extras; SFTP defaults to app-scoped Downloads unless All-files access is granted.
   Android 10+ restricts background clipboard reads (sync works while Sethu is
   focused; use **Send clipboard** to force a send). Reply/action delivery to a
   third-party Android notification depends on that app exposing `RemoteInput`/
@@ -99,7 +101,7 @@ Sethu on the MacBook without installing an unrelated KDE Connect client.
 
 ### Android verification
 
-- Android JVM unit tests: 37/37 pass (`./scripts/build-android.sh`), covering
+- Android JVM unit tests: 47/47 pass (`./scripts/build-android.sh`), covering
   pairing verification-code vectors/ordering, identity sanitization/validation,
   packet codec round-trip/type rejection, identity and pair packet fields, and 5
   `CallStateTracker` transition tests (ringing/missed/answered/hangup/call waiting).

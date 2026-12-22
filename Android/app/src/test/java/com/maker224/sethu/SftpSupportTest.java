@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
@@ -129,5 +130,33 @@ public final class SftpSupportTest {
         assertNotNull(SftpSupport.generateCredentials(null).username);
         List<String> paths = Collections.singletonList("/");
         assertEquals("/", paths.get(0));
+    }
+
+    @Test
+    public void rootSelectionPrefersFullStorageOnlyWhenGranted() throws Exception {
+        File fullStorage = temp.newFolder("shared-storage");
+        File appDownloads = temp.newFolder("app-downloads");
+        assertEquals(fullStorage, SftpSupport.selectRootDirectory(
+                fullStorage, true, appDownloads));
+        assertEquals(appDownloads, SftpSupport.selectRootDirectory(
+                fullStorage, false, appDownloads));
+        assertEquals(appDownloads, SftpSupport.selectRootDirectory(
+                null, true, appDownloads));
+        assertNull(SftpSupport.selectRootDirectory(fullStorage, false, null));
+        assertNull(SftpSupport.selectRootDirectory(null, true, null));
+    }
+
+    @Test
+    public void fullStorageResponseKeepsValidVirtualPathAndDisplayName() throws Exception {
+        SftpSupport.Credentials creds = new SftpSupport.Credentials("sethu-abcd", "SecretPass123");
+        JSONObject full = SftpSupport.buildResponseBody("192.168.1.42", 2222, creds, true);
+        assertEquals("/", full.getString("path"));
+        assertEquals("/", full.getJSONArray("multiPaths").getString(0));
+        assertEquals(SftpSupport.FULL_STORAGE_PATH_NAME,
+                full.getJSONArray("pathNames").getString(0));
+        JSONObject scoped = SftpSupport.buildResponseBody("192.168.1.42", 2222, creds, false);
+        assertEquals("/", scoped.getString("path"));
+        assertEquals(SftpSupport.DOWNLOADS_PATH_NAME,
+                scoped.getJSONArray("pathNames").getString(0));
     }
 }

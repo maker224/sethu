@@ -6,6 +6,7 @@ All notable changes to Sethu are documented here.
 
 ### Added
 
+- **Android/Mac phase 4:** Android in-app GitHub release update checker (version compare, APK/release links, status/error UI, UpdateCheckerTest 4), optional All-files-access full shared-storage SFTP root (MANAGE_EXTERNAL_STORAGE + legacy storage perms + UI button), and MPRIS album-art payload sending (`MprisAlbumArtSupport`, PNG/JPEG guard 2 MiB, payload TLS stream) with Mac MPRISPlugin receiving payloads (5 MiB limit, merge preserves art) and MediaPanel rendering album art; added MPRISAlbumArtTests (Swift 153/153), MprisAlbumArtSupportTest (4), UpdateCheckerTest (4), SftpSupportTest +2 (Android 47/47). Release workflow dispatched: Android job PASS; macOS job queued at test time while local package-release verified. Refreshed v1.0.0 assets: DMG `c3c35a42...` (2,399,994 bytes), APK `a2ecf4b4...` (932,323 bytes).
 - **Android connectivity report:** advertises kdeconnect.connectivity_report/request, sends cellular signal strengths (TelephonyManager SignalStrength level, data network type, carrier, slot) on paired connect/request/every 60s; pure ConnectivityReportSupport + 2 unit tests -> Android 37/37 tests; APK `a1566b25...` ( bytes) uploaded to v1.0.0.
 - **Android parity phase 3:** real SFTP server using Apache MINA SSHD (`sshd-core` +
   `sshd-sftp` 2.21.0, slf4j-nop; random per-session user/password, password-only
@@ -144,7 +145,7 @@ auth, SFTP subsystem only, rooted app Downloads via VirtualFileSystemFactory,
   regression pass; emulator verified incoming caller number `5551234`, contact
   name lookup path, Device Admin lock request (`Unauthorized` lock screen shown
   after setLocked) and lock/mute/call UI states; Release app rebuilt/installed.
-- Android: 37/37 JVM unit tests pass (`ProtocolUnitTest` 8 + `CallStateTrackerTest` 5); `./scripts/android-live-test.sh` passes
+- Android: 47/47 JVM unit tests pass (`ProtocolUnitTest` 8 + `CallStateTrackerTest` 5); `./scripts/android-live-test.sh` passes
   25/25 checks on a fresh install of the call-sync `dist/Sethu-1.0.0-android.apk`
   against the official KDE Connect 26.08.2 daemon (discovery, TLS connect,
   pairing code match + pin, pinned reconnect after restart, battery both ways,
@@ -154,9 +155,7 @@ auth, SFTP subsystem only, rooted app Downloads via VirtualFileSystemFactory,
   Mac→Android notification display/cancel. Call-sync emulator test verified
   incoming/missed/answered/hangup telephony events, missed-call caller number,
   ringer mute and volume restore.
-- 149/149 macOS unit tests pass (including 10 update-checker tests, break/adversarial
-  tests and concurrent TLS and command-executor stress tests); Android adds 13/13
-  JVM unit tests.
+- 153/153 macOS unit tests pass (including 10 update-checker tests, 4 MPRIS album-art tests, break/adversarial tests and concurrent TLS and command-executor stress tests); Android adds 47/47 JVM unit tests.
 - Live integration against official KDE Connect 26.08.2 desktop daemon passed 3
   consecutive runs (Phase 0 1/1, Phase 1 5/5, Phase 2 27 passed / 0 failed /
   2 skipped, no unsupported run-command output warnings).

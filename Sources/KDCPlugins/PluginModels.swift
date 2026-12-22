@@ -403,6 +403,9 @@ public struct MPRISPlayerState: Sendable, Equatable {
     public var album: String?
     public var length: Int64?
     public var volume: Int?
+    /// Album-art payload bytes received over the KDE Connect payload side
+    /// channel. Never serialized into packet bodies.
+    public var albumArtData: Data?
 
     public init(
         player: String,
@@ -425,7 +428,8 @@ public struct MPRISPlayerState: Sendable, Equatable {
         title: String? = nil,
         album: String? = nil,
         length: Int64? = nil,
-        volume: Int? = nil
+        volume: Int? = nil,
+        albumArtData: Data? = nil
     ) {
         self.player = player
         self.canPause = canPause
@@ -448,6 +452,7 @@ public struct MPRISPlayerState: Sendable, Equatable {
         self.album = album
         self.length = length
         self.volume = volume
+        self.albumArtData = albumArtData
     }
 
     public init?(body: [String: JSONValue]) {
@@ -523,6 +528,7 @@ public struct MPRISPlayerState: Sendable, Equatable {
         if let value = update.album { album = value }
         if let value = update.length { length = value }
         if let value = update.volume { volume = value }
+        if let value = update.albumArtData { albumArtData = value }
     }
 }
 

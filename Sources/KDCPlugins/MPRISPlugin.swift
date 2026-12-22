@@ -357,6 +357,7 @@ public final class MPRISPlugin: PacketPlugin, @unchecked Sendable {
     )
 
     private let mediaController: any MediaControlling
+    public static let maxAlbumArtPayloadSize: Int64 = 5 * 1024 * 1024
     private let lock = NSLock()
     private var context: PluginContext?
     private var connectedDevices: Set<String> = []
@@ -454,7 +455,30 @@ public final class MPRISPlugin: PacketPlugin, @unchecked Sendable {
             lock.withLock { remotePlayerLists[deviceId] = playerList }
             await currentContext?.publish(.mprisPlayerListUpdated(deviceId: deviceId, players: playerList))
         }
-        if let incoming = MPRISPlayerState(body: packet.body) {
+        if var incoming = MPRISPlayerState(body: packet.body) {
+            if let payloadSize = packet.payloadSize, payloadSize > 0,
+               packet.payloadTransferInfo != nil {
+                if payloadSize > Self.maxAlbumArtPayloadSize {
+                    await currentContext?.publish(.pluginError(
+                        deviceId: deviceId,
+                        pluginId: descriptor.id,
+                        message: "Album art payload exceeds maximum size of \(Self.maxAlbumArtPayloadSize) bytes"
+                    ))
+                } else if let currentContext {
+                    do {
+                        let data = try await currentContext.receivePayload(packet, deviceId, nil, nil)
+                        if !data.isEmpty {
+                            incoming.albumArtData = data
+                        }
+                    } catch {
+                        await currentContext.publish(.pluginError(
+                            deviceId: deviceId,
+                            pluginId: descriptor.id,
+                            message: "Failed to download album art payload: \(error)"
+                        ))
+                    }
+                }
+            }
             let merged: MPRISPlayerState = lock.withLock {
                 var states = remoteStates[deviceId] ?? [:]
                 var state = states[incoming.player] ?? incoming

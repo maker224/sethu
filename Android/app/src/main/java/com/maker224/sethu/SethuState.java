@@ -55,6 +55,7 @@ public final class SethuState {
         public boolean contactsPermission = false;
         public boolean smsPermission = false;
         public boolean lockDeviceEnabled = false;
+        public boolean fullStorageAccess = false;
         public String localClipboard = "";
         public List<DeviceUi> devices = new ArrayList<>();
         public List<EventItem> events = new ArrayList<>();

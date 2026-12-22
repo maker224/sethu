@@ -32,6 +32,7 @@ final class SftpSupport {
     static final String USERNAME_PREFIX = "sethu-";
     static final String VIRTUAL_PATH = "/";
     static final String DOWNLOADS_PATH_NAME = "Sethu Downloads";
+    static final String FULL_STORAGE_PATH_NAME = "Internal shared storage";
     static final String HOST_KEY_FILE_NAME = "sftp_host_key.txt";
 
     private static final String PASSWORD_ALPHABET =
@@ -136,15 +137,31 @@ final class SftpSupport {
         return body;
     }
 
+    /**
+     * Chooses the SFTP filesystem root: full shared storage when the user has
+     * granted it, otherwise the app-scoped Downloads directory.
+     */
+    static File selectRootDirectory(File fullStorageRoot, boolean fullStorageGranted,
+                                    File appScopedDownloads) {
+        if (fullStorageGranted && fullStorageRoot != null) return fullStorageRoot;
+        return appScopedDownloads;
+    }
+
     static JSONObject buildResponseBody(String ip, int port, Credentials credentials)
             throws JSONException {
+        return buildResponseBody(ip, port, credentials, false);
+    }
+
+    static JSONObject buildResponseBody(String ip, int port, Credentials credentials,
+                                        boolean fullStorageAccess) throws JSONException {
         return buildResponseBody(
                 ip,
                 port,
                 credentials,
                 VIRTUAL_PATH,
                 Collections.singletonList(VIRTUAL_PATH),
-                Collections.singletonList(DOWNLOADS_PATH_NAME));
+                Collections.singletonList(fullStorageAccess
+                        ? FULL_STORAGE_PATH_NAME : DOWNLOADS_PATH_NAME));
     }
 
     static JSONObject buildErrorBody(String message) throws JSONException {
