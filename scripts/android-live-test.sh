@@ -142,32 +142,50 @@ def swipe_content_up():
 def swipe_content_down():
     subprocess.run([ADB, 'shell', 'input', 'swipe', '540', '700', '540', '1900', '250'])
 
+def swipe_to_top():
+    for _ in range(7):
+        swipe_content_down()
+
 def wait_for(substr):
     deadline = time.time() + TIMEOUT
     attempts = 0
+    checked_top = False
     while time.time() < deadline:
         if substr in all_text(dump()):
             return True
-        if attempts % 4 == 1:
+        if not checked_top:
+            swipe_to_top()
+            checked_top = True
+            if substr in all_text(dump()):
+                return True
+        if attempts < 5:
             swipe_content_up()
-        elif attempts % 4 == 3:
-            swipe_content_down()
+        else:
+            swipe_to_top()
+            attempts = -1
         attempts += 1
-        time.sleep(0.5)
+        time.sleep(0.3)
     return False
 
 def wait_absent(substr):
     deadline = time.time() + TIMEOUT
     attempts = 0
+    checked_top = False
     while time.time() < deadline:
         if substr not in all_text(dump()):
             return True
-        if attempts % 4 == 1:
+        if not checked_top:
+            swipe_to_top()
+            checked_top = True
+            if substr not in all_text(dump()):
+                return True
+        if attempts < 5:
             swipe_content_up()
-        elif attempts % 4 == 3:
-            swipe_content_down()
+        else:
+            swipe_to_top()
+            attempts = -1
         attempts += 1
-        time.sleep(0.5)
+        time.sleep(0.3)
     return False
 
 def find_tap(target, exact=True):

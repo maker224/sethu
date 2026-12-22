@@ -588,3 +588,5 @@ error response (no bundled SFTP server).
   receives cellular networkType/signalStrength/name/slot from Sethu Android.
 - Remaining: MPRIS album-art payload unsupported; shuffle/loop depend on media
   app extras/custom actions; SFTP root app-scoped Downloads.
+
+- Final APK live regression after connectivity report: `APK=dist/Sethu-1.0.0-android.apk ./scripts/android-live-test.sh` -> **25 passed / 0 failed** (UI helper updated to sweep tall device pages to activity log/top).

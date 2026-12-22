@@ -392,3 +392,6 @@ project. Re-read it at the start of every session and after any context compacti
   ConnectivityReportSupport + 2 tests -> Android 37/37 tests; rebuilt APK
   923,471 bytes SHA-256 a1566b253621441d340e8e8d0cd186c278b38fad650c0cbce00b51798fd6b35a
   uploaded to v1.0.0 with DMG 2b7d4306...; docs/release body updated.
+
+- Final live regression (2026-12-22): `APK=dist/Sethu-1.0.0-android.apk ./scripts/android-live-test.sh`
+  -> 25/25 passed; improved UI helper scrolling for tall parity device page.
