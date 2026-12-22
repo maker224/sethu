@@ -5,8 +5,8 @@ plus a native Android companion app in [`Android/`](Android/). Both speak KDE
 Connect protocol v8, so an Android phone and a MacBook can discover each other
 on Wi-Fi, pair with an 8-character verification code, and sync over TLS.
 
-**Version:** 1.0.0 (build 1; Android versionCode 1). Download the macOS DMG and
-the Android APK from the [GitHub release](https://github.com/maker224/sethu/releases/tag/v1.0.0).
+**Version:** 1.1.0 (build 2; Android versionCode 2). Download the macOS DMG and
+the Android APK from the [GitHub release](https://github.com/maker224/sethu/releases/tag/v1.1.0).
 See [`CHANGELOG.md`](CHANGELOG.md) and [`docs/release-notes.md`](docs/release-notes.md).
 
 ## Features
@@ -80,7 +80,7 @@ has the Developer ID and notarization secrets configured (see below).
 ### Android APK
 
 The GitHub release includes `Sethu-<version>-android.apk` (package
-`com.maker224.sethu`, version 1.0.0) alongside the macOS DMG, plus a combined
+`com.maker224.sethu`, version 1.1.0 / versionCode 2) alongside the macOS DMG, plus a combined
 `SHA256SUMS.txt`:
 
 ```bash
@@ -123,7 +123,7 @@ xcodegen generate
 ./scripts/test.sh
 
 # Release DMG + SHA256SUMS.txt in dist/
-./scripts/package-release.sh 1.0.0
+./scripts/package-release.sh 1.1.0
 
 # Regenerate the app icon set from the 1024 px design
 python3 scripts/make-app-icon.py
@@ -133,7 +133,7 @@ python3 scripts/make-app-icon.py
 ./scripts/live-integration.sh
 
 # Android JVM unit tests (13) + debug-signed release APK + checksum in dist/
-./scripts/build-android.sh 1.0.0
+./scripts/build-android.sh 1.1.0
 
 # Android live integration on an emulator (booted, or starts AVD Medium_Phone)
 # against the official KDE Connect 26.08.2 daemon; fresh install, 25 checks
@@ -201,7 +201,7 @@ To build with a Developer ID certificate and notarize locally:
 SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
 TEAM_ID="TEAMID" \
 NOTARY_PROFILE="kdc-notary" \
-./scripts/package-release.sh 1.0.0
+./scripts/package-release.sh 1.1.0
 ```
 
 ## First run and permissions
@@ -295,33 +295,30 @@ verified in the unreleased post-1.0.0 commits (Flowlist `Bugs` 9/9 done):
   iterative; concurrent read/write stress test passes (3 rounds × 3 writers ×
   80 packets each direction) and live integration passed 3 consecutive runs.
 
-**Android companion (added 2026-12-22):** `dist/Sethu-1.0.0-android.apk`
-( bytes, SHA-256
-`b07a1de52c389a2b7f03078201c30051e085b90e5e1b230b5a94efb3f11ed1e4`, rebuilt
-2026-12-22 with file payload share, SMS attachments and presenter/digitizer parity), APK Signature
-Scheme v2 verified (Android debug key), 47/47 Android JVM unit tests pass, and
-`./scripts/android-live-test.sh` passed 25/25 checks against the official KDE
-Connect 26.08.2 daemon (fresh install: discovery, TLS connect, pairing code
-match + pin, pinned reconnect after restart, battery both ways, ping both ways,
-test notification + listener forwarding, Find My Phone ring/stop, remote
-unpair). Additional emulator + TLS test-peer runs verified Android accepting
-inbound TCP/TLS connections, incoming pairing, clipboard both ways,
-Mac→Android notification display/cancel, call sync ringing/missed/answered/
-hangup events, missed-call caller number, ringer mute + volume restore, and
-inbound transport from the Swift KDC stack.
+**Android companion (v1.1.0):** `dist/Sethu-1.1.0-android.apk`
+(932,323 bytes, SHA-256
+`06808b486acaa241dd9664efe7c9648cb9b51eef72cf928deaf20c5efedaba6e`,
+versionCode 2), APK Signature Scheme v2 verified (Android debug key), 47/47
+Android JVM unit tests pass, and `./scripts/android-live-test.sh` passes 25/25
+checks against the official KDE Connect 26.08.2 daemon. Android supports Ping,
+Battery, Clipboard, Notifications, Find My Phone, Telephony + caller ID, Lock
+Admin, System Volume, Contacts, SMS/MMS, MPRIS + album art, Run Commands,
+Remote Input, Presenter, Digitizer, Share files/text/URLs via TLS payload,
+Connectivity Report, SFTP (optional full-storage access), and the in-app GitHub
+update checker.
 
-**Current macOS artifact:** `dist/Sethu-1.0.0-unsigned.dmg` (2,416,224 bytes,
-rebuilt 2026-12-22 with the onboarding UI tweak, Sethu branding cleanup,
-Settings in-app update checker and call-sync Mac UI) — SHA-256
-`443e505c54f5007a4727a0d104ef71448739348ee25b4defdde54357f3468983`.
+**Current macOS artifact:** `dist/Sethu-1.1.0-unsigned.dmg` (2,465,029 bytes,
+version 1.1.0 build 2 — 8 themes + Glass design, onboarding/permissions,
+caller ID, lock/mute, update checker, MPRIS album art and plugin parity) —
+SHA-256 `67a00b86ec7d7bc96087fb9c45cb0a16124070ccb97b4a208de5171c6ee2bba5`.
 DMG checksum, mount contents (Applications symlink, app, unsigned readme),
-`codesign --verify --deep --strict`, version 1.0.0 build 1, AppIcon.icns, and
+`codesign --verify --deep --strict`, version 1.1.0 build 2, AppIcon.icns, and
 launch smoke all passed. The artifact is ad-hoc signed and clearly labeled
 `-unsigned`; signed/notarized public release still needs a Developer ID
 certificate + notarization secrets; the source repository is
-https://github.com/maker224/sethu and `main` is pushed. The `v1.0.0` GitHub
+https://github.com/maker224/sethu and `main` is pushed. The `v1.1.0` GitHub
 release publishes both the macOS DMG and Android APK with a combined
-`SHA256SUMS.txt`.
+`SHA256SUMS.txt`; `v1.0.0` remains archived untouched.
 
 See [`docs/test-matrix.md`](docs/test-matrix.md) for full PASS/FAIL/SKIP
 coverage, bug-fix verification and residual test notes.
@@ -342,9 +339,8 @@ coverage, bug-fix verification and residual test notes.
 
 CI (`.github/workflows/ci.yml`) runs the macOS build/tests and an Android APK
 build job. Git remote `origin` is configured to
-https://github.com/maker224/sethu.git. Tag `v1.0.0` triggered the release
-workflow and published the unsigned DMG; the Android APK is attached to the same
-`v1.0.0` release.
+https://github.com/maker224/sethu.git. Tag `v1.1.0` is the current versioned
+release with fresh DMG/APK artifacts; `v1.0.0` remains archived untouched.
 
 ## Project layout
 

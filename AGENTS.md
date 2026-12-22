@@ -422,3 +422,10 @@ project. Re-read it at the start of every session and after any context compacti
 - Theme fixes (2026-12-22): System theme reliably resets NSApp/window appearance
   to follow macOS; Glass maps default blue accent to white for readable controls;
   local Release app rebuilt/installed/launched; macOS 153/153 tests.
+
+- Versioned v1.1.0 release (2026-12-22): bumped macOS 1.1.0 build 2, Android
+  1.1.0 versionCode 2; new release v1.1.0 with DMG 2,465,029 bytes
+  67a00b86ec7d7bc96087fb9c45cb0a16124070ccb97b4a208de5171c6ee2bba5 and APK
+  932,323 bytes 06808b486acaa241dd9664efe7c9648cb9b51eef72cf928deaf20c5efedaba6e;
+  v1.0.0 left untouched. Release workflow dispatch run 51002101786 completed
+  success both jobs.

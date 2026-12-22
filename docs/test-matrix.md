@@ -649,3 +649,19 @@ error response (no bundled SFTP server).
 - Glass theme computes effective accent white when the default blue accent is
   selected, so controls/checkmarks/borders are readable on the frosted backdrop;
   local Release app rebuilt/installed/launched; macOS 153/153 tests.
+
+
+## Versioned v1.1.0 release (2026-12-22)
+
+- Bumped macOS `MARKETING_VERSION` 1.1.0 / `CURRENT_PROJECT_VERSION` 2 and Android
+  `versionName` 1.1.0 / `versionCode` 2 so in-app update checks detect new builds.
+- macOS tests 153/153; Android tests 47/47; new artifacts:
+  `Sethu-1.1.0-unsigned.dmg` (2,465,029 bytes, SHA-256
+  `67a00b86ec7d7bc96087fb9c45cb0a16124070ccb97b4a208de5171c6ee2bba5`) and
+  `Sethu-1.1.0-android.apk` (932,323 bytes, SHA-256
+  `06808b486acaa241dd9664efe7c9648cb9b51eef72cf928deaf20c5efedaba6e`);
+  checksums/signatures/DMG mount/launch verified; `/Applications/Sethu.app`
+  updated to 1.1.0 build 2.
+- Release workflow dispatch run 51002101786 completed **success** for both
+  Android and macOS jobs (publish skipped on non-tag dispatch).
+- New GitHub release `v1.1.0` created; `v1.0.0` left untouched.

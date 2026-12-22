@@ -18,7 +18,7 @@ ROOT="$(pwd)"
 
 VERSION="${1:-$(sed -n 's/^val sethuVersionName.*?: "\(.*\)"$/\1/p' Android/app/build.gradle.kts | head -1)}"
 if [ -z "$VERSION" ]; then
-    VERSION="1.0.0"
+    VERSION="1.1.0"
 fi
 DIST_DIR="${DIST_DIR:-$ROOT/dist}"
 mkdir -p "$DIST_DIR"

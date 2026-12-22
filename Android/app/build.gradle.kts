@@ -2,7 +2,7 @@ plugins {
     id("com.android.application")
 }
 
-val sethuVersionName = (project.findProperty("sethuVersionName") as String?) ?: "1.0.0"
+val sethuVersionName = (project.findProperty("sethuVersionName") as String?) ?: "1.1.0"
 
 android {
     namespace = "com.maker224.sethu"
@@ -12,7 +12,7 @@ android {
         applicationId = "com.maker224.sethu"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
+        versionCode = 2
         versionName = sethuVersionName
     }
 
