@@ -6,6 +6,17 @@ All notable changes to Sethu are documented here.
 
 ### Added
 
+- **Android parity phase 3:** real SFTP server using Apache MINA SSHD (`sshd-core` +
+  `sshd-sftp` 2.21.0, slf4j-nop; random per-session user/password, password-only
+auth, SFTP subsystem only, rooted app Downloads via VirtualFileSystemFactory,
+  persistent app-private RSA-2048 host key, 30-minute cleanup/session stop,
+  Android PathUtils user-home resolver fix) plus `kdeconnect.sftp` response
+  matching Swift; MPRIS protocol parser + shuffle/loop/albumArtUrl reporting and
+  custom-action handling. Added SftpSupportTest (4), SftpServerIntegrationTest
+  (real MINA server auth/write/read/list/traversal/host-key), MprisProtocolTest
+  (4) -> Android tests 35/35; emulator smoke passed; APK `879ca4fd...` (922,399
+  bytes) uploaded to v1.0.0. Album-art payload remains unsupported; shuffle/loop
+  depend on media app extras/custom actions.
 - **Android parity phase 2:** file payload sharing both directions (TLS payload
   channel, sanitized/collision-safe Downloads save, 2 GiB guard, TLS client/server
   cert CN + pinned SPKI validation), SMS/MMS attachment request + payload send,
@@ -132,7 +143,7 @@ All notable changes to Sethu are documented here.
   regression pass; emulator verified incoming caller number `5551234`, contact
   name lookup path, Device Admin lock request (`Unauthorized` lock screen shown
   after setLocked) and lock/mute/call UI states; Release app rebuilt/installed.
-- Android: 26/26 JVM unit tests pass (`ProtocolUnitTest` 8 + `CallStateTrackerTest` 5); `./scripts/android-live-test.sh` passes
+- Android: 35/35 JVM unit tests pass (`ProtocolUnitTest` 8 + `CallStateTrackerTest` 5); `./scripts/android-live-test.sh` passes
   25/25 checks on a fresh install of the call-sync `dist/Sethu-1.0.0-android.apk`
   against the official KDE Connect 26.08.2 daemon (discovery, TLS connect,
   pairing code match + pin, pinned reconnect after restart, battery both ways,

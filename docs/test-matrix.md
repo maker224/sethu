@@ -556,3 +556,23 @@ error response (no bundled SFTP server).
 - Mac DMG unchanged (`2b7d4306...`, 2,416,722 bytes; 149/149 tests).
 - Remaining gap: true SFTP server (requires external SFTP library); MPRIS
   shuffle/loop and album art not supported.
+
+
+## Android parity phase 3 + release refresh (2026-12-22)
+
+- Real SFTP server via Apache MINA SSHD 2.21.0 (`sshd-core`, `sshd-sftp`,
+  `slf4j-nop`): ephemeral port, password-only random credentials, SFTP subsystem
+  only, filesystem rooted to app Downloads, persistent app-private RSA host key,
+  30-minute session timeout/cleanup; `kdeconnect.sftp` response matches Swift
+  `SFTPConnectionInfo`.
+- MPRIS protocol parser (`MprisProtocol`) with Swift field casing/case
+  fallbacks, shuffle/loop normalization/custom actions, albumArtUrl metadata.
+- Tests: Android **35/35** (`ProtocolUnitTest` 8, `CallStateTrackerTest` 5,
+  `PluginParityTest` 4, `PayloadParityTest` 7, `PayloadChannelTest` 2,
+  `SftpSupportTest` 4, `SftpServerIntegrationTest` 1, `MprisProtocolTest` 4);
+  Android runtime emulator smoke of real SFTP server passed; release APK built
+  and v2 signature verified. Final v1.0.0 APK: 922,399 bytes, SHA-256
+  `879ca4fd371ebab628b3fa46e7e59cc0a4ccd3d1f38699af803da34d5b6b2553`;
+  DMG unchanged `2b7d4306...`; uploaded and downloaded checksum verified.
+- Remaining: album-art payload unsupported; shuffle/loop control depends on
+  media-app custom actions/extras; SFTP root is app-scoped Downloads.

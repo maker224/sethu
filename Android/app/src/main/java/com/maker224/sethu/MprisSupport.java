@@ -7,6 +7,7 @@ import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.MediaSessionManager;
 import android.media.session.PlaybackState;
+import android.os.Bundle;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -17,17 +18,32 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Android MediaSession adapter for the MPRIS plugin. Reads active media
  * sessions (requires Notification access for the listener component) and
  * translates MPRIS requests to TransportControls / music stream volume.
+ *
+ * Album art note: `supportAlbumArtPayload` stays false because Android does
+ * not send the KDE Connect album-art payload; when MediaMetadata exposes an
+ * album-art URI it is reported as `albumArtUrl` in state packets.
  */
 final class MprisSupport {
+    interface Logger {
+        void log(String message);
+    }
+
     private final Context app;
+    private final Logger logger;
 
     MprisSupport(Context context) {
+        this(context, null);
+    }
+
+    MprisSupport(Context context, Logger logger) {
         this.app = context.getApplicationContext();
+        this.logger = logger;
     }
 
     List<MediaController> activeControllers() {
@@ -75,6 +91,8 @@ final class MprisSupport {
         JSONObject body = new JSONObject();
         body.put("playerList", players);
         body.put("fallbackPlayer", controllers.isEmpty() ? "" : controllers.get(0).getPackageName());
+        // Album-art payload is intentionally not implemented; state may still
+        // report a metadata albumArtUrl string when available.
         body.put("supportAlbumArtPayload", false);
         return body;
     }
@@ -102,6 +120,7 @@ final class MprisSupport {
         String artist = "";
         String album = "";
         long durationMs = 0L;
+        String albumArtUrl = "";
         if (metadata != null) {
             title = safe(metadata.getString(MediaMetadata.METADATA_KEY_TITLE));
             if (title.isEmpty()) title = safe(metadata.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE));
@@ -109,6 +128,10 @@ final class MprisSupport {
             if (artist.isEmpty()) artist = safe(metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST));
             album = safe(metadata.getString(MediaMetadata.METADATA_KEY_ALBUM));
             try { durationMs = metadata.getLong(MediaMetadata.METADATA_KEY_DURATION); } catch (Exception ignored) {}
+            try { albumArtUrl = safe(metadata.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)); } catch (Exception ignored) {}
+            if (albumArtUrl.isEmpty()) {
+                try { albumArtUrl = safe(metadata.getString(MediaMetadata.METADATA_KEY_ART_URI)); } catch (Exception ignored) {}
+            }
         }
         boolean isPlaying = playback != null && playback.getState() == PlaybackState.STATE_PLAYING;
         long positionMs = playback == null ? 0L : Math.max(0L, playback.getPosition());
@@ -135,27 +158,170 @@ final class MprisSupport {
             body.put("rate", playback.getPlaybackSpeed());
         }
         body.put("volume", currentVolumePercent());
+        if (!albumArtUrl.isEmpty()) body.put("albumArtUrl", albumArtUrl);
+        applyShuffleAndLoopState(body, playback);
         return body;
     }
 
+    /**
+     * Best-effort shuffle/loop reporting. Android MediaController has no
+     * direct API for either, so inspect playback extras and custom-action
+     * names/extras and only report values that are clearly encoded.
+     */
+    private static void applyShuffleAndLoopState(JSONObject body, PlaybackState playback) {
+        if (body == null || playback == null) return;
+        try {
+            Bundle playbackExtras = playback.getExtras();
+            Boolean shuffle = shuffleFromBundle(playbackExtras);
+            String loop = loopStatusFromBundle(playbackExtras);
+            List<PlaybackState.CustomAction> actions = playback.getCustomActions();
+            if (actions != null) {
+                for (PlaybackState.CustomAction action : actions) {
+                    if (action == null) continue;
+                    String name = action.getAction();
+                    Bundle extras = action.getExtras();
+                    if (shuffle == null) shuffle = shuffleFromBundle(extras);
+                    if (shuffle == null) shuffle = MprisProtocol.shuffleFromToken(name);
+                    if (loop == null) loop = loopStatusFromBundle(extras);
+                    if (loop == null) loop = MprisProtocol.loopStatusFromToken(name);
+                }
+            }
+            if (shuffle != null) body.put("shuffle", shuffle.booleanValue());
+            if (loop != null) body.put("loopStatus", loop);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private static Boolean shuffleFromBundle(Bundle bundle) {
+        if (bundle == null) return null;
+        try {
+            for (String key : bundle.keySet()) {
+                if (key == null) continue;
+                if (key.toLowerCase(Locale.US).contains("shuffle")) {
+                    Boolean value = MprisProtocol.parseShuffleValue(bundle.get(key));
+                    if (value != null) return value;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
+    private static String loopStatusFromBundle(Bundle bundle) {
+        if (bundle == null) return null;
+        try {
+            for (String key : bundle.keySet()) {
+                if (key == null) continue;
+                String lower = key.toLowerCase(Locale.US);
+                if (lower.contains("repeat") || lower.contains("loop")) {
+                    String value = MprisProtocol.normalizeLoopStatus(bundle.get(key));
+                    if (value != null) return value;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
+
     void applyRequest(MediaController controller, JSONObject body) {
-        if (controller == null || body == null) return;
-        String action = body.optString("action", "");
-        if (!action.isEmpty()) performAction(controller, action);
-        if (body.has("Seek") && !body.isNull("Seek")) {
-            long offsetMs = body.optLong("Seek", 0L) / 1000L;
+        applyRequest(controller, MprisProtocol.parseRequest(body));
+    }
+
+    void applyRequest(MediaController controller, MprisProtocol.Request request) {
+        if (controller == null || request == null) return;
+        if (request.action != null && !request.action.isEmpty()) {
+            performAction(controller, request.action);
+        }
+        if (request.seekMicroseconds != null) {
+            long offsetMs = MprisProtocol.seekOffsetMs(request.seekMicroseconds);
             PlaybackState state = null;
             try { state = controller.getPlaybackState(); } catch (Exception ignored) {}
             long currentMs = state == null ? 0L : Math.max(0L, state.getPosition());
-            seekTo(controller, Math.max(0L, currentMs + offsetMs));
+            seekTo(controller, safeAddPosition(currentMs, offsetMs));
         }
-        if (body.has("SetPosition") && !body.isNull("SetPosition")) {
-            seekTo(controller, Math.max(0L, body.optLong("SetPosition", 0L)));
+        if (request.setPositionMs != null) {
+            seekTo(controller, Math.max(0L, request.setPositionMs));
         }
-        if (body.has("setVolume") && !body.isNull("setVolume")) {
-            setVolumePercent(body.optInt("setVolume", 0));
+        if (request.setVolume != null) {
+            setVolumePercent(request.setVolume);
         }
-        // setShuffle / setLoopStatus are not exposed by MediaController; ignored.
+        if (request.setShuffle != null) {
+            boolean applied = sendShuffleCustomAction(controller, request.setShuffle);
+            if (!applied && logger != null) {
+                logger.log("MPRIS setShuffle ignored: player has no shuffle custom action");
+            }
+        }
+        if (request.setLoopStatus != null) {
+            boolean applied = sendLoopCustomAction(controller, request.setLoopStatus);
+            if (!applied && logger != null) {
+                logger.log("MPRIS setLoopStatus ignored: player has no matching repeat/loop action");
+            }
+        }
+    }
+
+    private static long safeAddPosition(long currentMs, long offsetMs) {
+        try {
+            long result = Math.addExact(currentMs, offsetMs);
+            return Math.max(0L, result);
+        } catch (ArithmeticException e) {
+            return offsetMs > 0 ? Long.MAX_VALUE : 0L;
+        }
+    }
+
+    private static List<String> customActionNames(MediaController controller) {
+        List<String> names = new ArrayList<>();
+        try {
+            PlaybackState state = controller.getPlaybackState();
+            if (state == null) return names;
+            List<PlaybackState.CustomAction> actions = state.getCustomActions();
+            if (actions == null) return names;
+            for (PlaybackState.CustomAction action : actions) {
+                if (action != null && action.getAction() != null) names.add(action.getAction());
+            }
+        } catch (Exception ignored) {
+        }
+        return names;
+    }
+
+    private boolean sendShuffleCustomAction(MediaController controller, boolean shuffle) {
+        try {
+            String chosen = MprisProtocol.selectCustomActionForShuffle(
+                    customActionNames(controller), shuffle);
+            return sendCustomAction(controller, chosen);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private boolean sendLoopCustomAction(MediaController controller, String status) {
+        try {
+            String chosen = MprisProtocol.selectCustomActionForLoop(
+                    customActionNames(controller), status);
+            return sendCustomAction(controller, chosen);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static boolean sendCustomAction(MediaController controller, String actionName) {
+        if (controller == null || actionName == null || actionName.isEmpty()) return false;
+        try {
+            PlaybackState state = controller.getPlaybackState();
+            if (state != null && state.getCustomActions() != null) {
+                for (PlaybackState.CustomAction action : state.getCustomActions()) {
+                    if (action != null && actionName.equals(action.getAction())) {
+                        MediaController.TransportControls controls = controller.getTransportControls();
+                        if (controls == null) return false;
+                        Bundle extras = action.getExtras();
+                        controls.sendCustomAction(actionName,
+                                extras == null ? new Bundle() : new Bundle(extras));
+                        return true;
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
     }
 
     void performAction(MediaController controller, String action) {

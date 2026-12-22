@@ -64,6 +64,7 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 import java.util.ArrayList;
@@ -151,6 +152,11 @@ public final class SethuCore {
     private final ArrayList<SethuState.EventItem> events = new ArrayList<>();
     private final Map<String, OutgoingNotificationRecord> outgoingNotifications = new HashMap<>();
     private final Map<String, MacNotifRecord> macNotifications = new HashMap<>();
+    private final Object sftpLock = new Object();
+    private final SecureRandom secureRandom = new SecureRandom();
+    private SftpServer sftpServer;
+    private String sftpOwnerPeerId = "";
+    private ScheduledFuture<?> sftpTimeoutFuture;
 
     private volatile boolean started = false;
     private volatile boolean initialized = false;
@@ -185,7 +191,7 @@ public final class SethuCore {
         this.systemVolume = new SystemVolumeSupport(app);
         this.contacts = new ContactsSupport(app);
         this.sms = new SmsSupport(app);
-        this.mpris = new MprisSupport(app);
+        this.mpris = new MprisSupport(app, this::log);
     }
 
     private static ThreadFactory daemonFactory(final String prefix) {
@@ -1014,6 +1020,9 @@ public final class SethuCore {
             connectAttempts.remove(connection.deviceId);
         }
         connection.closeTransport();
+        if (wasActive) {
+            stopSftpForPeer(connection.deviceId, "SFTP session closed (disconnected)");
+        }
         if (wasActive && logIt) {
             log("Disconnected from " + connection.name);
         } else if (wasActive) {
@@ -1168,6 +1177,7 @@ public final class SethuCore {
             } catch (Exception ignored) {}
         }
         removePaired(peerId);
+        stopSftpForPeer(peerId, "SFTP session closed (unpaired)");
         if (connection != null) {
             connection.isPaired = false;
             connection.pairState = "IDLE";
@@ -1296,6 +1306,7 @@ public final class SethuCore {
         }
         if (wasPaired) {
             removePaired(connection.deviceId);
+            stopSftpForPeer(connection.deviceId, "SFTP session closed (unpaired)");
             log(connection.name + " unpaired");
         } else {
             log(connection.name + " rejected pairing or cancelled the request");
@@ -2685,17 +2696,19 @@ public final class SethuCore {
     }
 
     private void handleMprisRequest(Connection connection, JSONObject body) {
-        String player = body.optString("player", "");
-        boolean requestPlayerList = body.optBoolean("requestPlayerList", false);
+        MprisProtocol.Request request = MprisProtocol.parseRequest(body);
+        String player = request.player;
         MediaController controller = mpris.findController(player);
         boolean validPlayer = !player.isEmpty() && controller != null
                 && player.equals(controller.getPackageName());
-        if (requestPlayerList || !validPlayer) {
+        if (request.wantsRequestPlayerList() || !validPlayer) {
             sendMprisPlayerList(connection);
             if (!validPlayer) return;
         }
         if (controller == null) return;
-        mpris.applyRequest(controller, body);
+        mpris.applyRequest(controller, request);
+        // requestNowPlaying/requestVolume (and action setters) all receive a
+        // fresh state snapshot so the Mac UI stays in sync.
         sendMprisState(connection, controller);
     }
 
@@ -3224,23 +3237,144 @@ public final class SethuCore {
         });
     }
 
-    // MARK: - SFTP (explicit unsupported response)
+    // MARK: - SFTP server
+
+    private SftpServer ensureSftpServer(String peerId) throws Exception {
+        synchronized (sftpLock) {
+            if (sftpServer != null && sftpServer.isRunning() && peerId.equals(sftpOwnerPeerId)) {
+                return sftpServer;
+            }
+            SftpServer previous = sftpServer;
+            sftpServer = null;
+            sftpOwnerPeerId = "";
+            if (sftpTimeoutFuture != null) {
+                sftpTimeoutFuture.cancel(false);
+                sftpTimeoutFuture = null;
+            }
+            if (previous != null) previous.stop();
+
+            File root = shareDownloadDirectory();
+            File hostKey = new File(app.getFilesDir(), SftpSupport.HOST_KEY_FILE_NAME);
+            SftpSupport.Credentials credentials =
+                    SftpSupport.generateCredentials(secureRandom);
+            SftpServer candidate = new SftpServer(root, hostKey, credentials);
+            candidate.start();
+            sftpServer = candidate;
+            sftpOwnerPeerId = peerId;
+            final SftpServer started = candidate;
+            sftpTimeoutFuture = scheduler.schedule(
+                    () -> stopSftpIfSame(started, "SFTP session expired"),
+                    SftpSupport.SESSION_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            return candidate;
+        }
+    }
+
+    private boolean stopSftpIfSame(SftpServer expected, String reason) {
+        SftpServer old = null;
+        synchronized (sftpLock) {
+            if (sftpServer != null && sftpServer == expected) {
+                old = sftpServer;
+                sftpServer = null;
+                sftpOwnerPeerId = "";
+                if (sftpTimeoutFuture != null) {
+                    sftpTimeoutFuture.cancel(false);
+                    sftpTimeoutFuture = null;
+                }
+            }
+        }
+        if (old == null) return false;
+        old.stop();
+        if (reason != null && !reason.isEmpty()) log(reason);
+        return true;
+    }
+
+    private void stopSftpForPeer(String peerId, String reason) {
+        SftpServer old = null;
+        synchronized (sftpLock) {
+            if (sftpServer != null && peerId != null && peerId.equals(sftpOwnerPeerId)) {
+                old = sftpServer;
+                sftpServer = null;
+                sftpOwnerPeerId = "";
+                if (sftpTimeoutFuture != null) {
+                    sftpTimeoutFuture.cancel(false);
+                    sftpTimeoutFuture = null;
+                }
+            }
+        }
+        if (old == null) return;
+        old.stop();
+        if (reason != null && !reason.isEmpty()) log(reason);
+    }
+
+    private void stopAllSftp(String reason) {
+        SftpServer old = null;
+        synchronized (sftpLock) {
+            old = sftpServer;
+            sftpServer = null;
+            sftpOwnerPeerId = "";
+            if (sftpTimeoutFuture != null) {
+                sftpTimeoutFuture.cancel(false);
+                sftpTimeoutFuture = null;
+            }
+        }
+        if (old == null) return;
+        old.stop();
+        if (reason != null && !reason.isEmpty()) log(reason);
+    }
+
+    /** Stops any active SFTP server and clears its in-memory credentials. */
+    public void stopSftpSessions() {
+        stopAllSftp("SFTP session stopped");
+    }
 
     private void handleSftpRequest(Connection connection, JSONObject body) {
+        if (body != null && body.has("startBrowsing") && !body.isNull("startBrowsing")
+                && !body.optBoolean("startBrowsing", false)) {
+            log("SFTP request ignored (startBrowsing=false)");
+            return;
+        }
+        final String peerId = connection.deviceId;
         workers.execute(() -> {
+            Connection current = activeConnection(peerId);
+            if (current == null || current.closed || !current.isPaired) return;
             try {
-                JSONObject reply = new JSONObject();
-                reply.put("errorMessage",
-                        "SFTP file browsing is not available on Sethu Android (no SFTP server bundled).");
-                Connection current = activeConnection(connection.deviceId);
-                if (current == null || current.closed || !current.isPaired) return;
+                String ip = SftpSupport.findLanIpv4Address();
+                if (ip == null || ip.isEmpty()) {
+                    JSONObject error = SftpSupport.buildErrorBody(
+                            "No Wi-Fi/LAN IPv4 address available for SFTP");
+                    if (sendToPaired(current, packet(NetworkPacket.TYPE_SFTP, error), true)) {
+                        log("SFTP unavailable: no LAN IPv4 address");
+                    }
+                    return;
+                }
+                SftpServer server = ensureSftpServer(peerId);
+                current = activeConnection(peerId);
+                if (current == null || current.closed || !current.isPaired) {
+                    stopSftpForPeer(peerId, "SFTP session closed (disconnected)");
+                    return;
+                }
+                int port = server.getPort();
+                JSONObject reply = SftpSupport.buildResponseBody(
+                        ip, port, server.getCredentials());
                 if (sendToPaired(current, packet(NetworkPacket.TYPE_SFTP, reply), true)) {
-                    log("SFTP request declined: SFTP server not supported on Android");
+                    log("SFTP server ready for " + current.name + " on port " + port);
                 } else {
-                    log("SFTP request received on Android (SFTP server not supported)");
+                    stopSftpForPeer(peerId, "SFTP session closed (response not delivered)");
+                    log("SFTP response could not be delivered");
                 }
             } catch (Exception e) {
-                log("SFTP response failed: " + friendlyMessage(e));
+                String message = friendlyMessage(e);
+                log("SFTP server failed: " + message);
+                stopSftpForPeer(peerId, "SFTP session closed");
+                try {
+                    Connection afterFailure = activeConnection(peerId);
+                    if (afterFailure != null && !afterFailure.closed && afterFailure.isPaired) {
+                        sendToPaired(afterFailure, packet(NetworkPacket.TYPE_SFTP,
+                                SftpSupport.buildErrorBody("Could not start SFTP server: " + message)),
+                                true);
+                    }
+                } catch (Exception ignored) {
+                }
             }
         });
     }

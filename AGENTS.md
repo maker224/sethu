@@ -378,3 +378,11 @@ project. Re-read it at the start of every session and after any context compacti
   `b07a1de52c389a2b7f03078201c30051e085b90e5e1b230b5a94efb3f11ed1e4` uploaded
   to v1.0.0 with DMG `2b7d4306...`; release body/docs updated. True SFTP server
   remains a dependency decision.
+
+- Android parity phase 3 + final release refresh (2026-12-22): real SFTP server
+  (MINA SSHD 2.21.0, random credentials, rooted app Downloads, host key,
+  30-min cleanup) + MPRIS protocol/shuffle-loop/albumArtUrl; Android 35/35 tests,
+  emulator SFTP smoke PASS, release APK 922,399 bytes SHA-256
+  `879ca4fd371ebab628b3fa46e7e59cc0a4ccd3d1f38699af803da34d5b6b2553` uploaded to
+  v1.0.0 with DMG `2b7d4306...`; release body/docs updated. Remaining album-art
+  payload unsupported; shuffle/loop depend on media-app extras/custom actions.
