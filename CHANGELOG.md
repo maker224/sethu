@@ -2,7 +2,7 @@
 
 All notable changes to Sethu are documented here.
 
-## [Unreleased] - 2026-12-22
+## [1.1.1] - 2026-12-22
 
 ### Fixed
 
@@ -13,12 +13,14 @@ All notable changes to Sethu are documented here.
 - **Large-file share OOM (MEDIUM):** macOS payload sending streams files from disk in bounded 64 KiB chunks (`TransportLink.sendFilePayloadPacket`, `DeviceManager`/`PluginContext` plumbing, `SharePlugin`) instead of loading up to 2 GiB into `Data`; progress, cancellation and exact declared-size verification retained.
 - **Mixed share.request fields (LOW):** empty `text`/`url` fields or unsupported URL schemes no longer block a valid filename payload in the same packet.
 - **Reset All Data appearance (LOW):** reset now reapplies System appearance to `NSApp`/windows immediately.
+- **Release versioning (HIGH):** added `scripts/bump-version.sh` to bump macOS `MARKETING_VERSION`/`CURRENT_PROJECT_VERSION` and Android `sethuVersionName`/`sethuVersionCode` together; `package-release.sh`/`build-android.sh` now require matching source versions, pass/verify build number + versionCode (aapt2 check), and write order-independent combined `SHA256SUMS.txt`; release workflow rejects tags that do not match project/source versions.
+- **In-app update checker hardening (MEDIUM):** macOS GitHub release parser now rejects non-version tags (matches Android) and trims tags; `AppModel.checkForUpdates` reports a comparison failure instead of offering a bogus update for a malformed latest version; added regression tests and live verification after releasing v1.1.1.
 
 ### Tests
 
-- macOS: **157/157** tests pass (added stalled-handshake timeout, offline-unpair, streamed-file payload and mixed share-field tests).
-- Android: **48/48** JVM unit tests pass (added MPRIS timing units test and filename UTF-8 byte-cap tests); release APK compiles and verifies (v2 signature).
-- Local Release app rebuilt/installed at `/Applications/Sethu.app` (1.1.0 build 2). Downloadable v1.1.0 release assets were not refreshed for this bug-fix round.
+- macOS: **158/158** tests pass (added stalled-handshake timeout, offline-unpair, streamed-file payload, mixed share-field and malformed update-version tests).
+- Android: **48/48** JVM unit tests pass (added MPRIS timing units test and filename UTF-8 byte-cap tests); release APK builds with versionName 1.1.1 / versionCode 3 and verifies v2 signature.
+- Release v1.1.1 published with `Sethu-1.1.1-unsigned.dmg` (2,476,045 bytes, SHA-256 `93d35c60eb121f431085a8a502751396ca3584d79093ede240d8055fd471d10e`) and `Sethu-1.1.1-android.apk` (932,375 bytes, SHA-256 `ee81744803270ff26a248a4a4ee0e6ebea5c47d0ac404709acc049060d4f9418`); v1.1.0 left untouched. Local Release app installed/launched at `/Applications/Sethu.app` (1.1.1 build 3).
 
 ## [1.1.0] - 2026-12-22
 

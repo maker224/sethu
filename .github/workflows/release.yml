@@ -18,13 +18,21 @@ jobs:
       - name: Install XcodeGen
         run: brew install xcodegen
 
-      - name: Determine version
+      - name: Determine and validate version
         id: version
         run: |
+          VERSION="$(sed -n 's/^[[:space:]]*MARKETING_VERSION:[[:space:]]*"\(.*\)"/\1/p' project.yml | head -1)"
+          if [ -z "$VERSION" ]; then
+            echo "Could not determine MARKETING_VERSION from project.yml" >&2
+            exit 1
+          fi
           if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
-            VERSION="${GITHUB_REF_NAME#v}"
-          else
-            VERSION="$(sed -n 's/^[[:space:]]*MARKETING_VERSION:[[:space:]]*"\(.*\)"/\1/p' project.yml | head -1)"
+            TAG_VERSION="${GITHUB_REF_NAME#v}"
+            if [ "$TAG_VERSION" != "$VERSION" ]; then
+              echo "Tag $GITHUB_REF_NAME does not match project.yml version $VERSION." >&2
+              echo "Run ./scripts/bump-version.sh $TAG_VERSION and commit before tagging." >&2
+              exit 1
+            fi
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "Release version: ${VERSION}"
@@ -92,13 +100,27 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Determine version
+      - name: Determine and validate version
         id: version
         run: |
+          VERSION="$(sed -n 's/^[[:space:]]*MARKETING_VERSION:[[:space:]]*"\(.*\)"/\1/p' project.yml | head -1)"
+          ANDROID_VERSION="$(sed -n 's/^val sethuVersionName.*?: "\(.*\)"$/\1/p' Android/app/build.gradle.kts | head -1)"
+          if [ -z "$VERSION" ]; then
+            echo "Could not determine MARKETING_VERSION from project.yml" >&2
+            exit 1
+          fi
+          if [ "$ANDROID_VERSION" != "$VERSION" ]; then
+            echo "Android version $ANDROID_VERSION does not match project.yml version $VERSION." >&2
+            echo "Run ./scripts/bump-version.sh $VERSION and commit." >&2
+            exit 1
+          fi
           if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
-            VERSION="${GITHUB_REF_NAME#v}"
-          else
-            VERSION="$(sed -n 's/^[[:space:]]*MARKETING_VERSION:[[:space:]]*"\(.*\)"/\1/p' project.yml | head -1)"
+            TAG_VERSION="${GITHUB_REF_NAME#v}"
+            if [ "$TAG_VERSION" != "$VERSION" ]; then
+              echo "Tag $GITHUB_REF_NAME does not match project.yml version $VERSION." >&2
+              echo "Run ./scripts/bump-version.sh $TAG_VERSION and commit before tagging." >&2
+              exit 1
+            fi
           fi
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "Android release version: ${VERSION}"

@@ -16,9 +16,16 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
 
-VERSION="${1:-$(sed -n 's/^[[:space:]]*MARKETING_VERSION:[[:space:]]*"\(.*\)"/\1/p' project.yml | head -1)}"
-if [ -z "$VERSION" ]; then
-    echo "Could not determine version from project.yml" >&2
+PROJECT_VERSION="$(sed -n 's/^[[:space:]]*MARKETING_VERSION:[[:space:]]*"\(.*\)"/\1/p' project.yml | head -1)"
+PROJECT_BUILD_NUMBER="$(sed -n 's/^[[:space:]]*CURRENT_PROJECT_VERSION:[[:space:]]*"\(.*\)"/\1/p' project.yml | head -1)"
+if [ -z "$PROJECT_VERSION" ] || [ -z "$PROJECT_BUILD_NUMBER" ]; then
+    echo "Could not determine version/build from project.yml" >&2
+    exit 2
+fi
+VERSION="${1:-$PROJECT_VERSION}"
+if [ "$VERSION" != "$PROJECT_VERSION" ]; then
+    echo "Version mismatch: requested $VERSION but project.yml is $PROJECT_VERSION." >&2
+    echo "Run ./scripts/bump-version.sh $VERSION first so downloadables get a consistent new version/build." >&2
     exit 2
 fi
 
@@ -51,7 +58,7 @@ if [ -n "$SIGN_IDENTITY" ] && [ "$SIGN_IDENTITY" != "-" ]; then
     fi
 fi
 
-echo "==> Generating project (version $VERSION)"
+echo "==> Generating project (version $VERSION build $PROJECT_BUILD_NUMBER)"
 xcodegen generate >/dev/null
 
 echo "==> Building Release app"
@@ -62,6 +69,7 @@ BUILD_ARGS=(
     -destination 'platform=macOS'
     -derivedDataPath "$BUILD_DIR/DerivedData"
     MARKETING_VERSION="$VERSION"
+    CURRENT_PROJECT_VERSION="$PROJECT_BUILD_NUMBER"
 )
 if [ "$IS_SIGNED" -eq 1 ]; then
     xcodebuild "${BUILD_ARGS[@]}" \
@@ -85,6 +93,10 @@ BUILT_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' 
 BUILT_BUILD="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.plist")"
 if [ "$BUILT_VERSION" != "$VERSION" ]; then
     echo "Version mismatch: expected $VERSION, built $BUILT_VERSION" >&2
+    exit 1
+fi
+if [ "$BUILT_BUILD" != "$PROJECT_BUILD_NUMBER" ]; then
+    echo "Build mismatch: expected $PROJECT_BUILD_NUMBER, built $BUILT_BUILD" >&2
     exit 1
 fi
 echo "    Built Sethu $BUILT_VERSION ($BUILT_BUILD)"
@@ -157,7 +169,14 @@ fi
 echo "==> Writing checksums"
 (
     cd "$DIST_DIR"
-    shasum -a 256 "$ARTIFACT_NAME" > SHA256SUMS.txt
+    TMP_SUMS="$(mktemp "${TMPDIR:-/tmp}/sethu-macos-sums.XXXXXX")"
+    if [ -f SHA256SUMS.txt ]; then
+        grep -E "  Sethu-${VERSION}-.*\\.apk$" SHA256SUMS.txt > "$TMP_SUMS" || true
+    fi
+    shasum -a 256 "$ARTIFACT_NAME" >> "$TMP_SUMS"
+    LC_ALL=C sort -k2 "$TMP_SUMS" -o "$TMP_SUMS"
+    chmod 644 "$TMP_SUMS"
+    mv "$TMP_SUMS" SHA256SUMS.txt
 )
 cat "$DIST_DIR/SHA256SUMS.txt"
 echo "==> Release artifact ready: $ARTIFACT_PATH"

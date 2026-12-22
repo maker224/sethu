@@ -803,12 +803,9 @@ final class AppModel {
                     updateIsCurrent = true
                     updateStatusMessage = "Sethu \(currentVersionDisplay) is up to date."
                 }
-            } else if release.version != AppInfo.currentVersion {
-                availableUpdate = release
-                updateStatusMessage = "Latest release: \(release.tagName)."
             } else {
-                updateIsCurrent = true
-                updateStatusMessage = "Sethu \(currentVersionDisplay) is up to date."
+                updateCheckFailed = true
+                updateStatusMessage = "Couldn't compare versions (installed \(AppInfo.currentVersion), latest release \(release.tagName))."
             }
         } catch is CancellationError {
             updateCheckFailed = true

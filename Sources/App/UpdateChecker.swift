@@ -61,13 +61,15 @@ struct UpdateRelease: Equatable, Sendable {
     let notes: String
 
     init(tagName: String, version: String? = nil, releaseURL: URL, downloadURL: URL? = nil, notes: String = "") {
-        self.tagName = tagName
-        if let version, !version.isEmpty {
-            self.version = version
-        } else if tagName.hasPrefix("v") || tagName.hasPrefix("V") {
-            self.version = String(tagName.dropFirst())
+        let cleanedTag = tagName.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.tagName = cleanedTag
+        let trimmedVersion = version?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !trimmedVersion.isEmpty {
+            self.version = trimmedVersion
+        } else if cleanedTag.hasPrefix("v") || cleanedTag.hasPrefix("V") {
+            self.version = String(cleanedTag.dropFirst())
         } else {
-            self.version = tagName
+            self.version = cleanedTag
         }
         self.releaseURL = releaseURL
         self.downloadURL = downloadURL
@@ -142,7 +144,8 @@ enum GitHubReleaseParser {
         } catch {
             throw UpdateCheckError.invalidData
         }
-        guard !payload.tagName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+        let tagName = payload.tagName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !tagName.isEmpty, AppVersion(tagName) != nil else {
             throw UpdateCheckError.invalidData
         }
         guard let releaseScheme = payload.htmlURL.scheme?.lowercased(),
@@ -164,7 +167,7 @@ enum GitHubReleaseParser {
         // Never offer a draft/prerelease asset as the latest stable update.
         let isStable = !(payload.draft ?? false) && !(payload.prerelease ?? false)
         return UpdateRelease(
-            tagName: payload.tagName,
+            tagName: tagName,
             version: nil,
             releaseURL: payload.htmlURL,
             downloadURL: isStable ? preferred?.browserDownloadURL : nil,

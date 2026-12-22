@@ -126,6 +126,9 @@ final class UpdateCheckerTests: XCTestCase {
             "not json",
             "{}",
             "{\"tag_name\":\"\",\"html_url\":\"https://example.com\"}",
+            "{\"tag_name\":\"nightly\",\"html_url\":\"https://example.com\"}",
+            "{\"tag_name\":\"v\",\"html_url\":\"https://example.com\"}",
+            "{\"tag_name\":\"v1..0\",\"html_url\":\"https://example.com\"}",
             "{\"tag_name\":\"v1.0.0\",\"html_url\":\"not a url\"}"
         ] {
             XCTAssertThrowsError(try GitHubReleaseParser.parse(data: Data(bad.utf8))) { error in
@@ -227,6 +230,18 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertFalse(failing.updateIsCurrent)
         XCTAssertTrue(failing.updateCheckFailed)
         XCTAssertTrue(failing.updateStatusMessage.contains("No published Sethu release"), failing.updateStatusMessage)
+    }
+
+    @MainActor
+    func testAppModelRejectsMalformedLatestReleaseVersion() async {
+        let malformed = UpdateRelease(tagName: "nightly", releaseURL: releaseURL)
+        let model = AppModel(updateChecker: MockUpdateChecker(result: .success(malformed)))
+        await model.checkForUpdates()
+        XCTAssertFalse(model.isCheckingForUpdates)
+        XCTAssertTrue(model.updateCheckFailed)
+        XCTAssertNil(model.availableUpdate)
+        XCTAssertFalse(model.updateIsCurrent)
+        XCTAssertTrue(model.updateStatusMessage.contains("Couldn't compare versions"), model.updateStatusMessage)
     }
 
     @MainActor

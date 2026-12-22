@@ -16,9 +16,17 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
 
-VERSION="${1:-$(sed -n 's/^val sethuVersionName.*?: "\(.*\)"$/\1/p' Android/app/build.gradle.kts | head -1)}"
-if [ -z "$VERSION" ]; then
-    VERSION="1.1.0"
+PROJECT_VERSION="$(sed -n 's/^val sethuVersionName.*?: "\(.*\)"$/\1/p' Android/app/build.gradle.kts | head -1)"
+PROJECT_VERSION_CODE="$(sed -n 's/^val sethuVersionCode.*?: \([0-9][0-9]*\)$/\1/p' Android/app/build.gradle.kts | head -1)"
+if [ -z "$PROJECT_VERSION" ] || [ -z "$PROJECT_VERSION_CODE" ]; then
+    echo "Could not determine version/versionCode from Android/app/build.gradle.kts" >&2
+    exit 2
+fi
+VERSION="${1:-$PROJECT_VERSION}"
+if [ "$VERSION" != "$PROJECT_VERSION" ]; then
+    echo "Version mismatch: requested $VERSION but Android/app/build.gradle.kts is $PROJECT_VERSION." >&2
+    echo "Run ./scripts/bump-version.sh $VERSION first so downloadables get a consistent new version/versionCode." >&2
+    exit 2
 fi
 DIST_DIR="${DIST_DIR:-$ROOT/dist}"
 mkdir -p "$DIST_DIR"
@@ -75,16 +83,37 @@ if [ ! -f "$KEYSTORE" ]; then
         -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1
 fi
 
-echo "==> Building Sethu Android $VERSION (debug-signed sideload APK)"
+echo "==> Building Sethu Android $VERSION (versionCode $PROJECT_VERSION_CODE, debug-signed sideload APK)"
 (
     cd Android
-    ./gradlew --no-daemon :app:testReleaseUnitTest :app:assembleRelease -PsethuVersionName="$VERSION"
+    ./gradlew --no-daemon :app:testReleaseUnitTest :app:assembleRelease \
+        -PsethuVersionName="$VERSION" -PsethuVersionCode="$PROJECT_VERSION_CODE"
 )
 
 APK_SOURCE="$ROOT/Android/app/build/outputs/apk/release/app-release.apk"
 if [ ! -f "$APK_SOURCE" ]; then
     echo "Release APK not found at $APK_SOURCE" >&2
     exit 1
+fi
+
+# Verify the built APK actually carries the expected version metadata.
+AAPT2=""
+for candidate in "$ANDROID_HOME"/build-tools/*/aapt2; do
+    if [ -x "$candidate" ]; then
+        AAPT2="$candidate"
+    fi
+done
+if [ -n "$AAPT2" ]; then
+    BADGING="$("$AAPT2" dump badging "$APK_SOURCE" 2>/dev/null | head -1)"
+    if ! printf '%s\n' "$BADGING" | grep -q "versionCode='$PROJECT_VERSION_CODE'"; then
+        echo "APK versionCode mismatch: expected $PROJECT_VERSION_CODE ($BADGING)" >&2
+        exit 1
+    fi
+    if ! printf '%s\n' "$BADGING" | grep -q "versionName='$VERSION'"; then
+        echo "APK versionName mismatch: expected $VERSION ($BADGING)" >&2
+        exit 1
+    fi
+    echo "    Verified APK versionName=$VERSION versionCode=$PROJECT_VERSION_CODE"
 fi
 
 ARTIFACT_NAME="Sethu-${VERSION}-android.apk"
@@ -96,9 +125,10 @@ echo "==> Writing checksum"
     cd "$DIST_DIR"
     TMP_SUMS="$(mktemp "${TMPDIR:-/tmp}/sethu-android-sums.XXXXXX")"
     if [ -f SHA256SUMS.txt ]; then
-        grep -v -E "  Sethu-.*-android\\.apk$" SHA256SUMS.txt > "$TMP_SUMS" || true
+        grep -E "  Sethu-${VERSION}-.*\\.dmg$" SHA256SUMS.txt > "$TMP_SUMS" || true
     fi
     shasum -a 256 "$ARTIFACT_NAME" >> "$TMP_SUMS"
+    LC_ALL=C sort -k2 "$TMP_SUMS" -o "$TMP_SUMS"
     chmod 644 "$TMP_SUMS"
     mv "$TMP_SUMS" SHA256SUMS.txt
 )
