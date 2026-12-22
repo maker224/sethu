@@ -45,6 +45,12 @@ public final class NetworkPacket {
     public static final String TYPE_MOUSEPAD_ECHO = "kdeconnect.mousepad.echo";
     public static final String TYPE_MOUSEPAD_KEYBOARD_STATE = "kdeconnect.mousepad.keyboardstate";
     public static final String TYPE_SHARE_REQUEST = "kdeconnect.share.request";
+    public static final String TYPE_SHARE_REQUEST_UPDATE = "kdeconnect.share.request.update";
+    public static final String TYPE_PRESENTER = "kdeconnect.presenter";
+    public static final String TYPE_DIGITIZER = "kdeconnect.digitizer";
+    public static final String TYPE_DIGITIZER_SESSION = "kdeconnect.digitizer.session";
+    public static final String TYPE_SFTP = "kdeconnect.sftp";
+    public static final String TYPE_SFTP_REQUEST = "kdeconnect.sftp.request";
 
     public long id;
     public String type;

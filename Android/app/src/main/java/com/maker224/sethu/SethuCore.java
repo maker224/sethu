@@ -13,6 +13,7 @@ import android.bluetooth.BluetoothAdapter;
 import android.content.ComponentName;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -27,12 +28,15 @@ import android.media.session.MediaController;
 import android.net.Uri;
 import android.os.BatteryManager;
 import android.os.Build;
+import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.provider.CallLog;
 import android.provider.ContactsContract;
+import android.provider.DocumentsContract;
+import android.provider.OpenableColumns;
 import android.service.notification.StatusBarNotification;
 import android.telephony.PhoneStateListener;
 import android.telephony.TelephonyCallback;
@@ -42,7 +46,12 @@ import android.util.Base64;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.BufferedOutputStream;
+import java.io.Closeable;
 import java.io.EOFException;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -93,6 +102,10 @@ public final class SethuCore {
     private static final int MAX_PLAINTEXT_LINE = 65_536;
     private static final long PAIR_TIMEOUT_SECONDS = 30;
     private static final long PAIR_MAX_SKEW_SECONDS = 1_800;
+    private static final int PAYLOAD_PORT_START = 1739;
+    private static final int PAYLOAD_PORT_END = 1764;
+    private static final int PAYLOAD_CONNECT_TIMEOUT_MS = 10_000;
+    private static final int PAYLOAD_SOCKET_TIMEOUT_MS = 30_000;
 
     private static final String CHANNEL_PING = "sethu_ping";
     private static final String CHANNEL_MAC = "sethu_mac";
@@ -1390,7 +1403,7 @@ public final class SethuCore {
                 handleSmsSend(connection, packet.body);
                 break;
             case NetworkPacket.TYPE_SMS_REQUEST_ATTACHMENT:
-                handleSmsRequestAttachment(connection);
+                handleSmsRequestAttachment(connection, packet.body);
                 break;
             case NetworkPacket.TYPE_MPRIS_REQUEST:
                 handleMprisRequest(connection, packet.body);
@@ -1405,7 +1418,13 @@ public final class SethuCore {
                 handleMousepadKeyboardState(connection, packet.body);
                 break;
             case NetworkPacket.TYPE_SHARE_REQUEST:
-                handleShareRequest(connection, packet.body);
+                handleShareRequest(connection, packet);
+                break;
+            case NetworkPacket.TYPE_SHARE_REQUEST_UPDATE:
+                handleShareRequestUpdate(connection, packet.body);
+                break;
+            case NetworkPacket.TYPE_SFTP_REQUEST:
+                handleSftpRequest(connection, packet.body);
                 break;
             default:
                 break;
@@ -2615,8 +2634,32 @@ public final class SethuCore {
         }), 800, TimeUnit.MILLISECONDS);
     }
 
-    private void handleSmsRequestAttachment(Connection connection) {
-        log("SMS attachments are not supported on this Android build");
+    private void handleSmsRequestAttachment(Connection connection, JSONObject body) {
+        long partId = body.optLong("part_id", -1L);
+        String uniqueIdentifier = body.optString("unique_identifier", "");
+        if (partId <= 0) {
+            log("SMS attachment request missing part_id");
+            return;
+        }
+        final Connection requestConnection = connection;
+        workers.execute(() -> {
+            if (!sms.hasReadPermission()) {
+                log("SMS permission required to read attachments");
+                return;
+            }
+            SmsSupport.AttachmentPart part = null;
+            try {
+                part = sms.readAttachmentPart(partId);
+                JSONObject packetBody = ShareSupport.buildAttachmentBody(
+                        part.filename, partId, uniqueIdentifier);
+                sendFilePayload(requestConnection, NetworkPacket.TYPE_SMS_ATTACHMENT_FILE,
+                        packetBody, part.file, part.size, "SMS attachment sent to ");
+            } catch (Exception e) {
+                log("SMS attachment failed: " + friendlyMessage(e));
+            } finally {
+                if (part != null) part.cleanup();
+            }
+        });
     }
 
     // MARK: - MPRIS
@@ -2811,13 +2854,186 @@ public final class SethuCore {
         });
     }
 
+    // MARK: - Payload side channel (TLS)
+
+    private static void closeQuietly(Closeable closeable) {
+        if (closeable == null) return;
+        try { closeable.close(); } catch (Exception ignored) {}
+    }
+
+    private static void closeQuietly(ServerSocket socket) {
+        if (socket == null) return;
+        try { socket.close(); } catch (Exception ignored) {}
+    }
+
+    private static void closeQuietly(Socket socket) {
+        if (socket == null) return;
+        try { socket.close(); } catch (Exception ignored) {}
+    }
+
+    private ServerSocket bindPayloadServer() throws IOException {
+        IOException last = null;
+        for (int port = PAYLOAD_PORT_START; port <= PAYLOAD_PORT_END; port++) {
+            try {
+                ServerSocket candidate = new ServerSocket();
+                candidate.setReuseAddress(false);
+                candidate.bind(new InetSocketAddress(port));
+                return candidate;
+            } catch (IOException e) {
+                last = e;
+            }
+        }
+        // Fall back to an OS-assigned ephemeral port when the KDE Connect
+        // payload range is exhausted.
+        ServerSocket fallback = new ServerSocket();
+        fallback.setReuseAddress(false);
+        fallback.bind(new InetSocketAddress(0));
+        return fallback;
+    }
+
+    private void verifyPayloadPeer(TlsConnection payloadTls, Connection connection)
+            throws Exception {
+        X509Certificate certificate = payloadTls.handshake();
+        validatePeerCertificate(certificate, connection.deviceId);
+        String spkiB64 = Base64.encodeToString(
+                certificate.getPublicKey().getEncoded(), Base64.NO_WRAP);
+        if (connection.peerPublicKeySpkiB64 != null
+                && !connection.peerPublicKeySpkiB64.isEmpty()
+                && !connection.peerPublicKeySpkiB64.equals(spkiB64)) {
+            throw new CertificateException("payload certificate does not match paired peer");
+        }
+    }
+
+    /**
+     * Sends {@code packetType} with root payload metadata and streams a local
+     * file over the KDE Connect payload TLS side channel (sender = TLS server,
+     * receiver = TLS client). Runs on a worker thread; callers must not hold
+     * locks.
+     */
+    private boolean sendFilePayload(Connection connection, String packetType,
+                                    JSONObject body, File file, long size,
+                                    String successLog) {
+        if (connection == null || connection.closed || !connection.isPaired) {
+            log("Pair and connect first");
+            return false;
+        }
+        if (!peerCanReceive(connection, packetType)) {
+            log(connection.name + " does not advertise " + packetType);
+            return false;
+        }
+        if (file == null || !file.exists() || size < 0) {
+            log("Payload file unavailable");
+            return false;
+        }
+        ServerSocket payloadServer = null;
+        Socket accepted = null;
+        TlsConnection payloadTls = null;
+        try {
+            payloadServer = bindPayloadServer();
+            payloadServer.setSoTimeout(PAYLOAD_CONNECT_TIMEOUT_MS);
+            NetworkPacket packet = ShareSupport.buildPayloadPacket(
+                    packetType, body, size, payloadServer.getLocalPort());
+            if (!sendToPaired(connection, packet, false)) {
+                log("Send failed to " + connection.name);
+                return false;
+            }
+            accepted = payloadServer.accept();
+            accepted.setTcpNoDelay(true);
+            accepted.setSoTimeout(PAYLOAD_SOCKET_TIMEOUT_MS);
+            payloadTls = new TlsConnection(accepted, crypto.sslContext, false);
+            verifyPayloadPeer(payloadTls, connection);
+            long total = 0;
+            try (InputStream in = new FileInputStream(file)) {
+                byte[] buffer = new byte[64 * 1024];
+                int value;
+                while ((value = in.read(buffer)) > 0) {
+                    payloadTls.writeBytes(buffer, 0, value);
+                    total += value;
+                }
+            }
+            if (total != size) {
+                throw new IOException("payload size changed during send (expected "
+                        + size + ", sent " + total + ")");
+            }
+            log(successLog + connection.name + " (" + size + " bytes)");
+            return true;
+        } catch (Exception e) {
+            log("Payload send failed: " + friendlyMessage(e));
+            return false;
+        } finally {
+            if (payloadTls != null) payloadTls.close();
+            closeQuietly(accepted);
+            closeQuietly(payloadServer);
+        }
+    }
+
+    private File shareDownloadDirectory() {
+        File dir = null;
+        try {
+            dir = app.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+        } catch (Exception ignored) {
+        }
+        if (dir == null) dir = new File(app.getFilesDir(), "Downloads");
+        if (!dir.exists()) {
+            try { dir.mkdirs(); } catch (Exception ignored) {}
+        }
+        return dir;
+    }
+
+    private void receiveShareFile(Connection connection, NetworkPacket packet,
+                                  String rawFilename) {
+        long size = packet.payloadSize;
+        int port = ShareSupport.parsePayloadPort(packet);
+        String filename = ShareSupport.sanitizeFilename(rawFilename);
+        Socket socket = null;
+        TlsConnection payloadTls = null;
+        File target = null;
+        try {
+            socket = new Socket();
+            socket.connect(new InetSocketAddress(
+                    connection.socket.getInetAddress(), port), PAYLOAD_CONNECT_TIMEOUT_MS);
+            socket.setTcpNoDelay(true);
+            socket.setSoTimeout(PAYLOAD_SOCKET_TIMEOUT_MS);
+            payloadTls = new TlsConnection(socket, crypto.sslContext, true);
+            verifyPayloadPeer(payloadTls, connection);
+            File directory = shareDownloadDirectory();
+            target = ShareSupport.createUniqueFile(directory, filename);
+            try (OutputStream out = new BufferedOutputStream(new FileOutputStream(target))) {
+                payloadTls.readPayload(size, out);
+            }
+            log("File received from " + connection.name + ": " + target.getName()
+                    + " (" + size + " bytes) saved to " + target.getAbsolutePath());
+            notifyChanged();
+        } catch (Exception e) {
+            if (target != null) {
+                try { target.delete(); } catch (Exception ignored) {}
+            }
+            log("File receive failed: " + friendlyMessage(e));
+        } finally {
+            if (payloadTls != null) payloadTls.close();
+            closeQuietly(socket);
+        }
+    }
+
     // MARK: - Share
 
-    private void handleShareRequest(Connection connection, JSONObject body) {
+    private void handleShareRequestUpdate(Connection connection, JSONObject body) {
+        int numberOfFiles = body.optInt("numberOfFiles", -1);
+        long totalPayloadSize = body.optLong("totalPayloadSize", -1L);
+        if (numberOfFiles > 0) {
+            log("Batch share from " + connection.name + ": " + numberOfFiles + " file"
+                    + (numberOfFiles == 1 ? "" : "s"));
+        } else if (totalPayloadSize >= 0) {
+            log("Batch share from " + connection.name + " (" + totalPayloadSize + " bytes)");
+        }
+    }
+
+    private void handleShareRequest(Connection connection, NetworkPacket packet) {
+        JSONObject body = packet.body;
         String text = body.optString("text", "");
         String url = body.optString("url", "");
         String filename = body.optString("filename", "");
-        if (!text.isEmpty()) {
+        if (!text.isEmpty() && text != null) {
             lastLocalClipboard = text;
             localClipboardTimestampMs = System.currentTimeMillis();
             applyClipboardText(text);
@@ -2825,16 +3041,38 @@ public final class SethuCore {
             notifyChanged();
             return;
         }
-        if (!url.isEmpty()) {
-            lastLocalClipboard = url;
+        if (url != null && !url.isEmpty()) {
+            String trimmed = url.trim();
+            if (!trimmed.toLowerCase(Locale.US).startsWith("http://")
+                    && !trimmed.toLowerCase(Locale.US).startsWith("https://")) {
+                log("Shared URL ignored (unsupported scheme)");
+                return;
+            }
+            lastLocalClipboard = trimmed;
             localClipboardTimestampMs = System.currentTimeMillis();
-            applyClipboardText(url);
+            applyClipboardText(trimmed);
             log("Shared URL received from " + connection.name);
             notifyChanged();
             return;
         }
-        if (!filename.isEmpty()) {
-            log("Shared file ignored (payload download unsupported): " + filename);
+        if (filename != null && !filename.isEmpty()) {
+            if (packet.payloadSize == null) {
+                log("Shared file rejected: missing payload size");
+                return;
+            }
+            if (packet.payloadSize < 0 || packet.payloadSize > ShareSupport.MAX_SHARE_FILE_SIZE) {
+                log("Shared file rejected: exceeds maximum size of "
+                        + ShareSupport.MAX_SHARE_FILE_SIZE + " bytes");
+                return;
+            }
+            if (!ShareSupport.isValidPayload(packet, ShareSupport.MAX_SHARE_FILE_SIZE)) {
+                log("Shared file rejected: missing or invalid payload port");
+                return;
+            }
+            final Connection conn = connection;
+            final NetworkPacket filePacket = packet;
+            final String rawName = filename;
+            workers.execute(() -> receiveShareFile(conn, filePacket, rawName));
         }
     }
 
@@ -2869,6 +3107,201 @@ public final class SethuCore {
         if (url == null || url.trim().isEmpty()) return;
         try {
             enqueueShare(peerId, new JSONObject().put("url", url), "URL shared to ");
+        } catch (Exception ignored) {}
+    }
+
+    private static final class UriPayload {
+        File file;
+        String displayName;
+        long size;
+        long creationTimeMs;
+        long lastModifiedMs;
+    }
+
+    private UriPayload prepareUriPayload(Uri uri, long maxSize) throws Exception {
+        if (uri == null) throw new IOException("No file selected");
+        ContentResolver resolver = app.getContentResolver();
+        String displayName = null;
+        long declaredSize = -1;
+        long lastModified = 0;
+        Cursor cursor = null;
+        try {
+            cursor = resolver.query(uri,
+                    new String[] { OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE },
+                    null, null, null);
+            if (cursor != null && cursor.moveToFirst()) {
+                int nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (nameIndex >= 0 && !cursor.isNull(nameIndex)) {
+                    displayName = cursor.getString(nameIndex);
+                }
+                int sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE);
+                if (sizeIndex >= 0 && !cursor.isNull(sizeIndex)) {
+                    declaredSize = cursor.getLong(sizeIndex);
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (cursor != null) {
+                try { cursor.close(); } catch (Exception ignored) {}
+            }
+        }
+        try {
+            Cursor doc = resolver.query(uri,
+                    new String[] { DocumentsContract.Document.COLUMN_LAST_MODIFIED },
+                    null, null, null);
+            if (doc != null) {
+                try {
+                    if (doc.moveToFirst() && !doc.isNull(0)) lastModified = doc.getLong(0);
+                } finally {
+                    doc.close();
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        if (displayName == null || displayName.trim().isEmpty()) {
+            displayName = uri.getLastPathSegment();
+        }
+        if (displayName == null || displayName.trim().isEmpty()) displayName = "shared-file";
+        if (declaredSize > maxSize) {
+            throw new IOException("File exceeds maximum size of " + maxSize + " bytes");
+        }
+        File temp = File.createTempFile("sethu-share-", ".tmp", app.getCacheDir());
+        long total = 0;
+        try (InputStream in = resolver.openInputStream(uri);
+             OutputStream out = new FileOutputStream(temp)) {
+            if (in == null) throw new IOException("Could not open selected file");
+            byte[] buffer = new byte[64 * 1024];
+            int value;
+            while ((value = in.read(buffer)) > 0) {
+                total += value;
+                if (total > maxSize) {
+                    throw new IOException("File exceeds maximum size of " + maxSize + " bytes");
+                }
+                out.write(buffer, 0, value);
+            }
+        } catch (Exception e) {
+            try { temp.delete(); } catch (Exception ignored) {}
+            throw e;
+        }
+        long now = System.currentTimeMillis();
+        if (lastModified <= 0) lastModified = now;
+        UriPayload payload = new UriPayload();
+        payload.file = temp;
+        payload.displayName = ShareSupport.sanitizeFilename(displayName);
+        payload.size = total;
+        payload.creationTimeMs = lastModified > now ? now : lastModified;
+        payload.lastModifiedMs = lastModified;
+        return payload;
+    }
+
+    /** Sends a user-picked document to a paired Mac over the TLS payload channel. */
+    public void sendShareFile(String peerId, Uri uri) {
+        if (peerId == null || uri == null) return;
+        workers.execute(() -> {
+            Connection connection = activeConnection(peerId);
+            if (connection == null || !connection.isPaired) {
+                log("Pair and connect first");
+                return;
+            }
+            if (!peerCanReceive(connection, NetworkPacket.TYPE_SHARE_REQUEST)) {
+                log(connection.name + " does not advertise share");
+                return;
+            }
+            UriPayload payload = null;
+            try {
+                payload = prepareUriPayload(uri, ShareSupport.MAX_SHARE_FILE_SIZE);
+                JSONObject body = ShareSupport.buildFileShareBody(payload.displayName,
+                        payload.size, payload.creationTimeMs, payload.lastModifiedMs);
+                sendFilePayload(connection, NetworkPacket.TYPE_SHARE_REQUEST,
+                        body, payload.file, payload.size, "File shared to ");
+            } catch (Exception e) {
+                log("Share file failed: " + friendlyMessage(e));
+            } finally {
+                if (payload != null && payload.file != null) {
+                    try { payload.file.delete(); } catch (Exception ignored) {}
+                }
+            }
+        });
+    }
+
+    // MARK: - SFTP (explicit unsupported response)
+
+    private void handleSftpRequest(Connection connection, JSONObject body) {
+        workers.execute(() -> {
+            try {
+                JSONObject reply = new JSONObject();
+                reply.put("errorMessage",
+                        "SFTP file browsing is not available on Sethu Android (no SFTP server bundled).");
+                Connection current = activeConnection(connection.deviceId);
+                if (current == null || current.closed || !current.isPaired) return;
+                if (sendToPaired(current, packet(NetworkPacket.TYPE_SFTP, reply), true)) {
+                    log("SFTP request declined: SFTP server not supported on Android");
+                } else {
+                    log("SFTP request received on Android (SFTP server not supported)");
+                }
+            } catch (Exception e) {
+                log("SFTP response failed: " + friendlyMessage(e));
+            }
+        });
+    }
+
+    // MARK: - Presenter / digitizer
+
+    private void sendPresentationPacket(final String peerId, final String type,
+                                        final JSONObject body, final String successLog) {
+        if (peerId == null || body == null) return;
+        workers.execute(() -> {
+            Connection connection = activeConnection(peerId);
+            if (connection == null || !connection.isPaired) return;
+            if (!peerCanReceive(connection, type)) return;
+            try {
+                if (sendToPaired(connection, packet(type, body), false) && successLog != null) {
+                    log(successLog);
+                }
+            } catch (Exception e) {
+                if (successLog != null) log("Send failed: " + friendlyMessage(e));
+            }
+        });
+    }
+
+    public void sendPresenterDelta(String peerId, double dx, double dy) {
+        if (!Double.isFinite(dx) || !Double.isFinite(dy)) return;
+        if (Math.abs(dx) < 0.0005 && Math.abs(dy) < 0.0005) return;
+        try {
+            sendPresentationPacket(peerId, NetworkPacket.TYPE_PRESENTER,
+                    PresentationSupport.presenterDeltaBody(dx, dy), null);
+        } catch (Exception ignored) {}
+    }
+
+    public void stopPresenter(String peerId) {
+        try {
+            sendPresentationPacket(peerId, NetworkPacket.TYPE_PRESENTER,
+                    PresentationSupport.presenterStopBody(), "Presenter pointer stopped");
+        } catch (Exception ignored) {}
+    }
+
+    public void startDigitizerSession(String peerId, int width, int height) {
+        if (width <= 0 || height <= 0) return;
+        try {
+            sendPresentationPacket(peerId, NetworkPacket.TYPE_DIGITIZER_SESSION,
+                    PresentationSupport.digitizerSessionStartBody(width, height, 1, 1),
+                    "Digitizer session started");
+        } catch (Exception ignored) {}
+    }
+
+    public void endDigitizerSession(String peerId) {
+        try {
+            sendPresentationPacket(peerId, NetworkPacket.TYPE_DIGITIZER_SESSION,
+                    PresentationSupport.digitizerSessionEndBody(), "Digitizer session ended");
+        } catch (Exception ignored) {}
+    }
+
+    public void sendDigitizerPoint(String peerId, double x, double y,
+                                   double pressure, boolean touching, boolean active) {
+        try {
+            sendPresentationPacket(peerId, NetworkPacket.TYPE_DIGITIZER,
+                    PresentationSupport.digitizerPointBody(x, y, pressure, touching, active),
+                    null);
         } catch (Exception ignored) {}
     }
 
@@ -2970,6 +3403,10 @@ public final class SethuCore {
                 ui.peerSupportsFindMyPhone = c.peerIncoming.contains(NetworkPacket.TYPE_FIND_MY_PHONE);
                 ui.peerSupportsNotifications = c.peerIncoming.contains(NetworkPacket.TYPE_NOTIFICATION);
                 ui.peerSupportsMousepad = c.peerIncoming.contains(NetworkPacket.TYPE_MOUSEPAD_REQUEST);
+                ui.peerSupportsShare = c.peerIncoming.contains(NetworkPacket.TYPE_SHARE_REQUEST);
+                ui.peerSupportsPresenter = c.peerIncoming.contains(NetworkPacket.TYPE_PRESENTER);
+                ui.peerSupportsDigitizer = c.peerIncoming.contains(NetworkPacket.TYPE_DIGITIZER_SESSION)
+                        && c.peerIncoming.contains(NetworkPacket.TYPE_DIGITIZER);
             }
             snapshot.devices.addAll(map.values());
             Collections.sort(snapshot.devices, new Comparator<SethuState.DeviceUi>() {

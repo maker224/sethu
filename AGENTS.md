@@ -370,3 +370,11 @@ project. Re-read it at the start of every session and after any context compacti
   (135,008 bytes); uploaded/verified; release body/docs updated. Remaining
   parity gaps: file payload share, SMS attachments, SFTP server, full
   digitizer/presenter parity.
+
+- Android parity phase 2 + final release refresh (2026-12-22): file payload share
+  both directions via TLS side channel, SMS/MMS attachment send + MMS metadata,
+  Presenter pointer pad/stop, Digitizer session/stylus pad, explicit SFTP
+  not-available error; Android tests 26/26, build/signature verified; APK
+  `b07a1de52c389a2b7f03078201c30051e085b90e5e1b230b5a94efb3f11ed1e4` uploaded
+  to v1.0.0 with DMG `2b7d4306...`; release body/docs updated. True SFTP server
+  remains a dependency decision.

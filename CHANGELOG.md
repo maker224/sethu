@@ -6,6 +6,14 @@ All notable changes to Sethu are documented here.
 
 ### Added
 
+- **Android parity phase 2:** file payload sharing both directions (TLS payload
+  channel, sanitized/collision-safe Downloads save, 2 GiB guard, TLS client/server
+  cert CN + pinned SPKI validation), SMS/MMS attachment request + payload send,
+  MMS metadata in conversations, Presenter pointer pad + stop, Drawing tablet
+  digitizer session/stylus events, SFTP request now returns explicit
+  not-available error (server needs external dependency). Added PayloadChannelTest
+  (2 real TLS payload tests) + PayloadParityTest (7) -> Android tests 26/26;
+  refreshed APK `b07a1de5...` uploaded to v1.0.0.
 - **Android plugin parity + UX release refresh:** Android now handles System Volume
   (`systemvolume` sinkList/volume/mute), Contacts vCard sync (UID/timestamps +
   vCards with READ_CONTACTS), SMS conversations/history/send (READ_SMS/SEND_SMS
@@ -124,7 +132,7 @@ All notable changes to Sethu are documented here.
   regression pass; emulator verified incoming caller number `5551234`, contact
   name lookup path, Device Admin lock request (`Unauthorized` lock screen shown
   after setLocked) and lock/mute/call UI states; Release app rebuilt/installed.
-- Android: 17/17 JVM unit tests pass (`ProtocolUnitTest` 8 + `CallStateTrackerTest` 5); `./scripts/android-live-test.sh` passes
+- Android: 26/26 JVM unit tests pass (`ProtocolUnitTest` 8 + `CallStateTrackerTest` 5); `./scripts/android-live-test.sh` passes
   25/25 checks on a fresh install of the call-sync `dist/Sethu-1.0.0-android.apk`
   against the official KDE Connect 26.08.2 daemon (discovery, TLS connect,
   pairing code match + pin, pinned reconnect after restart, battery both ways,

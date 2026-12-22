@@ -537,3 +537,22 @@ handling. Build/test verification:
 - Remaining parity gaps: file payload share, SMS attachments, SFTP server,
   full digitizer/presenter parity; MPRIS active sessions require notification
   access; Remote Input requires macOS Accessibility.
+
+
+## Android parity phase 2 + release refresh (2026-12-22)
+
+Implemented Android TLS payload side-channel file share (receive as TLS client,
+send as TLS server with pinned cert validation, sanitized/collision-safe saves,
+2 GiB guard), SMS/MMS attachment download + payload send, MMS metadata, Presenter
+pointer pad/stop, Digitizer session/stylus pad, and explicit SFTP not-available
+error response (no bundled SFTP server).
+
+- Android tests: **26/26** (`ProtocolUnitTest` 8, `CallStateTrackerTest` 5,
+  `PluginParityTest` 4, `PayloadParityTest` 7, `PayloadChannelTest` 2 including
+  real TLS payload streaming/truncation rejection).
+- Android release build/signature verified; final v1.0.0 APK:
+  `Sethu-1.0.0-android.apk`, SHA-256
+  `b07a1de52c389a2b7f03078201c30051e085b90e5e1b230b5a94efb3f11ed1e4`.
+- Mac DMG unchanged (`2b7d4306...`, 2,416,722 bytes; 149/149 tests).
+- Remaining gap: true SFTP server (requires external SFTP library); MPRIS
+  shuffle/loop and album art not supported.

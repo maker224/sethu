@@ -38,7 +38,13 @@ public final class PluginParityTest {
                 NetworkPacket.TYPE_MOUSEPAD_REQUEST,
                 NetworkPacket.TYPE_MOUSEPAD_ECHO,
                 NetworkPacket.TYPE_MOUSEPAD_KEYBOARD_STATE,
-                NetworkPacket.TYPE_SHARE_REQUEST
+                NetworkPacket.TYPE_SHARE_REQUEST,
+                NetworkPacket.TYPE_SHARE_REQUEST_UPDATE,
+                NetworkPacket.TYPE_PRESENTER,
+                NetworkPacket.TYPE_DIGITIZER,
+                NetworkPacket.TYPE_DIGITIZER_SESSION,
+                NetworkPacket.TYPE_SFTP,
+                NetworkPacket.TYPE_SFTP_REQUEST
         };
         for (String capability : required) {
             assertTrue("incoming missing " + capability, incoming.contains(capability));

@@ -172,13 +172,18 @@ public final class TlsConnection {
     }
 
     public void writeBytes(byte[] data) throws IOException {
-        if (data.length == 0) return;
+        writeBytes(data, 0, data.length);
+    }
+
+    public void writeBytes(byte[] data, int start, int length) throws IOException {
+        if (length <= 0) return;
         synchronized (writeLock) {
-            int offset = 0;
-            while (offset < data.length) {
+            int offset = start;
+            int end = start + length;
+            while (offset < end) {
                 byte[] encrypted;
                 synchronized (engineLock) {
-                    ByteBuffer src = ByteBuffer.wrap(data, offset, data.length - offset);
+                    ByteBuffer src = ByteBuffer.wrap(data, offset, end - offset);
                     ByteBuffer outBuf = ByteBuffer.allocate(Math.max(
                             engine.getSession().getPacketBufferSize(), 65536));
                     SSLEngineResult result;
@@ -264,6 +269,30 @@ public final class TlsConnection {
                 runTasks();
             }
         }
+    }
+
+    /**
+     * Reads exactly {@code byteCount} decrypted application bytes from the TLS
+     * side-channel and streams them to {@code out}. Throws EOFException if the
+     * peer closes before the declared payload size is reached.
+     */
+    public void readPayload(long byteCount, OutputStream out) throws IOException {
+        if (byteCount < 0) throw new IOException("invalid payload size");
+        long remaining = byteCount;
+        byte[] pending = queue.removeAll();
+        if (pending.length > 0 && remaining > 0) {
+            int take = (int) Math.min(pending.length, remaining);
+            out.write(pending, 0, take);
+            remaining -= take;
+        }
+        while (remaining > 0) {
+            byte[] chunk = readTlsAppData();
+            if (chunk == null) throw new EOFException("TLS payload closed early");
+            int take = (int) Math.min(chunk.length, remaining);
+            out.write(chunk, 0, take);
+            remaining -= take;
+        }
+        out.flush();
     }
 
     public synchronized void close() {

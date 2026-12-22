@@ -172,9 +172,11 @@ Phone (`findmyphone.request`), Telephony (`telephony` outgoing events +
 `telephony.request_mute` incoming), Lock Device (`lock`/`lock.request`), System
 Volume (`systemvolume`), Contacts (`contacts.*`), SMS (`sms.*`), MPRIS
 (`mpris`/`mpris.request`), Run Commands (`runcommand*`), Remote Input
-(`mousepad.*`), and Share text/URL requests. Incoming/missed calls now include
-caller number and contact name when permissions allow. Remaining gaps: file
-payload share, SMS attachments, SFTP server, full digitizer/presenter parity.
+(`mousepad.*`), and Share text/URLs and file payload transfers (send/receive with TLS side channel),
+SMS attachments (MMS parts), Presenter pointer pad, Drawing tablet/digitizer
+pad. Incoming/missed calls include caller number/contact name. Remaining gap:
+true SFTP server (Android returns explicit not-available error), MPRIS shuffle/
+loop and album art, file-sharing UI-limited features.
 
 **Android limitations:** background clipboard reads are restricted by Android
 10+ (sync works while Sethu is focused; use **Send clipboard** to force a send);
@@ -291,10 +293,10 @@ verified in the unreleased post-1.0.0 commits (Flowlist `Bugs` 9/9 done):
   80 packets each direction) and live integration passed 3 consecutive runs.
 
 **Android companion (added 2026-12-22):** `dist/Sethu-1.0.0-android.apk`
-(135,008 bytes, SHA-256
-`a21e563f6c7d234b02e32967127971e7d0d6620c31aa428aee7316d6bc806902`, rebuilt
-2026-12-22 with Sethu branding, call/lock fixes and Android plugin parity), APK Signature
-Scheme v2 verified (Android debug key), 17/17 Android JVM unit tests pass, and
+( bytes, SHA-256
+`b07a1de52c389a2b7f03078201c30051e085b90e5e1b230b5a94efb3f11ed1e4`, rebuilt
+2026-12-22 with file payload share, SMS attachments and presenter/digitizer parity), APK Signature
+Scheme v2 verified (Android debug key), 26/26 Android JVM unit tests pass, and
 `./scripts/android-live-test.sh` passed 25/25 checks against the official KDE
 Connect 26.08.2 daemon (fresh install: discovery, TLS connect, pairing code
 match + pin, pinned reconnect after restart, battery both ways, ping both ways,

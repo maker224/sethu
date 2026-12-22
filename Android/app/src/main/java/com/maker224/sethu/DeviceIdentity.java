@@ -39,7 +39,13 @@ public final class DeviceIdentity {
             "kdeconnect.mousepad.request",
             "kdeconnect.mousepad.echo",
             "kdeconnect.mousepad.keyboardstate",
-            "kdeconnect.share.request"
+            "kdeconnect.share.request",
+            "kdeconnect.share.request.update",
+            "kdeconnect.presenter",
+            "kdeconnect.digitizer",
+            "kdeconnect.digitizer.session",
+            "kdeconnect.sftp",
+            "kdeconnect.sftp.request"
     };
 
     public static final String[] OUTGOING_CAPABILITIES = new String[] {
@@ -73,7 +79,13 @@ public final class DeviceIdentity {
             "kdeconnect.mousepad.request",
             "kdeconnect.mousepad.echo",
             "kdeconnect.mousepad.keyboardstate",
-            "kdeconnect.share.request"
+            "kdeconnect.share.request",
+            "kdeconnect.share.request.update",
+            "kdeconnect.presenter",
+            "kdeconnect.digitizer",
+            "kdeconnect.digitizer.session",
+            "kdeconnect.sftp",
+            "kdeconnect.sftp.request"
     };
 
     public String deviceId;

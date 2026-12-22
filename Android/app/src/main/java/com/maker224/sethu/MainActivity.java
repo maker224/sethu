@@ -43,6 +43,7 @@ import java.util.Set;
 
 /** Single-screen native Android UI for Sethu: discovery, pairing, plugins and activity. */
 public final class MainActivity extends Activity {
+    private static final int REQUEST_SHARE_FILE = 201;
     private static final int COLOR_BG = 0xFFF3F5FA;
     private static final int COLOR_CARD = 0xFFFFFFFF;
     private static final int COLOR_BORDER = 0xFFDCE2EE;
@@ -75,6 +76,7 @@ public final class MainActivity extends Activity {
     private Button stopRingingButton;
     private LinearLayout cardsContainer;
     private boolean initialNameLoaded = false;
+    private String pendingSharePeerId = "";
 
     private final SethuCore.Listener coreListener = new SethuCore.Listener() {
         @Override
@@ -157,6 +159,38 @@ public final class MainActivity extends Activity {
                 Toast.makeText(this, "SMS read and send permissions are required for SMS sync",
                         Toast.LENGTH_LONG).show();
             }
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != REQUEST_SHARE_FILE) return;
+        String peerId = pendingSharePeerId;
+        pendingSharePeerId = "";
+        if (resultCode != RESULT_OK || data == null || data.getData() == null
+                || peerId.isEmpty()) {
+            return;
+        }
+        Uri uri = data.getData();
+        try {
+            getContentResolver().takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (Exception ignored) {}
+        core.sendShareFile(peerId, uri);
+        Toast.makeText(this, "Sharing file…", Toast.LENGTH_SHORT).show();
+    }
+
+    private void pickShareFile(String peerId) {
+        pendingSharePeerId = peerId == null ? "" : peerId;
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("*/*");
+            startActivityForResult(intent, REQUEST_SHARE_FILE);
+        } catch (Exception e) {
+            pendingSharePeerId = "";
+            Toast.makeText(this, "No file picker available", Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -648,7 +682,18 @@ public final class MainActivity extends Activity {
         private final LinearLayout actionsRow1;
         private final LinearLayout actionsRow2;
         private final LinearLayout actionsRow3;
+        private final LinearLayout shareBox;
+        private final EditText shareInput;
+        private final Button shareSendBtn;
+        private final Button shareFileBtn;
         private final LinearLayout remoteInputBox;
+        private final LinearLayout mousepadBox;
+        private final LinearLayout presenterBox;
+        private final PresenterPadView presenterPad;
+        private final LinearLayout digitizerBox;
+        private final DigitizerPadView digitizerPad;
+        private final Button digitizerToggleBtn;
+        private boolean digitizerActive = false;
         private final TouchpadView touchpad;
         private final EditText remoteKeysInput;
         private final Button connectBtn;
@@ -736,6 +781,34 @@ public final class MainActivity extends Activity {
             actionsRow3.addView(notifyBtn, weighted());
             addView(actionsRow3);
 
+            shareBox = new LinearLayout(MainActivity.this);
+            shareBox.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams shareBoxParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            shareBoxParams.topMargin = dp(10);
+            shareBox.setLayoutParams(shareBoxParams);
+            shareBox.setVisibility(GONE);
+            shareBox.addView(textView("SHARE TO MAC", 11f, COLOR_MUTED, true));
+            shareInput = new EditText(MainActivity.this);
+            shareInput.setHint("Text or URL (https://…) to share");
+            shareInput.setSingleLine(true);
+            shareInput.setTextSize(13f);
+            shareInput.setTextColor(COLOR_TEXT);
+            shareInput.setHintTextColor(COLOR_MUTED);
+            shareInput.setBackground(rounded(0xFFFFFFFF, COLOR_BORDER, 10));
+            shareInput.setPadding(dp(12), dp(8), dp(12), dp(8));
+            LinearLayout.LayoutParams shareInputParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            shareInputParams.topMargin = dp(6);
+            shareBox.addView(shareInput, shareInputParams);
+            LinearLayout shareButtons = row();
+            shareSendBtn = button("Share text / URL", true, false);
+            shareFileBtn = button("Send file…", false, false);
+            shareButtons.addView(shareSendBtn, weighted());
+            shareButtons.addView(shareFileBtn, weighted());
+            shareBox.addView(shareButtons);
+            addView(shareBox);
+
             remoteInputBox = new LinearLayout(MainActivity.this);
             remoteInputBox.setOrientation(LinearLayout.VERTICAL);
             LinearLayout.LayoutParams remoteBoxParams = new LinearLayout.LayoutParams(
@@ -745,6 +818,9 @@ public final class MainActivity extends Activity {
             remoteInputBox.setVisibility(GONE);
 
             remoteInputBox.addView(textView("REMOTE MAC CONTROL", 11f, COLOR_MUTED, true));
+
+            mousepadBox = new LinearLayout(MainActivity.this);
+            mousepadBox.setOrientation(LinearLayout.VERTICAL);
             TextView touchHint = textView(
                     "Touchpad: drag to move the pointer, tap to click, long-press to right-click, "
                             + "two-finger drag to scroll.",
@@ -752,13 +828,13 @@ public final class MainActivity extends Activity {
             LinearLayout.LayoutParams touchHintParams = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             touchHintParams.topMargin = dp(4);
-            remoteInputBox.addView(touchHint, touchHintParams);
+            mousepadBox.addView(touchHint, touchHintParams);
 
             touchpad = new TouchpadView();
             LinearLayout.LayoutParams touchpadParams = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, dp(170));
             touchpadParams.topMargin = dp(8);
-            remoteInputBox.addView(touchpad, touchpadParams);
+            mousepadBox.addView(touchpad, touchpadParams);
 
             LinearLayout keysRow = row();
             remoteKeysInput = new EditText(MainActivity.this);
@@ -781,7 +857,7 @@ public final class MainActivity extends Activity {
             Button sendKeys = button("Send keys", true, false);
             sendKeys.setOnClickListener(v -> sendRemoteText());
             keysRow.addView(sendKeys, weighted());
-            remoteInputBox.addView(keysRow);
+            mousepadBox.addView(keysRow);
 
             LinearLayout specialRow = row();
             Button backspaceBtn = button("⌫ Backspace", false, false);
@@ -796,7 +872,71 @@ public final class MainActivity extends Activity {
             specialRow.addView(enterBtn, weighted());
             specialRow.addView(tabBtn, weighted());
             specialRow.addView(escBtn, weighted());
-            remoteInputBox.addView(specialRow);
+            mousepadBox.addView(specialRow);
+            remoteInputBox.addView(mousepadBox);
+
+            presenterBox = new LinearLayout(MainActivity.this);
+            presenterBox.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams presenterBoxParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            presenterBoxParams.topMargin = dp(10);
+            presenterBox.setLayoutParams(presenterBoxParams);
+            presenterBox.addView(textView("PRESENTER POINTER", 11f, COLOR_MUTED, true));
+            TextView presenterHint = textView(
+                    "Drag on the pad to move the laser pointer on your Mac, then tap Stop.",
+                    12f, COLOR_MUTED, false);
+            LinearLayout.LayoutParams presenterHintParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            presenterHintParams.topMargin = dp(4);
+            presenterBox.addView(presenterHint, presenterHintParams);
+            presenterPad = new PresenterPadView();
+            LinearLayout.LayoutParams presenterPadParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(90));
+            presenterPadParams.topMargin = dp(8);
+            presenterBox.addView(presenterPad, presenterPadParams);
+            LinearLayout presenterButtons = row();
+            Button stopPresenterBtn = button("Stop presenter", false, false);
+            stopPresenterBtn.setOnClickListener(v -> core.stopPresenter(deviceId));
+            presenterButtons.addView(stopPresenterBtn, weighted());
+            presenterBox.addView(presenterButtons);
+            remoteInputBox.addView(presenterBox);
+
+            digitizerBox = new LinearLayout(MainActivity.this);
+            digitizerBox.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams digitizerBoxParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            digitizerBoxParams.topMargin = dp(10);
+            digitizerBox.setLayoutParams(digitizerBoxParams);
+            digitizerBox.addView(textView("DRAWING TABLET", 11f, COLOR_MUTED, true));
+            TextView digitizerHint = textView(
+                    "Tap Start digitizer, then draw with your finger. Pressure is sent when supported.",
+                    12f, COLOR_MUTED, false);
+            LinearLayout.LayoutParams digitizerHintParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            digitizerHintParams.topMargin = dp(4);
+            digitizerBox.addView(digitizerHint, digitizerHintParams);
+            digitizerPad = new DigitizerPadView();
+            LinearLayout.LayoutParams digitizerPadParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(150));
+            digitizerPadParams.topMargin = dp(8);
+            digitizerBox.addView(digitizerPad, digitizerPadParams);
+            LinearLayout digitizerButtons = row();
+            digitizerToggleBtn = button("Start digitizer", true, false);
+            digitizerToggleBtn.setOnClickListener(v -> {
+                if (digitizerActive) {
+                    digitizerPad.endSession();
+                    digitizerActive = false;
+                    digitizerToggleBtn.setText("Start digitizer");
+                } else {
+                    digitizerPad.setPeerId(deviceId);
+                    digitizerPad.startSession();
+                    digitizerActive = true;
+                    digitizerToggleBtn.setText("End digitizer");
+                }
+            });
+            digitizerButtons.addView(digitizerToggleBtn, weighted());
+            digitizerBox.addView(digitizerButtons);
+            remoteInputBox.addView(digitizerBox);
             addView(remoteInputBox);
 
             connectBtn.setOnClickListener(v -> core.connect(deviceId));
@@ -813,6 +953,24 @@ public final class MainActivity extends Activity {
             clipboardBtn.setOnClickListener(v -> sendClipboardNow());
             ringBtn.setOnClickListener(v -> core.sendFindMyPhone(deviceId));
             notifyBtn.setOnClickListener(v -> core.sendTestNotification(deviceId));
+            shareSendBtn.setOnClickListener(v -> {
+                String value = shareInput.getText().toString().trim();
+                if (value.isEmpty()) {
+                    Toast.makeText(MainActivity.this, "Enter text or a URL to share",
+                            Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                String lower = value.toLowerCase(Locale.US);
+                if (lower.startsWith("http://") || lower.startsWith("https://")) {
+                    core.sendShareUrl(deviceId, value);
+                } else {
+                    core.sendShareText(deviceId, value);
+                }
+                shareInput.setText("");
+                shareInput.clearFocus();
+                hideKeyboard(shareInput);
+            });
+            shareFileBtn.setOnClickListener(v -> pickShareFile(deviceId));
         }
 
         void update(SethuState.DeviceUi d) {
@@ -909,9 +1067,26 @@ public final class MainActivity extends Activity {
             actionsRow2.setVisibility(row2Visible ? VISIBLE : GONE);
             notifyBtn.setVisibility(d.connectedPaired && d.peerSupportsNotifications ? VISIBLE : GONE);
             actionsRow3.setVisibility(notifyBtn.getVisibility() == VISIBLE ? VISIBLE : GONE);
-            boolean showRemoteInput = d.connectedPaired && d.peerSupportsMousepad;
+
+            boolean showShare = d.connectedPaired && d.peerSupportsShare;
+            shareBox.setVisibility(showShare ? VISIBLE : GONE);
+
+            boolean showMousepad = d.connectedPaired && d.peerSupportsMousepad;
+            boolean showPresenter = d.connectedPaired && d.peerSupportsPresenter;
+            boolean showDigitizer = d.connectedPaired && d.peerSupportsDigitizer;
+            mousepadBox.setVisibility(showMousepad ? VISIBLE : GONE);
+            presenterBox.setVisibility(showPresenter ? VISIBLE : GONE);
+            digitizerBox.setVisibility(showDigitizer ? VISIBLE : GONE);
+            if (!showDigitizer && digitizerActive) {
+                digitizerPad.cancelLocalSession();
+                digitizerActive = false;
+                digitizerToggleBtn.setText("Start digitizer");
+            }
+            boolean showRemoteInput = showMousepad || showPresenter || showDigitizer;
             remoteInputBox.setVisibility(showRemoteInput ? VISIBLE : GONE);
             touchpad.setPeerId(deviceId);
+            presenterPad.setPeerId(deviceId);
+            digitizerPad.setPeerId(deviceId);
         }
 
         private void sendRemoteText() {
@@ -1033,6 +1208,151 @@ public final class MainActivity extends Activity {
                 default:
                     return super.onTouchEvent(event);
             }
+        }
+
+        @Override
+        public boolean performClick() {
+            super.performClick();
+            return true;
+        }
+    }
+
+    /** Pad that turns drags into normalized kdeconnect.presenter dx/dy deltas. */
+    private final class PresenterPadView extends View {
+        private String peerId = "";
+        private float lastX = 0f;
+        private float lastY = 0f;
+        private boolean down = false;
+
+        PresenterPadView() {
+            super(MainActivity.this);
+            setBackground(rounded(COLOR_BLUE_SOFT, COLOR_BORDER, 12));
+            setContentDescription("Presenter laser pointer pad");
+            setFocusable(true);
+            setClickable(true);
+        }
+
+        void setPeerId(String id) {
+            peerId = id == null ? "" : id;
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    lastX = event.getX();
+                    lastY = event.getY();
+                    down = true;
+                    return true;
+                case MotionEvent.ACTION_MOVE:
+                    if (down && !peerId.isEmpty()) {
+                        float x = event.getX();
+                        float y = event.getY();
+                        float width = Math.max(1f, getWidth());
+                        float height = Math.max(1f, getHeight());
+                        double dx = (x - lastX) / width;
+                        double dy = (y - lastY) / height;
+                        if (Math.abs(dx) > 0.0005 || Math.abs(dy) > 0.0005) {
+                            core.sendPresenterDelta(peerId, dx, dy);
+                        }
+                        lastX = x;
+                        lastY = y;
+                    }
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    if (down) performClick();
+                    down = false;
+                    return true;
+                case MotionEvent.ACTION_CANCEL:
+                    down = false;
+                    return true;
+                default:
+                    return super.onTouchEvent(event);
+            }
+        }
+
+        @Override
+        public boolean performClick() {
+            super.performClick();
+            return true;
+        }
+    }
+
+    /**
+     * Drawing pad that starts/ends kdeconnect.digitizer.session and sends
+     * absolute x/y coordinates, pressure and touching state.
+     */
+    private final class DigitizerPadView extends View {
+        private String peerId = "";
+        private boolean sessionActive = false;
+        private int sessionWidth = 1;
+        private int sessionHeight = 1;
+        private float lastX = -1f;
+        private float lastY = -1f;
+
+        DigitizerPadView() {
+            super(MainActivity.this);
+            setBackground(rounded(COLOR_BLUE_SOFT, COLOR_BORDER, 12));
+            setContentDescription("Drawing tablet pad");
+            setFocusable(true);
+            setClickable(true);
+        }
+
+        void setPeerId(String id) {
+            peerId = id == null ? "" : id;
+        }
+
+        void startSession() {
+            if (peerId.isEmpty()) return;
+            sessionWidth = getWidth() > 0 ? getWidth() : dp(300);
+            sessionHeight = getHeight() > 0 ? getHeight() : dp(150);
+            sessionActive = true;
+            core.startDigitizerSession(peerId, sessionWidth, sessionHeight);
+        }
+
+        void endSession() {
+            if (!sessionActive) return;
+            sessionActive = false;
+            float x = lastX >= 0f ? lastX : sessionWidth * 0.5f;
+            float y = lastY >= 0f ? lastY : sessionHeight * 0.5f;
+            core.sendDigitizerPoint(peerId, x, y, 0.0, false, true);
+            core.endDigitizerSession(peerId);
+        }
+
+        void cancelLocalSession() {
+            sessionActive = false;
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            if (!sessionActive || peerId.isEmpty()) return false;
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                case MotionEvent.ACTION_MOVE:
+                    sendPoint(event, true);
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    sendPoint(event, false);
+                    performClick();
+                    return true;
+                case MotionEvent.ACTION_CANCEL:
+                    sendPoint(event, false);
+                    return true;
+                default:
+                    return super.onTouchEvent(event);
+            }
+        }
+
+        private void sendPoint(MotionEvent event, boolean touching) {
+            lastX = event.getX();
+            lastY = event.getY();
+            float pressure = event.getPressure();
+            if (!Float.isFinite(pressure) || pressure <= 0f) {
+                pressure = touching ? 0.5f : 0f;
+            }
+            pressure = Math.min(1f, Math.max(0f, pressure));
+            core.sendDigitizerPoint(peerId, lastX, lastY,
+                    pressure, touching, true);
         }
 
         @Override

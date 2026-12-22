@@ -37,6 +37,9 @@ public final class SethuState {
         public boolean peerSupportsFindMyPhone = false;
         public boolean peerSupportsNotifications = false;
         public boolean peerSupportsMousepad = false;
+        public boolean peerSupportsShare = false;
+        public boolean peerSupportsPresenter = false;
+        public boolean peerSupportsDigitizer = false;
     }
 
     public static final class UiSnapshot {
