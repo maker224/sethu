@@ -107,8 +107,8 @@ struct ContentView: View {
             OnboardingView(model: model, showContinueButton: true)
                 .frame(minWidth: 760, minHeight: 620)
                 .background(ThemeBackground(theme: model.preferences.appearance))
-                .tint(model.preferences.accentColor.color)
-                .groupBoxStyle(ThemedGroupBoxStyle(theme: model.preferences.appearance, accent: model.preferences.accentColor.color))
+                .tint(model.effectiveAccentColor)
+                .groupBoxStyle(ThemedGroupBoxStyle(theme: model.preferences.appearance, accent: model.effectiveAccentColor))
         }
         .onAppear {
             if selection == nil, let first = model.devices.first {

@@ -137,18 +137,18 @@ struct SettingsView: View {
                                         Spacer(minLength: 0)
                                         if selected {
                                             Image(systemName: "checkmark.circle.fill")
-                                                .foregroundStyle(model.preferences.accentColor.color)
+                                                .foregroundStyle(model.effectiveAccentColor)
                                         }
                                     }
                                     .padding(8)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .background(
                                         RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                            .fill(selected ? model.preferences.accentColor.color.opacity(0.16) : Color(nsColor: .controlBackgroundColor).opacity(0.55))
+                                            .fill(selected ? model.effectiveAccentColor.opacity(0.16) : Color(nsColor: .controlBackgroundColor).opacity(0.55))
                                     )
                                     .overlay(
                                         RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                            .strokeBorder(selected ? model.preferences.accentColor.color : Color.secondary.opacity(0.22), lineWidth: selected ? 1.5 : 1)
+                                            .strokeBorder(selected ? model.effectiveAccentColor : Color.secondary.opacity(0.22), lineWidth: selected ? 1.5 : 1)
                                     )
                                 }
                                 .buttonStyle(.plain)
@@ -191,7 +191,7 @@ struct SettingsView: View {
                         }
                         HStack(spacing: 8) {
                             Image(systemName: model.preferences.appearance == .glass ? "sparkles" : "paintpalette.fill")
-                                .foregroundStyle(model.preferences.accentColor.color)
+                                .foregroundStyle(model.effectiveAccentColor)
                             Text("Theme \(model.preferences.appearance.displayName) · \(model.preferences.accentColor.displayName) accent — changes apply immediately to the whole app.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)

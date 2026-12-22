@@ -639,3 +639,13 @@ error response (no bundled SFTP server).
   8 themes/accents); Release app rebuilt, codesign verified, installed and
   launched at `/Applications/Sethu.app` (version 1.0.0 local build). Release
   assets not refreshed for this theme pass.
+
+
+## Theme fixes (2026-12-22)
+
+- System theme now clears NSApp + each existing window appearance (nil) so it
+  follows macOS again after selecting Dark/Glass/custom themes; removed stale
+  SwiftUI preferredColorScheme override.
+- Glass theme computes effective accent white when the default blue accent is
+  selected, so controls/checkmarks/borders are readable on the frosted backdrop;
+  local Release app rebuilt/installed/launched; macOS 153/153 tests.

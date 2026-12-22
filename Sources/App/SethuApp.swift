@@ -8,11 +8,10 @@ struct SethuApp: App {
         WindowGroup(AppInfo.appName) {
             ContentView(model: model)
                 .frame(minWidth: 900, minHeight: 600)
-                .preferredColorScheme(model.preferences.appearance.colorScheme)
-                .tint(model.preferences.accentColor.color)
+                .tint(model.effectiveAccentColor)
                 .environment(\.appTheme, model.preferences.appearance)
-                .environment(\.appAccent, model.preferences.accentColor.color)
-                .groupBoxStyle(ThemedGroupBoxStyle(theme: model.preferences.appearance, accent: model.preferences.accentColor.color))
+                .environment(\.appAccent, model.effectiveAccentColor)
+                .groupBoxStyle(ThemedGroupBoxStyle(theme: model.preferences.appearance, accent: model.effectiveAccentColor))
                 .task {
                     model.start()
                 }

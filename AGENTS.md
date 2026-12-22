@@ -418,3 +418,7 @@ project. Re-read it at the start of every session and after any context compacti
   cards/swatches in Settings → Appearance, 153/153 macOS tests; Release app
   rebuilt/codesign/installed/launched at /Applications/Sethu.app (local only;
   release artifacts not refreshed).
+
+- Theme fixes (2026-12-22): System theme reliably resets NSApp/window appearance
+  to follow macOS; Glass maps default blue accent to white for readable controls;
+  local Release app rebuilt/installed/launched; macOS 153/153 tests.

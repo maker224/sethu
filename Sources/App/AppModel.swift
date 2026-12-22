@@ -850,13 +850,20 @@ final class AppModel {
     }
 
     private func applyAppAppearance() {
+        let appearance: NSAppearance?
         switch preferences.appearance.colorScheme {
         case .some(.light):
-            NSApp.appearance = NSAppearance(named: .aqua)
+            appearance = NSAppearance(named: .aqua)
         case .some(.dark):
-            NSApp.appearance = NSAppearance(named: .darkAqua)
+            appearance = NSAppearance(named: .darkAqua)
         default:
-            NSApp.appearance = nil
+            appearance = nil
+        }
+        NSApp.appearance = appearance
+        // Match explicit window appearance overrides left by earlier theme
+        // switches; nil lets System follow the current macOS appearance.
+        for window in NSApp.windows {
+            window.appearance = appearance
         }
     }
 

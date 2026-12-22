@@ -73,6 +73,18 @@ extension AppearanceMode {
     }
 }
 
+extension AppModel {
+    /// Accent color actually applied to controls. In Glass, the default blue
+    /// accent is replaced with white so controls stay readable on the frosted
+    /// blue/indigo glass backdrop.
+    var effectiveAccentColor: Color {
+        if preferences.appearance == .glass && preferences.accentColor == .blue {
+            return .white
+        }
+        return preferences.accentColor.color
+    }
+}
+
 extension AppAccentColor {
     var color: Color {
         switch self {
