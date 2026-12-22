@@ -99,7 +99,7 @@ public enum TransportLinkFactory {
 
             let createdChannel = TLSChannel(socket: socket, identity: tlsIdentity, role: .server)
             channel = createdChannel
-            let peerCertificate = try createdChannel.handshake(policy: expectedPeer)
+            let peerCertificate = try createdChannel.handshake(policy: expectedPeer, timeout: timeout)
 
             let peerIdentity = try exchangePostTLSIdentity(
                 channel: createdChannel,
@@ -172,7 +172,7 @@ public enum TransportLinkFactory {
             let policy = trustPolicyProvider(targeted.deviceId)
             let createdChannel = TLSChannel(socket: socket, identity: tlsIdentity, role: .client)
             channel = createdChannel
-            let peerCertificate = try createdChannel.handshake(policy: policy)
+            let peerCertificate = try createdChannel.handshake(policy: policy, timeout: timeout)
 
             let peerIdentity = try exchangePostTLSIdentity(
                 channel: createdChannel,

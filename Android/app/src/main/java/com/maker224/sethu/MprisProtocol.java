@@ -187,6 +187,18 @@ final class MprisProtocol {
         return offsetMicroseconds / 1000L;
     }
 
+    /**
+     * Adds playback timeline fields to a `kdeconnect.mpris` state body.
+     * KDE Connect uses milliseconds for `pos` and `length` (only `Seek`
+     * offsets are microseconds), matching the macOS peer and official clients.
+     */
+    static void putPlaybackTiming(JSONObject body, long positionMs, long lengthMs)
+            throws org.json.JSONException {
+        if (body == null) return;
+        body.put("pos", Math.max(0L, positionMs));
+        if (lengthMs > 0) body.put("length", Math.max(0L, lengthMs));
+    }
+
     static Boolean parseShuffleValue(Object raw) {
         return booleanValue(raw);
     }

@@ -5,6 +5,7 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 
 /**
  * Pure Java helpers for the Share / SMS attachment payload protocol. Kept free
@@ -48,21 +49,56 @@ public final class ShareSupport {
         while (name.startsWith(".")) {
             name = name.substring(1);
         }
-        if (name.isEmpty() || name.equals("..")) name = "received-file";
-        if (maxLength > 0 && name.length() > maxLength) {
+        if (name.isEmpty() || name.equals("..")) {
+            name = truncateUtf8("received-file", maxLength > 0 ? maxLength : Integer.MAX_VALUE);
+        }
+        // Bound by UTF-8 bytes, not UTF-16 units: filesystems limit one path
+        // component to 255 bytes. Keep a reasonable extension, but never let an
+        // oversized extension bypass the cap or split a surrogate pair.
+        if (maxLength > 0 && utf8Length(name) > maxLength) {
             int dot = name.lastIndexOf('.');
             String ext = (dot > 0 && dot < name.length() - 1) ? name.substring(dot + 1) : "";
             String base = ext.isEmpty() ? name : name.substring(0, dot);
-            if (ext.isEmpty()) {
-                name = name.substring(0, maxLength);
+            String suffix = "";
+            if (!ext.isEmpty()) {
+                String candidate = "." + ext;
+                if (utf8Length(candidate) <= Math.max(1, maxLength / 2)) {
+                    suffix = candidate;
+                }
+            }
+            String source = suffix.isEmpty() ? name : base;
+            int available = Math.max(1, maxLength - utf8Length(suffix));
+            String truncated = truncateUtf8(source, available);
+            if (truncated.isEmpty()) {
+                name = truncateUtf8("file", maxLength);
             } else {
-                String suffix = "." + ext;
-                int allowedBase = Math.max(1, maxLength - suffix.length());
-                name = base.substring(0, Math.min(base.length(), allowedBase)) + suffix;
+                name = truncated + suffix;
             }
         }
-        if (name.isEmpty()) name = "received-file";
+        if (name.isEmpty()) {
+            name = truncateUtf8("received-file", maxLength > 0 ? maxLength : Integer.MAX_VALUE);
+        }
         return name;
+    }
+
+    private static int utf8Length(String value) {
+        return value.getBytes(StandardCharsets.UTF_8).length;
+    }
+
+    private static String truncateUtf8(String value, int maxBytes) {
+        if (value == null || value.isEmpty() || maxBytes <= 0) return "";
+        StringBuilder out = new StringBuilder(value.length());
+        int used = 0;
+        for (int i = 0; i < value.length(); ) {
+            int codePoint = value.codePointAt(i);
+            i += Character.charCount(codePoint);
+            String piece = new String(Character.toChars(codePoint));
+            int bytes = utf8Length(piece);
+            if (used + bytes > maxBytes) break;
+            out.append(piece);
+            used += bytes;
+        }
+        return out.toString();
     }
 
     /** Returns a non-colliding destination inside {@code directory} ("name (1).ext"). */

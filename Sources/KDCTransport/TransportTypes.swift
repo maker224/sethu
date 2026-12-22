@@ -47,6 +47,7 @@ public enum TransportError: Error, Equatable, Sendable {
     case peerCertificateMismatch(expected: String, actual: String)
     case pinnedCertificateMismatch(expectedDeviceId: String)
     case tlsHandshakeFailed(Int32)
+    case tlsHandshakeTimedOut
     case tlsReadFailed(Int32)
     case tlsWriteFailed(Int32)
     case packetNotAllowedWhileUnpaired(String)

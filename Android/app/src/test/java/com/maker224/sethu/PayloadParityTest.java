@@ -30,6 +30,22 @@ public final class PayloadParityTest {
         String safeLong = ShareSupport.sanitizeFilename(longName);
         assertTrue(safeLong.length() <= 200);
         assertTrue(safeLong.endsWith(".txt"));
+
+        // Oversized extensions must not bypass the UTF-8 byte cap.
+        String longExtension = "a." + "b".repeat(400);
+        String safeLongExtension = ShareSupport.sanitizeFilename(longExtension);
+        assertFalse(safeLongExtension.isEmpty());
+        assertTrue(safeLongExtension.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= 200);
+
+        // Multibyte names are capped by UTF-8 bytes and stay valid UTF-16.
+        String emojiName = "😀".repeat(100);
+        String safeEmojiName = ShareSupport.sanitizeFilename(emojiName);
+        assertEquals("😀".repeat(50), safeEmojiName);
+        assertTrue(safeEmojiName.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= 200);
+        String mixedName = "😀".repeat(60) + ".png";
+        String safeMixedName = ShareSupport.sanitizeFilename(mixedName);
+        assertTrue(safeMixedName.endsWith(".png"));
+        assertTrue(safeMixedName.getBytes(java.nio.charset.StandardCharsets.UTF_8).length <= 200);
     }
 
     @Test

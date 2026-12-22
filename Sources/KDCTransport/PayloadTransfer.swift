@@ -68,6 +68,34 @@ extension TransportLink {
         }
     }
 
+    /// Sends a file payload by streaming it from disk in bounded chunks instead
+    /// of loading the entire file into memory. The declared payload size comes
+    /// from the file's attributes and every byte is read before completion.
+    public func sendFilePayloadPacket(
+        type: String,
+        body: [String: JSONValue] = [:],
+        fileURL: URL,
+        progress: (@Sendable (Int64, Int64) -> Void)? = nil,
+        shouldCancel: (@Sendable () -> Bool)? = nil
+    ) async throws -> NetworkPacket {
+        try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    let packet = try self.sendFilePayloadPacketSync(
+                        type: type,
+                        body: body,
+                        fileURL: fileURL,
+                        progress: progress,
+                        shouldCancel: shouldCancel
+                    )
+                    continuation.resume(returning: packet)
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
     /// Receives the payload announced by `packet` over a TLS side-channel
     /// connection (receiver = TLS client). Verifies the exact payload size.
     public func receivePayload(
@@ -108,6 +136,85 @@ extension TransportLink {
         progress: (@Sendable (Int64, Int64) -> Void)?,
         shouldCancel: (@Sendable () -> Bool)?
     ) throws -> NetworkPacket {
+        let total = Int64(payload.count)
+        return try sendPayloadWithChannel(
+            type: type,
+            body: body,
+            payloadSize: total
+        ) { _, payloadChannel in
+            var offset = 0
+            let chunkSize = 64 * 1024
+            while offset < payload.count {
+                if shouldCancel?() == true {
+                    throw TransportError.payloadCancelled
+                }
+                let end = min(offset + chunkSize, payload.count)
+                try payloadChannel.writeRaw(payload.subdata(in: offset..<end))
+                offset = end
+                progress?(Int64(offset), total)
+            }
+        }
+    }
+
+    private func sendFilePayloadPacketSync(
+        type: String,
+        body: [String: JSONValue],
+        fileURL: URL,
+        progress: (@Sendable (Int64, Int64) -> Void)?,
+        shouldCancel: (@Sendable () -> Bool)?
+    ) throws -> NetworkPacket {
+        let fileManager = FileManager.default
+        guard let attributes = try? fileManager.attributesOfItem(atPath: fileURL.path),
+              let size = (attributes[.size] as? NSNumber)?.int64Value,
+              size >= 0,
+              (attributes[.type] as? FileAttributeType) == .typeRegular else {
+            throw TransportError.ioFailed("Payload file is unavailable or not a regular file")
+        }
+        let handle: FileHandle
+        do {
+            handle = try FileHandle(forReadingFrom: fileURL)
+        } catch {
+            throw TransportError.ioFailed("Could not open payload file: \(error.localizedDescription)")
+        }
+        defer { try? handle.close() }
+
+        return try sendPayloadWithChannel(
+            type: type,
+            body: body,
+            payloadSize: size
+        ) { _, payloadChannel in
+            var sent: Int64 = 0
+            let chunkSize = 64 * 1024
+            while sent < size {
+                if shouldCancel?() == true {
+                    throw TransportError.payloadCancelled
+                }
+                let toRead = Int(min(Int64(chunkSize), size - sent))
+                let chunk: Data
+                do {
+                    chunk = try handle.read(upToCount: toRead) ?? Data()
+                } catch {
+                    throw TransportError.ioFailed("Could not read payload file: \(error.localizedDescription)")
+                }
+                if chunk.isEmpty {
+                    throw TransportError.payloadSizeMismatch(expected: size, actual: sent)
+                }
+                try payloadChannel.writeRaw(chunk)
+                sent += Int64(chunk.count)
+                progress?(sent, size)
+            }
+        }
+    }
+
+    /// Shared payload side-channel setup: binds a listener, announces the
+    /// packet, accepts the peer connection and performs the pinned TLS
+    /// handshake before handing the channel to `writeBody`.
+    private func sendPayloadWithChannel(
+        type: String,
+        body: [String: JSONValue],
+        payloadSize: Int64,
+        _ writeBody: (NetworkPacket, TLSChannel) throws -> Void
+    ) throws -> NetworkPacket {
         let box = AcceptedConnectionBox()
         let listener = try makePayloadListener(box: box)
         defer { listener.stop() }
@@ -115,7 +222,7 @@ extension TransportLink {
         let packet = try NetworkPacket(
             type: type,
             body: body,
-            payloadSize: Int64(payload.count),
+            payloadSize: payloadSize,
             payloadTransferInfo: ["port": .number(Double(listener.boundPort))]
         )
         try channel.send(packet)
@@ -123,6 +230,10 @@ extension TransportLink {
         guard let accepted = box.wait(timeout: 10) else {
             throw TransportError.payloadTimeout
         }
+        // Bound the TLS handshake on the accepted payload socket; accepted TCP
+        // sockets have no receive timeout by default, so a silent peer could
+        // otherwise block the handshake (and a global-queue thread) forever.
+        accepted.socket.setReceiveTimeout(seconds: 10)
         let payloadChannel = TLSChannel(
             socket: accepted.socket,
             identity: tlsIdentity,
@@ -133,20 +244,9 @@ extension TransportLink {
         _ = try payloadChannel.handshake(policy: PeerTrustPolicy(
             expectedDeviceId: peerIdentity.deviceId,
             pinnedCertificateDER: peerCertificate.certificateDER
-        ))
+        ), timeout: 10)
 
-        let total = Int64(payload.count)
-        var offset = 0
-        let chunkSize = 64 * 1024
-        while offset < payload.count {
-            if shouldCancel?() == true {
-                throw TransportError.payloadCancelled
-            }
-            let end = min(offset + chunkSize, payload.count)
-            try payloadChannel.writeRaw(payload.subdata(in: offset..<end))
-            offset = end
-            progress?(Int64(offset), total)
-        }
+        try writeBody(packet, payloadChannel)
         return packet
     }
 
@@ -168,7 +268,7 @@ extension TransportLink {
         _ = try payloadChannel.handshake(policy: PeerTrustPolicy(
             expectedDeviceId: peerIdentity.deviceId,
             pinnedCertificateDER: peerCertificate.certificateDER
-        ))
+        ), timeout: 30)
 
         var data = Data()
         if size > 0 { data.reserveCapacity(Self.initialReserveCapacity(for: size)) }

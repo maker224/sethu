@@ -295,6 +295,16 @@ verified in the unreleased post-1.0.0 commits (Flowlist `Bugs` 9/9 done):
   iterative; concurrent read/write stress test passes (3 rounds × 3 writers ×
   80 packets each direction) and live integration passed 3 consecutive runs.
 
+**Adversarial bug-fix round (2026-12-22, working tree / unreleased):** seven
+bugs found in the latest testing pass were fixed and regression-tested — Swift
+TLS handshake timeout on stalled peers, offline unpair on macOS, UTF-8-byte
+filename sanitation on Swift + Android, Android MPRIS `pos`/`length` milliseconds,
+streamed large-file payload sending on macOS (no whole-file RAM load), mixed
+share.request empty text/url fields, and Reset All Data reapplying System
+appearance. macOS 157/157 tests, Android 48/48 tests; local Release app rebuilt
+and installed at `/Applications/Sethu.app` (1.1.0 build 2). The downloadable
+`v1.1.0` release assets predate this bug-fix round and were not overwritten.
+
 **Android companion (v1.1.0):** `dist/Sethu-1.1.0-android.apk`
 (932,323 bytes, SHA-256
 `06808b486acaa241dd9664efe7c9648cb9b51eef72cf928deaf20c5efedaba6e`,

@@ -118,6 +118,7 @@ public struct PluginContext: Sendable {
     public let localDeviceType: DeviceType
     public let sendPacket: @Sendable (NetworkPacket, String) async throws -> Void
     public let sendPayloadPacket: @Sendable (String, [String: JSONValue], Data, String, (@Sendable (Int64, Int64) -> Void)?, (@Sendable () -> Bool)?) async throws -> NetworkPacket
+    public let sendFilePayloadPacket: @Sendable (String, [String: JSONValue], URL, String, (@Sendable (Int64, Int64) -> Void)?, (@Sendable () -> Bool)?) async throws -> NetworkPacket
     public let receivePayload: @Sendable (NetworkPacket, String, (@Sendable (Int64, Int64) -> Void)?, (@Sendable () -> Bool)?) async throws -> Data
     public let publish: @Sendable (PluginEvent) async -> Void
 
@@ -132,6 +133,9 @@ public struct PluginContext: Sendable {
         receivePayload: @escaping @Sendable (NetworkPacket, String, (@Sendable (Int64, Int64) -> Void)?, (@Sendable () -> Bool)?) async throws -> Data = { _, _, _, _ in
             throw PluginError.invalidPacket("payload transfer unavailable")
         },
+        sendFilePayloadPacket: @escaping @Sendable (String, [String: JSONValue], URL, String, (@Sendable (Int64, Int64) -> Void)?, (@Sendable () -> Bool)?) async throws -> NetworkPacket = { _, _, _, _, _, _ in
+            throw PluginError.invalidPacket("file payload transfer unavailable")
+        },
         publish: @escaping @Sendable (PluginEvent) async -> Void
     ) {
         self.localDeviceId = localDeviceId
@@ -139,6 +143,7 @@ public struct PluginContext: Sendable {
         self.localDeviceType = localDeviceType
         self.sendPacket = sendPacket
         self.sendPayloadPacket = sendPayloadPacket
+        self.sendFilePayloadPacket = sendFilePayloadPacket
         self.receivePayload = receivePayload
         self.publish = publish
     }

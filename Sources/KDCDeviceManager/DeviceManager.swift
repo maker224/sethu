@@ -312,6 +312,17 @@ public actor DeviceManager {
                     shouldCancel: shouldCancel
                 )
             },
+            sendFilePayloadPacket: { [weak self] type, body, fileURL, deviceId, progress, shouldCancel in
+                guard let self else { throw DeviceManagerError.notRunning }
+                return try await self.sendFilePayloadPacket(
+                    type: type,
+                    body: body,
+                    fileURL: fileURL,
+                    to: deviceId,
+                    progress: progress,
+                    shouldCancel: shouldCancel
+                )
+            },
             publish: { [weak self] event in
                 await self?.publishPluginEvent(event)
             }
@@ -972,10 +983,29 @@ public actor DeviceManager {
     }
 
     public func unpair(deviceId: String) async throws {
-        guard let session = pairingSessions[deviceId] else {
-            throw DeviceManagerError.noActiveLink(deviceId)
+        let knownDevice = devices[deviceId] != nil || pairingSessions[deviceId] != nil
+        let storedTrust = (try? store.isPaired(deviceId)) ?? false
+        guard knownDevice || storedTrust else {
+            throw DeviceManagerError.invalidDevice(deviceId)
         }
-        try session.unpair()
+
+        if let session = pairingSessions[deviceId] {
+            try session.unpair()
+        } else {
+            // Offline paired devices have no active pairing session/link, but
+            // the user must still be able to remove their stored trust and stop
+            // any pending connect/reconnect attempts.
+            if storedTrust {
+                try store.remove(deviceId: deviceId)
+            }
+            reconnectTasks[deviceId]?.cancel()
+            reconnectTasks[deviceId] = nil
+            connectTasks[deviceId]?.cancel()
+            connectTasks[deviceId] = nil
+            reconnectAttempts[deviceId] = 0
+            links[deviceId]?.isPaired = false
+            continuation.yield(.unpaired(deviceId: deviceId))
+        }
         try? pluginSettings.removeDevice(deviceId)
         if var managed = devices[deviceId] {
             managed.isPaired = false
@@ -1009,6 +1039,26 @@ public actor DeviceManager {
             type: type,
             body: body,
             payload: payload,
+            progress: progress,
+            shouldCancel: shouldCancel
+        )
+    }
+
+    public func sendFilePayloadPacket(
+        type: String,
+        body: [String: JSONValue] = [:],
+        fileURL: URL,
+        to deviceId: String,
+        progress: (@Sendable (Int64, Int64) -> Void)? = nil,
+        shouldCancel: (@Sendable () -> Bool)? = nil
+    ) async throws -> NetworkPacket {
+        guard let link = links[deviceId] else {
+            throw DeviceManagerError.noActiveLink(deviceId)
+        }
+        return try await link.sendFilePayloadPacket(
+            type: type,
+            body: body,
+            fileURL: fileURL,
             progress: progress,
             shouldCancel: shouldCancel
         )

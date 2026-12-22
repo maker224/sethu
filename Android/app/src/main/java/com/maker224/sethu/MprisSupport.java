@@ -150,8 +150,7 @@ final class MprisSupport {
                 : (!title.isEmpty() ? title : artist);
         body.put("nowPlaying", nowPlaying);
         body.put("isPlaying", isPlaying);
-        body.put("pos", positionMs * 1000L);
-        if (durationMs > 0) body.put("length", durationMs * 1000L);
+        MprisProtocol.putPlaybackTiming(body, positionMs, durationMs);
         long actions = playback == null ? 0L : playback.getActions();
         body.put("canPause", (actions & PlaybackState.ACTION_PAUSE) != 0);
         body.put("canPlay", (actions & PlaybackState.ACTION_PLAY) != 0);

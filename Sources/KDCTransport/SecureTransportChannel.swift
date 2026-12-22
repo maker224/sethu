@@ -118,7 +118,21 @@ public final class TLSChannel: @unchecked Sendable {
 
     /// Performs the TLS handshake and verifies the peer certificate against
     /// `policy`. Returns the verified peer certificate (device ID, DER, SPKI).
-    public func handshake(policy: PeerTrustPolicy) throws -> PeerCertificate {
+    ///
+    /// `timeout` bounds the handshake wall-clock time (defaults to the socket's
+    /// configured receive timeout, or 10 seconds). SecureTransport reports a
+    /// socket receive timeout as `errSSLWouldBlock`, so without an explicit
+    /// deadline a silent peer would keep the handshake loop alive forever.
+    public func handshake(policy: PeerTrustPolicy, timeout: TimeInterval? = nil) throws -> PeerCertificate {
+        let effectiveTimeout: TimeInterval
+        if let timeout, timeout > 0 {
+            effectiveTimeout = timeout
+        } else if socket.receiveTimeoutSeconds > 0 {
+            effectiveTimeout = socket.receiveTimeoutSeconds
+        } else {
+            effectiveTimeout = 10
+        }
+        let deadline = Date().addingTimeInterval(max(0.05, effectiveTimeout))
         let side: SSLProtocolSide = role == .client ? .clientSide : .serverSide
         guard let createdContext = SSLCreateContext(nil, side, .streamType) else {
             throw TransportError.tlsHandshakeFailed(errSSLInternal)
@@ -191,6 +205,9 @@ public final class TLSChannel: @unchecked Sendable {
                 continue
             }
             if handshakeStatus == errSSLWouldBlock {
+                if Date() >= deadline {
+                    throw TransportError.tlsHandshakeTimedOut
+                }
                 continue
             }
             throw TransportError.tlsHandshakeFailed(handshakeStatus)

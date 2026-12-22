@@ -76,6 +76,26 @@ public final class MprisProtocolTest {
     }
 
     @Test
+    public void playbackTimingIsMillisecondsWhileSeekStaysMicroseconds() throws Exception {
+        JSONObject body = new JSONObject();
+        MprisProtocol.putPlaybackTiming(body, 12_000L, 180_000L);
+        assertEquals(12_000L, body.getLong("pos"));
+        assertEquals(180_000L, body.getLong("length"));
+        assertEquals(-3000L, MprisProtocol.seekOffsetMs(-3_000_000L));
+
+        JSONObject noLength = new JSONObject();
+        MprisProtocol.putPlaybackTiming(noLength, 500L, 0L);
+        assertEquals(500L, noLength.getLong("pos"));
+        assertFalse(noLength.has("length"));
+
+        JSONObject negative = new JSONObject();
+        MprisProtocol.putPlaybackTiming(negative, -50L, -10L);
+        assertEquals(0L, negative.getLong("pos"));
+        assertFalse(negative.has("length"));
+        MprisProtocol.putPlaybackTiming(null, 1L, 1L);
+    }
+
+    @Test
     public void normalizesLoopStatusAndShuffleValues() {
         assertEquals("None", MprisProtocol.normalizeLoopStatus("none"));
         assertEquals("None", MprisProtocol.normalizeLoopStatus("REPEAT_OFF"));

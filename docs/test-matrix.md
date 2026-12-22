@@ -665,3 +665,30 @@ error response (no bundled SFTP server).
 - Release workflow dispatch run 51002101786 completed **success** for both
   Android and macOS jobs (publish skipped on non-tag dispatch).
 - New GitHub release `v1.1.0` created; `v1.0.0` left untouched.
+
+
+## Adversarial testing & bug-fix round (2026-12-22)
+
+- Reproduced/verified and fixed sequentially priority-wise (Flowlist Bugs 16/16 done):
+  - HIGH: Swift stalled TLS handshake hang -> `TLSChannel.handshake(policy:timeout:)`
+    deadline + `TransportError.tlsHandshakeTimedOut`; payload sender accepted
+    socket timeout; `TransportTests.testStalledTLSHandshakeTimesOut` passes (~1.5s).
+  - MEDIUM: macOS offline paired device unpair silently threw `noActiveLink` ->
+    store/plugin-settings/task cleanup without session; `DeviceManagerTests.testOfflineUnpairRemovesTrustAndPluginSettings` passes.
+  - MEDIUM: filename sanitizer long-extension/multibyte overflow (Swift+Android) ->
+    UTF-8 byte cap 200 with extension bound and boundary-safe truncation;
+    ShareTests `testFilenameSanitizerAndUniqueNaming`, Android `PayloadParityTest`
+    pass.
+  - MEDIUM: Android MPRIS pos/length x1000 microseconds bug -> milliseconds via
+    `MprisProtocol.putPlaybackTiming`; `MprisProtocolTest` passes.
+  - MEDIUM: macOS share whole-file RAM load -> `TransportLink.sendFilePayloadPacket`
+    streams 64KiB FileHandle chunks with progress/cancel/size checks;
+    `TransportTests.testFilePayloadSideChannelStreamsFileBytes`, ShareTests pass.
+  - LOW: empty text/url share fields blocking filename payload -> fixed + test.
+  - LOW: Reset All Data not reapplying System appearance -> `applyAppAppearance()`.
+- Full suites: `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` -> **157/157 macOS**;
+  `./gradlew --no-daemon :app:testReleaseUnitTest` -> **48/48 Android**;
+  `:app:assembleRelease` builds signed v2 APK (not copied to dist/).
+- Local Release app rebuilt (`xcodebuild ... Release`), codesign verified
+  (exit 0), installed/launched at `/Applications/Sethu.app` (1.1.0 build 2);
+  downloadable v1.1.0 release assets untouched.

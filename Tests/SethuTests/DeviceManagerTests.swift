@@ -295,6 +295,50 @@ final class DeviceManagerTests: XCTestCase {
 
     // MARK: - Manager integration
 
+    func testOfflineUnpairRemovesTrustAndPluginSettings() async throws {
+        let local = try makePeer(name: "Local Mac")
+        let remote = try makePeer(name: "Remote Phone")
+        let storeDir = tempDirectory("offline-unpair-store")
+        let settingsDir = tempDirectory("offline-unpair-settings")
+        defer {
+            try? FileManager.default.removeItem(at: storeDir)
+            try? FileManager.default.removeItem(at: settingsDir)
+        }
+        let store = PairedDeviceStore(directoryURL: storeDir)
+        let settings = PluginSettingsStore(directoryURL: settingsDir)
+        try store.save(PairedDevice(
+            peerIdentity: try remote.deviceIdentity,
+            peerCertificate: remote.peerCertificate,
+            pairedAt: Date()
+        ))
+        let remoteId = remote.identity.deviceId
+        try settings.setEnabled(false, pluginId: "ping", deviceId: remoteId)
+
+        let manager = DeviceManager(
+            localIdentity: local.identity,
+            tlsIdentity: local.tls,
+            store: store,
+            pluginSettings: settings,
+            discovery: nil,
+            configuration: DeviceManagerConfiguration(autoConnect: false, autoReconnect: false)
+        )
+        try await manager.start()
+        defer { Task { await manager.stop() } }
+
+        let beforeOptional = await manager.device(remoteId)
+        let before = try XCTUnwrap(beforeOptional)
+        XCTAssertTrue(before.isPaired)
+
+        // No active link / pairing session exists for this offline device.
+        try await manager.unpair(deviceId: remoteId)
+
+        XCTAssertFalse(try store.isPaired(remoteId), "offline unpair must remove stored trust")
+        XCTAssertTrue(settings.isEnabled(pluginId: "ping", deviceId: remoteId), "offline unpair must clear plugin settings")
+        let afterOptional = await manager.device(remoteId)
+        let after = try XCTUnwrap(afterOptional)
+        XCTAssertFalse(after.isPaired)
+    }
+
     func testConnectCapabilityNegotiationAndPluginRoutingToggle() async throws {
         let local = try makePeer(name: "Local Mac")
         let remote = try makePeer(name: "Remote Phone")

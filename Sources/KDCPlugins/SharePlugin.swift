@@ -15,25 +15,51 @@ public enum ShareFilenameSanitizer {
         while name.hasPrefix(".") {
             name.removeFirst()
         }
+        let limit = max(1, maxLength)
         if name.isEmpty || name == ".." {
-            name = "received-file"
+            name = String(prefixBytes("received-file", maxBytes: limit))
         }
-        if name.count > maxLength {
+        // Bound by UTF-8 bytes, not Characters: APFS/HFS/ext4 limit a single
+        // filename component to 255 bytes. Keep a reasonable extension, but
+        // never let an oversized extension bypass the cap.
+        if name.utf8.count > limit {
             let nsName = name as NSString
             let ext = nsName.pathExtension
             let base = nsName.deletingPathExtension
-            if ext.isEmpty {
-                name = String(name.prefix(maxLength))
+            var suffix = ""
+            if !ext.isEmpty {
+                let candidate = ".\(ext)"
+                if candidate.utf8.count <= max(1, limit / 2) {
+                    suffix = candidate
+                }
+            }
+            let source = suffix.isEmpty ? name : base
+            let available = max(1, limit - suffix.utf8.count)
+            let truncated = prefixBytes(source, maxBytes: available)
+            if truncated.isEmpty {
+                name = prefixBytes("file", maxBytes: limit)
             } else {
-                let suffix = ".\(ext)"
-                let allowedBase = max(1, maxLength - suffix.count)
-                name = String(base.prefix(allowedBase)) + suffix
+                name = truncated + suffix
             }
         }
         if name.isEmpty {
-            name = "received-file"
+            name = String(prefixBytes("received-file", maxBytes: limit))
         }
         return name
+    }
+
+    /// Prefixes complete grapheme clusters while staying within `maxBytes` of UTF-8.
+    private static func prefixBytes(_ value: String, maxBytes: Int) -> String {
+        guard maxBytes > 0 else { return "" }
+        var result = ""
+        var used = 0
+        for character in value {
+            let bytes = String(character).utf8.count
+            if used + bytes > maxBytes { break }
+            result.append(character)
+            used += bytes
+        }
+        return result
     }
 
     /// Returns a destination URL inside `directory` that does not collide with
@@ -276,8 +302,10 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
         guard fileManager.fileExists(atPath: fileURL.path) else {
             throw SharePluginError.fileNotFound(fileURL.path)
         }
-        let data = try Data(contentsOf: fileURL)
-        let size = Int64(data.count)
+        // Stream the file from disk after checking its size; never load a
+        // multi-gigabyte file into memory just to send it.
+        let attributes = try? fileManager.attributesOfItem(atPath: fileURL.path)
+        let size = (attributes?[.size] as? NSNumber)?.int64Value ?? 0
         guard size <= maxFileSize else {
             throw SharePluginError.fileTooLarge(fileURL.lastPathComponent, size)
         }
@@ -297,7 +325,6 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
         storeTransfer(transfer)
         await publishTransfer(transfer, context: currentContext)
 
-        let attributes = try? fileManager.attributesOfItem(atPath: fileURL.path)
         let modified = (attributes?[.modificationDate] as? Date) ?? started
         let created = (attributes?[.creationDate] as? Date) ?? modified
         var body: [String: JSONValue] = [
@@ -322,10 +349,10 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
         }
 
         do {
-            _ = try await currentContext.sendPayloadPacket(
+            _ = try await currentContext.sendFilePayloadPacket(
                 PacketTypes.shareRequest,
                 body,
-                data,
+                fileURL,
                 deviceId,
                 progressClosure,
                 shouldCancel
@@ -374,7 +401,7 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
     }
 
     private func handleShareRequest(_ packet: NetworkPacket, deviceId: String) async {
-        if let text = packet.body["text"]?.stringValue {
+        if let text = packet.body["text"]?.stringValue, !text.isEmpty {
             if copyReceivedTextToClipboard {
                 clipboard.writeString(text)
             }
@@ -383,12 +410,11 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
             return
         }
 
-        if let urlString = packet.body["url"]?.stringValue {
-            guard let url = URL(string: urlString),
-                  let scheme = url.scheme?.lowercased(),
-                  scheme == "http" || scheme == "https" else {
-                return
-            }
+        if let urlString = packet.body["url"]?.stringValue, !urlString.isEmpty,
+           let url = URL(string: urlString),
+           let scheme = url.scheme?.lowercased(),
+           scheme == "http" || scheme == "https",
+           url.host != nil {
             if autoOpenURLs {
                 urlOpener.open(url)
             }
@@ -397,6 +423,8 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
             return
         }
 
+        // Empty text/url fields (or an unsupported URL scheme) must not block
+        // a valid filename payload carried in the same share.request packet.
         guard let rawFilename = packet.body["filename"]?.stringValue,
               let payloadSize = packet.payloadSize,
               payloadSize >= 0 else {

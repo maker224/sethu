@@ -429,3 +429,15 @@ project. Re-read it at the start of every session and after any context compacti
   932,323 bytes 06808b486acaa241dd9664efe7c9648cb9b51eef72cf928deaf20c5efedaba6e;
   v1.0.0 left untouched. Release workflow dispatch run 51002101786 completed
   success both jobs.
+
+- Adversarial testing & bug-fix round (2026-12-22): tested/audited macOS +
+  Android and logged 7 bugs in Flowlist Bugs (now 16/16 done), fixed priority-wise:
+  HIGH Swift TLS handshake deadline/timeout (stalled peers no longer hang),
+  MEDIUM macOS offline unpair (store cleanup without active session), MEDIUM
+  filename sanitizer UTF-8 byte cap + oversized extension (Swift + Android),
+  MEDIUM Android MPRIS pos/length milliseconds (was x1000), MEDIUM macOS
+  streamed file payload send (no 2 GiB RAM load), LOW empty text/url share
+  fields blocking files, LOW Reset All Data reapplying System appearance.
+  macOS 157/157 tests, Android 48/48 tests, release APK builds v2-signed, local
+  Release app rebuilt/installed/launched at `/Applications/Sethu.app` (1.1.0
+  build 2); v1.1.0 downloadable assets not refreshed for this round.

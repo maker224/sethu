@@ -76,6 +76,26 @@ private final class ShareTestRecorder: @unchecked Sendable {
                 progress?(total, total)
                 return data
             },
+            sendFilePayloadPacket: { [weak self] type, body, fileURL, deviceId, progress, shouldCancel in
+                guard let self else { throw PluginError.notActivated }
+                let payload = try Data(contentsOf: fileURL)
+                let handler = self.lock.withLock { () -> (@Sendable (String, [String: JSONValue], Data, String) throws -> Void)? in
+                    self.sentPayloads.append(SentPayload(type: type, body: body, data: payload, deviceId: deviceId))
+                    return self.sendHandler
+                }
+                try handler?(type, body, payload, deviceId)
+                let total = Int64(payload.count)
+                if shouldCancel?() == true { throw TransportError.payloadCancelled }
+                progress?(total / 2, total)
+                if shouldCancel?() == true { throw TransportError.payloadCancelled }
+                progress?(total, total)
+                return try NetworkPacket(
+                    type: type,
+                    body: body,
+                    payloadSize: total,
+                    payloadTransferInfo: ["port": .number(1739)]
+                )
+            },
             publish: { [weak self] event in
                 self?.lock.withLock { self?.events.append(event) }
             }
@@ -144,6 +164,23 @@ final class ShareTests: XCTestCase {
         let safeLong = ShareFilenameSanitizer.sanitize(longName)
         XCTAssertLessThanOrEqual(safeLong.count, 200)
         XCTAssertTrue(safeLong.hasSuffix(".txt"))
+
+        // Oversized extensions must not bypass the UTF-8 byte cap.
+        let longExtension = "a." + String(repeating: "b", count: 400)
+        let safeLongExtension = ShareFilenameSanitizer.sanitize(longExtension)
+        XCTAssertFalse(safeLongExtension.isEmpty)
+        XCTAssertLessThanOrEqual(safeLongExtension.utf8.count, 200)
+
+        // Multibyte names are capped by bytes (filesystem 255-byte component
+        // limit), without splitting grapheme clusters.
+        let emojiName = String(repeating: "😀", count: 100)
+        let safeEmojiName = ShareFilenameSanitizer.sanitize(emojiName)
+        XCTAssertEqual(safeEmojiName, String(repeating: "😀", count: 50))
+        XCTAssertLessThanOrEqual(safeEmojiName.utf8.count, 200)
+        let mixedName = String(repeating: "😀", count: 60) + ".png"
+        let safeMixedName = ShareFilenameSanitizer.sanitize(mixedName)
+        XCTAssertLessThanOrEqual(safeMixedName.utf8.count, 200)
+        XCTAssertTrue(safeMixedName.hasSuffix(".png"))
 
         let dir = tempDirectory()
         defer { try? FileManager.default.removeItem(at: dir) }
@@ -397,6 +434,39 @@ final class ShareTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: destination.appendingPathComponent("photo (1).jpg")), secondPayload)
         XCTAssertEqual(try Data(contentsOf: savedURL), payload)
         XCTAssertEqual(opener.openedURLs.count, 1, "open flag false and autoOpenReceivedFiles false")
+    }
+
+    func testIncomingFileWithEmptyTextOrInvalidURLIsAccepted() async throws {
+        let recorder = ShareTestRecorder()
+        let destination = tempDirectory()
+        defer { try? FileManager.default.removeItem(at: destination) }
+        let plugin = SharePlugin(
+            destinationDirectory: destination,
+            clipboard: MockClipboard(),
+            urlOpener: MockShareURLOpener()
+        )
+        await plugin.activate(context: recorder.context)
+
+        let payload = Data("mixed fields".utf8)
+        recorder.setResponseData(payload)
+
+        let emptyFields = try NetworkPacket(
+            type: PacketTypes.shareRequest,
+            body: ["text": .string(""), "url": .string(""), "filename": .string("empty-fields.txt")],
+            payloadSize: Int64(payload.count),
+            payloadTransferInfo: ["port": .number(1739)]
+        )
+        await plugin.handlePacket(emptyFields, from: deviceId)
+        XCTAssertEqual(try Data(contentsOf: destination.appendingPathComponent("empty-fields.txt")), payload)
+
+        let invalidURL = try NetworkPacket(
+            type: PacketTypes.shareRequest,
+            body: ["url": .string("javascript:alert(1)"), "filename": .string("invalid-url.txt")],
+            payloadSize: Int64(payload.count),
+            payloadTransferInfo: ["port": .number(1739)]
+        )
+        await plugin.handlePacket(invalidURL, from: deviceId)
+        XCTAssertEqual(try Data(contentsOf: destination.appendingPathComponent("invalid-url.txt")), payload)
     }
 
     func testIncomingPathTraversalOversizeAndBatchMetadata() async throws {

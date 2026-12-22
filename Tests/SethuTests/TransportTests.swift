@@ -444,6 +444,43 @@ final class TransportTests: XCTestCase {
         XCTAssertGreaterThan(sendProgress.count, 1)
     }
 
+    func testFilePayloadSideChannelStreamsFileBytes() async throws {
+        let a = try makePeer(name: "Alice Mac")
+        let b = try makePeer(name: "Bob Phone")
+        let (linkA, linkB, listener) = try await establishLinks(a: a, b: b, isPaired: true)
+        defer { linkA.close(); linkB.close(); listener.stop() }
+
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("kdc-file-payload-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let fileURL = directory.appendingPathComponent("stream.bin")
+        let payload = Data((0..<300_000).map { UInt8(truncatingIfNeeded: ($0 &* 17) &+ 3) })
+        try payload.write(to: fileURL)
+        let progress = ProgressRecorder()
+
+        let receiveTask = Task.detached { () throws -> (NetworkPacket, Data) in
+            guard let packet = try linkB.readNextPacket() else {
+                throw TransportError.connectionClosed
+            }
+            let data = try await linkB.receivePayload(for: packet)
+            return (packet, data)
+        }
+        let sentPacket = try await linkA.sendFilePayloadPacket(
+            type: PacketTypes.shareRequest,
+            body: ["filename": .string("stream.bin")],
+            fileURL: fileURL
+        ) { done, total in
+            progress.record(done, total)
+        }
+        let (receivedPacket, received) = try await receiveTask.value
+        XCTAssertEqual(sentPacket.payloadSize, Int64(payload.count))
+        XCTAssertEqual(receivedPacket.payloadSize, Int64(payload.count))
+        XCTAssertEqual(received, payload)
+        XCTAssertEqual(progress.last?.0, Int64(payload.count))
+        XCTAssertEqual(progress.last?.1, Int64(payload.count))
+    }
+
     func testEmptyPayloadTransfer() async throws {
         let a = try makePeer(name: "Alice Mac")
         let b = try makePeer(name: "Bob Phone")
@@ -463,6 +500,55 @@ final class TransportTests: XCTestCase {
         let received = try await receiveTask.value
         XCTAssertEqual(sent.payloadSize, 0)
         XCTAssertEqual(received, Data())
+    }
+
+    func testStalledTLSHandshakeTimesOut() async throws {
+        let a = try makePeer(name: "Alice Mac")
+        let b = try makePeer(name: "Bob Phone")
+        let connectionBox = ResultBox<AcceptedConnection>()
+        let base = randomPortBase()
+        let listener = try TCPListener(portRange: base...(base + 4)) { connection in
+            connectionBox.set(.success(connection))
+        }
+        defer { listener.stop() }
+
+        let outcome = ResultBox<Void>()
+        let done = expectation(description: "stalled handshake completed")
+        let start = Date()
+        let task = Task.detached {
+            do {
+                let link = try TransportLinkFactory.connect(
+                    host: "127.0.0.1",
+                    port: listener.boundPort,
+                    localIdentity: a.identity,
+                    tlsIdentity: a.tls,
+                    capabilities: a.capabilities,
+                    expectedPeer: PeerTrustPolicy(expectedDeviceId: b.identity.deviceId),
+                    timeout: 1
+                )
+                link.close()
+                outcome.set(.success(()))
+            } catch {
+                outcome.set(.failure(error))
+            }
+            done.fulfill()
+        }
+        await fulfillment(of: [done], timeout: 4.0)
+        let elapsed = Date().timeIntervalSince(start)
+        if elapsed > 3.5 {
+            // Timed out waiting for the handshake task: close the silent peer
+            // so the blocked connect can unwind before the test returns.
+            if let connection = try? connectionBox.get() { connection.socket.close() }
+            await task.value
+            XCTFail("TLS handshake remained blocked for \(elapsed)s")
+            return
+        }
+        if let connection = try? connectionBox.get() { connection.socket.close() }
+        await task.value
+        XCTAssertThrowsError(try outcome.get()) { error in
+            XCTAssertEqual(error as? TransportError, .tlsHandshakeTimedOut)
+        }
+        XCTAssertLessThan(elapsed, 3.0)
     }
 
     func testTLSIdentityCleanupRemovesKeychain() throws {

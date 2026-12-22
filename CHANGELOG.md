@@ -2,6 +2,24 @@
 
 All notable changes to Sethu are documented here.
 
+## [Unreleased] - 2026-12-22
+
+### Fixed
+
+- **TLS handshake timeout (HIGH):** `TLSChannel.handshake` now enforces a wall-clock deadline (`TransportError.tlsHandshakeTimedOut`) instead of retrying `errSSLWouldBlock` forever when a peer stalls or its socket receive timeout fires; connect/accept pass their configured timeout and payload sender accepted sockets get a bounded handshake timeout. Prevents stuck "Connecting…" UI, leaked tasks/threads, and reconnect starvation.
+- **Offline unpair on macOS (MEDIUM):** `DeviceManager.unpair` now works without an active pairing session (removes stored trust, clears plugin settings, cancels reconnect/connect tasks, marks device unpaired and emits `.unpaired`); `AppModel.unpair` surfaces errors instead of silently swallowing them.
+- **Filename sanitizer bounds (MEDIUM, Swift + Android):** `ShareFilenameSanitizer`/`ShareSupport.sanitizeFilename` now cap by UTF-8 bytes (200-byte default) and never let an oversized extension bypass the cap or split grapheme clusters/surrogate pairs, preventing >255-byte received filenames that fail to save.
+- **Android MPRIS timeline units (MEDIUM):** `MprisSupport.stateBody` now sends `pos`/`length` in milliseconds (protocol requirement) via `MprisProtocol.putPlaybackTiming` instead of multiplying by 1000; `Seek` remains microseconds and `SetPosition` milliseconds.
+- **Large-file share OOM (MEDIUM):** macOS payload sending streams files from disk in bounded 64 KiB chunks (`TransportLink.sendFilePayloadPacket`, `DeviceManager`/`PluginContext` plumbing, `SharePlugin`) instead of loading up to 2 GiB into `Data`; progress, cancellation and exact declared-size verification retained.
+- **Mixed share.request fields (LOW):** empty `text`/`url` fields or unsupported URL schemes no longer block a valid filename payload in the same packet.
+- **Reset All Data appearance (LOW):** reset now reapplies System appearance to `NSApp`/windows immediately.
+
+### Tests
+
+- macOS: **157/157** tests pass (added stalled-handshake timeout, offline-unpair, streamed-file payload and mixed share-field tests).
+- Android: **48/48** JVM unit tests pass (added MPRIS timing units test and filename UTF-8 byte-cap tests); release APK compiles and verifies (v2 signature).
+- Local Release app rebuilt/installed at `/Applications/Sethu.app` (1.1.0 build 2). Downloadable v1.1.0 release assets were not refreshed for this bug-fix round.
+
 ## [1.1.0] - 2026-12-22
 
 ### Added

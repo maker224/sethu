@@ -297,8 +297,12 @@ final class AppModel {
 
     func unpair(_ deviceId: String) {
         Task {
-            try? await manager?.unpair(deviceId: deviceId)
-            if pendingPairing?.deviceId == deviceId { pendingPairing = nil }
+            do {
+                try await manager?.unpair(deviceId: deviceId)
+                if pendingPairing?.deviceId == deviceId { pendingPairing = nil }
+            } catch {
+                manualMessage = "Unpair failed: \(error)"
+            }
             await refresh()
         }
     }
@@ -911,6 +915,7 @@ final class AppModel {
             try? FileManager.default.removeItem(at: IdentityStore.defaultDirectoryURL.appendingPathComponent("sms-attachments", isDirectory: true))
             try? preferencesStore.reset(legacyDownloadPath: defaultDownloads.path)
             preferences = preferencesStore.load(legacyDownloadPath: defaultDownloads.path)
+            applyAppAppearance()
             downloadDirectoryPath = preferences.downloadDirectoryPath ?? defaultDownloads.path
             sharePlugin?.setDestinationDirectory(URL(fileURLWithPath: downloadDirectoryPath, isDirectory: true))
             defaults.removeObject(forKey: "kdc.downloadDirectory")
