@@ -6,7 +6,7 @@
 > checker and incoming/missed call sync. **149/149** macOS unit tests and
 > **37/37** Android JVM tests pass. Current downloadable artifacts:
 > `dist/Sethu-1.0.0-unsigned.dmg` (SHA-256
-> `c3c35a42ef06005d2287b5b406351e75a6f6004056659ad57b4cc3cd3e34edaa`) and
+> `443e505c54f5007a4727a0d104ef71448739348ee25b4defdde54357f3468983`) and
 > `dist/Sethu-1.0.0-android.apk` (SHA-256
 > `a2ecf4b4960689934798efc7a73ea81f6bb6fd2e31a61041fa12943162bc713c`).
 > Source repository: https://github.com/maker224/sethu. Signed/notarized public
@@ -27,6 +27,7 @@
   telephony, SMS, contacts, SFTP, and screensaver inhibit.
 - Device sidebar, detail view with quick actions and plugin panels, pairing sheet,
   transfers view, settings, permissions onboarding, help, and menu bar extra.
+- **Settings → Appearance** with System/Light/Dark theme + Blue/Purple/Pink/Orange/Green/Graphite accent colors, immediate NSApp appearance + SwiftUI tint persistence (preferences schema v2 migration).
 - **Settings → Updates** in-app update checker against GitHub Releases (current
   version/build, numeric version comparison, Download Update/Release Notes links,
   friendly error states); permissions onboarding cleanup and Sethu branding

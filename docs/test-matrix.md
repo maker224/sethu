@@ -614,3 +614,15 @@ error response (no bundled SFTP server).
   `c3c35a42ef06005d2287b5b406351e75a6f6004056659ad57b4cc3cd3e34edaa`;
   APK 932,323 bytes SHA-256
   `a2ecf4b4960689934798efc7a73ea81f6bb6fd2e31a61041fa12943162bc713c`.
+
+
+## Appearance settings + release refresh (2026-12-22)
+
+- Settings → Appearance now has Theme (System/Light/Dark) and Accent color
+  (Blue/Purple/Pink/Orange/Green/Graphite) pickers with live preview text;
+  `AppPreferences` schema v2 migrates missing accent color to blue; AppModel applies
+  `NSApp.appearance` immediately and root view `.tint` updates the whole app.
+- macOS tests 153/153 (PersistenceTests updated for accent color/migration).
+- Refreshed v1.0.0 DMG: `Sethu-1.0.0-unsigned.dmg`, 2,416,224 bytes, SHA-256
+  `443e505c54f5007a4727a0d104ef71448739348ee25b4defdde54357f3468983`;
+  APK unchanged `a2ecf4b4...`; downloaded checksum verification OK.

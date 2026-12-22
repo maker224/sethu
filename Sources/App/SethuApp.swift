@@ -9,6 +9,7 @@ struct SethuApp: App {
             ContentView(model: model)
                 .frame(minWidth: 900, minHeight: 600)
                 .preferredColorScheme(model.preferences.appearance.colorScheme)
+                .tint(model.preferences.accentColor.color)
                 .task {
                     model.start()
                 }

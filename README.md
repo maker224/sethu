@@ -29,7 +29,7 @@ See [`CHANGELOG.md`](CHANGELOG.md) and [`docs/release-notes.md`](docs/release-no
   - SFTP browsing request, Screensaver inhibit (local display sleep prevention)
 - **UI:** SwiftUI main window with device sidebar, device detail header, quick
   actions, per-device plugin toggles, all plugin panels, pairing sheet, transfers
-  view, settings with an in-app GitHub release update checker, permissions
+  view, settings with an in-app GitHub release update checker, System/Light/Dark theme + six accent colors, permissions
   onboarding, help, and a rich `MenuBarExtra`.
 - **Persistence & preferences:** versioned `preferences.json` with migration and
   corrupt-file recovery, Keychain-first certificate storage with 0600 file
@@ -310,10 +310,10 @@ Mac→Android notification display/cancel, call sync ringing/missed/answered/
 hangup events, missed-call caller number, ringer mute + volume restore, and
 inbound transport from the Swift KDC stack.
 
-**Current macOS artifact:** `dist/Sethu-1.0.0-unsigned.dmg` (2,399,994 bytes,
+**Current macOS artifact:** `dist/Sethu-1.0.0-unsigned.dmg` (2,416,224 bytes,
 rebuilt 2026-12-22 with the onboarding UI tweak, Sethu branding cleanup,
 Settings in-app update checker and call-sync Mac UI) — SHA-256
-`c3c35a42ef06005d2287b5b406351e75a6f6004056659ad57b4cc3cd3e34edaa`.
+`443e505c54f5007a4727a0d104ef71448739348ee25b4defdde54357f3468983`.
 DMG checksum, mount contents (Applications symlink, app, unsigned readme),
 `codesign --verify --deep --strict`, version 1.0.0 build 1, AppIcon.icns, and
 launch smoke all passed. The artifact is ad-hoc signed and clearly labeled

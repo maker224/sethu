@@ -99,17 +99,49 @@ struct SettingsView: View {
                 }
 
                 GroupBox("Appearance") {
-                    Picker("Appearance", selection: Binding(
-                        get: { model.preferences.appearance },
-                        set: { model.setAppearance($0) }
-                    )) {
-                        ForEach(AppearanceMode.allCases, id: \.self) { mode in
-                            Text(mode.displayName).tag(mode)
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 12) {
+                            Text("Theme")
+                                .frame(width: 90, alignment: .leading)
+                            Picker("Theme", selection: Binding(
+                                get: { model.preferences.appearance },
+                                set: { model.setAppearance($0) }
+                            )) {
+                                ForEach(AppearanceMode.allCases, id: \.self) { mode in
+                                    Text(mode.displayName).tag(mode)
+                                }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.segmented)
+                            .frame(width: 300)
+                            .accessibilityLabel("App appearance")
+                        }
+                        HStack(spacing: 12) {
+                            Text("Accent color")
+                                .frame(width: 90, alignment: .leading)
+                            Picker("Accent color", selection: Binding(
+                                get: { model.preferences.accentColor },
+                                set: { model.setAccentColor($0) }
+                            )) {
+                                ForEach(AppAccentColor.allCases, id: \.self) { accent in
+                                    Text(accent.displayName).tag(accent)
+                                }
+                            }
+                            .labelsHidden()
+                            .pickerStyle(.segmented)
+                            .frame(width: 460)
+                            .accessibilityLabel("App accent color")
+                        }
+                        HStack(spacing: 8) {
+                            Circle()
+                                .fill(model.preferences.accentColor.color)
+                                .frame(width: 12, height: 12)
+                            Text("Theme \(model.preferences.appearance.displayName) · \(model.preferences.accentColor.displayName) accent — changes apply immediately to the whole app.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
                         }
                     }
-                    .pickerStyle(.segmented)
                     .padding(4)
-                    .accessibilityLabel("App appearance")
                 }
 
                 GroupBox("Files") {
@@ -263,16 +295,6 @@ struct SettingsView: View {
         guard let identity = model.localIdentity else { return }
         deviceName = identity.deviceName
         deviceType = identity.deviceType
-    }
-}
-
-extension AppearanceMode {
-    var colorScheme: ColorScheme? {
-        switch self {
-        case .system: return nil
-        case .light: return .light
-        case .dark: return .dark
-        }
     }
 }
 

@@ -405,3 +405,9 @@ project. Re-read it at the start of every session and after any context compacti
   APK 932,323 bytes a2ecf4b4960689934798efc7a73ea81f6bb6fd2e31a61041fa12943162bc713c;
   docs/release body updated. Developer ID signing/notarization remains blocked on
   repository secrets.
+
+- Appearance settings (2026-12-22): Settings → Appearance now has Theme
+  (System/Light/Dark) + Accent color (Blue/Purple/Pink/Orange/Green/Graphite),
+  AppPreferences schema v2 migration, immediate NSApp.appearance + root tint;
+  macOS 153/153 tests; DMG `443e505c...` (2,416,224 bytes) refreshed to v1.0.0
+  with APK `a2ecf4b4...`.

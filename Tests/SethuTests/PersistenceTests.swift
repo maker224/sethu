@@ -70,9 +70,10 @@ final class PersistenceTests: XCTestCase {
         XCTAssertEqual(initial.schemaVersion, AppPreferences.currentSchemaVersion)
 
         // Round-trip + permissions.
-        let saved = AppPreferences(downloadDirectoryPath: "/tmp/downloads", appearance: .dark)
+        let saved = AppPreferences(downloadDirectoryPath: "/tmp/downloads", appearance: .dark, accentColor: .purple)
         try store.save(saved)
         XCTAssertEqual(store.load(), saved)
+        XCTAssertEqual(store.load().accentColor, .purple)
         let filePerms = try FileManager.default.attributesOfItem(atPath: store.fileURL.path)[.posixPermissions] as? NSNumber
         XCTAssertEqual(filePerms?.intValue, 0o600)
         let dirPerms = try FileManager.default.attributesOfItem(atPath: dir.path)[.posixPermissions] as? NSNumber
@@ -86,6 +87,7 @@ final class PersistenceTests: XCTestCase {
         XCTAssertEqual(migrated.schemaVersion, AppPreferences.currentSchemaVersion)
         XCTAssertEqual(migrated.downloadDirectoryPath, "/tmp/old-version")
         XCTAssertEqual(migrated.appearance, .system)
+        XCTAssertEqual(migrated.accentColor, .blue)
         let migratedRaw = try JSONSerialization.jsonObject(with: Data(contentsOf: store.fileURL)) as? [String: Any]
         XCTAssertEqual(migratedRaw?["schemaVersion"] as? Int, AppPreferences.currentSchemaVersion)
 
@@ -99,7 +101,7 @@ final class PersistenceTests: XCTestCase {
         // Corrupt recovery: backup created, defaults returned, store usable again.
         try Data("{ not valid json".utf8).write(to: store.fileURL)
         let recovered = store.load(legacyDownloadPath: "/tmp/recovered")
-        XCTAssertEqual(recovered, AppPreferences(schemaVersion: AppPreferences.currentSchemaVersion, downloadDirectoryPath: "/tmp/recovered", appearance: .system))
+        XCTAssertEqual(recovered, AppPreferences(schemaVersion: AppPreferences.currentSchemaVersion, downloadDirectoryPath: "/tmp/recovered", appearance: .system, accentColor: .blue))
         XCTAssertEqual(corruptBackups(in: dir, prefix: "preferences.json").count, 1)
         XCTAssertFalse(FileManager.default.fileExists(atPath: store.fileURL.path))
         try store.save(saved)

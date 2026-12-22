@@ -248,26 +248,43 @@ public enum AppearanceMode: String, Codable, Sendable, CaseIterable {
     }
 }
 
+public enum AppAccentColor: String, Codable, Sendable, CaseIterable {
+    case blue
+    case purple
+    case pink
+    case orange
+    case green
+    case graphite
+
+    public var displayName: String {
+        rawValue.prefix(1).uppercased() + rawValue.dropFirst()
+    }
+}
+
 public struct AppPreferences: Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 1
+    public static let currentSchemaVersion = 2
     public var schemaVersion: Int
     public var downloadDirectoryPath: String?
     public var appearance: AppearanceMode
+    public var accentColor: AppAccentColor
 
     public init(
         schemaVersion: Int = AppPreferences.currentSchemaVersion,
         downloadDirectoryPath: String? = nil,
-        appearance: AppearanceMode = .system
+        appearance: AppearanceMode = .system,
+        accentColor: AppAccentColor = .blue
     ) {
         self.schemaVersion = schemaVersion
         self.downloadDirectoryPath = downloadDirectoryPath
         self.appearance = appearance
+        self.accentColor = accentColor
     }
 
     enum CodingKeys: String, CodingKey {
         case schemaVersion
         case downloadDirectoryPath
         case appearance
+        case accentColor
     }
 
     public init(from decoder: Decoder) throws {
@@ -276,6 +293,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         self.schemaVersion = try container.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 0
         self.downloadDirectoryPath = try container.decodeIfPresent(String.self, forKey: .downloadDirectoryPath)
         self.appearance = try container.decodeIfPresent(AppearanceMode.self, forKey: .appearance) ?? .system
+        self.accentColor = try container.decodeIfPresent(AppAccentColor.self, forKey: .accentColor) ?? .blue
     }
 }
 
@@ -300,7 +318,8 @@ public final class PreferencesStore: @unchecked Sendable {
         var defaults = AppPreferences(
             schemaVersion: AppPreferences.currentSchemaVersion,
             downloadDirectoryPath: legacyDownloadPath,
-            appearance: .system
+            appearance: .system,
+            accentColor: .blue
         )
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
             return defaults

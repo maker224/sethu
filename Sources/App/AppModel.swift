@@ -78,6 +78,7 @@ final class AppModel {
         preferences = loadedPreferences
         downloadDirectoryPath = loadedPreferences.downloadDirectoryPath ?? defaultDownloads.path
         launchAtLogin = launchManager.isEnabled
+        applyAppAppearance()
         refreshPermissions()
 
         do {
@@ -840,6 +841,23 @@ final class AppModel {
     func setAppearance(_ appearance: AppearanceMode) {
         preferences.appearance = appearance
         try? preferencesStore.save(preferences)
+        applyAppAppearance()
+    }
+
+    func setAccentColor(_ accentColor: AppAccentColor) {
+        preferences.accentColor = accentColor
+        try? preferencesStore.save(preferences)
+    }
+
+    private func applyAppAppearance() {
+        switch preferences.appearance {
+        case .system:
+            NSApp.appearance = nil
+        case .light:
+            NSApp.appearance = NSAppearance(named: .aqua)
+        case .dark:
+            NSApp.appearance = NSAppearance(named: .darkAqua)
+        }
     }
 
     func updateDeviceIdentity(name: String, deviceType: DeviceType) {
