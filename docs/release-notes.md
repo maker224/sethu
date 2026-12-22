@@ -2,12 +2,13 @@
 
 > **Post-release updates complete (rebuilt artifacts uploaded 2026-12-22):** all
 > nine bugs found across Tasks 20/21 and break-testing rounds are fixed, plus
-> the onboarding UI tweak, Sethu branding cleanup and Settings in-app update
-> checker. **149/149** unit tests pass. Current downloadable artifacts:
+> the onboarding UI tweak, Sethu branding cleanup, Settings in-app update
+> checker and incoming/missed call sync. **149/149** macOS unit tests and
+> **13/13** Android JVM tests pass. Current downloadable artifacts:
 > `dist/Sethu-1.0.0-unsigned.dmg` (SHA-256
-> `efa8c46a1aed1f4b2bb8deda2eea4d91a345e25a3f8250c149a8806ee7e5ba0a`) and
+> `9c0c5d7b1f785322953591ee074e1a1ee3b4ce1e77da882c1ba46cb0f7ce3e3e`) and
 > `dist/Sethu-1.0.0-android.apk` (SHA-256
-> `f2374887fb6f98fad9eec39df441a0dc24907efd22005e5539b0e860c51087ef`).
+> `2ab0eb5af55bed904ed50f3f66139f654de01f4904273608af25d842588d5a6d`).
 > Source repository: https://github.com/maker224/sethu. Signed/notarized public
 > release still requires a Developer ID certificate and notarization secrets.
 > See `CHANGELOG.md` [Unreleased] and `docs/test-matrix.md`.
@@ -30,6 +31,10 @@
   version/build, numeric version comparison, Download Update/Release Notes links,
   friendly error states); permissions onboarding cleanup and Sethu branding
   throughout the macOS and Android UIs.
+- **Call sync:** Android sends incoming/missed/answered/ended cellular call events
+  to the Mac (with missed-call numbers via Call log permission), the Mac shows
+  call alerts and current-call status in the device header, pauses/resumes media
+  during calls, and **Mute Ringer** silences/restores the phone ringtone.
 - Persistence for trust, plugin settings, commands, contacts, incoming folder,
   appearance, device identity and launch at login.
 
@@ -40,9 +45,9 @@ The same `v1.0.0` release now includes **`Sethu-1.0.0-android.apk`** (package
 app implementing KDE Connect protocol v8 so an Android phone can connect to
 Sethu on the MacBook without installing an unrelated KDE Connect client.
 
-- **SHA-256:** `f2374887fb6f98fad9eec39df441a0dc24907efd22005e5539b0e860c51087ef`
-  (rebuilt 2026-12-22 with Sethu branding; also listed in the release's combined
-  `SHA256SUMS.txt` with the DMG).
+- **SHA-256:** `2ab0eb5af55bed904ed50f3f66139f654de01f4904273608af25d842588d5a6d`
+  (rebuilt 2026-12-22 with Sethu branding and call sync; also listed in the
+  release's combined `SHA256SUMS.txt` with the DMG).
 - **Signing:** signed with the standard Android debug keystore (APK Signature
   Scheme v2 verified), intended for sideloading; not a Play Store release.
 - **Supported sync:** UDP discovery + manual add-by-IP, TLS mutual
@@ -51,13 +56,16 @@ Sethu on the MacBook without installing an unrelated KDE Connect client.
   and automatic pinned reconnect, Ping, Battery (both ways), Clipboard (both
   ways with `clipboard`/`clipboard.connect`), Notifications (Android listener
   forwards posts/cancels; Mac notifications display on Android with Reply/action
-  buttons where supported), Find My Phone ring/stop, and a low-importance
+  buttons where supported), Find My Phone ring/stop, Telephony/Call sync
+  (incoming/missed/answered/ended call alerts + Mute Ringer), and a low-importance
   foreground service for background connectivity.
-- **Permissions:** Internet/network/Wi-Fi state, notifications, vibrate, and
-  Notification access (enabled in Android settings from the app button for
-  notification sync). Identity private key/certificate stay in app-private
-  storage with Android backup disabled.
-- **Not yet implemented on Android:** file/share, SMS/contacts/telephony, MPRIS,
+- **Permissions:** Internet/network/Wi-Fi state, notifications, vibrate,
+  Notification access (enabled in Android settings from the app button), and for
+  call sync the runtime **Phone** + **Call log** permissions requested from the
+  **Enable call sync** button plus Modify audio settings for ringer mute.
+  Identity private key/certificate stay in app-private storage with Android
+  backup disabled.
+- **Not yet implemented on Android:** file/share, SMS/contacts, MPRIS,
   run commands, remote input, SFTP — these capabilities are not advertised.
   Android 10+ restricts background clipboard reads (sync works while Sethu is
   focused; use **Send clipboard** to force a send). Reply/action delivery to a
@@ -72,7 +80,8 @@ Sethu on the MacBook without installing an unrelated KDE Connect client.
    Apps → Special app access → Install unknown apps), then open
    `Sethu-1.0.0-android.apk` and install.
 3. Open **Sethu**, allow notifications, and tap **Enable notification access**
-   to grant Notification access for notification sync.
+   to grant Notification access for notification sync. For incoming/missed call
+   alerts, tap **Enable call sync** and allow the Phone and Call log permissions.
 4. Keep Sethu open on the Mac and join the same Wi-Fi. The Mac appears under
    **Devices**; if discovery is blocked, add the Mac's Wi-Fi IP under
    **Connect by IP** (default port 1716).
@@ -82,17 +91,21 @@ Sethu on the MacBook without installing an unrelated KDE Connect client.
 
 ### Android verification
 
-- Android JVM unit tests: 8/8 pass (`./scripts/build-android.sh`), covering
+- Android JVM unit tests: 13/13 pass (`./scripts/build-android.sh`), covering
   pairing verification-code vectors/ordering, identity sanitization/validation,
-  packet codec round-trip/type rejection, identity and pair packet fields.
+  packet codec round-trip/type rejection, identity and pair packet fields, and 5
+  `CallStateTracker` transition tests (ringing/missed/answered/hangup/call waiting).
 - Live integration: `./scripts/android-live-test.sh` — **25 passed / 0 failed**
-  on a fresh install of `dist/Sethu-1.0.0-android.apk` against official KDE
-  Connect 26.08.2 desktop daemon (discovery, outbound TLS connect, pairing code
-  match with official `verificationKey`, pairing + pin, pinned reconnect after
-  app restart, battery both ways, ping both ways, test notification + listener
-  forwarding, Find My Phone ring/stop, remote unpair). The live run was on the
-  protocol-identical pre-branding build; the 2026-12-22 branding rebuild passes
-  8/8 unit tests and release build/signature verification.
+  on a fresh install of the call-sync `dist/Sethu-1.0.0-android.apk` against
+  official KDE Connect 26.08.2 desktop daemon (discovery, outbound TLS connect,
+  pairing code match with official `verificationKey`, pairing + pin, pinned
+  reconnect after app restart, battery both ways, ping both ways, test
+  notification + listener forwarding, Find My Phone ring/stop, remote unpair).
+- Call-sync emulator + TLS test-peer verification: incoming call `ringing`;
+  peer `telephony.request_mute` muted `STREAM_RING`; missed call emitted
+  `ringing` cancel + `missedCall` with `phoneNumber:"5552222"`; answered call
+  emitted `ringing` cancel + `talking` with ring volume restored; hangup emitted
+  `talking` cancel.
 - Additional peer checks: incoming TCP/TLS from Swift KDC transport and a test
   KDE Connect peer (Android TLS client role), incoming pairing code comparison
   and accept, clipboard both ways, Mac→Android notification display/cancel,

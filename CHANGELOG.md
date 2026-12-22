@@ -12,7 +12,7 @@ All notable changes to Sethu are documented here.
   (API 31+) / `PhoneStateListener` (API 26–30) with a `CallStateTracker` state
   machine to send `ringing`, `missedCall`, and `talking` events with `isCancel`
   cleanup packets. Missed-call numbers are resolved from CallLog when Call log
-  permission is granted; Mac receipt of ringing/talking/pause/resume media via
+  permission is granted; Mac receipt of ringing/talking pauses/resumes media via
   the existing PauseMusicPlugin, TelephonyPlugin presents call notifications,
   the device header shows the current call state (cleared on cancel), and
   **Mute Ringer** sends `telephony.request_mute`, which mutes the Android ring
@@ -21,8 +21,9 @@ All notable changes to Sethu are documented here.
   permissions and an **Enable call sync** button. Added 5 `CallStateTrackerTest`
   cases (Android total 13/13); emulator + TLS test-peer verification covered
   incoming/missed/answered/ended sequences, missed-call caller number, ringer
-  mute, and volume restore; `scripts/android-live-test.sh` still passes 25/25;
-  README/AGENTS/test matrix updated. Release APK/DMG assets not refreshed yet.
+  mute, and volume restore; `scripts/android-live-test.sh` passes 25/25;
+  README/AGENTS/test matrix updated. Refreshed release artifacts uploaded to the
+  GitHub `v1.0.0` release.
 - **In-app update checker (Settings → Updates):** shows the current Sethu
   version/build and checks the public GitHub `releases/latest` endpoint for a
   newer release. Displays checking progress, up-to-date, update-available
@@ -85,28 +86,27 @@ All notable changes to Sethu are documented here.
 ### Verified
 
 - Android: 13/13 JVM unit tests pass (`ProtocolUnitTest` 8 + `CallStateTrackerTest` 5); `./scripts/android-live-test.sh` passes
-  25/25 checks on a fresh install of `dist/Sethu-1.0.0-android.apk` against the
-  official KDE Connect 26.08.2 daemon (discovery, TLS connect, pairing code
-  match + pin, pinned reconnect after restart, battery both ways, ping both
-  ways, notifications/test/listener, Find My Phone ring/stop, remote unpair).
-  Additional test peer + Swift KDC transport checks covered inbound TCP/TLS
-  from the Mac side, incoming pairing, clipboard both ways, and Mac→Android
-  notification display/cancel. The live suite ran on the protocol-identical
-  pre-branding APK (`02c9d62e...`); the refreshed branding APK passes 8/8 unit
-  tests and release build/signature verification (APK Signature Scheme v2,
-  Android debug key), SHA-256
-  `f2374887fb6f98fad9eec39df441a0dc24907efd22005e5539b0e860c51087ef`.
+  25/25 checks on a fresh install of the call-sync `dist/Sethu-1.0.0-android.apk`
+  against the official KDE Connect 26.08.2 daemon (discovery, TLS connect,
+  pairing code match + pin, pinned reconnect after restart, battery both ways,
+  ping both ways, notifications/test/listener, Find My Phone ring/stop, remote
+  unpair). Additional test peer + Swift KDC transport checks covered inbound
+  TCP/TLS from the Mac side, incoming pairing, clipboard both ways, and
+  Mac→Android notification display/cancel. Call-sync emulator test verified
+  incoming/missed/answered/hangup telephony events, missed-call caller number,
+  ringer mute and volume restore.
 - 149/149 macOS unit tests pass (including 10 update-checker tests, break/adversarial
-  tests and concurrent TLS and command-executor stress tests); Android adds 8/8
+  tests and concurrent TLS and command-executor stress tests); Android adds 13/13
   JVM unit tests.
 - Live integration against official KDE Connect 26.08.2 desktop daemon passed 3
   consecutive runs (Phase 0 1/1, Phase 1 5/5, Phase 2 27 passed / 0 failed /
   2 skipped, no unsupported run-command output warnings).
 - Refreshed release artifacts (2026-12-22, onboarding UI tweak + Sethu branding
-  + in-app update checker): `dist/Sethu-1.0.0-unsigned.dmg`, SHA-256
-  `efa8c46a1aed1f4b2bb8deda2eea4d91a345e25a3f8250c149a8806ee7e5ba0a`;
-  `dist/Sethu-1.0.0-android.apk`, SHA-256
-  `f2374887fb6f98fad9eec39df441a0dc24907efd22005e5539b0e860c51087ef`.
+  + in-app update checker + call sync): `dist/Sethu-1.0.0-unsigned.dmg`,
+  2,355,095 bytes, SHA-256
+  `9c0c5d7b1f785322953591ee074e1a1ee3b4ce1e77da882c1ba46cb0f7ce3e3e`;
+  `dist/Sethu-1.0.0-android.apk`, 116,432 bytes, SHA-256
+  `2ab0eb5af55bed904ed50f3f66139f654de01f4904273608af25d842588d5a6d`.
   Combined `SHA256SUMS.txt` verified, DMG codesign/mount/version/icon/launch
   smoke passed, APK Signature Scheme v2 verified, both uploaded to the GitHub
   `v1.0.0` release and downloaded checksums verified.

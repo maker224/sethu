@@ -333,3 +333,14 @@ project. Re-read it at the start of every session and after any context compacti
   answered/hangup, missed number, ringer mute + restore; `android-live-test.sh`
   passes 25/25 on the call-sync APK; local Release app installed to
   `/Applications/Sethu.app`; release artifacts not refreshed yet.
+
+- Release refresh 2 (2026-12-22, Flowlist task 01MADT9Z33DH487FEJM6WPQNGQ):
+  rebuilt and uploaded call-sync artifacts to GitHub release `v1.0.0`:
+  `dist/Sethu-1.0.0-unsigned.dmg` (2,355,095 bytes, SHA-256
+  `9c0c5d7b1f785322953591ee074e1a1ee3b4ce1e77da882c1ba46cb0f7ce3e3e`) and
+  `dist/Sethu-1.0.0-android.apk` (116,432 bytes, SHA-256
+  `2ab0eb5af55bed904ed50f3f66139f654de01f4904273608af25d842588d5a6d`); verified
+  checksums, DMG mount/signature/launch, APK v2 signature (13/13 tests; exact
+  APK passed 25/25 live regression + call-sync emulator peer test), downloaded
+  release assets checksum OK; updated README/CHANGELOG/release-notes/test-matrix
+  and GitHub release body.

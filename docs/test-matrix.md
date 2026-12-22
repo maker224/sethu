@@ -475,3 +475,19 @@ ring-start time window when Call log permission is granted (verified
 `missedCall phoneNumber:"5552222"`). Emulator `gsm cancel/accept` require the
 phone number argument (`gsm cancel <number>`). Call sync is for cellular calls;
 VoIP app calls continue via notification sync.
+
+
+## Release refresh verification 2 (2026-12-22, call sync)
+
+Rebuilt and uploaded the `v1.0.0` downloadable artifacts after adding incoming/
+missed call sync:
+
+| Check | Command | Result |
+|---|---|---|
+| macOS unit suite | `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` | **PASS** — 149/149 tests |
+| macOS DMG package | `./scripts/package-release.sh 1.0.0` | **PASS** — `dist/Sethu-1.0.0-unsigned.dmg`, 2,355,095 bytes, SHA-256 `9c0c5d7b1f785322953591ee074e1a1ee3b4ce1e77da882c1ba46cb0f7ce3e3e` |
+| DMG verification | `shasum -a 256 -c SHA256SUMS.txt`; mount read-only; `codesign --verify --deep --strict`; version/icon/readme inspect; launch smoke | **PASS** — checksum OK; Applications symlink + app + unsigned readme; version 1.0.0 build 1; AppIcon.icns 71 KB; valid signature; launched from mounted DMG |
+| Android unit tests + APK | `./scripts/build-android.sh 1.0.0` | **PASS** — 13/13 tests (8 `ProtocolUnitTest` + 5 `CallStateTrackerTest`); `dist/Sethu-1.0.0-android.apk`, 116,432 bytes, SHA-256 `2ab0eb5af55bed904ed50f3f66139f654de01f4904273608af25d842588d5a6d` (exact APK used for call-sync emulator/TLS-peer verification and 25/25 live regression) |
+| APK signature/badging | `apksigner verify --verbose --print-certs`; `aapt2 dump badging` | **PASS** — APK Signature Scheme v2 verified (Android Debug); package `com.maker224.sethu`, versionName 1.0.0, minSdk 26, targetSdk 35 |
+| Combined checksums | `shasum -a 256 -c SHA256SUMS.txt` in `dist/` | **PASS** — DMG + APK both OK |
+| GitHub release assets | `gh release upload v1.0.0 ... --clobber`, `gh release edit v1.0.0 --notes-file docs/release-notes.md`, download + `shasum -a 256 -c` | **PASS** — DMG, APK and combined `SHA256SUMS.txt` updated; downloaded assets verified |

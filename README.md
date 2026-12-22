@@ -287,23 +287,24 @@ verified in the unreleased post-1.0.0 commits (Flowlist `Bugs` 9/9 done):
   80 packets each direction) and live integration passed 3 consecutive runs.
 
 **Android companion (added 2026-12-22):** `dist/Sethu-1.0.0-android.apk`
-(SHA-256 `f2374887fb6f98fad9eec39df441a0dc24907efd22005e5539b0e860c51087ef`,
-rebuilt with the Sethu branding cleanup), APK Signature Scheme v2 verified
-(source now also adds call sync, 13/13 Android JVM tests; release APK refresh pending)
-(Android debug key), 8/8 Android JVM unit tests pass, and
+(116,432 bytes, SHA-256
+`2ab0eb5af55bed904ed50f3f66139f654de01f4904273608af25d842588d5a6d`, rebuilt
+2026-12-22 with Sethu branding and incoming/missed call sync), APK Signature
+Scheme v2 verified (Android debug key), 13/13 Android JVM unit tests pass, and
 `./scripts/android-live-test.sh` passed 25/25 checks against the official KDE
-Connect 26.08.2 daemon on the protocol-identical build (fresh install:
-discovery, TLS connect, pairing code match + pin, pinned reconnect after
-restart, battery both ways, ping both ways, test notification + listener
-forwarding, Find My Phone ring/stop, remote unpair). Additional test-peer runs
-verified Android accepting inbound TCP/TLS connections, incoming pairing,
-clipboard both ways, Mac→Android notification display/cancel, and inbound
-transport from the Swift KDC stack.
+Connect 26.08.2 daemon (fresh install: discovery, TLS connect, pairing code
+match + pin, pinned reconnect after restart, battery both ways, ping both ways,
+test notification + listener forwarding, Find My Phone ring/stop, remote
+unpair). Additional emulator + TLS test-peer runs verified Android accepting
+inbound TCP/TLS connections, incoming pairing, clipboard both ways,
+Mac→Android notification display/cancel, call sync ringing/missed/answered/
+hangup events, missed-call caller number, ringer mute + volume restore, and
+inbound transport from the Swift KDC stack.
 
-**Current macOS artifact:** `dist/Sethu-1.0.0-unsigned.dmg` (2.35 MB, rebuilt
-2026-12-22 with the onboarding UI tweak, Sethu branding cleanup and Settings
-in-app update checker) — SHA-256
-`efa8c46a1aed1f4b2bb8deda2eea4d91a345e25a3f8250c149a8806ee7e5ba0a`.
+**Current macOS artifact:** `dist/Sethu-1.0.0-unsigned.dmg` (2,355,095 bytes,
+rebuilt 2026-12-22 with the onboarding UI tweak, Sethu branding cleanup,
+Settings in-app update checker and call-sync Mac UI) — SHA-256
+`9c0c5d7b1f785322953591ee074e1a1ee3b4ce1e77da882c1ba46cb0f7ce3e3e`.
 DMG checksum, mount contents (Applications symlink, app, unsigned readme),
 `codesign --verify --deep --strict`, version 1.0.0 build 1, AppIcon.icns, and
 launch smoke all passed. The artifact is ad-hoc signed and clearly labeled
