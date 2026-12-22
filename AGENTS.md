@@ -359,3 +359,14 @@ project. Re-read it at the start of every session and after any context compacti
   contacts, run commands, SFTP, remote input) still not implemented on Android;
   Mac now surfaces capability gaps clearly instead of dead controls. Release
   artifacts not refreshed.
+
+- Android plugin parity + final release refresh (2026-12-22): implemented Android
+  System Volume, Contacts vCard sync, SMS threads/send, MPRIS media session
+  control, Run Commands built-ins, Remote Input touchpad/keyboard, Share
+  text/URLs; caller ID uses legacy PhoneStateListener + PhoneLookup contact
+  names; Device Admin lock verified. Android tests 17/17; live regression 25/25;
+  macOS 149/149. Final v1.0.0 release assets: DMG `2b7d4306d2bccb0232b176539fa8b91c367f11fbb8e9f599791396a87794bb71`
+  (2,416,722 bytes), APK `a21e563f6c7d234b02e32967127971e7d0d6620c31aa428aee7316d6bc806902`
+  (135,008 bytes); uploaded/verified; release body/docs updated. Remaining
+  parity gaps: file payload share, SMS attachments, SFTP server, full
+  digitizer/presenter parity.

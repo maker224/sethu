@@ -512,3 +512,28 @@ Android emulator checks: incoming `5551234` number delivered; `gsm call`/cancel
 ring/missed handled; Device Admin `dpm set-active-admin` + peer
 `kdeconnect.lock.request {"setLocked":true}` locked emulator screen; stale
 `android-live-test.sh` regression 25/25 on the new APK; Android 13/13 unit tests.
+
+
+## Android plugin parity + final release refresh (2026-12-22)
+
+Implemented Android handlers for System Volume, Contacts, SMS, MPRIS, Run
+Commands (Ring/Vibrate), Remote Input touchpad/keyboard, and Share text/URLs;
+caller ID via legacy PhoneStateListener + PhoneLookup; Device Admin lock
+handling. Build/test verification:
+
+- `DIST_DIR=temp ./scripts/build-android.sh 1.0.0`: **17/17** JVM tests
+  (`ProtocolUnitTest` 8 + `CallStateTrackerTest` 5 + `PluginParityTest` 4);
+  release APK built.
+- `APK=<parity apk> ./scripts/android-live-test.sh`: **25/25** checks passed.
+- Emulator incoming call delivered `phoneNumber:"5551234"`; prior call-sync
+  missed/answered/mute tests remain valid; Device Admin `lockNow` locked screen.
+- macOS suite: **149/149**, Release build/codesign/mount/launch PASS.
+- Final uploaded v1.0.0 assets: `Sethu-1.0.0-unsigned.dmg` (2,416,722 bytes,
+  SHA-256 `2b7d4306d2bccb0232b176539fa8b91c367f11fbb8e9f599791396a87794bb71`);
+  `Sethu-1.0.0-android.apk` (135,008 bytes, SHA-256
+  `a21e563f6c7d234b02e32967127971e7d0d6620c31aa428aee7316d6bc806902`);
+  both verified with `shasum -a 256 -c SHA256SUMS.txt`; APK v2 signature
+  verified; downloaded release assets checksum OK.
+- Remaining parity gaps: file payload share, SMS attachments, SFTP server,
+  full digitizer/presenter parity; MPRIS active sessions require notification
+  access; Remote Input requires macOS Accessibility.

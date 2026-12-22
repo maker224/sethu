@@ -20,6 +20,31 @@ public final class NetworkPacket {
     public static final String TYPE_TELEPHONY_REQUEST_MUTE = "kdeconnect.telephony.request_mute";
     public static final String TYPE_LOCK = "kdeconnect.lock";
     public static final String TYPE_LOCK_REQUEST = "kdeconnect.lock.request";
+    public static final String TYPE_SYSTEM_VOLUME = "kdeconnect.systemvolume";
+    public static final String TYPE_SYSTEM_VOLUME_REQUEST = "kdeconnect.systemvolume.request";
+    public static final String TYPE_CONTACTS_REQUEST_ALL_UIDS_TIMESTAMPS =
+            "kdeconnect.contacts.request_all_uids_timestamps";
+    public static final String TYPE_CONTACTS_REQUEST_VCARDS_BY_UID =
+            "kdeconnect.contacts.request_vcards_by_uid";
+    public static final String TYPE_CONTACTS_RESPONSE_UIDS_TIMESTAMPS =
+            "kdeconnect.contacts.response_uids_timestamps";
+    public static final String TYPE_CONTACTS_RESPONSE_VCARDS =
+            "kdeconnect.contacts.response_vcards";
+    public static final String TYPE_SMS_MESSAGES = "kdeconnect.sms.messages";
+    public static final String TYPE_SMS_REQUEST = "kdeconnect.sms.request";
+    public static final String TYPE_SMS_REQUEST_CONVERSATIONS = "kdeconnect.sms.request_conversations";
+    public static final String TYPE_SMS_REQUEST_CONVERSATION = "kdeconnect.sms.request_conversation";
+    public static final String TYPE_SMS_REQUEST_ATTACHMENT = "kdeconnect.sms.request_attachment";
+    public static final String TYPE_SMS_ATTACHMENT_FILE = "kdeconnect.sms.attachment_file";
+    public static final String TYPE_MPRIS = "kdeconnect.mpris";
+    public static final String TYPE_MPRIS_REQUEST = "kdeconnect.mpris.request";
+    public static final String TYPE_RUN_COMMAND = "kdeconnect.runcommand";
+    public static final String TYPE_RUN_COMMAND_REQUEST = "kdeconnect.runcommand.request";
+    public static final String TYPE_RUN_COMMAND_OUTPUT = "kdeconnect.runcommand.output";
+    public static final String TYPE_MOUSEPAD_REQUEST = "kdeconnect.mousepad.request";
+    public static final String TYPE_MOUSEPAD_ECHO = "kdeconnect.mousepad.echo";
+    public static final String TYPE_MOUSEPAD_KEYBOARD_STATE = "kdeconnect.mousepad.keyboardstate";
+    public static final String TYPE_SHARE_REQUEST = "kdeconnect.share.request";
 
     public long id;
     public String type;

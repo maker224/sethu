@@ -19,6 +19,8 @@ import android.os.Looper;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
@@ -68,6 +70,7 @@ public final class MainActivity extends Activity {
     private EditText manualInput;
     private Button notificationButton;
     private Button callSyncButton;
+    private Button smsButton;
     private Button lockDeviceButton;
     private Button stopRingingButton;
     private LinearLayout cardsContainer;
@@ -145,6 +148,14 @@ public final class MainActivity extends Activity {
             } else {
                 Toast.makeText(this, "Phone permission is required for call sync",
                         Toast.LENGTH_SHORT).show();
+            }
+        } else if (requestCode == 102) {
+            refresh();
+            if (core.hasSmsPermissions()) {
+                Toast.makeText(this, "SMS sync enabled", Toast.LENGTH_SHORT).show();
+            } else {
+                Toast.makeText(this, "SMS read and send permissions are required for SMS sync",
+                        Toast.LENGTH_LONG).show();
             }
         }
     }
@@ -329,6 +340,27 @@ public final class MainActivity extends Activity {
         });
         statusCard.addView(callSyncButton, callParams);
 
+        smsButton = button("Enable SMS sync (read & send messages)", false, false);
+        LinearLayout.LayoutParams smsParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        smsParams.topMargin = dp(8);
+        smsButton.setOnClickListener(v -> {
+            if (!core.hasSmsPermissions()) {
+                requestPermissions(new String[] {
+                        Manifest.permission.READ_SMS,
+                        Manifest.permission.SEND_SMS
+                }, 102);
+            } else {
+                try {
+                    startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:" + getPackageName())));
+                } catch (Exception e) {
+                    Toast.makeText(this, "SMS sync is enabled", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+        statusCard.addView(smsButton, smsParams);
+
         lockDeviceButton = button("Enable lock device", false, false);
         LinearLayout.LayoutParams lockParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -510,6 +542,11 @@ public final class MainActivity extends Activity {
         } else {
             lockDeviceButton.setText("Lock device enabled ✓ (tap to manage)");
         }
+        if (snapshot.smsPermission) {
+            smsButton.setText("SMS sync enabled ✓ (read & send; tap to manage)");
+        } else {
+            smsButton.setText("Enable SMS sync (read & send messages)");
+        }
         stopRingingButton.setVisibility(snapshot.ringing ? View.VISIBLE : View.GONE);
 
         if (snapshot.manualHosts.isEmpty()) {
@@ -611,6 +648,9 @@ public final class MainActivity extends Activity {
         private final LinearLayout actionsRow1;
         private final LinearLayout actionsRow2;
         private final LinearLayout actionsRow3;
+        private final LinearLayout remoteInputBox;
+        private final TouchpadView touchpad;
+        private final EditText remoteKeysInput;
         private final Button connectBtn;
         private final Button pairBtn;
         private final Button acceptBtn;
@@ -695,6 +735,69 @@ public final class MainActivity extends Activity {
             notifyBtn = button("Send test notification", false, false);
             actionsRow3.addView(notifyBtn, weighted());
             addView(actionsRow3);
+
+            remoteInputBox = new LinearLayout(MainActivity.this);
+            remoteInputBox.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams remoteBoxParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            remoteBoxParams.topMargin = dp(10);
+            remoteInputBox.setLayoutParams(remoteBoxParams);
+            remoteInputBox.setVisibility(GONE);
+
+            remoteInputBox.addView(textView("REMOTE MAC CONTROL", 11f, COLOR_MUTED, true));
+            TextView touchHint = textView(
+                    "Touchpad: drag to move the pointer, tap to click, long-press to right-click, "
+                            + "two-finger drag to scroll.",
+                    12f, COLOR_MUTED, false);
+            LinearLayout.LayoutParams touchHintParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            touchHintParams.topMargin = dp(4);
+            remoteInputBox.addView(touchHint, touchHintParams);
+
+            touchpad = new TouchpadView();
+            LinearLayout.LayoutParams touchpadParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(170));
+            touchpadParams.topMargin = dp(8);
+            remoteInputBox.addView(touchpad, touchpadParams);
+
+            LinearLayout keysRow = row();
+            remoteKeysInput = new EditText(MainActivity.this);
+            remoteKeysInput.setHint("Type text to send to Mac");
+            remoteKeysInput.setSingleLine(true);
+            remoteKeysInput.setImeOptions(EditorInfo.IME_ACTION_SEND);
+            remoteKeysInput.setTextSize(13f);
+            remoteKeysInput.setTextColor(COLOR_TEXT);
+            remoteKeysInput.setHintTextColor(COLOR_MUTED);
+            remoteKeysInput.setBackground(rounded(0xFFFFFFFF, COLOR_BORDER, 10));
+            remoteKeysInput.setPadding(dp(12), dp(8), dp(12), dp(8));
+            remoteKeysInput.setOnEditorActionListener((v, actionId, event) -> {
+                if (actionId == EditorInfo.IME_ACTION_SEND || actionId == EditorInfo.IME_ACTION_DONE) {
+                    sendRemoteText();
+                    return true;
+                }
+                return false;
+            });
+            keysRow.addView(remoteKeysInput, weighted());
+            Button sendKeys = button("Send keys", true, false);
+            sendKeys.setOnClickListener(v -> sendRemoteText());
+            keysRow.addView(sendKeys, weighted());
+            remoteInputBox.addView(keysRow);
+
+            LinearLayout specialRow = row();
+            Button backspaceBtn = button("⌫ Backspace", false, false);
+            Button enterBtn = button("⏎ Enter", false, false);
+            Button tabBtn = button("Tab", false, false);
+            Button escBtn = button("Esc", false, false);
+            backspaceBtn.setOnClickListener(v -> core.sendMousepadSpecialKey(deviceId, 1));
+            enterBtn.setOnClickListener(v -> core.sendMousepadSpecialKey(deviceId, 12));
+            tabBtn.setOnClickListener(v -> core.sendMousepadSpecialKey(deviceId, 2));
+            escBtn.setOnClickListener(v -> core.sendMousepadSpecialKey(deviceId, 14));
+            specialRow.addView(backspaceBtn, weighted());
+            specialRow.addView(enterBtn, weighted());
+            specialRow.addView(tabBtn, weighted());
+            specialRow.addView(escBtn, weighted());
+            remoteInputBox.addView(specialRow);
+            addView(remoteInputBox);
 
             connectBtn.setOnClickListener(v -> core.connect(deviceId));
             pairBtn.setOnClickListener(v -> core.requestPairing(deviceId));
@@ -806,6 +909,136 @@ public final class MainActivity extends Activity {
             actionsRow2.setVisibility(row2Visible ? VISIBLE : GONE);
             notifyBtn.setVisibility(d.connectedPaired && d.peerSupportsNotifications ? VISIBLE : GONE);
             actionsRow3.setVisibility(notifyBtn.getVisibility() == VISIBLE ? VISIBLE : GONE);
+            boolean showRemoteInput = d.connectedPaired && d.peerSupportsMousepad;
+            remoteInputBox.setVisibility(showRemoteInput ? VISIBLE : GONE);
+            touchpad.setPeerId(deviceId);
+        }
+
+        private void sendRemoteText() {
+            String text = remoteKeysInput.getText().toString();
+            if (text.isEmpty()) return;
+            core.sendMousepadText(deviceId, text);
+            remoteKeysInput.setText("");
+            remoteKeysInput.clearFocus();
+            hideKeyboard(remoteKeysInput);
+        }
+    }
+
+    /** Touchpad that turns drags/taps/two-finger scrolls into mousepad.request packets. */
+    private final class TouchpadView extends View {
+        private String peerId = "";
+        private final Handler touchHandler = new Handler(Looper.getMainLooper());
+        private float lastX = 0f;
+        private float lastY = 0f;
+        private float downX = 0f;
+        private float downY = 0f;
+        private float lastMultiY = Float.NaN;
+        private boolean moved = false;
+        private boolean longPressed = false;
+
+        private final Runnable longPressRunnable = new Runnable() {
+            @Override
+            public void run() {
+                if (moved || longPressed) return;
+                longPressed = true;
+                if (!peerId.isEmpty()) core.sendMousepadClick(peerId, "right");
+                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+            }
+        };
+
+        TouchpadView() {
+            super(MainActivity.this);
+            setBackground(rounded(COLOR_BLUE_SOFT, COLOR_BORDER, 12));
+            setContentDescription("Remote Mac touchpad");
+            setFocusable(true);
+            setClickable(true);
+        }
+
+        void setPeerId(String id) {
+            peerId = id == null ? "" : id;
+        }
+
+        @Override
+        public boolean onTouchEvent(MotionEvent event) {
+            switch (event.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    lastX = downX = event.getX();
+                    lastY = downY = event.getY();
+                    moved = false;
+                    longPressed = false;
+                    lastMultiY = Float.NaN;
+                    touchHandler.removeCallbacks(longPressRunnable);
+                    touchHandler.postDelayed(longPressRunnable, 450);
+                    return true;
+                case MotionEvent.ACTION_POINTER_DOWN:
+                    touchHandler.removeCallbacks(longPressRunnable);
+                    moved = true;
+                    lastMultiY = Float.NaN;
+                    return true;
+                case MotionEvent.ACTION_POINTER_UP: {
+                    int liftIndex = event.getActionIndex();
+                    int remaining = liftIndex == 0 ? 1 : 0;
+                    if (remaining < event.getPointerCount()) {
+                        lastX = event.getX(remaining);
+                        lastY = event.getY(remaining);
+                        downX = lastX;
+                        downY = lastY;
+                    }
+                    lastMultiY = Float.NaN;
+                    moved = true;
+                    return true;
+                }
+                case MotionEvent.ACTION_MOVE:
+                    if (event.getPointerCount() >= 2) {
+                        float averageY = 0f;
+                        for (int i = 0; i < event.getPointerCount(); i++) {
+                            averageY += event.getY(i);
+                        }
+                        averageY /= event.getPointerCount();
+                        if (!Float.isNaN(lastMultiY)) {
+                            float scrollDy = averageY - lastMultiY;
+                            if (Math.abs(scrollDy) > 0.5f && !peerId.isEmpty()) {
+                                core.sendMousepadScroll(peerId, 0.0, scrollDy * 1.5);
+                            }
+                        }
+                        lastMultiY = averageY;
+                        moved = true;
+                        return true;
+                    }
+                    float x = event.getX();
+                    float y = event.getY();
+                    if (Math.hypot(x - downX, y - downY) > dp(8)) moved = true;
+                    if (moved && !longPressed) {
+                        float dx = x - lastX;
+                        float dy = y - lastY;
+                        if ((Math.abs(dx) > 0.01f || Math.abs(dy) > 0.01f) && !peerId.isEmpty()) {
+                            core.sendMousepadMove(peerId, dx * 1.4, dy * 1.4);
+                        }
+                    }
+                    lastX = x;
+                    lastY = y;
+                    return true;
+                case MotionEvent.ACTION_UP:
+                    touchHandler.removeCallbacks(longPressRunnable);
+                    if (!moved && !longPressed) {
+                        if (!peerId.isEmpty()) core.sendMousepadClick(peerId, "left");
+                        performClick();
+                    }
+                    lastMultiY = Float.NaN;
+                    return true;
+                case MotionEvent.ACTION_CANCEL:
+                    touchHandler.removeCallbacks(longPressRunnable);
+                    lastMultiY = Float.NaN;
+                    return true;
+                default:
+                    return super.onTouchEvent(event);
+            }
+        }
+
+        @Override
+        public boolean performClick() {
+            super.performClick();
+            return true;
         }
     }
 }

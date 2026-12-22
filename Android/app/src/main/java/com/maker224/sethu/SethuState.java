@@ -36,6 +36,7 @@ public final class SethuState {
         public boolean peerSupportsPing = false;
         public boolean peerSupportsFindMyPhone = false;
         public boolean peerSupportsNotifications = false;
+        public boolean peerSupportsMousepad = false;
     }
 
     public static final class UiSnapshot {
@@ -49,6 +50,7 @@ public final class SethuState {
         public boolean callSyncEnabled = false;
         public boolean callLogPermission = false;
         public boolean contactsPermission = false;
+        public boolean smsPermission = false;
         public boolean lockDeviceEnabled = false;
         public String localClipboard = "";
         public List<DeviceUi> devices = new ArrayList<>();

@@ -168,9 +168,13 @@ dependencies). Source layout:
 Supported plugin capabilities (advertised in identity): Ping, Battery (receive +
 send, legacy battery.request), Clipboard (`clipboard` + `clipboard.connect`),
 Notifications (`notification`, `notification.request`/`reply`/`action`), Find My
-Phone (`findmyphone.request`), and Telephony (`telephony` outgoing events +
-`telephony.request_mute` incoming). Unsupported KDE Connect plugins (file share,
-SMS/contacts, MPRIS, run commands, remote input, SFTP) are not advertised.
+Phone (`findmyphone.request`), Telephony (`telephony` outgoing events +
+`telephony.request_mute` incoming), Lock Device (`lock`/`lock.request`), System
+Volume (`systemvolume`), Contacts (`contacts.*`), SMS (`sms.*`), MPRIS
+(`mpris`/`mpris.request`), Run Commands (`runcommand*`), Remote Input
+(`mousepad.*`), and Share text/URL requests. Incoming/missed calls now include
+caller number and contact name when permissions allow. Remaining gaps: file
+payload share, SMS attachments, SFTP server, full digitizer/presenter parity.
 
 **Android limitations:** background clipboard reads are restricted by Android
 10+ (sync works while Sethu is focused; use **Send clipboard** to force a send);
@@ -287,10 +291,10 @@ verified in the unreleased post-1.0.0 commits (Flowlist `Bugs` 9/9 done):
   80 packets each direction) and live integration passed 3 consecutive runs.
 
 **Android companion (added 2026-12-22):** `dist/Sethu-1.0.0-android.apk`
-(116,432 bytes, SHA-256
-`2ab0eb5af55bed904ed50f3f66139f654de01f4904273608af25d842588d5a6d`, rebuilt
-2026-12-22 with Sethu branding and incoming/missed call sync), APK Signature
-Scheme v2 verified (Android debug key), 13/13 Android JVM unit tests pass, and
+(135,008 bytes, SHA-256
+`a21e563f6c7d234b02e32967127971e7d0d6620c31aa428aee7316d6bc806902`, rebuilt
+2026-12-22 with Sethu branding, call/lock fixes and Android plugin parity), APK Signature
+Scheme v2 verified (Android debug key), 17/17 Android JVM unit tests pass, and
 `./scripts/android-live-test.sh` passed 25/25 checks against the official KDE
 Connect 26.08.2 daemon (fresh install: discovery, TLS connect, pairing code
 match + pin, pinned reconnect after restart, battery both ways, ping both ways,
@@ -301,10 +305,10 @@ Mac→Android notification display/cancel, call sync ringing/missed/answered/
 hangup events, missed-call caller number, ringer mute + volume restore, and
 inbound transport from the Swift KDC stack.
 
-**Current macOS artifact:** `dist/Sethu-1.0.0-unsigned.dmg` (2,355,095 bytes,
+**Current macOS artifact:** `dist/Sethu-1.0.0-unsigned.dmg` (2,416,722 bytes,
 rebuilt 2026-12-22 with the onboarding UI tweak, Sethu branding cleanup,
 Settings in-app update checker and call-sync Mac UI) — SHA-256
-`9c0c5d7b1f785322953591ee074e1a1ee3b4ce1e77da882c1ba46cb0f7ce3e3e`.
+`2b7d4306d2bccb0232b176539fa8b91c367f11fbb8e9f599791396a87794bb71`.
 DMG checksum, mount contents (Applications symlink, app, unsigned readme),
 `codesign --verify --deep --strict`, version 1.0.0 build 1, AppIcon.icns, and
 launch smoke all passed. The artifact is ad-hoc signed and clearly labeled

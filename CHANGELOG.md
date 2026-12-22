@@ -6,6 +6,18 @@ All notable changes to Sethu are documented here.
 
 ### Added
 
+- **Android plugin parity + UX release refresh:** Android now handles System Volume
+  (`systemvolume` sinkList/volume/mute), Contacts vCard sync (UID/timestamps +
+  vCards with READ_CONTACTS), SMS conversations/history/send (READ_SMS/SEND_SMS
+  + SMS permission button), MPRIS player list/state/transport controls via
+  MediaSessionManager, Run Commands built-ins (Ring/Vibrate), Remote Input
+  mousepad touchpad/keyboard UI and keyboardstate, and Share text/URL handling;
+  offline tests added (`PluginParityTest`, Android total 17/17). Caller ID uses
+  legacy PhoneStateListener + PhoneLookup contact names; Device Admin lock works;
+  onboarding sheet/live permission refresh, selected-row white-on-blue, aligned
+  right-hand toggles, single test-notification button, capability notices and
+  structured packet diagnostics included. Refreshed v1.0.0 artifacts: DMG
+  `2b7d4306...` (2,416,722 bytes), APK `a21e563f...` (135,008 bytes).
 - **Onboarding & plugin UX/audit pass:** first-launch onboarding sheet
   (`showOnboardingGuide` persisted via `sethu.onboardingCompleted`) with
   Continue button; live Accessibility/notification permission refresh (1 s task
@@ -112,7 +124,7 @@ All notable changes to Sethu are documented here.
   regression pass; emulator verified incoming caller number `5551234`, contact
   name lookup path, Device Admin lock request (`Unauthorized` lock screen shown
   after setLocked) and lock/mute/call UI states; Release app rebuilt/installed.
-- Android: 13/13 JVM unit tests pass (`ProtocolUnitTest` 8 + `CallStateTrackerTest` 5); `./scripts/android-live-test.sh` passes
+- Android: 17/17 JVM unit tests pass (`ProtocolUnitTest` 8 + `CallStateTrackerTest` 5); `./scripts/android-live-test.sh` passes
   25/25 checks on a fresh install of the call-sync `dist/Sethu-1.0.0-android.apk`
   against the official KDE Connect 26.08.2 daemon (discovery, TLS connect,
   pairing code match + pin, pinned reconnect after restart, battery both ways,

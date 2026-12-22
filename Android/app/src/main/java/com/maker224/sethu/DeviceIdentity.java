@@ -19,7 +19,27 @@ public final class DeviceIdentity {
             "kdeconnect.notification.action",
             "kdeconnect.findmyphone.request",
             "kdeconnect.telephony.request_mute",
-            "kdeconnect.lock.request"
+            "kdeconnect.lock.request",
+            "kdeconnect.systemvolume",
+            "kdeconnect.systemvolume.request",
+            "kdeconnect.contacts.request_all_uids_timestamps",
+            "kdeconnect.contacts.request_vcards_by_uid",
+            "kdeconnect.contacts.response_uids_timestamps",
+            "kdeconnect.contacts.response_vcards",
+            "kdeconnect.sms.request_conversations",
+            "kdeconnect.sms.request_conversation",
+            "kdeconnect.sms.request",
+            "kdeconnect.sms.messages",
+            "kdeconnect.sms.request_attachment",
+            "kdeconnect.sms.attachment_file",
+            "kdeconnect.mpris",
+            "kdeconnect.mpris.request",
+            "kdeconnect.runcommand",
+            "kdeconnect.runcommand.request",
+            "kdeconnect.mousepad.request",
+            "kdeconnect.mousepad.echo",
+            "kdeconnect.mousepad.keyboardstate",
+            "kdeconnect.share.request"
     };
 
     public static final String[] OUTGOING_CAPABILITIES = new String[] {
@@ -33,7 +53,27 @@ public final class DeviceIdentity {
             "kdeconnect.notification.action",
             "kdeconnect.findmyphone.request",
             "kdeconnect.telephony",
-            "kdeconnect.lock"
+            "kdeconnect.lock",
+            "kdeconnect.systemvolume",
+            "kdeconnect.systemvolume.request",
+            "kdeconnect.contacts.request_all_uids_timestamps",
+            "kdeconnect.contacts.request_vcards_by_uid",
+            "kdeconnect.contacts.response_uids_timestamps",
+            "kdeconnect.contacts.response_vcards",
+            "kdeconnect.sms.request_conversations",
+            "kdeconnect.sms.request_conversation",
+            "kdeconnect.sms.request",
+            "kdeconnect.sms.messages",
+            "kdeconnect.sms.request_attachment",
+            "kdeconnect.sms.attachment_file",
+            "kdeconnect.mpris",
+            "kdeconnect.mpris.request",
+            "kdeconnect.runcommand",
+            "kdeconnect.runcommand.request",
+            "kdeconnect.mousepad.request",
+            "kdeconnect.mousepad.echo",
+            "kdeconnect.mousepad.keyboardstate",
+            "kdeconnect.share.request"
     };
 
     public String deviceId;

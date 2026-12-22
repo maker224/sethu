@@ -23,6 +23,7 @@ import android.media.AudioAttributes;
 import android.media.AudioManager;
 import android.media.Ringtone;
 import android.media.RingtoneManager;
+import android.media.session.MediaController;
 import android.net.Uri;
 import android.os.BatteryManager;
 import android.os.Build;
@@ -124,6 +125,10 @@ public final class SethuCore {
     private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(2, daemonFactory("sethu-scheduler"));
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final CallStateTracker callStateTracker;
+    private final SystemVolumeSupport systemVolume;
+    private final ContactsSupport contacts;
+    private final SmsSupport sms;
+    private final MprisSupport mpris;
 
     private final Map<String, Discovered> discovered = new LinkedHashMap<>();
     private final Map<String, PairedRecord> paired = new LinkedHashMap<>();
@@ -164,6 +169,10 @@ public final class SethuCore {
     private SethuCore(Context app) {
         this.app = app;
         this.callStateTracker = new CallStateTracker(this::onCallEvent);
+        this.systemVolume = new SystemVolumeSupport(app);
+        this.contacts = new ContactsSupport(app);
+        this.sms = new SmsSupport(app);
+        this.mpris = new MprisSupport(app);
     }
 
     private static ThreadFactory daemonFactory(final String prefix) {
@@ -227,6 +236,7 @@ public final class SethuCore {
         volatile boolean closed = false;
         volatile boolean isPaired = false;
         volatile String pairState = "IDLE";
+        volatile Boolean remoteKeyboardReady = null;
         volatile long pairTimestamp = 0;
         volatile String pairCode = "";
         volatile long pairDeadlineSec = 0;
@@ -1304,6 +1314,10 @@ public final class SethuCore {
             sendBatteryUpdate(connection, true);
             sendClipboardConnect(connection);
             sendLockState(connection, null);
+            sendSystemVolumeSinkList(connection);
+            sendMprisPlayerList(connection);
+            sendRunCommandList(connection);
+            sendMousepadKeyboardState(connection);
         });
     }
 
@@ -1353,6 +1367,45 @@ public final class SethuCore {
                 break;
             case NetworkPacket.TYPE_LOCK_REQUEST:
                 handleLockRequest(connection, packet.body);
+                break;
+            case NetworkPacket.TYPE_SYSTEM_VOLUME:
+                handleRemoteSystemVolume(connection, packet.body);
+                break;
+            case NetworkPacket.TYPE_SYSTEM_VOLUME_REQUEST:
+                handleSystemVolumeRequest(connection, packet.body);
+                break;
+            case NetworkPacket.TYPE_CONTACTS_REQUEST_ALL_UIDS_TIMESTAMPS:
+                handleContactsRequestAll(connection);
+                break;
+            case NetworkPacket.TYPE_CONTACTS_REQUEST_VCARDS_BY_UID:
+                handleContactsRequestVCards(connection, packet.body);
+                break;
+            case NetworkPacket.TYPE_SMS_REQUEST_CONVERSATIONS:
+                handleSmsRequestConversations(connection);
+                break;
+            case NetworkPacket.TYPE_SMS_REQUEST_CONVERSATION:
+                handleSmsRequestConversation(connection, packet.body);
+                break;
+            case NetworkPacket.TYPE_SMS_REQUEST:
+                handleSmsSend(connection, packet.body);
+                break;
+            case NetworkPacket.TYPE_SMS_REQUEST_ATTACHMENT:
+                handleSmsRequestAttachment(connection);
+                break;
+            case NetworkPacket.TYPE_MPRIS_REQUEST:
+                handleMprisRequest(connection, packet.body);
+                break;
+            case NetworkPacket.TYPE_RUN_COMMAND:
+                handleRemoteRunCommandList(connection, packet.body);
+                break;
+            case NetworkPacket.TYPE_RUN_COMMAND_REQUEST:
+                handleRunCommandRequest(connection, packet.body);
+                break;
+            case NetworkPacket.TYPE_MOUSEPAD_KEYBOARD_STATE:
+                handleMousepadKeyboardState(connection, packet.body);
+                break;
+            case NetworkPacket.TYPE_SHARE_REQUEST:
+                handleShareRequest(connection, packet.body);
                 break;
             default:
                 break;
@@ -1511,6 +1564,12 @@ public final class SethuCore {
             localClipboardTimestampMs = Math.max(localClipboardTimestampMs, System.currentTimeMillis());
         }
         lastLocalClipboard = content;
+        applyClipboardText(content);
+        log("Clipboard received from " + connection.name);
+        notifyChanged();
+    }
+
+    private void applyClipboardText(String content) {
         mainHandler.post(() -> {
             try {
                 ClipboardManager manager = (ClipboardManager) app.getSystemService(Context.CLIPBOARD_SERVICE);
@@ -1519,8 +1578,6 @@ public final class SethuCore {
                 }
             } catch (Exception ignored) {}
         });
-        log("Clipboard received from " + connection.name);
-        notifyChanged();
     }
 
     private List<Connection> pairedConnectionsSnapshot() {
@@ -2085,6 +2142,20 @@ public final class SethuCore {
                 == PackageManager.PERMISSION_GRANTED;
     }
 
+    public boolean hasSmsReadPermission() {
+        return app.checkSelfPermission(Manifest.permission.READ_SMS)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    public boolean hasSmsSendPermission() {
+        return app.checkSelfPermission(Manifest.permission.SEND_SMS)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    public boolean hasSmsPermissions() {
+        return hasSmsReadPermission() && hasSmsSendPermission();
+    }
+
     private String queryContactName(String phoneNumber) {
         if (phoneNumber == null || phoneNumber.trim().isEmpty() || !hasContactsPermission()) return "";
         Cursor cursor = null;
@@ -2405,6 +2476,402 @@ public final class SethuCore {
         });
     }
 
+    // MARK: - System volume
+
+    private void sendSystemVolumeSinkList(Connection connection) {
+        if (connection == null || connection.closed || !connection.isPaired) return;
+        if (!peerCanReceive(connection, NetworkPacket.TYPE_SYSTEM_VOLUME)) return;
+        try {
+            sendToPaired(connection, packet(NetworkPacket.TYPE_SYSTEM_VOLUME, systemVolume.sinkListBody()), false);
+        } catch (Exception e) {
+            log("System volume send failed: " + friendlyMessage(e));
+        }
+    }
+
+    private void broadcastSystemVolumeSinkList() {
+        for (Connection connection : pairedConnectionsSnapshot()) {
+            sendSystemVolumeSinkList(connection);
+        }
+    }
+
+    private void handleSystemVolumeRequest(Connection connection, JSONObject body) {
+        if (body.optBoolean("requestSinks", false)) {
+            sendSystemVolumeSinkList(connection);
+            return;
+        }
+        if (systemVolume.applyRequest(body)) {
+            log("System volume updated");
+            broadcastSystemVolumeSinkList();
+        }
+    }
+
+    private void handleRemoteSystemVolume(Connection connection, JSONObject body) {
+        if (body.has("sinkList")) {
+            // Remote sink list; Android does not mirror remote output controls.
+            return;
+        }
+        if (body.has("name") && systemVolume.applyRequest(body)) {
+            log("System volume updated");
+            broadcastSystemVolumeSinkList();
+        }
+    }
+
+    // MARK: - Contacts
+
+    private void handleContactsRequestAll(Connection connection) {
+        try {
+            boolean allowed = contacts.hasPermission();
+            if (!allowed) log("Contacts permission required for contact sync");
+            JSONObject body = contacts.responseUIDsTimestamps();
+            if (sendToPaired(connection,
+                    packet(NetworkPacket.TYPE_CONTACTS_RESPONSE_UIDS_TIMESTAMPS, body), true)) {
+                JSONArray uids = body.optJSONArray("uids");
+                int count = uids == null ? 0 : uids.length();
+                if (allowed) log("Contact UID list sent (" + count + ")");
+            }
+        } catch (Exception e) {
+            log("Contacts request failed: " + friendlyMessage(e));
+        }
+    }
+
+    private void handleContactsRequestVCards(Connection connection, JSONObject body) {
+        try {
+            boolean allowed = contacts.hasPermission();
+            if (!allowed) log("Contacts permission required for contact sync");
+            JSONArray requested = body.optJSONArray("uids");
+            JSONObject response = contacts.responseVCards(requested);
+            if (sendToPaired(connection,
+                    packet(NetworkPacket.TYPE_CONTACTS_RESPONSE_VCARDS, response), true)) {
+                JSONArray uids = response.optJSONArray("uids");
+                int count = uids == null ? 0 : uids.length();
+                if (allowed) log("Contact cards sent (" + count + ")");
+            }
+        } catch (Exception e) {
+            log("Contact cards failed: " + friendlyMessage(e));
+        }
+    }
+
+    // MARK: - SMS
+
+    private void sendSmsMessages(Connection connection, JSONArray messages) {
+        if (connection == null || connection.closed || !connection.isPaired) return;
+        if (!peerCanReceive(connection, NetworkPacket.TYPE_SMS_MESSAGES)) return;
+        try {
+            JSONObject body = new JSONObject();
+            body.put("messages", messages == null ? new JSONArray() : messages);
+            sendToPaired(connection, packet(NetworkPacket.TYPE_SMS_MESSAGES, body), false);
+        } catch (Exception e) {
+            log("SMS response failed: " + friendlyMessage(e));
+        }
+    }
+
+    private void handleSmsRequestConversations(Connection connection) {
+        if (!sms.hasReadPermission()) {
+            log("SMS permission required to read messages");
+            return;
+        }
+        JSONArray messages = sms.latestConversations();
+        sendSmsMessages(connection, messages);
+        log("SMS conversations sent (" + messages.length() + ")");
+    }
+
+    private void handleSmsRequestConversation(Connection connection, JSONObject body) {
+        long threadId = -1L;
+        if (body.has("threadID") && !body.isNull("threadID")) {
+            threadId = body.optLong("threadID", -1L);
+        } else if (body.has("thread_id") && !body.isNull("thread_id")) {
+            threadId = body.optLong("thread_id", -1L);
+        }
+        if (threadId < 0) return;
+        if (!sms.hasReadPermission()) {
+            log("SMS permission required to read messages");
+            return;
+        }
+        JSONArray messages = sms.conversation(threadId);
+        sendSmsMessages(connection, messages);
+        log("SMS conversation sent (" + messages.length() + " messages)");
+    }
+
+    private void handleSmsSend(Connection connection, JSONObject body) {
+        if (!sms.hasSendPermission()) {
+            log("SMS permission required to send messages");
+            return;
+        }
+        JSONArray addresses = body.optJSONArray("addresses");
+        String messageBody = body.optString("messageBody", "");
+        if (addresses == null || addresses.length() == 0 || messageBody.isEmpty()) return;
+        int sent = sms.sendText(addresses, messageBody);
+        if (sent <= 0) {
+            log("SMS send failed");
+            return;
+        }
+        log("SMS sent to " + sent + " recipient" + (sent == 1 ? "" : "s"));
+        final String peerId = connection.deviceId;
+        scheduler.schedule(() -> workers.execute(() -> {
+            Connection current = activeConnection(peerId);
+            if (current == null || current.closed || current != connection) return;
+            if (!sms.hasReadPermission()) return;
+            sendSmsMessages(current, sms.latestConversations());
+        }), 800, TimeUnit.MILLISECONDS);
+    }
+
+    private void handleSmsRequestAttachment(Connection connection) {
+        log("SMS attachments are not supported on this Android build");
+    }
+
+    // MARK: - MPRIS
+
+    private void sendMprisPlayerList(Connection connection) {
+        if (connection == null || connection.closed || !connection.isPaired) return;
+        if (!peerCanReceive(connection, NetworkPacket.TYPE_MPRIS)) return;
+        try {
+            sendToPaired(connection, packet(NetworkPacket.TYPE_MPRIS, mpris.playerListBody()), false);
+        } catch (Exception e) {
+            log("Media player list send failed: " + friendlyMessage(e));
+        }
+    }
+
+    private void sendMprisState(Connection connection, MediaController controller) {
+        if (connection == null || connection.closed || !connection.isPaired || controller == null) return;
+        if (!peerCanReceive(connection, NetworkPacket.TYPE_MPRIS)) return;
+        try {
+            sendToPaired(connection, packet(NetworkPacket.TYPE_MPRIS, mpris.stateBody(controller)), false);
+        } catch (Exception e) {
+            log("Media state send failed: " + friendlyMessage(e));
+        }
+    }
+
+    private void handleMprisRequest(Connection connection, JSONObject body) {
+        String player = body.optString("player", "");
+        boolean requestPlayerList = body.optBoolean("requestPlayerList", false);
+        MediaController controller = mpris.findController(player);
+        boolean validPlayer = !player.isEmpty() && controller != null
+                && player.equals(controller.getPackageName());
+        if (requestPlayerList || !validPlayer) {
+            sendMprisPlayerList(connection);
+            if (!validPlayer) return;
+        }
+        if (controller == null) return;
+        mpris.applyRequest(controller, body);
+        sendMprisState(connection, controller);
+    }
+
+    // MARK: - Run commands
+
+    private void sendRunCommandList(Connection connection) {
+        if (connection == null || connection.closed || !connection.isPaired) return;
+        if (!peerCanReceive(connection, NetworkPacket.TYPE_RUN_COMMAND)) return;
+        try {
+            JSONObject body = new JSONObject();
+            body.put("commandList", RunCommandSupport.commandListJson());
+            sendToPaired(connection, packet(NetworkPacket.TYPE_RUN_COMMAND, body), false);
+        } catch (Exception e) {
+            log("Run command list send failed: " + friendlyMessage(e));
+        }
+    }
+
+    private void handleRemoteRunCommandList(Connection connection, JSONObject body) {
+        String json = body.optString("commandList", "");
+        List<String> names = RunCommandSupport.parseCommandNames(json);
+        if (names.isEmpty()) return;
+        StringBuilder builder = new StringBuilder();
+        for (String name : names) {
+            if (builder.length() > 0) builder.append(", ");
+            builder.append(name);
+        }
+        log("Remote commands from " + connection.name + ": " + builder);
+    }
+
+    private void handleRunCommandRequest(Connection connection, JSONObject body) {
+        if (body.optBoolean("requestCommandList", false)) {
+            sendRunCommandList(connection);
+        }
+        String key = body.optString("key", "");
+        if (key.isEmpty()) return;
+        if (RunCommandSupport.KEY_RING.equals(key)) {
+            if (ringing) {
+                stopRinging();
+                log("Remote command: stopped ringing");
+            } else {
+                startRinging(connection.name);
+                log("Remote command: ring phone");
+            }
+        } else if (RunCommandSupport.KEY_VIBRATE.equals(key)) {
+            vibrateShort();
+            log("Remote command: vibrate");
+        } else {
+            log("Unknown remote command: " + key);
+        }
+    }
+
+    // MARK: - Remote input (mousepad / keyboard)
+
+    private void sendMousepadKeyboardState(Connection connection) {
+        if (connection == null || connection.closed || !connection.isPaired) return;
+        if (!peerCanReceive(connection, NetworkPacket.TYPE_MOUSEPAD_KEYBOARD_STATE)) return;
+        try {
+            JSONObject body = new JSONObject();
+            body.put("state", true);
+            sendToPaired(connection, packet(NetworkPacket.TYPE_MOUSEPAD_KEYBOARD_STATE, body), false);
+        } catch (Exception ignored) {}
+    }
+
+    private void handleMousepadKeyboardState(Connection connection, JSONObject body) {
+        boolean ready = body.optBoolean("state", false);
+        Boolean previous = connection.remoteKeyboardReady;
+        if (previous != null && previous == ready) return;
+        connection.remoteKeyboardReady = ready;
+        log(connection.name + " remote keyboard " + (ready ? "ready" : "not ready"));
+    }
+
+    private void enqueueMousepad(String peerId, JSONObject body) {
+        if (peerId == null || body == null) return;
+        workers.execute(() -> {
+            Connection connection = activeConnection(peerId);
+            if (connection == null || !connection.isPaired) return;
+            try {
+                sendToPaired(connection, packet(NetworkPacket.TYPE_MOUSEPAD_REQUEST, body), true);
+            } catch (Exception ignored) {}
+        });
+    }
+
+    public void sendMousepadMove(String peerId, double dx, double dy) {
+        if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return;
+        try {
+            JSONObject body = new JSONObject();
+            body.put("dx", dx);
+            body.put("dy", dy);
+            enqueueMousepad(peerId, body);
+        } catch (Exception ignored) {}
+    }
+
+    public void sendMousepadScroll(String peerId, double dx, double dy) {
+        if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return;
+        try {
+            JSONObject body = new JSONObject();
+            body.put("dx", dx);
+            body.put("dy", dy);
+            body.put("scroll", true);
+            enqueueMousepad(peerId, body);
+        } catch (Exception ignored) {}
+    }
+
+    public void sendMousepadClick(String peerId, String button) {
+        try {
+            JSONObject body = new JSONObject();
+            if ("right".equals(button)) {
+                body.put("rightclick", true);
+            } else if ("middle".equals(button)) {
+                body.put("middleclick", true);
+            } else if ("double".equals(button)) {
+                body.put("doubleclick", true);
+            } else {
+                body.put("singleclick", true);
+            }
+            enqueueMousepad(peerId, body);
+        } catch (Exception ignored) {}
+    }
+
+    public void sendMousepadSpecialKey(String peerId, int specialKey) {
+        try {
+            JSONObject body = new JSONObject();
+            body.put("specialKey", specialKey);
+            enqueueMousepad(peerId, body);
+        } catch (Exception ignored) {}
+    }
+
+    public void sendMousepadText(String peerId, String text) {
+        if (peerId == null || text == null || text.isEmpty()) return;
+        workers.execute(() -> {
+            Connection connection = activeConnection(peerId);
+            if (connection == null || !connection.isPaired) return;
+            int sent = 0;
+            for (int offset = 0; offset < text.length(); ) {
+                int codePoint = text.codePointAt(offset);
+                offset += Character.charCount(codePoint);
+                try {
+                    JSONObject body = new JSONObject();
+                    if (codePoint == '\n') {
+                        body.put("specialKey", 12);
+                    } else if (codePoint == '\t') {
+                        body.put("specialKey", 2);
+                    } else {
+                        body.put("key", new String(Character.toChars(codePoint)));
+                    }
+                    if (sendToPaired(connection, packet(NetworkPacket.TYPE_MOUSEPAD_REQUEST, body), true)) {
+                        sent++;
+                    } else {
+                        break;
+                    }
+                } catch (Exception e) {
+                    break;
+                }
+            }
+            if (sent > 0) log("Remote typing sent (" + sent + " keys)");
+        });
+    }
+
+    // MARK: - Share
+
+    private void handleShareRequest(Connection connection, JSONObject body) {
+        String text = body.optString("text", "");
+        String url = body.optString("url", "");
+        String filename = body.optString("filename", "");
+        if (!text.isEmpty()) {
+            lastLocalClipboard = text;
+            localClipboardTimestampMs = System.currentTimeMillis();
+            applyClipboardText(text);
+            log("Shared text received from " + connection.name);
+            notifyChanged();
+            return;
+        }
+        if (!url.isEmpty()) {
+            lastLocalClipboard = url;
+            localClipboardTimestampMs = System.currentTimeMillis();
+            applyClipboardText(url);
+            log("Shared URL received from " + connection.name);
+            notifyChanged();
+            return;
+        }
+        if (!filename.isEmpty()) {
+            log("Shared file ignored (payload download unsupported): " + filename);
+        }
+    }
+
+    private void enqueueShare(String peerId, JSONObject body, String successLog) {
+        if (peerId == null || body == null) return;
+        workers.execute(() -> {
+            Connection connection = activeConnection(peerId);
+            if (connection == null || !connection.isPaired) {
+                log("Pair and connect first");
+                return;
+            }
+            try {
+                if (sendToPaired(connection, packet(NetworkPacket.TYPE_SHARE_REQUEST, body), true)) {
+                    log(successLog + connection.name);
+                } else if (!peerCanReceive(connection, NetworkPacket.TYPE_SHARE_REQUEST)) {
+                    log(connection.name + " does not advertise share");
+                }
+            } catch (Exception e) {
+                log("Share failed: " + friendlyMessage(e));
+            }
+        });
+    }
+
+    public void sendShareText(String peerId, String text) {
+        if (text == null || text.trim().isEmpty()) return;
+        try {
+            enqueueShare(peerId, new JSONObject().put("text", text), "Text shared to ");
+        } catch (Exception ignored) {}
+    }
+
+    public void sendShareUrl(String peerId, String url) {
+        if (url == null || url.trim().isEmpty()) return;
+        try {
+            enqueueShare(peerId, new JSONObject().put("url", url), "URL shared to ");
+        } catch (Exception ignored) {}
+    }
+
     // MARK: - Reconnect / housekeeping
 
     private void tickTask() {
@@ -2451,6 +2918,7 @@ public final class SethuCore {
             snapshot.callSyncEnabled = hasCallStatePermission();
             snapshot.callLogPermission = hasCallLogPermission();
             snapshot.contactsPermission = hasContactsPermission();
+            snapshot.smsPermission = hasSmsPermissions();
             snapshot.lockDeviceEnabled = hasDeviceAdmin();
             snapshot.localClipboard = lastLocalClipboard;
             snapshot.manualHosts.addAll(manualHosts);
@@ -2501,6 +2969,7 @@ public final class SethuCore {
                 ui.peerSupportsPing = c.peerIncoming.contains(NetworkPacket.TYPE_PING);
                 ui.peerSupportsFindMyPhone = c.peerIncoming.contains(NetworkPacket.TYPE_FIND_MY_PHONE);
                 ui.peerSupportsNotifications = c.peerIncoming.contains(NetworkPacket.TYPE_NOTIFICATION);
+                ui.peerSupportsMousepad = c.peerIncoming.contains(NetworkPacket.TYPE_MOUSEPAD_REQUEST);
             }
             snapshot.devices.addAll(map.values());
             Collections.sort(snapshot.devices, new Comparator<SethuState.DeviceUi>() {

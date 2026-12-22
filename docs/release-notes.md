@@ -4,11 +4,11 @@
 > nine bugs found across Tasks 20/21 and break-testing rounds are fixed, plus
 > the onboarding UI tweak, Sethu branding cleanup, Settings in-app update
 > checker and incoming/missed call sync. **149/149** macOS unit tests and
-> **13/13** Android JVM tests pass. Current downloadable artifacts:
+> **17/17** Android JVM tests pass. Current downloadable artifacts:
 > `dist/Sethu-1.0.0-unsigned.dmg` (SHA-256
-> `9c0c5d7b1f785322953591ee074e1a1ee3b4ce1e77da882c1ba46cb0f7ce3e3e`) and
+> `2b7d4306d2bccb0232b176539fa8b91c367f11fbb8e9f599791396a87794bb71`) and
 > `dist/Sethu-1.0.0-android.apk` (SHA-256
-> `2ab0eb5af55bed904ed50f3f66139f654de01f4904273608af25d842588d5a6d`).
+> `a21e563f6c7d234b02e32967127971e7d0d6620c31aa428aee7316d6bc806902`).
 > Source repository: https://github.com/maker224/sethu. Signed/notarized public
 > release still requires a Developer ID certificate and notarization secrets.
 > See `CHANGELOG.md` [Unreleased] and `docs/test-matrix.md`.
@@ -45,7 +45,7 @@ The same `v1.0.0` release now includes **`Sethu-1.0.0-android.apk`** (package
 app implementing KDE Connect protocol v8 so an Android phone can connect to
 Sethu on the MacBook without installing an unrelated KDE Connect client.
 
-- **SHA-256:** `2ab0eb5af55bed904ed50f3f66139f654de01f4904273608af25d842588d5a6d`
+- **SHA-256:** `a21e563f6c7d234b02e32967127971e7d0d6620c31aa428aee7316d6bc806902`
   (rebuilt 2026-12-22 with Sethu branding and call sync; also listed in the
   release's combined `SHA256SUMS.txt` with the DMG).
 - **Signing:** signed with the standard Android debug keystore (APK Signature
@@ -57,16 +57,21 @@ Sethu on the MacBook without installing an unrelated KDE Connect client.
   ways with `clipboard`/`clipboard.connect`), Notifications (Android listener
   forwards posts/cancels; Mac notifications display on Android with Reply/action
   buttons where supported), Find My Phone ring/stop, Telephony/Call sync
-  (incoming/missed/answered/ended call alerts + Mute Ringer), and a low-importance
-  foreground service for background connectivity.
+  (caller number/contact name, incoming/missed/answered/ended alerts, Mute Ringer),
+  Lock Device (Device Admin), System Volume, Contacts vCard sync, SMS threads/send,
+  MPRIS media control, Run Commands (Ring/Vibrate built-ins), Remote Input touchpad,
+  Share text/URLs, onboarding/permission fixes and plugin diagnostics, plus a
+  low-importance foreground service for background connectivity. Remaining
+  Android gaps: file payload share, SMS attachments, SFTP server, full
+  digitizer/presenter parity.
 - **Permissions:** Internet/network/Wi-Fi state, notifications, vibrate,
   Notification access (enabled in Android settings from the app button), and for
   call sync the runtime **Phone** + **Call log** permissions requested from the
   **Enable call sync** button plus Modify audio settings for ringer mute.
   Identity private key/certificate stay in app-private storage with Android
   backup disabled.
-- **Not yet implemented on Android:** file/share, SMS/contacts, MPRIS,
-  run commands, remote input, SFTP — these capabilities are not advertised.
+- **Not yet implemented on Android:** file payload share, SMS attachments, SFTP
+  server, full digitizer/presenter parity — not advertised or gracefully ignored.
   Android 10+ restricts background clipboard reads (sync works while Sethu is
   focused; use **Send clipboard** to force a send). Reply/action delivery to a
   third-party Android notification depends on that app exposing `RemoteInput`/
@@ -91,7 +96,7 @@ Sethu on the MacBook without installing an unrelated KDE Connect client.
 
 ### Android verification
 
-- Android JVM unit tests: 13/13 pass (`./scripts/build-android.sh`), covering
+- Android JVM unit tests: 17/17 pass (`./scripts/build-android.sh`), covering
   pairing verification-code vectors/ordering, identity sanitization/validation,
   packet codec round-trip/type rejection, identity and pair packet fields, and 5
   `CallStateTracker` transition tests (ringing/missed/answered/hangup/call waiting).
