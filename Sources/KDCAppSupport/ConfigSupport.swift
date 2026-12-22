@@ -238,12 +238,43 @@ public enum AppearanceMode: String, Codable, Sendable, CaseIterable {
     case system
     case light
     case dark
+    case glass
+    case midnight
+    case ocean
+    case sunset
+    case forest
 
     public var displayName: String {
         switch self {
         case .system: return "System"
         case .light: return "Light"
         case .dark: return "Dark"
+        case .glass: return "Glass"
+        case .midnight: return "Midnight"
+        case .ocean: return "Ocean"
+        case .sunset: return "Sunset"
+        case .forest: return "Forest"
+        }
+    }
+
+    public var subtitle: String {
+        switch self {
+        case .system: return "Follows macOS"
+        case .light: return "Classic light"
+        case .dark: return "Classic dark"
+        case .glass: return "Frosted glass panels"
+        case .midnight: return "Deep indigo night"
+        case .ocean: return "Blue teal depths"
+        case .sunset: return "Warm sunset tones"
+        case .forest: return "Deep forest greens"
+        }
+    }
+
+    public var isDarkLike: Bool {
+        switch self {
+        case .system, .light: return false
+        case .dark, .glass, .midnight, .ocean, .forest: return true
+        case .sunset: return false
         }
     }
 }
@@ -254,6 +285,8 @@ public enum AppAccentColor: String, Codable, Sendable, CaseIterable {
     case pink
     case orange
     case green
+    case teal
+    case red
     case graphite
 
     public var displayName: String {

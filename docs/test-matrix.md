@@ -626,3 +626,16 @@ error response (no bundled SFTP server).
 - Refreshed v1.0.0 DMG: `Sethu-1.0.0-unsigned.dmg`, 2,416,224 bytes, SHA-256
   `443e505c54f5007a4727a0d104ef71448739348ee25b4defdde54357f3468983`;
   APK unchanged `a2ecf4b4...`; downloaded checksum verification OK.
+
+
+## Theme gallery + Glass design (2026-12-22)
+
+- AppearanceMode extended to 8 themes (System/Light/Dark/Glass/Midnight/Ocean/
+  Sunset/Forest) with themed backdrops, `ThemedGroupBoxStyle`, glass
+  `.ultraThinMaterial` panels + blurred gradient light blobs, and 8 accent colors.
+- Settings → Appearance uses selectable theme preview cards + accent swatches;
+  changes apply immediately via NSApp appearance + SwiftUI environment/tint.
+- macOS tests 153/153 (PersistenceTests cover glass/teal persistence and
+  8 themes/accents); Release app rebuilt, codesign verified, installed and
+  launched at `/Applications/Sethu.app` (version 1.0.0 local build). Release
+  assets not refreshed for this theme pass.

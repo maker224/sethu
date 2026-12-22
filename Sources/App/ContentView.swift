@@ -64,6 +64,7 @@ struct ContentView: View {
                             .tag(SidebarSelection.help)
                     }
                 }
+                .scrollContentBackground(.hidden)
                 Divider()
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Add device by IP")
@@ -92,10 +93,12 @@ struct ContentView: View {
                 }
                 .padding(10)
             }
+            .background(ThemeBackground(theme: model.preferences.appearance))
             .navigationSplitViewColumnWidth(min: 280, ideal: 310)
         } detail: {
             detailView
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(ThemeBackground(theme: model.preferences.appearance))
         }
         .sheet(item: $model.pendingPairing) { pending in
             PairingSheet(model: model, pending: pending)
@@ -103,6 +106,9 @@ struct ContentView: View {
         .sheet(isPresented: $model.showOnboardingGuide, onDismiss: { model.completeOnboarding() }) {
             OnboardingView(model: model, showContinueButton: true)
                 .frame(minWidth: 760, minHeight: 620)
+                .background(ThemeBackground(theme: model.preferences.appearance))
+                .tint(model.preferences.accentColor.color)
+                .groupBoxStyle(ThemedGroupBoxStyle(theme: model.preferences.appearance, accent: model.preferences.accentColor.color))
         }
         .onAppear {
             if selection == nil, let first = model.devices.first {

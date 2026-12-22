@@ -10,6 +10,9 @@ struct SethuApp: App {
                 .frame(minWidth: 900, minHeight: 600)
                 .preferredColorScheme(model.preferences.appearance.colorScheme)
                 .tint(model.preferences.accentColor.color)
+                .environment(\.appTheme, model.preferences.appearance)
+                .environment(\.appAccent, model.preferences.accentColor.color)
+                .groupBoxStyle(ThemedGroupBoxStyle(theme: model.preferences.appearance, accent: model.preferences.accentColor.color))
                 .task {
                     model.start()
                 }

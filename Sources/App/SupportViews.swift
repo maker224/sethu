@@ -99,43 +99,99 @@ struct SettingsView: View {
                 }
 
                 GroupBox("Appearance") {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 12) {
-                            Text("Theme")
-                                .frame(width: 90, alignment: .leading)
-                            Picker("Theme", selection: Binding(
-                                get: { model.preferences.appearance },
-                                set: { model.setAppearance($0) }
-                            )) {
-                                ForEach(AppearanceMode.allCases, id: \.self) { mode in
-                                    Text(mode.displayName).tag(mode)
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Theme")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 165), spacing: 10)], alignment: .leading, spacing: 10) {
+                            ForEach(AppearanceMode.allCases, id: \.self) { mode in
+                                let selected = model.preferences.appearance == mode
+                                Button {
+                                    model.setAppearance(mode)
+                                } label: {
+                                    HStack(spacing: 9) {
+                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                            .fill(
+                                                LinearGradient(colors: mode.previewColors, startPoint: .topLeading, endPoint: .bottomTrailing)
+                                            )
+                                            .frame(width: 42, height: 32)
+                                            .overlay(
+                                                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                    .strokeBorder(Color.white.opacity(mode == .glass ? 0.8 : 0.2), lineWidth: 1)
+                                            )
+                                            .overlay {
+                                                if mode == .glass {
+                                                    Image(systemName: "sparkles")
+                                                        .font(.caption2)
+                                                        .foregroundStyle(.white.opacity(0.9))
+                                                }
+                                            }
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text(mode.displayName)
+                                                .font(.callout.weight(.medium))
+                                            Text(mode.subtitle)
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                        }
+                                        Spacer(minLength: 0)
+                                        if selected {
+                                            Image(systemName: "checkmark.circle.fill")
+                                                .foregroundStyle(model.preferences.accentColor.color)
+                                        }
+                                    }
+                                    .padding(8)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .fill(selected ? model.preferences.accentColor.color.opacity(0.16) : Color(nsColor: .controlBackgroundColor).opacity(0.55))
+                                    )
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                            .strokeBorder(selected ? model.preferences.accentColor.color : Color.secondary.opacity(0.22), lineWidth: selected ? 1.5 : 1)
+                                    )
                                 }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel("Theme \(mode.displayName)")
+                                .accessibilityAddTraits(selected ? .isSelected : [])
                             }
-                            .labelsHidden()
-                            .pickerStyle(.segmented)
-                            .frame(width: 300)
-                            .accessibilityLabel("App appearance")
                         }
-                        HStack(spacing: 12) {
-                            Text("Accent color")
-                                .frame(width: 90, alignment: .leading)
-                            Picker("Accent color", selection: Binding(
-                                get: { model.preferences.accentColor },
-                                set: { model.setAccentColor($0) }
-                            )) {
-                                ForEach(AppAccentColor.allCases, id: \.self) { accent in
-                                    Text(accent.displayName).tag(accent)
+                        Divider()
+                        Text("Accent color")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                        HStack(spacing: 10) {
+                            ForEach(AppAccentColor.allCases, id: \.self) { accent in
+                                let selected = model.preferences.accentColor == accent
+                                Button {
+                                    model.setAccentColor(accent)
+                                } label: {
+                                    Circle()
+                                        .fill(accent.color)
+                                        .frame(width: 22, height: 22)
+                                        .overlay(
+                                            Circle()
+                                                .strokeBorder(Color.white.opacity(selected ? 0.95 : 0), lineWidth: 2)
+                                        )
+                                        .overlay(
+                                            Circle().strokeBorder(Color.primary.opacity(0.18), lineWidth: 1)
+                                        )
+                                        .overlay {
+                                            if selected {
+                                                Image(systemName: "checkmark")
+                                                    .font(.system(size: 9, weight: .bold))
+                                                    .foregroundStyle(.white)
+                                            }
+                                        }
                                 }
+                                .buttonStyle(.plain)
+                                .help(accent.displayName)
+                                .accessibilityLabel("Accent color \(accent.displayName)")
                             }
-                            .labelsHidden()
-                            .pickerStyle(.segmented)
-                            .frame(width: 460)
-                            .accessibilityLabel("App accent color")
                         }
                         HStack(spacing: 8) {
-                            Circle()
-                                .fill(model.preferences.accentColor.color)
-                                .frame(width: 12, height: 12)
+                            Image(systemName: model.preferences.appearance == .glass ? "sparkles" : "paintpalette.fill")
+                                .foregroundStyle(model.preferences.accentColor.color)
                             Text("Theme \(model.preferences.appearance.displayName) · \(model.preferences.accentColor.displayName) accent — changes apply immediately to the whole app.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)

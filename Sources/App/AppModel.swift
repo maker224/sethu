@@ -850,13 +850,13 @@ final class AppModel {
     }
 
     private func applyAppAppearance() {
-        switch preferences.appearance {
-        case .system:
-            NSApp.appearance = nil
-        case .light:
+        switch preferences.appearance.colorScheme {
+        case .some(.light):
             NSApp.appearance = NSAppearance(named: .aqua)
-        case .dark:
+        case .some(.dark):
             NSApp.appearance = NSAppearance(named: .darkAqua)
+        default:
+            NSApp.appearance = nil
         }
     }
 

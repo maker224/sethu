@@ -411,3 +411,10 @@ project. Re-read it at the start of every session and after any context compacti
   AppPreferences schema v2 migration, immediate NSApp.appearance + root tint;
   macOS 153/153 tests; DMG `443e505c...` (2,416,224 bytes) refreshed to v1.0.0
   with APK `a2ecf4b4...`.
+
+- Theme gallery + Glass design (2026-12-22): added 8 selectable themes
+  (System/Light/Dark/Glass/Midnight/Ocean/Sunset/Forest) with glassy
+  ultraThinMaterial panels + blurred gradient backdrop, 8 accent colors, theme
+  cards/swatches in Settings → Appearance, 153/153 macOS tests; Release app
+  rebuilt/codesign/installed/launched at /Applications/Sethu.app (local only;
+  release artifacts not refreshed).

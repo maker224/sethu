@@ -29,7 +29,7 @@ See [`CHANGELOG.md`](CHANGELOG.md) and [`docs/release-notes.md`](docs/release-no
   - SFTP browsing request, Screensaver inhibit (local display sleep prevention)
 - **UI:** SwiftUI main window with device sidebar, device detail header, quick
   actions, per-device plugin toggles, all plugin panels, pairing sheet, transfers
-  view, settings with an in-app GitHub release update checker, System/Light/Dark theme + six accent colors, permissions
+  view, settings with an in-app GitHub release update checker, 8 selectable visual themes including frosted Glass + 8 accent colors, permissions
   onboarding, help, and a rich `MenuBarExtra`.
 - **Persistence & preferences:** versioned `preferences.json` with migration and
   corrupt-file recovery, Keychain-first certificate storage with 0600 file

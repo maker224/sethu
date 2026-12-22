@@ -80,6 +80,12 @@ final class PersistenceTests: XCTestCase {
         XCTAssertEqual(dirPerms?.intValue, 0o700)
         let reloaded = PreferencesStore(directoryURL: dir)
         XCTAssertEqual(reloaded.load(), saved)
+        let glass = AppPreferences(downloadDirectoryPath: "/tmp/downloads", appearance: .glass, accentColor: .teal)
+        try store.save(glass)
+        XCTAssertEqual(store.load(), glass)
+        XCTAssertEqual(store.load().appearance, .glass)
+        XCTAssertEqual(AppearanceMode.allCases.count, 8)
+        XCTAssertEqual(AppAccentColor.allCases.count, 8)
 
         // Migration from pre-versioned JSON (schemaVersion omitted).
         try Data(#"{"downloadDirectoryPath":"/tmp/old-version"}"#.utf8).write(to: store.fileURL)
