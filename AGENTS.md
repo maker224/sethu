@@ -344,3 +344,18 @@ project. Re-read it at the start of every session and after any context compacti
   APK passed 25/25 live regression + call-sync emulator peer test), downloaded
   release assets checksum OK; updated README/CHANGELOG/release-notes/test-matrix
   and GitHub release body.
+
+- UX/caller-ID/lock/plugin audit pass (2026-12-22, Flowlist task
+  01MAE731V39ERABANEA9NSVBTY): first-launch onboarding sheet + live permission refresh; selected
+  device row white on blue; sequential right-aligned plugin toggles (unsupported
+  disabled); duplicate test notification removed; Quick Actions capability
+  gating + error feedback; unsupported plugin panels show capability notice;
+  SMS thread fetch + contacts search; DeviceManager identity/packet/failure
+  logs; Android legacy PhoneStateListener caller number + PhoneLookup
+  contactName + READ_CONTACTS; Android Device Admin force-lock plugin and lock
+  UI button; verified macOS 149/149, Android 13/13, live 25/25, emulator caller
+  number `5551234` + device-admin lock; `/Applications/Sethu.app` rebuilt and
+  installed. Remaining Sethu Android plugin parity (MPRIS, system volume, SMS,
+  contacts, run commands, SFTP, remote input) still not implemented on Android;
+  Mac now surfaces capability gaps clearly instead of dead controls. Release
+  artifacts not refreshed.

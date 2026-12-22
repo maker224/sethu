@@ -19,15 +19,33 @@ struct DeviceDetailView: View {
                     pluginToggles(device)
                     if device.state == .connected {
                         VStack(alignment: .leading, spacing: 14) {
-                            SharePanel(model: model, device: device)
-                            NotificationsPanel(model: model, device: device)
-                            MediaPanel(model: model, device: device)
-                            VolumePanel(model: model, device: device)
-                            SMSPanel(model: model, device: device)
-                            ContactsPanel(model: model, device: device)
-                            CommandsPanel(model: model, device: device)
-                            SFTPPanel(model: model, device: device)
-                            RemoteInputPanel(model: model, device: device)
+                            pluginPanel(device, pluginIds: ["share"], name: "Share & Receive") {
+                                SharePanel(model: model, device: device)
+                            }
+                            pluginPanel(device, pluginIds: ["notifications"], name: "Notifications") {
+                                NotificationsPanel(model: model, device: device)
+                            }
+                            pluginPanel(device, pluginIds: ["mpris"], name: "Remote Media") {
+                                MediaPanel(model: model, device: device)
+                            }
+                            pluginPanel(device, pluginIds: ["systemvolume"], name: "Remote System Volume") {
+                                VolumePanel(model: model, device: device)
+                            }
+                            pluginPanel(device, pluginIds: ["sms"], name: "SMS") {
+                                SMSPanel(model: model, device: device)
+                            }
+                            pluginPanel(device, pluginIds: ["contacts"], name: "Contacts") {
+                                ContactsPanel(model: model, device: device)
+                            }
+                            pluginPanel(device, pluginIds: ["runcommand"], name: "Run Commands") {
+                                CommandsPanel(model: model, device: device)
+                            }
+                            pluginPanel(device, pluginIds: ["sftp"], name: "SFTP File Browser") {
+                                SFTPPanel(model: model, device: device)
+                            }
+                            pluginPanel(device, pluginIds: ["mousepad", "presenter", "digitizer", "findmyphone"], name: "Remote Input & Drawing Tablet") {
+                                RemoteInputPanel(model: model, device: device)
+                            }
                         }
                     } else {
                         offlineNotice(device)
@@ -185,26 +203,29 @@ struct DeviceDetailView: View {
                     } label: {
                         Label("Find Phone", systemImage: "iphone.radiowaves.left.and.right")
                     }
-                    .disabled(device.state != .connected)
-                    .help("Make the phone ring")
+                    .disabled(device.state != .connected || !model.isPluginSupported(pluginId: "findmyphone", device: device))
+                    .help(model.isPluginSupported(pluginId: "findmyphone", device: device) ? "Make the phone ring" : "Not supported by this device")
                     Button {
                         model.lockPeer(device.deviceId)
                     } label: {
                         Label("Lock Device", systemImage: "lock")
                     }
-                    .disabled(device.state != .connected)
+                    .disabled(device.state != .connected || !model.isPluginSupported(pluginId: "lockdevice", device: device))
+                    .help(model.isPluginSupported(pluginId: "lockdevice", device: device) ? "Lock the phone screen" : "Not supported by this device (lock plugin or Device admin missing)")
                     Button {
                         model.muteRinger(device.deviceId)
                     } label: {
                         Label("Mute Ringer", systemImage: "speaker.slash")
                     }
-                    .disabled(device.state != .connected)
+                    .disabled(device.state != .connected || !model.isPluginSupported(pluginId: "telephony", device: device))
+                    .help(model.isPluginSupported(pluginId: "telephony", device: device) ? "Mute the phone ringer during an incoming call" : "Not supported by this device (allow call sync on the phone)")
                     Button {
                         model.sendTestNotification(device.deviceId)
                     } label: {
                         Label("Send Test Notification", systemImage: "bell.badge")
                     }
-                    .disabled(device.state != .connected)
+                    .disabled(device.state != .connected || !model.isPluginSupported(pluginId: "notifications", device: device))
+                    .help(model.isPluginSupported(pluginId: "notifications", device: device) ? "Send a test notification to the phone" : "Not supported by this device")
                 }
                 .buttonStyle(.bordered)
             }
@@ -219,33 +240,60 @@ struct DeviceDetailView: View {
 
     private func pluginToggles(_ device: ManagedDevice) -> some View {
         GroupBox("Plugins for this device") {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: 8)], alignment: .leading, spacing: 6) {
-                ForEach(model.pluginDescriptors, id: \.id) { descriptor in
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(model.pluginDescriptors.enumerated()), id: \.element.id) { index, descriptor in
                     let supported = model.isPluginSupported(descriptor, device: device)
-                    HStack(spacing: 6) {
-                        Toggle(isOn: Binding(
+                    HStack(alignment: .center, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(descriptor.name)
+                                .font(.callout)
+                            Text(supported ? "Supported by \(device.name)" : "Not supported by this device")
+                                .font(.caption2)
+                                .foregroundStyle(supported ? Color.secondary : Color.orange)
+                        }
+                        Spacer(minLength: 12)
+                        Toggle("", isOn: Binding(
                             get: { model.isPluginEnabled(descriptor.id, deviceId: device.deviceId) },
                             set: { model.setPluginEnabled($0, pluginId: descriptor.id, deviceId: device.deviceId) }
-                        )) {
-                            VStack(alignment: .leading, spacing: 0) {
-                                Text(descriptor.name)
-                                    .font(.callout)
-                                if !supported {
-                                    Text("Not supported by this device")
-                                        .font(.caption2)
-                                        .foregroundStyle(.tertiary)
-                                }
-                            }
-                        }
+                        ))
+                        .labelsHidden()
                         .toggleStyle(.switch)
                         .controlSize(.small)
-                        .disabled(device.state != .connected)
+                        .disabled(device.state != .connected || !supported)
                         .help(supported ? "Enable or disable \(descriptor.name)" : "The peer does not advertise capabilities for this plugin")
                         .accessibilityLabel("\(descriptor.name) plugin for \(device.name)")
+                    }
+                    .padding(.vertical, 6)
+                    if index < model.pluginDescriptors.count - 1 {
+                        Divider()
                     }
                 }
             }
             .padding(4)
+        }
+    }
+
+    @ViewBuilder
+    private func pluginPanel<Content: View>(
+        _ device: ManagedDevice,
+        pluginIds: [String],
+        name: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        let available = pluginIds.contains { model.isPluginSupported(pluginId: $0, device: device) }
+        if available {
+            content()
+        } else {
+            GroupBox(name) {
+                Label(
+                    "Not supported by this device — \(device.name) does not advertise the required plugin capability. Install/enable the matching KDE Connect plugin and grant its permission on the phone.",
+                    systemImage: "exclamationmark.triangle"
+                )
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(6)
+            }
         }
     }
 

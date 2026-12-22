@@ -172,14 +172,9 @@ struct NotificationsPanel: View {
     var body: some View {
         GroupBox("Notifications") {
             VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Phone notifications appear here and as macOS notifications. Reply to repliable notifications below.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Send Test Notification") { model.sendTestNotification(device.deviceId) }
-                        .controlSize(.small)
-                }
+                Text("Phone notifications appear here and as macOS notifications. Reply to repliable notifications below.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
                 if notifications.isEmpty {
                     Text("No active notifications.")
                         .font(.caption)
@@ -457,6 +452,7 @@ struct SMSPanel: View {
                                 ForEach(conversations) { conversation in
                                     Button {
                                         selectedThreadId = conversation.threadId
+                                        model.requestSMSThread(device.deviceId, threadId: conversation.threadId)
                                     } label: {
                                         VStack(alignment: .leading, spacing: 2) {
                                             Text(conversationTitle(conversation))
@@ -561,8 +557,18 @@ struct SMSPanel: View {
 struct ContactsPanel: View {
     @Bindable var model: AppModel
     let device: ManagedDevice
+    @State private var searchText = ""
 
     private var contacts: [VCardContact] { device.pluginState.contacts }
+    private var filteredContacts: [VCardContact] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !query.isEmpty else { return contacts }
+        return contacts.filter { contact in
+            contact.name.lowercased().contains(query)
+                || contact.phoneNumbers.contains(where: { $0.lowercased().contains(query) })
+                || contact.emails.contains(where: { $0.lowercased().contains(query) })
+        }
+    }
 
     var body: some View {
         GroupBox("Contacts") {
@@ -573,6 +579,13 @@ struct ContactsPanel: View {
                     Text("\(contacts.count) contact(s)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    Spacer()
+                    if !contacts.isEmpty {
+                        TextField("Search contacts", text: $searchText)
+                            .textFieldStyle(.roundedBorder)
+                            .frame(width: 180)
+                            .accessibilityLabel("Search contacts")
+                    }
                 }
                 if contacts.isEmpty {
                     Text("No contacts synced yet. Sync requires the Contacts permission on the phone.")
@@ -581,7 +594,7 @@ struct ContactsPanel: View {
                 } else {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 6) {
-                            ForEach(contacts) { contact in
+                            ForEach(filteredContacts) { contact in
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(contact.name)
                                         .font(.callout.weight(.medium))

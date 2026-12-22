@@ -491,3 +491,24 @@ missed call sync:
 | APK signature/badging | `apksigner verify --verbose --print-certs`; `aapt2 dump badging` | **PASS** — APK Signature Scheme v2 verified (Android Debug); package `com.maker224.sethu`, versionName 1.0.0, minSdk 26, targetSdk 35 |
 | Combined checksums | `shasum -a 256 -c SHA256SUMS.txt` in `dist/` | **PASS** — DMG + APK both OK |
 | GitHub release assets | `gh release upload v1.0.0 ... --clobber`, `gh release edit v1.0.0 --notes-file docs/release-notes.md`, download + `shasum -a 256 -c` | **PASS** — DMG, APK and combined `SHA256SUMS.txt` updated; downloaded assets verified |
+
+
+## UX, caller-ID, lock and plugin audit pass (2026-12-22)
+
+Root causes/fixes verified:
+
+| Item | Root cause | Fix / verification |
+|---|---|---|
+| First-install onboarding | Onboarding was only a sidebar page, never shown automatically | First-launch sheet gated by `sethu.onboardingCompleted`, Continue button, persists dismissal; 149/149 macOS tests, Release build/launch |
+| Accessibility/notification status stale | No refresh loop or activation observer (Re-check had been removed) | 1 s `.task` refresh + `NSApplication.didBecomeActiveNotification`; granted Accessibility updates immediately |
+| Device row green on blue selection | DeviceRow forced green icon/lock/status even on blue selected row | Selected row uses white icon/lock/status (blue selection kept); unselected rows retain accent/blue + green |
+| Plugin toggle layout / unsupported toggles | 3-column adaptive grid with inline labels misaligned; unsupported switches still editable | Sequential vertical rows, right-aligned `.labelsHidden()` switches, unsupported disabled with orange reason |
+| Duplicate test notification | Button in both Quick Actions and Notifications panel | Removed Notifications panel button; kept Quick Actions with capability gating |
+| Lock Device / Mute Ringer | Android lacked lock plugin; Quick Actions always enabled and swallowed errors | Android Device Admin force-lock receiver + lock.request/lock caps + Enable lock device button (lockNow verified on API 37); mute uses telephony plugin + explicit success/error feedback; Quick Actions disabled when unsupported |
+| Caller identity | API 31+ TelephonyCallback only reports state, no incoming number | Prefer legacy PhoneStateListener (with modern fallback); emulator event `ringing phoneNumber:"5551234"` verified; PhoneLookup contactName when READ_CONTACTS; missed-call CallLog number + contactName |
+| Plugin sections dead on Sethu Android | Sethu Android only implements a subset of KDE Connect plugins; Mac panels rendered active controls regardless of peer capabilities | Mac now hides dead controls behind clear capability/permission notices, disables unsupported toggles, logs identity capabilities/incoming/outgoing packets, and reports disconnected/disabled/unsupported errors. Remaining plugins (MPRIS, System Volume, SMS, Contacts, Run Commands, SFTP, Remote Input, etc.) require official KDE Connect Android or a future Sethu Android plugin-parity implementation |
+
+Android emulator checks: incoming `5551234` number delivered; `gsm call`/cancel
+ring/missed handled; Device Admin `dpm set-active-admin` + peer
+`kdeconnect.lock.request {"setLocked":true}` locked emulator screen; stale
+`android-live-test.sh` regression 25/25 on the new APK; Android 13/13 unit tests.

@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 struct TransfersView: View {
@@ -277,6 +278,7 @@ extension AppearanceMode {
 
 struct OnboardingView: View {
     @Bindable var model: AppModel
+    var showContinueButton: Bool = false
 
     var body: some View {
         ScrollView {
@@ -367,12 +369,34 @@ struct OnboardingView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(4)
                 }
+
+                if showContinueButton {
+                    HStack {
+                        Spacer()
+                        Button("Continue to Sethu") {
+                            model.showOnboardingGuide = false
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(.defaultAction)
+                        .accessibilityLabel("Continue to Sethu")
+                    }
+                    .padding(.top, 4)
+                }
             }
             .padding(24)
             .frame(maxWidth: 760, alignment: .leading)
         }
         .onAppear {
             model.refreshPermissions()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            model.refreshPermissions()
+        }
+        .task {
+            while !Task.isCancelled {
+                model.refreshPermissions()
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
         }
     }
 }

@@ -6,6 +6,29 @@ All notable changes to Sethu are documented here.
 
 ### Added
 
+- **Onboarding & plugin UX/audit pass:** first-launch onboarding sheet
+  (`showOnboardingGuide` persisted via `sethu.onboardingCompleted`) with
+  Continue button; live Accessibility/notification permission refresh (1 s task
+  + app-activation notification) so granted Accessibility turns green
+  immediately; selected device row on blue selection uses white status/icon
+  instead of green; plugin toggles redesigned as right-aligned sequential rows
+  with unsupported toggles disabled and reason shown; duplicate Send Test
+  Notification removed from Notifications panel (kept in Quick Actions);
+  Quick Actions gated by peer capability with clear error feedback; unsupported
+  plugin panels show a capability/permission notice instead of dead controls;
+  SMS thread selection requests conversation history; Contacts search field;
+  DeviceManager logs remote identity capabilities, incoming/outgoing packet
+  types, disabled/unhandled packets and missing-link send failures; AppModel
+  plugin actions report disconnected/disabled/unsupported failures.
+- **Caller ID + Android remote lock:** Android uses legacy
+  `PhoneStateListener` when it can supply the incoming number (verified API 37
+  emulator with READ_PHONE_STATE+READ_CALL_LOG), resolves contact names via
+  READ_CONTACTS PhoneLookup for incoming/missed calls and sends `contactName`;
+  missed-call numbers remain CallLog-backed. Android Device Admin receiver
+  (`SethuDeviceAdminReceiver`, force-lock policy) + `kdeconnect.lock.request`/
+  `kdeconnect.lock` handling (lockNow, lock state reporting) and Enable lock
+  device UI button; capabilities advertise lock.request/lock. Verified emulator
+  device admin lock from `setLocked` request and incoming number events.
 - **Incoming/missed call sync (Android telephony plugin + Mac call UI):**
   Android now advertises `kdeconnect.telephony` (outgoing) and
   `kdeconnect.telephony.request_mute` (incoming) and uses `TelephonyCallback`
@@ -85,6 +108,10 @@ All notable changes to Sethu are documented here.
 
 ### Verified
 
+- UX/audit pass: macOS 149/149 tests pass; Android 13/13 tests and 25/25 live
+  regression pass; emulator verified incoming caller number `5551234`, contact
+  name lookup path, Device Admin lock request (`Unauthorized` lock screen shown
+  after setLocked) and lock/mute/call UI states; Release app rebuilt/installed.
 - Android: 13/13 JVM unit tests pass (`ProtocolUnitTest` 8 + `CallStateTrackerTest` 5); `./scripts/android-live-test.sh` passes
   25/25 checks on a fresh install of the call-sync `dist/Sethu-1.0.0-android.apk`
   against the official KDE Connect 26.08.2 daemon (discovery, TLS connect,

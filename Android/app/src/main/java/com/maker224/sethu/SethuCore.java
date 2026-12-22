@@ -2,12 +2,15 @@ package com.maker224.sethu;
 
 import android.Manifest;
 import android.annotation.TargetApi;
+import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.RemoteInput;
+import android.app.admin.DevicePolicyManager;
 import android.bluetooth.BluetoothAdapter;
+import android.content.ComponentName;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
@@ -28,6 +31,7 @@ import android.os.Looper;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
 import android.provider.CallLog;
+import android.provider.ContactsContract;
 import android.service.notification.StatusBarNotification;
 import android.telephony.PhoneStateListener;
 import android.telephony.TelephonyCallback;
@@ -1299,6 +1303,7 @@ public final class SethuCore {
         workers.execute(() -> {
             sendBatteryUpdate(connection, true);
             sendClipboardConnect(connection);
+            sendLockState(connection, null);
         });
     }
 
@@ -1345,6 +1350,9 @@ public final class SethuCore {
                 break;
             case NetworkPacket.TYPE_TELEPHONY_REQUEST_MUTE:
                 handleTelephonyRequestMute();
+                break;
+            case NetworkPacket.TYPE_LOCK_REQUEST:
+                handleLockRequest(connection, packet.body);
                 break;
             default:
                 break;
@@ -2072,6 +2080,32 @@ public final class SethuCore {
                 == PackageManager.PERMISSION_GRANTED;
     }
 
+    public boolean hasContactsPermission() {
+        return app.checkSelfPermission(Manifest.permission.READ_CONTACTS)
+                == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private String queryContactName(String phoneNumber) {
+        if (phoneNumber == null || phoneNumber.trim().isEmpty() || !hasContactsPermission()) return "";
+        Cursor cursor = null;
+        try {
+            Uri uri = Uri.withAppendedPath(
+                    ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(phoneNumber.trim()));
+            cursor = app.getContentResolver().query(
+                    uri, new String[] { ContactsContract.PhoneLookup.DISPLAY_NAME }, null, null, null);
+            if (cursor != null && cursor.moveToFirst()) {
+                String name = cursor.getString(0);
+                return name == null ? "" : name.trim();
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (cursor != null) {
+                try { cursor.close(); } catch (Exception ignored) {}
+            }
+        }
+        return "";
+    }
+
     /** Registers or unregisters the phone call-state listener based on runtime permissions. */
     public void refreshCallSyncPermission() {
         if (initialized && hasCallStatePermission()) {
@@ -2090,11 +2124,11 @@ public final class SethuCore {
                     telephonyManager = (TelephonyManager) app.getSystemService(Context.TELEPHONY_SERVICE);
                 }
                 if (telephonyManager == null) return;
-                if (Build.VERSION.SDK_INT >= 31) {
-                    ModernCallStateCallback callback = new ModernCallStateCallback();
-                    telephonyManager.registerTelephonyCallback(app.getMainExecutor(), callback);
-                    telephonyCallback = callback;
-                } else {
+                boolean legacyRegistered = false;
+                try {
+                    // PhoneStateListener still supplies the incoming number when
+                    // READ_PHONE_STATE + READ_CALL_LOG are granted; TelephonyCallback
+                    // (API 31+) only exposes call state, so prefer legacy when possible.
                     PhoneStateListener listener = new PhoneStateListener() {
                         @Override
                         public void onCallStateChanged(int state, String phoneNumber) {
@@ -2103,6 +2137,14 @@ public final class SethuCore {
                     };
                     telephonyManager.listen(listener, PhoneStateListener.LISTEN_CALL_STATE);
                     phoneStateListener = listener;
+                    legacyRegistered = true;
+                } catch (Exception legacyError) {
+                    legacyRegistered = false;
+                }
+                if (!legacyRegistered && Build.VERSION.SDK_INT >= 31) {
+                    ModernCallStateCallback callback = new ModernCallStateCallback();
+                    telephonyManager.registerTelephonyCallback(app.getMainExecutor(), callback);
+                    telephonyCallback = callback;
                 }
                 telephonyListenerRegistered = true;
                 log("Call sync enabled");
@@ -2157,11 +2199,13 @@ public final class SethuCore {
             if (!isCancel && "missedCall".equals(event) && resolvedNumber.isEmpty()) {
                 resolvedNumber = queryLastMissedCallNumber();
             }
-            sendTelephonyEvent(event, resolvedNumber, isCancel);
+            String contactName = (!isCancel && !resolvedNumber.isEmpty())
+                    ? queryContactName(resolvedNumber) : "";
+            sendTelephonyEvent(event, resolvedNumber, contactName, isCancel);
         });
     }
 
-    private void sendTelephonyEvent(String event, String phoneNumber, boolean isCancel) {
+    private void sendTelephonyEvent(String event, String phoneNumber, String contactName, boolean isCancel) {
         List<Connection> targets = pairedConnectionsSnapshot();
         if (targets.isEmpty()) return;
         boolean sent = false;
@@ -2169,6 +2213,7 @@ public final class SethuCore {
             JSONObject body = new JSONObject();
             body.put("event", event);
             if (phoneNumber != null && !phoneNumber.isEmpty()) body.put("phoneNumber", phoneNumber);
+            if (contactName != null && !contactName.isEmpty()) body.put("contactName", contactName);
             if (isCancel) body.put("isCancel", true);
             NetworkPacket telephonyPacket = packet(NetworkPacket.TYPE_TELEPHONY, body);
             for (Connection connection : targets) {
@@ -2290,6 +2335,76 @@ public final class SethuCore {
         });
     }
 
+    // MARK: - Lock device
+
+    public boolean hasDeviceAdmin() {
+        try {
+            DevicePolicyManager dpm = (DevicePolicyManager) app.getSystemService(Context.DEVICE_POLICY_SERVICE);
+            if (dpm == null) return false;
+            return dpm.isAdminActive(new ComponentName(app, SethuDeviceAdminReceiver.class));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public void notifyLockAdminChanged() {
+        notifyChanged();
+    }
+
+    private boolean isDeviceLocked() {
+        try {
+            KeyguardManager keyguard = (KeyguardManager) app.getSystemService(Context.KEYGUARD_SERVICE);
+            return keyguard != null && keyguard.isDeviceLocked();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private boolean lockDeviceNow() {
+        try {
+            DevicePolicyManager dpm = (DevicePolicyManager) app.getSystemService(Context.DEVICE_POLICY_SERVICE);
+            if (dpm == null) return false;
+            ComponentName admin = new ComponentName(app, SethuDeviceAdminReceiver.class);
+            if (!dpm.isAdminActive(admin)) return false;
+            dpm.lockNow();
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void handleLockRequest(Connection connection, JSONObject body) {
+        boolean requestLocked = body.optBoolean("requestLocked", false);
+        boolean setLocked = body.optBoolean("setLocked", false);
+        if (setLocked) {
+            boolean success = lockDeviceNow();
+            boolean locked = isDeviceLocked() || success;
+            sendLockState(connection, success);
+            log(success ? "Device locked by remote request" : "Lock request failed: enable Device admin on phone");
+        } else if (requestLocked) {
+            sendLockState(connection, null);
+        }
+    }
+
+    private void sendLockState(Connection connection, Boolean lockResult) {
+        if (connection == null || connection.closed || !connection.isPaired) return;
+        try {
+            JSONObject body = new JSONObject();
+            body.put("isLocked", isDeviceLocked());
+            if (lockResult != null) body.put("lockResult", lockResult);
+            sendToPaired(connection, packet(NetworkPacket.TYPE_LOCK, body), true);
+        } catch (Exception ignored) {
+        }
+    }
+
+    public void reportLockStateToPeers() {
+        workers.execute(() -> {
+            for (Connection connection : pairedConnectionsSnapshot()) {
+                sendLockState(connection, null);
+            }
+        });
+    }
+
     // MARK: - Reconnect / housekeeping
 
     private void tickTask() {
@@ -2335,6 +2450,8 @@ public final class SethuCore {
             snapshot.notificationAccess = notificationListenerConnected;
             snapshot.callSyncEnabled = hasCallStatePermission();
             snapshot.callLogPermission = hasCallLogPermission();
+            snapshot.contactsPermission = hasContactsPermission();
+            snapshot.lockDeviceEnabled = hasDeviceAdmin();
             snapshot.localClipboard = lastLocalClipboard;
             snapshot.manualHosts.addAll(manualHosts);
             snapshot.events.addAll(events);

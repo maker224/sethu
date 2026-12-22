@@ -2,8 +2,10 @@ package com.maker224.sethu;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.admin.DevicePolicyManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -66,6 +68,7 @@ public final class MainActivity extends Activity {
     private EditText manualInput;
     private Button notificationButton;
     private Button callSyncButton;
+    private Button lockDeviceButton;
     private Button stopRingingButton;
     private LinearLayout cardsContainer;
     private boolean initialNameLoaded = false;
@@ -132,10 +135,13 @@ public final class MainActivity extends Activity {
             core.refreshCallSyncPermission();
             refresh();
             if (core.hasCallStatePermission()) {
-                Toast.makeText(this, core.hasCallLogPermission()
-                        ? "Call sync enabled (incoming & missed calls)"
-                        : "Call sync enabled; allow Call log for caller numbers",
-                        Toast.LENGTH_SHORT).show();
+                if (core.hasCallLogPermission() && core.hasContactsPermission()) {
+                    Toast.makeText(this, "Call sync enabled with caller ID",
+                            Toast.LENGTH_SHORT).show();
+                } else {
+                    Toast.makeText(this, "Call sync enabled; allow Call log and Contacts for caller ID",
+                            Toast.LENGTH_LONG).show();
+                }
             } else {
                 Toast.makeText(this, "Phone permission is required for call sync",
                         Toast.LENGTH_SHORT).show();
@@ -305,10 +311,12 @@ public final class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         callParams.topMargin = dp(8);
         callSyncButton.setOnClickListener(v -> {
-            if (!core.hasCallStatePermission() || !core.hasCallLogPermission()) {
+            if (!core.hasCallStatePermission() || !core.hasCallLogPermission()
+                    || !core.hasContactsPermission()) {
                 requestPermissions(new String[] {
                         Manifest.permission.READ_PHONE_STATE,
-                        Manifest.permission.READ_CALL_LOG
+                        Manifest.permission.READ_CALL_LOG,
+                        Manifest.permission.READ_CONTACTS
                 }, 101);
             } else {
                 try {
@@ -320,6 +328,33 @@ public final class MainActivity extends Activity {
             }
         });
         statusCard.addView(callSyncButton, callParams);
+
+        lockDeviceButton = button("Enable lock device", false, false);
+        LinearLayout.LayoutParams lockParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lockParams.topMargin = dp(8);
+        lockDeviceButton.setOnClickListener(v -> {
+            if (!core.hasDeviceAdmin()) {
+                try {
+                    Intent adminIntent = new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN);
+                    ComponentName admin = new ComponentName(this, SethuDeviceAdminReceiver.class);
+                    adminIntent.putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin);
+                    adminIntent.putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                            "Allow Sethu to lock this phone screen when requested from your paired Mac.");
+                    startActivity(adminIntent);
+                } catch (Exception e) {
+                    Toast.makeText(this, "Enable Sethu in Device admin apps to allow remote lock",
+                            Toast.LENGTH_LONG).show();
+                }
+            } else {
+                try {
+                    startActivity(new Intent(Settings.ACTION_SECURITY_SETTINGS));
+                } catch (Exception e) {
+                    Toast.makeText(this, "Lock device is enabled", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+        statusCard.addView(lockDeviceButton, lockParams);
 
         stopRingingButton = button("Stop ringing", true, true);
         LinearLayout.LayoutParams stopParams = new LinearLayout.LayoutParams(
@@ -464,11 +499,16 @@ public final class MainActivity extends Activity {
                 ? "Notification access enabled ✓ (tap to manage)"
                 : "Enable notification access for notification sync");
         if (!snapshot.callSyncEnabled) {
-            callSyncButton.setText("Enable call sync for incoming & missed calls");
-        } else if (!snapshot.callLogPermission) {
-            callSyncButton.setText("Call sync enabled ✓ (allow Call log for caller numbers)");
+            callSyncButton.setText("Enable call sync & caller ID for calls");
+        } else if (!snapshot.callLogPermission || !snapshot.contactsPermission) {
+            callSyncButton.setText("Call sync enabled ✓ (allow Call log + Contacts for caller ID)");
         } else {
-            callSyncButton.setText("Call sync enabled ✓ (tap to manage)");
+            callSyncButton.setText("Call sync & caller ID enabled ✓ (tap to manage)");
+        }
+        if (!snapshot.lockDeviceEnabled) {
+            lockDeviceButton.setText("Enable lock device (Device admin)");
+        } else {
+            lockDeviceButton.setText("Lock device enabled ✓ (tap to manage)");
         }
         stopRingingButton.setVisibility(snapshot.ringing ? View.VISIBLE : View.GONE);
 

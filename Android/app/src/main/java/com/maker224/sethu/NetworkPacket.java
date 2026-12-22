@@ -18,6 +18,8 @@ public final class NetworkPacket {
     public static final String TYPE_FIND_MY_PHONE = "kdeconnect.findmyphone.request";
     public static final String TYPE_TELEPHONY = "kdeconnect.telephony";
     public static final String TYPE_TELEPHONY_REQUEST_MUTE = "kdeconnect.telephony.request_mute";
+    public static final String TYPE_LOCK = "kdeconnect.lock";
+    public static final String TYPE_LOCK_REQUEST = "kdeconnect.lock.request";
 
     public long id;
     public String type;

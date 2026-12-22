@@ -48,6 +48,8 @@ public final class SethuState {
         public boolean notificationAccess = false;
         public boolean callSyncEnabled = false;
         public boolean callLogPermission = false;
+        public boolean contactsPermission = false;
+        public boolean lockDeviceEnabled = false;
         public String localClipboard = "";
         public List<DeviceUi> devices = new ArrayList<>();
         public List<EventItem> events = new ArrayList<>();

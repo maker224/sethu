@@ -40,6 +40,7 @@ final class AppModel {
     var updateCheckFailed: Bool = false
     var updateIsCurrent: Bool = false
     var availableUpdate: UpdateRelease?
+    var showOnboardingGuide: Bool = false
 
     @ObservationIgnored private let updateChecker: any UpdateChecking
     @ObservationIgnored private var manager: DeviceManager?
@@ -54,6 +55,14 @@ final class AppModel {
 
     init(updateChecker: any UpdateChecking = GitHubUpdateChecker()) {
         self.updateChecker = updateChecker
+        if !UserDefaults.standard.bool(forKey: "sethu.onboardingCompleted") {
+            self.showOnboardingGuide = true
+        }
+    }
+
+    func completeOnboarding() {
+        UserDefaults.standard.set(true, forKey: "sethu.onboardingCompleted")
+        showOnboardingGuide = false
     }
 
     func start() {
@@ -322,6 +331,33 @@ final class AppModel {
         return peerCanReceiveOurs || peerCanSendUs
     }
 
+    func isPluginSupported(pluginId: String, device: ManagedDevice) -> Bool {
+        guard let descriptor = pluginDescriptors.first(where: { $0.id == pluginId }) else { return false }
+        return isPluginSupported(descriptor, device: device)
+    }
+
+    func pluginUnavailableReason(pluginId: String, device: ManagedDevice) -> String? {
+        if device.state != .connected {
+            return "Mac app is not connected to \(device.name). Connect and pair the device first."
+        }
+        if !isPluginEnabled(pluginId, deviceId: device.deviceId) {
+            return "Plugin \(pluginId) is disabled for \(device.name). Enable its toggle above."
+        }
+        if !isPluginSupported(pluginId: pluginId, device: device) {
+            return "\(device.name) does not advertise the required capability (plugin disabled or permission missing on Android)."
+        }
+        return nil
+    }
+
+    private func failPluginAction(pluginId: String, deviceId: String, fallback: String) {
+        if let device = devices.first(where: { $0.deviceId == deviceId }),
+           let reason = pluginUnavailableReason(pluginId: pluginId, device: device) {
+            lastPluginError = reason
+        } else {
+            lastPluginError = fallback
+        }
+    }
+
     // MARK: - Quick actions
 
     func sendPing(_ deviceId: String, message: String) {
@@ -349,12 +385,16 @@ final class AppModel {
 
     func lockPeer(_ deviceId: String) {
         Task {
-            guard let plugin = await manager?.plugin(id: "lockdevice") as? LockDevicePlugin else { return }
+            guard let plugin = await manager?.plugin(id: "lockdevice") as? LockDevicePlugin else {
+                failPluginAction(pluginId: "lockdevice", deviceId: deviceId, fallback: "Lock Device plugin unavailable")
+                return
+            }
             do {
                 try await plugin.lockPeer(deviceId: deviceId)
-                manualMessage = "Lock requested"
+                lastPluginError = nil
+                manualMessage = "Lock requested — enable Device admin on the phone if it does not lock"
             } catch {
-                manualMessage = "Lock failed: \(error)"
+                failPluginAction(pluginId: "lockdevice", deviceId: deviceId, fallback: "Lock failed: \(error)")
             }
         }
     }
@@ -368,8 +408,17 @@ final class AppModel {
 
     func muteRinger(_ deviceId: String) {
         Task {
-            guard let plugin = await manager?.plugin(id: "telephony") as? TelephonyPlugin else { return }
-            try? await plugin.muteRinger(deviceId: deviceId)
+            guard let plugin = await manager?.plugin(id: "telephony") as? TelephonyPlugin else {
+                failPluginAction(pluginId: "telephony", deviceId: deviceId, fallback: "Telephony plugin unavailable")
+                return
+            }
+            do {
+                try await plugin.muteRinger(deviceId: deviceId)
+                lastPluginError = nil
+                manualMessage = "Mute ringer request sent"
+            } catch {
+                failPluginAction(pluginId: "telephony", deviceId: deviceId, fallback: "Mute ringer failed: \(error)")
+            }
         }
     }
 
@@ -477,7 +526,10 @@ final class AppModel {
 
     func sendTestNotification(_ deviceId: String) {
         Task {
-            guard let plugin = await manager?.plugin(id: "notifications") as? NotificationPlugin else { return }
+            guard let plugin = await manager?.plugin(id: "notifications") as? NotificationPlugin else {
+                failPluginAction(pluginId: "notifications", deviceId: deviceId, fallback: "Notifications plugin unavailable")
+                return
+            }
             do {
                 _ = try await plugin.sendLocalNotification(
                     appName: AppInfo.appName,
@@ -485,9 +537,10 @@ final class AppModel {
                     text: "Hello from your Mac",
                     to: deviceId
                 )
+                lastPluginError = nil
                 manualMessage = "Test notification sent"
             } catch {
-                lastPluginError = "Test notification failed: \(error)"
+                failPluginAction(pluginId: "notifications", deviceId: deviceId, fallback: "Test notification failed: \(error)")
             }
         }
     }
@@ -496,11 +549,15 @@ final class AppModel {
 
     func addLocalCommand(name: String, command: String) {
         Task {
-            guard let plugin = await manager?.plugin(id: "runcommand") as? RunCommandPlugin else { return }
+            guard let plugin = await manager?.plugin(id: "runcommand") as? RunCommandPlugin else {
+                lastPluginError = "Run Commands plugin unavailable"
+                return
+            }
             do {
                 _ = try await plugin.addLocalCommand(name: name, command: command)
                 localCommands = plugin.localCommands
                 commandsRevision += 1
+                lastPluginError = nil
             } catch {
                 lastPluginError = "Command not saved: \(error)"
             }
@@ -525,8 +582,17 @@ final class AppModel {
 
     func requestRemoteCommands(deviceId: String) {
         Task {
-            guard let plugin = await manager?.plugin(id: "runcommand") as? RunCommandPlugin else { return }
-            try? await plugin.requestRemoteCommandList(deviceId: deviceId)
+            guard let plugin = await manager?.plugin(id: "runcommand") as? RunCommandPlugin else {
+                failPluginAction(pluginId: "runcommand", deviceId: deviceId, fallback: "Run Commands plugin unavailable")
+                return
+            }
+            do {
+                try await plugin.requestRemoteCommandList(deviceId: deviceId)
+                lastPluginError = nil
+                manualMessage = "Requested remote commands from phone"
+            } catch {
+                failPluginAction(pluginId: "runcommand", deviceId: deviceId, fallback: "Remote command request failed: \(error)")
+            }
         }
     }
 
@@ -539,8 +605,17 @@ final class AppModel {
 
     func startSFTP(_ deviceId: String) {
         Task {
-            guard let plugin = await manager?.plugin(id: "sftp") as? SFTPPlugin else { return }
-            try? await plugin.startBrowsing(deviceId: deviceId)
+            guard let plugin = await manager?.plugin(id: "sftp") as? SFTPPlugin else {
+                failPluginAction(pluginId: "sftp", deviceId: deviceId, fallback: "SFTP plugin unavailable")
+                return
+            }
+            do {
+                try await plugin.startBrowsing(deviceId: deviceId)
+                lastPluginError = nil
+                manualMessage = "Requested SFTP connection from phone"
+            } catch {
+                failPluginAction(pluginId: "sftp", deviceId: deviceId, fallback: "SFTP request failed: \(error)")
+            }
         }
     }
 
@@ -562,8 +637,17 @@ final class AppModel {
 
     func refreshSMS(_ deviceId: String) {
         Task {
-            guard let plugin = await manager?.plugin(id: "sms") as? SMSPlugin else { return }
-            try? await plugin.requestConversations(deviceId: deviceId)
+            guard let plugin = await manager?.plugin(id: "sms") as? SMSPlugin else {
+                failPluginAction(pluginId: "sms", deviceId: deviceId, fallback: "SMS plugin unavailable")
+                return
+            }
+            do {
+                try await plugin.requestConversations(deviceId: deviceId)
+                lastPluginError = nil
+                manualMessage = "Requested SMS conversations from phone"
+            } catch {
+                failPluginAction(pluginId: "sms", deviceId: deviceId, fallback: "SMS request failed: \(error)")
+            }
         }
     }
 
@@ -596,8 +680,17 @@ final class AppModel {
 
     func refreshContacts(_ deviceId: String) {
         Task {
-            guard let plugin = await manager?.plugin(id: "contacts") as? ContactsPlugin else { return }
-            try? await plugin.requestAllUIDsTimestamps(deviceId: deviceId)
+            guard let plugin = await manager?.plugin(id: "contacts") as? ContactsPlugin else {
+                failPluginAction(pluginId: "contacts", deviceId: deviceId, fallback: "Contacts plugin unavailable")
+                return
+            }
+            do {
+                try await plugin.requestAllUIDsTimestamps(deviceId: deviceId)
+                lastPluginError = nil
+                manualMessage = "Requested contacts from phone"
+            } catch {
+                failPluginAction(pluginId: "contacts", deviceId: deviceId, fallback: "Contacts sync failed: \(error)")
+            }
         }
     }
 
@@ -610,11 +703,20 @@ final class AppModel {
 
     func refreshRemoteMedia(_ deviceId: String) {
         Task {
-            guard let plugin = await manager?.plugin(id: "mpris") as? MPRISPlugin else { return }
-            try? await plugin.requestRemotePlayerList(deviceId: deviceId)
-            let players = plugin.remotePlayers(for: deviceId)
-            if let first = players.first {
-                try? await plugin.requestRemoteNowPlaying(deviceId: deviceId, player: first)
+            guard let plugin = await manager?.plugin(id: "mpris") as? MPRISPlugin else {
+                failPluginAction(pluginId: "mpris", deviceId: deviceId, fallback: "MPRIS plugin unavailable")
+                return
+            }
+            do {
+                try await plugin.requestRemotePlayerList(deviceId: deviceId)
+                let players = plugin.remotePlayers(for: deviceId)
+                if let first = players.first {
+                    try await plugin.requestRemoteNowPlaying(deviceId: deviceId, player: first)
+                }
+                lastPluginError = nil
+                manualMessage = "Requested media players from phone"
+            } catch {
+                failPluginAction(pluginId: "mpris", deviceId: deviceId, fallback: "Remote media request failed: \(error)")
             }
         }
     }
@@ -642,8 +744,17 @@ final class AppModel {
 
     func refreshRemoteAudio(_ deviceId: String) {
         Task {
-            guard let plugin = await manager?.plugin(id: "systemvolume") as? SystemVolumePlugin else { return }
-            try? await plugin.requestRemoteSinks(deviceId: deviceId)
+            guard let plugin = await manager?.plugin(id: "systemvolume") as? SystemVolumePlugin else {
+                failPluginAction(pluginId: "systemvolume", deviceId: deviceId, fallback: "System volume plugin unavailable")
+                return
+            }
+            do {
+                try await plugin.requestRemoteSinks(deviceId: deviceId)
+                lastPluginError = nil
+                manualMessage = "Requested audio outputs from phone"
+            } catch {
+                failPluginAction(pluginId: "systemvolume", deviceId: deviceId, fallback: "Volume request failed: \(error)")
+            }
         }
     }
 

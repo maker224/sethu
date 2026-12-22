@@ -29,7 +29,7 @@ struct ContentView: View {
                             .padding(.vertical, 4)
                         } else {
                             ForEach(model.devices) { device in
-                                DeviceRow(device: device)
+                                DeviceRow(device: device, isSelected: selection == .device(device.deviceId))
                                     .tag(SidebarSelection.device(device.deviceId))
                                     .contextMenu {
                                         if device.state != .connected {
@@ -100,6 +100,10 @@ struct ContentView: View {
         .sheet(item: $model.pendingPairing) { pending in
             PairingSheet(model: model, pending: pending)
         }
+        .sheet(isPresented: $model.showOnboardingGuide, onDismiss: { model.completeOnboarding() }) {
+            OnboardingView(model: model, showContinueButton: true)
+                .frame(minWidth: 760, minHeight: 620)
+        }
         .onAppear {
             if selection == nil, let first = model.devices.first {
                 selection = .device(first.deviceId)
@@ -148,12 +152,13 @@ struct ContentView: View {
 
 struct DeviceRow: View {
     let device: ManagedDevice
+    var isSelected: Bool = false
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
             Image(systemName: iconName)
                 .font(.title3)
-                .foregroundStyle(device.state == .connected ? Color.accentColor : Color.secondary)
+                .foregroundStyle(isSelected ? Color.white : (device.state == .connected ? Color.accentColor : Color.secondary))
                 .frame(width: 22)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
@@ -163,7 +168,7 @@ struct DeviceRow: View {
                     if device.isPaired {
                         Image(systemName: "lock.fill")
                             .font(.caption2)
-                            .foregroundStyle(.green)
+                            .foregroundStyle(isSelected ? Color.white : Color.green)
                             .accessibilityLabel("Paired")
                     }
                 }
@@ -173,7 +178,7 @@ struct DeviceRow: View {
                 if let battery = device.pluginState.battery {
                     Label("\(battery.currentCharge)%\(battery.isCharging ? " ⚡" : "")", systemImage: "battery.75")
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(isSelected ? Color.white.opacity(0.9) : Color.secondary)
                 }
             }
             Spacer(minLength: 0)
@@ -204,6 +209,7 @@ struct DeviceRow: View {
     }
 
     private var stateColor: Color {
+        if isSelected { return .white }
         switch device.state {
         case .connected: return .green
         case .connecting, .discovered: return .secondary

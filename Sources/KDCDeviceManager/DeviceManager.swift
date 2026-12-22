@@ -760,6 +760,7 @@ public actor DeviceManager {
         managed.lastSeen = Date()
         managed.availablePlugins = computeAvailablePlugins(capabilities: capabilities, deviceId: deviceId)
         devices[deviceId] = managed
+        log.info("Identity capabilities for \(deviceId, privacy: .public) (\(link.peerIdentity.deviceName, privacy: .public)): incoming=\(capabilities.incoming.sorted().joined(separator: ","), privacy: .public) outgoing=\(capabilities.outgoing.sorted().joined(separator: ","), privacy: .public)")
         emitSnapshot()
         continuation.yield(.deviceConnected(
             deviceId: deviceId,
@@ -870,14 +871,23 @@ public actor DeviceManager {
             pairingSessions[deviceId]?.handle(packet)
             return
         }
+        log.debug("Incoming \(packet.type, privacy: .public) from \(deviceId, privacy: .public)")
         let sortedPlugins = plugins.values.sorted { $0.descriptor.id < $1.descriptor.id }
+        var routed = false
         for plugin in sortedPlugins {
             guard plugin.descriptor.incomingPacketTypes.contains(packet.type) else { continue }
-            guard pluginSettings.isEnabled(pluginId: plugin.descriptor.id, deviceId: deviceId) else { continue }
+            guard pluginSettings.isEnabled(pluginId: plugin.descriptor.id, deviceId: deviceId) else {
+                log.debug("Packet \(packet.type, privacy: .public) skipped: plugin \(plugin.descriptor.id, privacy: .public) disabled for \(deviceId, privacy: .public)")
+                continue
+            }
+            routed = true
             Task { [weak self] in
                 await plugin.handlePacket(packet, from: deviceId)
                 await self?.notePacketRouted(deviceId: deviceId, type: packet.type, pluginId: plugin.descriptor.id)
             }
+        }
+        if !routed {
+            log.debug("Packet \(packet.type, privacy: .public) from \(deviceId, privacy: .public) had no enabled plugin handler")
         }
     }
 
@@ -977,8 +987,10 @@ public actor DeviceManager {
 
     public func send(_ packet: NetworkPacket, to deviceId: String) async throws {
         guard let link = links[deviceId] else {
+            log.error("Outgoing \(packet.type, privacy: .public) failed: no active link to \(deviceId, privacy: .public)")
             throw DeviceManagerError.noActiveLink(deviceId)
         }
+        log.debug("Outgoing \(packet.type, privacy: .public) to \(deviceId, privacy: .public)")
         try link.send(packet)
     }
 
