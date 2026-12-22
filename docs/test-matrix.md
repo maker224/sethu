@@ -576,3 +576,15 @@ error response (no bundled SFTP server).
   DMG unchanged `2b7d4306...`; uploaded and downloaded checksum verified.
 - Remaining: album-art payload unsupported; shuffle/loop control depends on
   media-app custom actions/extras; SFTP root is app-scoped Downloads.
+
+
+## Android connectivity report + release refresh (2026-12-22)
+
+- Added ConnectivityReportSupport + TelephonyManager signal report packets
+  (`connectivity_report`, `connectivity_report.request`) on paired connect,
+  request and 60 s refresh; 2 unit tests -> Android **37/37** tests.
+- Rebuilt release APK and verified v2 signature; uploaded to v1.0.0 with DMG
+  `2b7d4306...`; downloaded checksum verification OK. Mac device header now
+  receives cellular networkType/signalStrength/name/slot from Sethu Android.
+- Remaining: MPRIS album-art payload unsupported; shuffle/loop depend on media
+  app extras/custom actions; SFTP root app-scoped Downloads.

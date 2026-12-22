@@ -6,6 +6,7 @@ All notable changes to Sethu are documented here.
 
 ### Added
 
+- **Android connectivity report:** advertises kdeconnect.connectivity_report/request, sends cellular signal strengths (TelephonyManager SignalStrength level, data network type, carrier, slot) on paired connect/request/every 60s; pure ConnectivityReportSupport + 2 unit tests -> Android 37/37 tests; APK `a1566b25...` ( bytes) uploaded to v1.0.0.
 - **Android parity phase 3:** real SFTP server using Apache MINA SSHD (`sshd-core` +
   `sshd-sftp` 2.21.0, slf4j-nop; random per-session user/password, password-only
 auth, SFTP subsystem only, rooted app Downloads via VirtualFileSystemFactory,
@@ -143,7 +144,7 @@ auth, SFTP subsystem only, rooted app Downloads via VirtualFileSystemFactory,
   regression pass; emulator verified incoming caller number `5551234`, contact
   name lookup path, Device Admin lock request (`Unauthorized` lock screen shown
   after setLocked) and lock/mute/call UI states; Release app rebuilt/installed.
-- Android: 35/35 JVM unit tests pass (`ProtocolUnitTest` 8 + `CallStateTrackerTest` 5); `./scripts/android-live-test.sh` passes
+- Android: 37/37 JVM unit tests pass (`ProtocolUnitTest` 8 + `CallStateTrackerTest` 5); `./scripts/android-live-test.sh` passes
   25/25 checks on a fresh install of the call-sync `dist/Sethu-1.0.0-android.apk`
   against the official KDE Connect 26.08.2 daemon (discovery, TLS connect,
   pairing code match + pin, pinned reconnect after restart, battery both ways,

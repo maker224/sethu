@@ -352,6 +352,7 @@ public final class SethuCore {
 
             scheduler.scheduleWithFixedDelay(this::broadcastTask, 500, 4000, TimeUnit.MILLISECONDS);
             scheduler.scheduleAtFixedRate(this::batteryTask, 15, 30, TimeUnit.SECONDS);
+            scheduler.scheduleAtFixedRate(this::connectivityTask, 20, 60, TimeUnit.SECONDS);
             scheduler.scheduleWithFixedDelay(this::tickTask, 1000, 1000, TimeUnit.MILLISECONDS);
 
             synchronized (lock) {
@@ -1391,6 +1392,9 @@ public final class SethuCore {
                 break;
             case NetworkPacket.TYPE_LOCK_REQUEST:
                 handleLockRequest(connection, packet.body);
+                break;
+            case NetworkPacket.TYPE_CONNECTIVITY_REPORT_REQUEST:
+                workers.execute(() -> sendConnectivityReport(connection));
                 break;
             case NetworkPacket.TYPE_SYSTEM_VOLUME:
                 handleRemoteSystemVolume(connection, packet.body);
@@ -3437,6 +3441,47 @@ public final class SethuCore {
                     PresentationSupport.digitizerPointBody(x, y, pressure, touching, active),
                     null);
         } catch (Exception ignored) {}
+    }
+
+    // MARK: - Connectivity report (cellular signal)
+
+    private JSONObject readConnectivityReport() {
+        try {
+            if (!hasCallStatePermission()) return ConnectivityReportSupport.buildReport(0, "UNKNOWN", "", 0);
+            if (telephonyManager == null) {
+                telephonyManager = (TelephonyManager) app.getSystemService(Context.TELEPHONY_SERVICE);
+            }
+            if (telephonyManager == null) return ConnectivityReportSupport.buildReport(0, "UNKNOWN", "", 0);
+            int networkType = TelephonyManager.NETWORK_TYPE_UNKNOWN;
+            int level = 0;
+            String carrier = "";
+            try { networkType = telephonyManager.getDataNetworkType(); } catch (Exception ignored) {}
+            try {
+                android.telephony.SignalStrength signalStrength = telephonyManager.getSignalStrength();
+                if (signalStrength != null) level = signalStrength.getLevel();
+            } catch (Exception ignored) {}
+            try { carrier = telephonyManager.getNetworkOperatorName(); } catch (Exception ignored) {}
+            return ConnectivityReportSupport.buildReport(
+                    level, ConnectivityReportSupport.networkTypeName(networkType), carrier, 0);
+        } catch (Exception e) {
+            try { return ConnectivityReportSupport.buildReport(0, "UNKNOWN", "", 0); }
+            catch (Exception ignored) { return new JSONObject(); }
+        }
+    }
+
+    private void sendConnectivityReport(Connection connection) {
+        if (connection == null || connection.closed || !connection.isPaired) return;
+        if (!peerCanReceive(connection, NetworkPacket.TYPE_CONNECTIVITY_REPORT)) return;
+        try {
+            sendToPaired(connection, packet(NetworkPacket.TYPE_CONNECTIVITY_REPORT, readConnectivityReport()), false);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void connectivityTask() {
+        if (!initialized) return;
+        List<Connection> targets = pairedConnectionsSnapshot();
+        for (Connection connection : targets) sendConnectivityReport(connection);
     }
 
     // MARK: - Reconnect / housekeeping

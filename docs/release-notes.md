@@ -4,11 +4,11 @@
 > nine bugs found across Tasks 20/21 and break-testing rounds are fixed, plus
 > the onboarding UI tweak, Sethu branding cleanup, Settings in-app update
 > checker and incoming/missed call sync. **149/149** macOS unit tests and
-> **35/35** Android JVM tests pass. Current downloadable artifacts:
+> **37/37** Android JVM tests pass. Current downloadable artifacts:
 > `dist/Sethu-1.0.0-unsigned.dmg` (SHA-256
 > `2b7d4306d2bccb0232b176539fa8b91c367f11fbb8e9f599791396a87794bb71`) and
 > `dist/Sethu-1.0.0-android.apk` (SHA-256
-> `879ca4fd371ebab628b3fa46e7e59cc0a4ccd3d1f38699af803da34d5b6b2553`).
+> `a1566b253621441d340e8e8d0cd186c278b38fad650c0cbce00b51798fd6b35a`).
 > Source repository: https://github.com/maker224/sethu. Signed/notarized public
 > release still requires a Developer ID certificate and notarization secrets.
 > See `CHANGELOG.md` [Unreleased] and `docs/test-matrix.md`.
@@ -45,7 +45,7 @@ The same `v1.0.0` release now includes **`Sethu-1.0.0-android.apk`** (package
 app implementing KDE Connect protocol v8 so an Android phone can connect to
 Sethu on the MacBook without installing an unrelated KDE Connect client.
 
-- **SHA-256:** `879ca4fd371ebab628b3fa46e7e59cc0a4ccd3d1f38699af803da34d5b6b2553`
+- **SHA-256:** `a1566b253621441d340e8e8d0cd186c278b38fad650c0cbce00b51798fd6b35a`
   (rebuilt 2026-12-22 with Sethu branding and call sync; also listed in the
   release's combined `SHA256SUMS.txt` with the DMG).
 - **Signing:** signed with the standard Android debug keystore (APK Signature
@@ -99,7 +99,7 @@ Sethu on the MacBook without installing an unrelated KDE Connect client.
 
 ### Android verification
 
-- Android JVM unit tests: 35/35 pass (`./scripts/build-android.sh`), covering
+- Android JVM unit tests: 37/37 pass (`./scripts/build-android.sh`), covering
   pairing verification-code vectors/ordering, identity sanitization/validation,
   packet codec round-trip/type rejection, identity and pair packet fields, and 5
   `CallStateTracker` transition tests (ringing/missed/answered/hangup/call waiting).

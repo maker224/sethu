@@ -176,7 +176,7 @@ Volume (`systemvolume`), Contacts (`contacts.*`), SMS (`sms.*`), MPRIS
 SMS attachments (MMS parts), Presenter pointer pad, Drawing tablet/digitizer
 pad, real SFTP server (Apache MINA SSHD, random credentials, rooted downloads,
 app-private host key, session cleanup), and MPRIS shuffle/loop/albumArtUrl when
-available. Incoming/missed calls include caller number/contact name. Remaining:
+available. Incoming/missed calls include caller number/contact name. Connectivity report sends cellular signal strengths live. Remaining:
 album-art payload unsupported and shuffle/loop depend on media-app custom actions.
 
 **Android limitations:** background clipboard reads are restricted by Android
@@ -297,7 +297,7 @@ verified in the unreleased post-1.0.0 commits (Flowlist `Bugs` 9/9 done):
 ( bytes, SHA-256
 `b07a1de52c389a2b7f03078201c30051e085b90e5e1b230b5a94efb3f11ed1e4`, rebuilt
 2026-12-22 with file payload share, SMS attachments and presenter/digitizer parity), APK Signature
-Scheme v2 verified (Android debug key), 35/35 Android JVM unit tests pass, and
+Scheme v2 verified (Android debug key), 37/37 Android JVM unit tests pass, and
 `./scripts/android-live-test.sh` passed 25/25 checks against the official KDE
 Connect 26.08.2 daemon (fresh install: discovery, TLS connect, pairing code
 match + pin, pinned reconnect after restart, battery both ways, ping both ways,

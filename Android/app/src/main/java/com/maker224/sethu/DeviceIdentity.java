@@ -45,7 +45,9 @@ public final class DeviceIdentity {
             "kdeconnect.digitizer",
             "kdeconnect.digitizer.session",
             "kdeconnect.sftp",
-            "kdeconnect.sftp.request"
+            "kdeconnect.sftp.request",
+            "kdeconnect.connectivity_report",
+            "kdeconnect.connectivity_report.request"
     };
 
     public static final String[] OUTGOING_CAPABILITIES = new String[] {
@@ -85,7 +87,9 @@ public final class DeviceIdentity {
             "kdeconnect.digitizer",
             "kdeconnect.digitizer.session",
             "kdeconnect.sftp",
-            "kdeconnect.sftp.request"
+            "kdeconnect.sftp.request",
+            "kdeconnect.connectivity_report",
+            "kdeconnect.connectivity_report.request"
     };
 
     public String deviceId;

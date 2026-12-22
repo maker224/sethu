@@ -386,3 +386,9 @@ project. Re-read it at the start of every session and after any context compacti
   `879ca4fd371ebab628b3fa46e7e59cc0a4ccd3d1f38699af803da34d5b6b2553` uploaded to
   v1.0.0 with DMG `2b7d4306...`; release body/docs updated. Remaining album-art
   payload unsupported; shuffle/loop depend on media-app extras/custom actions.
+
+- Android connectivity report + final release refresh (2026-12-22): added
+  TelephonyManager cellular signal report packets (pair-connect/request/60s),
+  ConnectivityReportSupport + 2 tests -> Android 37/37 tests; rebuilt APK
+  923,471 bytes SHA-256 a1566b253621441d340e8e8d0cd186c278b38fad650c0cbce00b51798fd6b35a
+  uploaded to v1.0.0 with DMG 2b7d4306...; docs/release body updated.

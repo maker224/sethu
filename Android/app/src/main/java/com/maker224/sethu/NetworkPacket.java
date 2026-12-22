@@ -20,6 +20,8 @@ public final class NetworkPacket {
     public static final String TYPE_TELEPHONY_REQUEST_MUTE = "kdeconnect.telephony.request_mute";
     public static final String TYPE_LOCK = "kdeconnect.lock";
     public static final String TYPE_LOCK_REQUEST = "kdeconnect.lock.request";
+    public static final String TYPE_CONNECTIVITY_REPORT = "kdeconnect.connectivity_report";
+    public static final String TYPE_CONNECTIVITY_REPORT_REQUEST = "kdeconnect.connectivity_report.request";
     public static final String TYPE_SYSTEM_VOLUME = "kdeconnect.systemvolume";
     public static final String TYPE_SYSTEM_VOLUME_REQUEST = "kdeconnect.systemvolume.request";
     public static final String TYPE_CONTACTS_REQUEST_ALL_UIDS_TIMESTAMPS =
