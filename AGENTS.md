@@ -441,3 +441,19 @@ project. Re-read it at the start of every session and after any context compacti
   macOS 157/157 tests, Android 48/48 tests, release APK builds v2-signed, local
   Release app rebuilt/installed/launched at `/Applications/Sethu.app` (1.1.0
   build 2); v1.1.0 downloadable assets not refreshed for this round.
+
+- Versioning/update-checker fix + v1.1.1 release (2026-12-22): added
+  scripts/bump-version.sh (syncs project.yml version/build + Android
+  versionName/versionCode); package-release.sh/build-android.sh validate source
+  versions, pass/verify build + versionCode, write combined SHA256SUMS;
+  release workflow rejects tag/source mismatches. macOS update parser rejects
+  non-version tags and AppModel reports comparison errors instead of bogus
+  updates. Released v1.1.1: DMG 2,476,045 bytes SHA-256
+  93d35c60eb121f431085a8a502751396ca3584d79093ede240d8055fd471d10e (1.1.1
+  build 3), APK 932,375 bytes SHA-256
+  ee81744803270ff26a248a4a4ee0e6ebea5c47d0ac404709acc049060d4f9418 (1.1.1
+  versionCode 3, same debug key); v1.1.0/v1.0.0 untouched; downloaded assets
+  checksum OK; macOS 158/158 tests, Android 48/48 tests; live in-app update
+  checker verified (1.1.0 -> update available, 1.1.1 -> up to date) on both
+  platforms; /Applications/Sethu.app updated to 1.1.1 build 3; tag release
+  workflow canceled after manual verified upload.

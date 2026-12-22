@@ -692,3 +692,36 @@ error response (no bundled SFTP server).
 - Local Release app rebuilt (`xcodebuild ... Release`), codesign verified
   (exit 0), installed/launched at `/Applications/Sethu.app` (1.1.0 build 2);
   downloadable v1.1.0 release assets untouched.
+
+## Versioning/update-checker fix + v1.1.1 release (2026-12-22)
+
+- Added `scripts/bump-version.sh <version> [build]`: updates project.yml
+  MARKETING_VERSION/CURRENT_PROJECT_VERSION and Android
+  sethuVersionName/sethuVersionCode together (auto-increments build/versionCode
+  when omitted). Released 1.1.1 build 3 / Android versionCode 3.
+- `scripts/package-release.sh`/`scripts/build-android.sh` now require requested
+  version == repository source version, pass and verify build number/versionCode
+  (Info.plist + aapt2 badging), and generate combined order-independent
+  SHA256SUMS.txt. Verified mismatch invocations (1.1.0 vs source 1.1.1) fail with
+  exit 2 and bump hint. Release workflow now rejects tag/project version mismatch.
+- Swift GitHub release parser rejects non-version tags (nightly/v/v1..0) and trims
+  tags; AppModel reports version comparison failure instead of offering bogus
+  update; tests 158/158 pass (`CODE_SIGNING_ALLOWED=NO ./scripts/test.sh`).
+- Android 48/48 JVM unit tests pass; APK built versionName 1.1.1, versionCode 3,
+  v2-signed with same debug certificate SHA-256
+  `FE:4A:32:BE:...:82:12` as v1.1.0.
+- Artifacts verified: DMG 2,476,045 bytes SHA-256
+  `93d35c60eb121f431085a8a502751396ca3584d79093ede240d8055fd471d10e`
+  (mount Info.plist 1.1.1 build 3, codesign verify exit 0, launch smoke passed,
+  installed at /Applications/Sethu.app); APK 932,375 bytes SHA-256
+  `ee81744803270ff26a248a4a4ee0e6ebea5c47d0ac404709acc049060d4f9418`.
+- GitHub release v1.1.1 created (v1.1.0/v1.0.0 untouched); downloaded release
+  assets `shasum -a 256 -c SHA256SUMS.txt` OK. Tag-triggered release workflow
+  canceled after manual verified upload to prevent clobbering artifacts.
+- Live update-check verification against GitHub releases/latest v1.1.1:
+  - macOS GitHubUpdateChecker: latest v1.1.1, DMG
+    `Sethu-1.1.1-unsigned.dmg`; 1.1.0 -> update available=true; 1.1.1 -> up to
+    date=true.
+  - Android UpdateChecker.checkForUpdate: 1.1.0 -> UPDATE_AVAILABLE
+    ("Update available: v1.1.1 (current: 1.1.0)", APK target URL v1.1.1); 1.1.1
+    -> UP_TO_DATE ("You're up to date (v1.1.1).").
