@@ -457,3 +457,24 @@ project. Re-read it at the start of every session and after any context compacti
   checker verified (1.1.0 -> update available, 1.1.1 -> up to date) on both
   platforms; /Applications/Sethu.app updated to 1.1.1 build 3; tag release
   workflow canceled after manual verified upload.
+
+- Thorough app + UI testing round (2026-12-23): tested macOS 1.1.1 build 3
+  (live Accessibility/screenshots + code audit) and Android 1.1.1 versionCode 3
+  on Medium_Phone emulator, including live Mac↔Android relay pairing, themes,
+  onboarding/help/settings/updates, connected/paired plugin panels, notifications,
+  battery, SFTP, remote volume/commands, update check UI and unpair. Automated
+  suites PASS: macOS 158/158, Android 48/48. Logged 11 open bugs priority-wise in
+  Flowlist Sethu/Bugs with detailed bullet notes and NOT fixed (pending user
+  approval): HIGH 01MAG808KCJ71WV42SH6PDR39G (Add device by IP creates invalid
+  synthetic manual device and fails); MEDIUM 01MAG808TJCE1CC2P7WVZHDN2X (Glass
+  theme bordered buttons white-on-light low contrast), MEDIUM
+  01MAG8090Y4DSFXHC00CJDP0HP (stale global SMS packetNotAllowedWhileUnpaired error
+  banner after pairing); LOW 01MAG80978Z56CTZTY39WMMCH8 (outgoing Reveal no-op),
+  01MAG809DP3GE817C05E3X4AF3 (Android device name field stale/unsanitized after
+  Save), 01MAG809KZZABTXWBG9V2NV9RX (Help says 6-char pairing code vs 8),
+  01MAG809T380AEKBW2N6TTD4MX (ping shortcut inconsistencies), 01MAG80A0DKAM2SNVDTYNSMDCH
+  (UNKNOWN UNKNOWN 0/4 connectivity label), 01MAG80A6MZG4C2VKRV487C1WZ (SFTP
+  panel stale connection info), 01MAG80ACYEY2VXWQ8CW8ADRAJ (offline Connect
+  no-op / Pair offered disconnected), 01MAG80AK8XGKCK9NF8AVGJ84A (Android manual
+  hosts cannot be removed/invalid input silent). Testing record
+  added in Flowlist Testing; test environment cleaned up/unpaired.
