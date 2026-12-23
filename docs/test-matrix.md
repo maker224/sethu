@@ -418,7 +418,12 @@ Additional peer checks (manual test peer, non-automated in the shell script):
 
 Settings → Updates checks `https://api.github.com/repos/maker224/sethu/releases/latest`
 and compares the latest GitHub release tag numerically with the app's
-`CFBundleShortVersionString` (fallback `1.0.0`). `Download Update` opens a
+`CFBundleShortVersionString` (fallback `1.0.0`), then the published build
+(`CFBundleVersion` on macOS, `versionCode` on Android) and a build fingerprint
+embedded at release time. Refreshed downloadables are therefore offered as an
+update even when the marketing version did not change; release scripts publish
+the fingerprint in a hidden `sethu-release` marker in the release notes.
+`Download Update` opens a
 `.dmg` asset (preferring a signed DMG over `-unsigned`), falling back to the
 GitHub release page; `Release Notes` opens the release page.
 
@@ -725,3 +730,69 @@ error response (no bundled SFTP server).
   - Android UpdateChecker.checkForUpdate: 1.1.0 -> UPDATE_AVAILABLE
     ("Update available: v1.1.1 (current: 1.1.0)", APK target URL v1.1.1); 1.1.1
     -> UP_TO_DATE ("You're up to date (v1.1.1).").
+
+## Refreshed-downloadable update check fix (2026-12-23)
+
+- Update decisions now compare version → published build (`CFBundleVersion` /
+  Android `versionCode`) → embedded source fingerprint, so rebuilt downloadables
+  are offered as updates even at the same marketing version/build. Release
+  scripts embed the fingerprint in the app (`SethuBuildFingerprint`,
+  `BuildConfig.SETHU_BUILD_FINGERPRINT`) and publish it in a hidden
+  `<!-- sethu-release: {...} -->` release-notes marker (workflow merges both
+  platform metadata files; manual builds update `docs/release-notes.md`).
+  Older releases without a marker fall back to the human-readable
+  `macOS X (build N)` / `Android X (versionCode N)` line.
+
+| Check | Command / fixture | Result |
+|---|---|---|
+| macOS unit suite | `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` | **PASS** — 165/165 tests (new marker/human build parse, prerelease withholding, newer-build, refreshed-fingerprint, AppModel newer-build tests) |
+| Android unit suite | `JAVA_HOME=…/openjdk@17 ./gradlew --no-daemon :app:testReleaseUnitTest` | **PASS** — 50/50 tests (versionCode + fingerprint + human versionCode parse/evaluate tests) |
+| Release metadata helper | `python3 scripts/release_metadata.py fingerprint`; temp `record`/`merge` | **PASS** — deterministic fingerprint `b991f3f7484e13b0b369`; marker merged both platforms |
+| macOS release build | `DIST_DIR=<tmp> ./scripts/package-release.sh 1.1.1` | **PASS** — DMG 2,487,565 bytes SHA-256 `2faaac00b892b3fc342f0c2c939ef146493a787b550ed18799adb1bf6c641d9c`; mounted Info.plist 1.1.1 build 3 fingerprint `b991f3f7484e13b0b369`; codesign verify OK; checksum OK |
+| Android release build | `DIST_DIR=<tmp> ./scripts/build-android.sh 1.1.1` | **PASS** — APK 933,211 bytes SHA-256 `835721bdcb5af19ff300cd3db178fc06954d06c67d4f29fd5eb606a3e9e7606e`; BuildConfig fingerprint `b991f3f7484e13b0b369`; aapt2 versionName 1.1.1 versionCode 3; checksum OK |
+| Live GitHub check | compiled `GitHubUpdateChecker` against `releases/latest` v1.1.1 | **PASS** — build 3 parsed; 1.1.0 → update available; 1.1.1 build 3 same fingerprint → up to date |
+| Marker decision check | parsed marker JSON + `UpdateDecision` | **PASS** — same fingerprint → up to date; refreshed fingerprint → update available; newer build 4 → update available |
+| Live macOS UI | launched temp Release app, Settings → Updates → Check for Updates | **PASS** — shows “Sethu 1.1.1 (3) is up to date.” |
+| Local install | mounted temp DMG → `/Applications/Sethu.app` | **PASS** — codesign OK; 1.1.1 build 3 fingerprint `b991f3f7484e13b0b369`; launched |
+
+## Version display cleanup + mandatory version bump (2026-12-23)
+
+- Removed the internal build count from all user-facing update/version strings:
+  macOS Settings now shows “Sethu 1.1.1”, “Sethu 1.1.1 is up to date.” and
+  “Update available: Sethu 1.2.0.”; Android shows “Current version: 1.1.1” and
+  the equivalent update text without `(build N)`/`(versionCode N)`. Build and
+  fingerprint comparison remain internal for refreshed-downloadable detection.
+- `scripts/bump-version.sh` rejects same-or-lower versions (verified 1.1.1 and
+  1.1.0 fail with exit 1; temp copy 1.1.1 → 1.1.2 build 4 updated both
+  `project.yml` and `Android/app/build.gradle.kts`), so the version visibly
+  changes after installing an updated build.
+
+| Check | Command / fixture | Result |
+|---|---|---|
+| macOS unit suite | `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` | **PASS** — 166/166 tests (version display/update text contains no build suffix) |
+| Android unit suite | `JAVA_HOME=…/openjdk@17 ./gradlew --no-daemon :app:testReleaseUnitTest` | **PASS** — 50/50 tests; update message exact `Update available: v1.1.1 (current: v1.1.1)`, no build text |
+| Version bump guard | `./scripts/bump-version.sh 1.1.1` / `1.1.0` | **PASS** — both rejected (version must be strictly greater) |
+| Temp release builds | `DIST_DIR=<tmp> ./scripts/package-release.sh 1.1.1` + `./scripts/build-android.sh 1.1.1` | **PASS** — DMG 2,486,780 bytes SHA-256 `518cea9163c82cf4cea1d12c8cfb0ef0cd241cf0e3f7956466973bba02453be4`; APK 933,063 bytes SHA-256 `1b0caf1fb99e8f8ad5c9561de2ca1ae1328f12142eaec1e913a0473b720ddd57`; both fingerprint `6a2a2158e73a4feb5751`; checksums OK |
+| Live macOS UI | installed temp DMG app, Settings → Updates → Check for Updates | **PASS** — shows “Sethu 1.1.1” and after check “Sethu 1.1.1 is up to date.”; no `(3)`/build suffix |
+
+## v1.1.2 release (2026-12-23)
+
+- Bumped version 1.1.1 build 3 → **1.1.2 build 4**; Android versionName 1.1.2 /
+  versionCode 4 (`scripts/bump-version.sh 1.1.2`).
+- Built refreshed downloadables in `dist/` with deterministic source fingerprint
+  `1297153575a474087e76` (both platforms):
+  - `dist/Sethu-1.1.2-unsigned.dmg` — 2,486,806 bytes, SHA-256
+    `b52809e58410f27f01a8b045a31a2c9ce2a80dae21362cb30b1dbb20090a697e`
+  - `dist/Sethu-1.1.2-android.apk` — 933,067 bytes, SHA-256
+    `43c3f1a00ef50478aaddc93c18867382d75f741d73a78d960875bf209857b5ec`
+  - `dist/SHA256SUMS.txt` (combined), `dist/release-metadata-{macos,android}.json`.
+
+| Check | Command | Result |
+|---|---|---|
+| macOS unit suite | `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` | **PASS** — 166/166 tests |
+| Android unit suite | via `./scripts/build-android.sh 1.1.2` | **PASS** — 50/50 tests |
+| DMG verification | mount read-only; PlistBuddy; codesign; checksum | **PASS** — version 1.1.2 build 4 fingerprint `1297153575a474087e76`, codesign OK |
+| APK verification | aapt2 badging; BuildConfig; checksum | **PASS** — versionName 1.1.2 versionCode 4 fingerprint `1297153575a474087e76` |
+| Release notes marker | `docs/release-notes.md` tail + `dist/release-metadata-*.json` | **PASS** — marker version 1.1.2 build 4 fingerprint matches both platforms |
+| Local install | mounted DMG → `/Applications/Sethu.app` | **PASS** — codesign OK; version 1.1.2 launched |
+| GitHub main + release | commit/push main; `gh release create v1.1.2`; upload dist assets | **PASS** — see AGENTS release log |

@@ -98,6 +98,55 @@ public final class UpdateCheckerTest {
     }
 
     @Test
+    public void evaluatesBuildAndFingerprintForSameVersion() throws Exception {
+        UpdateChecker.ReleaseInfo marked = UpdateChecker.parseRelease("{"
+                + "\"tag_name\":\"v1.1.1\","
+                + "\"html_url\":\"https://github.com/maker224/sethu/releases/tag/v1.1.1\","
+                + "\"body\":\"# Notes\\n<!-- sethu-release: {\\\"android\\\":{\\\"version\\\":\\\"1.1.1\\\",\\\"build\\\":4,\\\"fingerprint\\\":\\\"newfp\\\"}} -->\","
+                + "\"assets\":[{\"name\":\"Sethu-1.1.1-android.apk\","
+                + "\"browser_download_url\":\"https://example.com/Sethu.apk\"}]"
+                + "}");
+        assertEquals(4, marked.build);
+        assertEquals("newfp", marked.fingerprint);
+        assertEquals("v1.1.1", marked.displayVersion());
+
+        UpdateChecker.CheckResult newerBuild =
+                UpdateChecker.evaluate("1.1.1", 3L, "newfp", marked);
+        assertEquals(UpdateChecker.Status.UPDATE_AVAILABLE, newerBuild.status);
+        assertEquals("Update available: v1.1.1 (current: v1.1.1)", newerBuild.message);
+        assertFalse(newerBuild.message.contains("build"));
+
+        UpdateChecker.ReleaseInfo refreshed = UpdateChecker.parseRelease("{"
+                + "\"tag_name\":\"v1.1.1\","
+                + "\"html_url\":\"https://github.com/maker224/sethu/releases/tag/v1.1.1\","
+                + "\"body\":\"<!-- sethu-release: {\\\"android\\\":{\\\"version\\\":\\\"1.1.1\\\",\\\"build\\\":3,\\\"fingerprint\\\":\\\"newfp\\\"}} -->\""
+                + "}");
+        assertEquals(UpdateChecker.Status.UPDATE_AVAILABLE,
+                UpdateChecker.evaluate("1.1.1", 3L, "oldfp", refreshed).status);
+        assertEquals(UpdateChecker.Status.UP_TO_DATE,
+                UpdateChecker.evaluate("1.1.1", 3L, "newfp", refreshed).status);
+        assertEquals(UpdateChecker.Status.UP_TO_DATE,
+                UpdateChecker.evaluate("1.1.1", 5L, "oldfp", refreshed).status);
+        // A build without an embedded fingerprint still gets offered the
+        // fingerprinted refresh of the same version/build.
+        assertEquals(UpdateChecker.Status.UPDATE_AVAILABLE,
+                UpdateChecker.evaluate("1.1.1", 3L, "", refreshed).status);
+    }
+
+    @Test
+    public void parsesVersionCodeFromHumanReadableReleaseNotes() throws Exception {
+        UpdateChecker.ReleaseInfo release = UpdateChecker.parseRelease("{"
+                + "\"tag_name\":\"v1.1.1\","
+                + "\"html_url\":\"https://github.com/maker224/sethu/releases/tag/v1.1.1\","
+                + "\"body\":\"**Version:** macOS 1.1.1 (build 3) · Android 1.1.1 (versionCode 4)\""
+                + "}");
+        assertEquals(4, release.build);
+        assertEquals("", release.fingerprint);
+        assertEquals(UpdateChecker.Status.UPDATE_AVAILABLE,
+                UpdateChecker.evaluate("1.1.1", 3L, "", release).status);
+    }
+
+    @Test
     public void evaluateReportsUpdateAvailableAndUpToDate() throws Exception {
         UpdateChecker.ReleaseInfo newer = UpdateChecker.parseRelease("{"
                 + "\"tag_name\":\"v1.2.0\","

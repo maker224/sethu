@@ -17,6 +17,7 @@ settings:
     ENABLE_HARDENED_RUNTIME: NO
     SWIFT_STRICT_CONCURRENCY: complete
     CLANG_ENABLE_MODULES: YES
+    SETHU_BUILD_FINGERPRINT: ""
 
 targets:
   Sethu:
@@ -40,6 +41,7 @@ targets:
         CFBundleName: Sethu
         CFBundleShortVersionString: "$(MARKETING_VERSION)"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        SethuBuildFingerprint: "$(SETHU_BUILD_FINGERPRINT)"
         NSHumanReadableCopyright: "Copyright © 2026 Sethu contributors"
         CFBundlePackageType: APPL
         LSMinimumSystemVersion: "14.0"
@@ -68,8 +70,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.maker224.sethu
         PRODUCT_NAME: Sethu
         PRODUCT_MODULE_NAME: Sethu
-        MARKETING_VERSION: "1.1.1"
-        CURRENT_PROJECT_VERSION: "3"
+        MARKETING_VERSION: "1.1.2"
+        CURRENT_PROJECT_VERSION: "4"
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: Resources/Info.plist
         CODE_SIGN_ENTITLEMENTS: Resources/Sethu.entitlements

@@ -795,8 +795,13 @@ final class AppModel {
         do {
             let release = try await updateChecker.fetchLatestRelease()
             let currentVersion = AppVersion(AppInfo.currentVersion)
-            if let latestVersion = AppVersion(release.version), let currentVersion {
-                if latestVersion > currentVersion {
+            if AppVersion(release.version) != nil, let currentVersion {
+                if UpdateDecision.isUpdateAvailable(
+                    currentVersion: currentVersion,
+                    currentBuild: AppInfo.buildNumber,
+                    currentFingerprint: AppInfo.buildFingerprint,
+                    release: release
+                ) {
                     availableUpdate = release
                     updateStatusMessage = "Update available: Sethu \(release.version)."
                 } else {

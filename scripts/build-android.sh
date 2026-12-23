@@ -84,10 +84,13 @@ if [ ! -f "$KEYSTORE" ]; then
 fi
 
 echo "==> Building Sethu Android $VERSION (versionCode $PROJECT_VERSION_CODE, debug-signed sideload APK)"
+FINGERPRINT="$(python3 "$ROOT/scripts/release_metadata.py" fingerprint)"
+echo "    Source fingerprint $FINGERPRINT"
 (
     cd Android
     ./gradlew --no-daemon :app:testReleaseUnitTest :app:assembleRelease \
-        -PsethuVersionName="$VERSION" -PsethuVersionCode="$PROJECT_VERSION_CODE"
+        -PsethuVersionName="$VERSION" -PsethuVersionCode="$PROJECT_VERSION_CODE" \
+        -PsethuBuildFingerprint="$FINGERPRINT"
 )
 
 APK_SOURCE="$ROOT/Android/app/build/outputs/apk/release/app-release.apk"
@@ -133,4 +136,9 @@ echo "==> Writing checksum"
     mv "$TMP_SUMS" SHA256SUMS.txt
 )
 cat "$DIST_DIR/SHA256SUMS.txt"
+METADATA_ARGS=(--platform android --version "$VERSION" --build "$PROJECT_VERSION_CODE" --fingerprint "$FINGERPRINT" --dist "$DIST_DIR")
+if [ "$DIST_DIR" = "$ROOT/dist" ]; then
+    METADATA_ARGS+=(--notes "$ROOT/docs/release-notes.md")
+fi
+python3 "$ROOT/scripts/release_metadata.py" record "${METADATA_ARGS[@]}"
 echo "==> Android artifact ready: $ARTIFACT_PATH"

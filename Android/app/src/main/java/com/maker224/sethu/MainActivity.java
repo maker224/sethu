@@ -93,6 +93,8 @@ public final class MainActivity extends Activity {
     private boolean initialNameLoaded = false;
     private String pendingSharePeerId = "";
     private String currentVersionName = "1.0.0";
+    private long currentVersionCode = -1L;
+    private String currentBuildFingerprint = "";
     private String pendingUpdateUrl = "";
     private boolean updateCheckRunning = false;
 
@@ -119,6 +121,9 @@ public final class MainActivity extends Activity {
         } catch (Exception ignored) {}
         core = SethuCore.get(this);
         currentVersionName = resolveVersionName();
+        currentVersionCode = resolveVersionCode();
+        currentBuildFingerprint = BuildConfig.SETHU_BUILD_FINGERPRINT == null
+                ? "" : BuildConfig.SETHU_BUILD_FINGERPRINT.trim();
         setContentView(buildRoot());
         core.addListener(coreListener);
         core.ensureStarted();
@@ -162,6 +167,23 @@ public final class MainActivity extends Activity {
         } catch (Exception ignored) {
         }
         return "1.0.0";
+    }
+
+    private long resolveVersionCode() {
+        try {
+            android.content.pm.PackageInfo info =
+                    getPackageManager().getPackageInfo(getPackageName(), 0);
+            if (android.os.Build.VERSION.SDK_INT >= 28) {
+                return info.getLongVersionCode();
+            }
+            return info.versionCode;
+        } catch (Exception ignored) {
+            return -1L;
+        }
+    }
+
+    private String currentVersionDisplay() {
+        return currentVersionName;
     }
 
     @Override
@@ -473,7 +495,7 @@ public final class MainActivity extends Activity {
         sftpRootParams.topMargin = dp(4);
         statusCard.addView(sftpRootText, sftpRootParams);
 
-        versionText = textView("Current version: " + currentVersionName, 12f, COLOR_MUTED, true);
+        versionText = textView("Current version: " + currentVersionDisplay(), 12f, COLOR_MUTED, true);
         LinearLayout.LayoutParams versionParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         versionParams.topMargin = dp(12);
@@ -670,7 +692,7 @@ public final class MainActivity extends Activity {
             fullStorageButton.setText("Enable full storage access for SFTP (whole storage)");
             sftpRootText.setText("SFTP shares: Sethu Downloads (app storage)");
         }
-        versionText.setText("Current version: " + currentVersionName);
+        versionText.setText("Current version: " + currentVersionDisplay());
         stopRingingButton.setVisibility(snapshot.ringing ? View.VISIBLE : View.GONE);
 
         if (snapshot.manualHosts.isEmpty()) {
@@ -811,9 +833,11 @@ public final class MainActivity extends Activity {
         updateNotesText.setVisibility(View.GONE);
         updateNotesText.setText("");
         final String version = currentVersionName;
+        final long versionCode = currentVersionCode;
+        final String fingerprint = currentBuildFingerprint;
         updateExecutor.execute(() -> {
-            final UpdateChecker.CheckResult result =
-                    UpdateChecker.checkForUpdate(version, UpdateChecker.RELEASES_URL);
+            final UpdateChecker.CheckResult result = UpdateChecker.checkForUpdate(
+                    version, versionCode, fingerprint, UpdateChecker.RELEASES_URL);
             handler.post(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 updateCheckRunning = false;

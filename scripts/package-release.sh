@@ -59,6 +59,8 @@ if [ -n "$SIGN_IDENTITY" ] && [ "$SIGN_IDENTITY" != "-" ]; then
 fi
 
 echo "==> Generating project (version $VERSION build $PROJECT_BUILD_NUMBER)"
+FINGERPRINT="$(python3 "$ROOT/scripts/release_metadata.py" fingerprint)"
+echo "    Source fingerprint $FINGERPRINT"
 xcodegen generate >/dev/null
 
 echo "==> Building Release app"
@@ -70,6 +72,7 @@ BUILD_ARGS=(
     -derivedDataPath "$BUILD_DIR/DerivedData"
     MARKETING_VERSION="$VERSION"
     CURRENT_PROJECT_VERSION="$PROJECT_BUILD_NUMBER"
+    SETHU_BUILD_FINGERPRINT="$FINGERPRINT"
 )
 if [ "$IS_SIGNED" -eq 1 ]; then
     xcodebuild "${BUILD_ARGS[@]}" \
@@ -99,7 +102,12 @@ if [ "$BUILT_BUILD" != "$PROJECT_BUILD_NUMBER" ]; then
     echo "Build mismatch: expected $PROJECT_BUILD_NUMBER, built $BUILT_BUILD" >&2
     exit 1
 fi
-echo "    Built Sethu $BUILT_VERSION ($BUILT_BUILD)"
+BUILT_FINGERPRINT="$(/usr/libexec/PlistBuddy -c 'Print :SethuBuildFingerprint' "$APP/Contents/Info.plist" 2>/dev/null || true)"
+if [ "$BUILT_FINGERPRINT" != "$FINGERPRINT" ]; then
+    echo "Fingerprint mismatch: expected $FINGERPRINT, built $BUILT_FINGERPRINT" >&2
+    exit 1
+fi
+echo "    Built Sethu $BUILT_VERSION ($BUILT_BUILD), fingerprint $BUILT_FINGERPRINT"
 
 if [ "$IS_SIGNED" -eq 1 ]; then
     echo "==> Signing app with '$SIGN_IDENTITY'"
@@ -179,4 +187,9 @@ echo "==> Writing checksums"
     mv "$TMP_SUMS" SHA256SUMS.txt
 )
 cat "$DIST_DIR/SHA256SUMS.txt"
+METADATA_ARGS=(--platform macos --version "$VERSION" --build "$PROJECT_BUILD_NUMBER" --fingerprint "$FINGERPRINT" --dist "$DIST_DIR")
+if [ "$DIST_DIR" = "$ROOT/dist" ]; then
+    METADATA_ARGS+=(--notes "$ROOT/docs/release-notes.md")
+fi
+python3 "$ROOT/scripts/release_metadata.py" record "${METADATA_ARGS[@]}"
 echo "==> Release artifact ready: $ARTIFACT_PATH"

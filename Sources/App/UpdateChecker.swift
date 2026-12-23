@@ -59,8 +59,20 @@ struct UpdateRelease: Equatable, Sendable {
     let releaseURL: URL
     let downloadURL: URL?
     let notes: String
+    /// Published build number / Android versionCode when the release exposes it.
+    let build: Int?
+    /// Source fingerprint embedded in builds and published in release metadata.
+    let fingerprint: String?
 
-    init(tagName: String, version: String? = nil, releaseURL: URL, downloadURL: URL? = nil, notes: String = "") {
+    init(
+        tagName: String,
+        version: String? = nil,
+        releaseURL: URL,
+        downloadURL: URL? = nil,
+        notes: String = "",
+        build: Int? = nil,
+        fingerprint: String? = nil
+    ) {
         let cleanedTag = tagName.trimmingCharacters(in: .whitespacesAndNewlines)
         self.tagName = cleanedTag
         let trimmedVersion = version?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -74,6 +86,36 @@ struct UpdateRelease: Equatable, Sendable {
         self.releaseURL = releaseURL
         self.downloadURL = downloadURL
         self.notes = notes
+        self.build = build
+        let cleanedFingerprint = fingerprint?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.fingerprint = cleanedFingerprint.isEmpty ? nil : cleanedFingerprint
+    }
+}
+
+/// Decides whether the published release is newer than the installed build.
+/// Version wins first; for the same version a newer build number or a
+/// different build fingerprint (refreshed downloadable) is an update.
+enum UpdateDecision {
+    static func isUpdateAvailable(
+        currentVersion: AppVersion,
+        currentBuild: Int?,
+        currentFingerprint: String,
+        release: UpdateRelease
+    ) -> Bool {
+        guard let latestVersion = AppVersion(release.version) else { return false }
+        if latestVersion > currentVersion { return true }
+        if latestVersion < currentVersion { return false }
+        if let remoteBuild = release.build, let localBuild = currentBuild, remoteBuild != localBuild {
+            return remoteBuild > localBuild
+        }
+        return fingerprintsDiffer(currentFingerprint, release.fingerprint)
+    }
+
+    private static func fingerprintsDiffer(_ local: String, _ remote: String?) -> Bool {
+        let remoteValue = remote?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
+        guard !remoteValue.isEmpty else { return false }
+        let localValue = local.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return localValue != remoteValue
     }
 }
 
@@ -137,6 +179,45 @@ enum GitHubReleaseParser {
         }
     }
 
+    private struct ReleaseMetadata: Decodable {
+        let macos: Target?
+
+        struct Target: Decodable {
+            let version: String?
+            let build: Int?
+            let versionCode: Int?
+            let fingerprint: String?
+
+            var buildNumber: Int? { build ?? versionCode }
+        }
+    }
+
+    /// Reads the hidden `sethu-release` marker written by the release scripts
+    /// (and the combination used by the release workflow), falling back to the
+    /// human-readable `macOS X.Y.Z (build N)` line in older release notes.
+    private static func macOSTargetMetadata(in body: String?) -> ReleaseMetadata.Target? {
+        guard let body, !body.isEmpty else { return nil }
+        if let start = body.range(of: "<!-- sethu-release:"),
+           let end = body.range(of: "-->", range: start.upperBound..<body.endIndex) {
+            let json = body[start.upperBound..<end.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+            if let data = json.data(using: .utf8),
+               let metadata = try? JSONDecoder().decode(ReleaseMetadata.self, from: data),
+               let target = metadata.macos {
+                return target
+            }
+        }
+        guard let regex = try? NSRegularExpression(
+            pattern: #"macOS\s+([0-9]+(?:\.[0-9]+)*)\s*\(build\s+([0-9]+)\)"#
+        ) else { return nil }
+        let fullRange = NSRange(body.startIndex..<body.endIndex, in: body)
+        guard let match = regex.firstMatch(in: body, options: [], range: fullRange),
+              match.numberOfRanges >= 3,
+              let buildRange = Range(match.range(at: 2), in: body),
+              let buildNumber = Int(body[buildRange]) else { return nil }
+        let version = Range(match.range(at: 1), in: body).map { String(body[$0]) }
+        return ReleaseMetadata.Target(version: version, build: buildNumber, versionCode: nil, fingerprint: nil)
+    }
+
     static func parse(data: Data) throws -> UpdateRelease {
         let payload: Payload
         do {
@@ -166,12 +247,16 @@ enum GitHubReleaseParser {
         let preferred = dmgAssets.first(where: { !$0.name.lowercased().contains("unsigned") }) ?? dmgAssets.first
         // Never offer a draft/prerelease asset as the latest stable update.
         let isStable = !(payload.draft ?? false) && !(payload.prerelease ?? false)
+        let targetMetadata = isStable ? macOSTargetMetadata(in: payload.body) : nil
+        let remoteBuild = targetMetadata?.buildNumber.flatMap { $0 > 0 ? $0 : nil }
         return UpdateRelease(
             tagName: tagName,
             version: nil,
             releaseURL: payload.htmlURL,
             downloadURL: isStable ? preferred?.browserDownloadURL : nil,
-            notes: payload.body ?? ""
+            notes: payload.body ?? "",
+            build: remoteBuild,
+            fingerprint: targetMetadata?.fingerprint
         )
     }
 }

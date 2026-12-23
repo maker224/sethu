@@ -6,7 +6,8 @@
 # Android package upgrades work correctly.
 #
 # Usage: scripts/bump-version.sh <version> [build]
-#   version  Numeric marketing version, e.g. 1.1.1
+#   version  Numeric marketing version, e.g. 1.2.3. Must be greater than the
+#            current version so an updated app displays a changed version.
 #   build    Optional positive integer build number / Android versionCode.
 #            If omitted, both are incremented by one.
 set -euo pipefail
@@ -65,6 +66,25 @@ old_marketing = marketing.group(2)
 old_mac_build = int(mac_build.group(2))
 old_android_name = android_name.group(2)
 old_android_code = int(android_code.group(2))
+
+
+def compare_versions(left, right):
+    left_parts = [int(part) for part in left.split(".")]
+    right_parts = [int(part) for part in right.split(".")]
+    count = max(len(left_parts), len(right_parts))
+    left_parts += [0] * (count - len(left_parts))
+    right_parts += [0] * (count - len(right_parts))
+    for lpart, rpart in zip(left_parts, right_parts):
+        if lpart != rpart:
+            return -1 if lpart < rpart else 1
+    return 0
+
+
+if compare_versions(version, old_marketing) <= 0:
+    raise SystemExit(
+        f"Version {version} must be greater than current {old_marketing}. "
+        "Updated downloadables need a new version so the in-app update shows a changed version."
+    )
 
 if build_arg:
     new_build = int(build_arg)

@@ -105,6 +105,100 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertEqual(noAssets.version, "1.4.0")
     }
 
+    private func releaseData(tag: String, body: String, assets: [[String: String]] = []) throws -> Data {
+        let payload: [String: Any] = [
+            "tag_name": tag,
+            "html_url": "https://github.com/maker224/sethu/releases/tag/\(tag)",
+            "body": body,
+            "assets": assets
+        ]
+        return try JSONSerialization.data(withJSONObject: payload)
+    }
+
+    func testParserReadsBuildAndFingerprintFromMetadataMarker() throws {
+        let marker = #"<!-- sethu-release: {"macos":{"version":"1.2.3","build":7,"fingerprint":"abc123"},"android":{"version":"1.2.3","build":7,"fingerprint":"abc123"}} -->"#
+        let data = try releaseData(
+            tag: "v1.2.3",
+            body: "# Sethu 1.2.3\n\n\(marker)",
+            assets: [["name": "Sethu-1.2.3.dmg", "browser_download_url": "https://github.com/maker224/sethu/releases/download/v1.2.3/Sethu-1.2.3.dmg"]]
+        )
+        let release = try GitHubReleaseParser.parse(data: data)
+        XCTAssertEqual(release.version, "1.2.3")
+        XCTAssertEqual(release.build, 7)
+        XCTAssertEqual(release.fingerprint, "abc123")
+    }
+
+    func testVersionDisplayDoesNotExposeBuildCount() {
+        XCTAssertEqual(AppInfo.versionDisplay, AppInfo.currentVersion)
+        XCTAssertFalse(AppInfo.versionDisplay.contains("("))
+        XCTAssertFalse(AppInfo.versionDisplay.contains("build"))
+    }
+
+    func testParserFallsBackToHumanReadableBuildLine() throws {
+        let data = try releaseData(
+            tag: "v1.2.3",
+            body: "**Version:** macOS 1.2.3 (build 5) · Android 1.2.3 (versionCode 5)"
+        )
+        let release = try GitHubReleaseParser.parse(data: data)
+        XCTAssertEqual(release.build, 5)
+        XCTAssertNil(release.fingerprint)
+    }
+
+    func testParserWithholdsBuildMetadataForPrerelease() throws {
+        let marker = #"<!-- sethu-release: {"macos":{"version":"1.5.0","build":9,"fingerprint":"abc123"}} -->"#
+        let payload: [String: Any] = [
+            "tag_name": "v1.5.0",
+            "html_url": "https://github.com/maker224/sethu/releases/tag/v1.5.0",
+            "body": marker,
+            "prerelease": true,
+            "assets": []
+        ]
+        let release = try GitHubReleaseParser.parse(data: JSONSerialization.data(withJSONObject: payload))
+        XCTAssertNil(release.build)
+        XCTAssertNil(release.fingerprint)
+        XCTAssertNil(release.downloadURL)
+    }
+
+    func testUpdateDecisionDetectsNewerBuildOfSameVersion() {
+        let current = AppVersion("1.1.1")!
+        let newerBuild = UpdateRelease(tagName: "v1.1.1", releaseURL: releaseURL, build: 4)
+        XCTAssertTrue(UpdateDecision.isUpdateAvailable(
+            currentVersion: current, currentBuild: 3, currentFingerprint: "abc", release: newerBuild
+        ))
+
+        let olderBuild = UpdateRelease(tagName: "v1.1.1", releaseURL: releaseURL, build: 2)
+        XCTAssertFalse(UpdateDecision.isUpdateAvailable(
+            currentVersion: current, currentBuild: 3, currentFingerprint: "abc", release: olderBuild
+        ))
+    }
+
+    func testUpdateDecisionDetectsRefreshedDownloadableAtSameVersionAndBuild() {
+        let current = AppVersion("1.1.1")!
+        let refreshed = UpdateRelease(tagName: "v1.1.1", releaseURL: releaseURL, build: 3, fingerprint: "new-fingerprint")
+        XCTAssertTrue(UpdateDecision.isUpdateAvailable(
+            currentVersion: current, currentBuild: 3, currentFingerprint: "old-fingerprint", release: refreshed
+        ))
+        XCTAssertFalse(UpdateDecision.isUpdateAvailable(
+            currentVersion: current, currentBuild: 3, currentFingerprint: "new-fingerprint", release: refreshed
+        ))
+    }
+
+    func testUpdateDecisionDetectsRefreshedDownloadableWhenBuildIsUnknown() {
+        let current = AppVersion("1.1.1")!
+        let refreshed = UpdateRelease(tagName: "v1.1.1", releaseURL: releaseURL, fingerprint: "new-fingerprint")
+        XCTAssertTrue(UpdateDecision.isUpdateAvailable(
+            currentVersion: current, currentBuild: nil, currentFingerprint: "old-fingerprint", release: refreshed
+        ))
+        // Older builds without an embedded fingerprint are offered the
+        // fingerprinted release rather than assuming they match it.
+        XCTAssertTrue(UpdateDecision.isUpdateAvailable(
+            currentVersion: current, currentBuild: 3, currentFingerprint: "", release: refreshed
+        ))
+        XCTAssertFalse(UpdateDecision.isUpdateAvailable(
+            currentVersion: current, currentBuild: 3, currentFingerprint: "", release: UpdateRelease(tagName: "v1.1.1", releaseURL: releaseURL)
+        ))
+    }
+
     func testParserWithholdsDownloadForPrereleaseOrDraft() throws {
         let json = """
         {
@@ -242,6 +336,22 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertNil(model.availableUpdate)
         XCTAssertFalse(model.updateIsCurrent)
         XCTAssertTrue(model.updateStatusMessage.contains("Couldn't compare versions"), model.updateStatusMessage)
+    }
+
+    @MainActor
+    func testAppModelReportsNewerBuildOfInstalledVersion() async {
+        let installedBuild = AppInfo.buildNumber ?? 1
+        let nextBuild = installedBuild + 1
+        let newerBuild = UpdateRelease(tagName: "v\(AppInfo.currentVersion)", releaseURL: releaseURL, build: nextBuild)
+        let model = AppModel(updateChecker: MockUpdateChecker(result: .success(newerBuild)))
+        await model.checkForUpdates()
+        XCTAssertEqual(model.availableUpdate, newerBuild)
+        XCTAssertFalse(model.updateCheckFailed)
+        XCTAssertFalse(model.updateIsCurrent)
+        XCTAssertTrue(model.updateStatusMessage.contains("Update available"), model.updateStatusMessage)
+        XCTAssertTrue(model.updateStatusMessage.contains(AppInfo.currentVersion), model.updateStatusMessage)
+        XCTAssertFalse(model.updateStatusMessage.contains("build"), model.updateStatusMessage)
+        XCTAssertFalse(model.updateStatusMessage.contains("("), model.updateStatusMessage)
     }
 
     @MainActor

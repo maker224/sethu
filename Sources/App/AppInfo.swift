@@ -21,9 +21,26 @@ public enum AppInfo {
         (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? "1"
     }
 
-    /// Human-readable version + build shown in Settings and update requests.
+    /// Numeric build number used to order builds of the same marketing version.
+    public static var buildNumber: Int? {
+        guard let number = Int(currentBuild.trimmingCharacters(in: .whitespacesAndNewlines)), number > 0 else {
+            return nil
+        }
+        return number
+    }
+
+    /// Source fingerprint embedded at release-build time. Empty for local/dev builds.
+    public static var buildFingerprint: String {
+        let raw = (Bundle.main.object(forInfoDictionaryKey: "SethuBuildFingerprint") as? String) ?? ""
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty || trimmed.hasPrefix("$(") { return "" }
+        return trimmed
+    }
+
+    /// Human-readable marketing version shown in Settings and update requests.
+    /// Build numbers are internal to update ordering and are not displayed.
     public static var versionDisplay: String {
-        "\(currentVersion) (\(currentBuild))"
+        currentVersion
     }
 }
 

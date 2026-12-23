@@ -2,6 +2,55 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.1.2] - 2026-12-23
+
+### Fixed
+
+- **In-app update check missed refreshed downloadables (macOS + Android):** the
+  checkers only compared the marketing version/tag, so refreshing DMG/APK assets
+  with new changes (same version, higher build/versionCode, or rebuilt source)
+  still reported “up to date”. macOS now compares `CFBundleVersion` and Android
+  compares `versionCode`; both also compare an embedded source fingerprint so a
+  re-uploaded downloadable with the same version/build is offered as an update.
+- **Release metadata for update checks:** `package-release.sh` and
+  `build-android.sh` embed a deterministic source fingerprint (`SethuBuildFingerprint`
+  in Info.plist / `BuildConfig.SETHU_BUILD_FINGERPRINT` in the APK), write
+  `dist/release-metadata-<platform>.json`, and place a hidden
+  `<!-- sethu-release: {...} -->` marker in `docs/release-notes.md`. The GitHub
+  release workflow merges both platforms’ metadata into the published release
+  body (including `gh release edit` when refreshing an existing tag). Parsers
+  fall back to the human-readable `macOS X (build N)` / `Android X (versionCode N)`
+  line in older release notes such as v1.1.1.
+- **XcodeGen plist overwrite:** moved `SethuBuildFingerprint` into
+  `project.yml` `info.properties` so `xcodegen generate` no longer erases the
+  key from `Resources/Info.plist` during release builds.
+- **Version display cleanup (macOS + Android):** Settings and update status
+  text no longer show the internal build count (removed `(3)` / `(build N)` /
+  `(versionCode N)` from user-facing labels). They show the marketing version
+  only: e.g. “Sethu 1.1.1”, “Sethu 1.1.1 is up to date.” and “Update available:
+  Sethu 1.2.0.” Build/versionCode and fingerprint remain internal comparison
+  fields so refreshed downloadables are still detected.
+- **`bump-version.sh` now requires a strictly greater marketing version:**
+  updated downloadables must use a new version (not just a new build count) so
+  installing the update visibly changes the version shown in the app.
+
+### Tests
+
+- macOS: **166/166** unit tests pass (added marker/human build parsing,
+  same-version newer-build, refreshed-fingerprint, prerelease, AppModel
+  newer-build, and version-display-without-build tests); live GitHub `v1.1.1`
+  check verified 1.1.0 → update available, 1.1.1 build 3 → up to date, refreshed
+  fingerprint → update available; live Settings UI shows “Sethu 1.1.1 is up to
+  date.” with no build suffix.
+- Android: **50/50** JVM unit tests pass (build/versionCode + fingerprint +
+  human-readable versionCode parsing tests; update text has no build count).
+- Release `v1.1.2` artifacts: `Sethu-1.1.2-unsigned.dmg` (2,486,806 bytes,
+  SHA-256 `b52809e58410f27f01a8b045a31a2c9ce2a80dae21362cb30b1dbb20090a697e`)
+  and `Sethu-1.1.2-android.apk` (933,067 bytes, SHA-256
+  `43c3f1a00ef50478aaddc93c18867382d75f741d73a78d960875bf209857b5ec`); both
+  carry fingerprint `1297153575a474087e76` (macOS 1.1.2 build 4, Android
+  versionName 1.1.2 versionCode 4).
+
 ## [1.1.1] - 2026-12-22
 
 ### Fixed

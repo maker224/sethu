@@ -5,8 +5,8 @@ plus a native Android companion app in [`Android/`](Android/). Both speak KDE
 Connect protocol v8, so an Android phone and a MacBook can discover each other
 on Wi-Fi, pair with an 8-character verification code, and sync over TLS.
 
-**Version:** 1.1.1 (build 3; Android versionCode 3). Download the macOS DMG and
-the Android APK from the [GitHub release](https://github.com/maker224/sethu/releases/tag/v1.1.1).
+**Version:** 1.1.2 (build 4; Android versionCode 4). Download the macOS DMG and
+the Android APK from the [GitHub release](https://github.com/maker224/sethu/releases/tag/v1.1.2).
 See [`CHANGELOG.md`](CHANGELOG.md) and [`docs/release-notes.md`](docs/release-notes.md).
 
 ## Features
@@ -80,7 +80,7 @@ has the Developer ID and notarization secrets configured (see below).
 ### Android APK
 
 The GitHub release includes `Sethu-<version>-android.apk` (package
-`com.maker224.sethu`, version 1.1.1 / versionCode 3) alongside the macOS DMG, plus a combined
+`com.maker224.sethu`, version 1.1.2 / versionCode 4) alongside the macOS DMG, plus a combined
 `SHA256SUMS.txt`:
 
 ```bash
@@ -119,11 +119,11 @@ xcodegen generate
 # Debug build
 ./scripts/build.sh
 
-# Unit tests (158 tests; uses file fallback for Keychain under XCTest)
+# Unit tests (166 tests; uses file fallback for Keychain under XCTest)
 ./scripts/test.sh
 
 # Release DMG + SHA256SUMS.txt in dist/
-./scripts/package-release.sh 1.1.1
+./scripts/package-release.sh 1.1.2
 
 # Regenerate the app icon set from the 1024 px design
 python3 scripts/make-app-icon.py
@@ -133,10 +133,10 @@ python3 scripts/make-app-icon.py
 ./scripts/live-integration.sh
 
 # Bump marketing version + build number / versionCode together before a release
-./scripts/bump-version.sh 1.1.1
+./scripts/bump-version.sh 1.1.2
 
-# Android JVM unit tests (48) + debug-signed release APK + checksum in dist/
-./scripts/build-android.sh 1.1.1
+# Android JVM unit tests (50) + debug-signed release APK + checksum in dist/
+./scripts/build-android.sh 1.1.2
 
 # Android live integration on an emulator (booted, or starts AVD Medium_Phone)
 # against the official KDE Connect 26.08.2 daemon; fresh install, 25 checks
@@ -204,7 +204,7 @@ To build with a Developer ID certificate and notarize locally:
 SIGN_IDENTITY="Developer ID Application: Your Name (TEAMID)" \
 TEAM_ID="TEAMID" \
 NOTARY_PROFILE="kdc-notary" \
-./scripts/package-release.sh 1.1.1
+./scripts/package-release.sh 1.1.2
 ```
 
 ## First run and permissions
@@ -335,6 +335,25 @@ https://github.com/maker224/sethu and `main` is pushed. The `v1.1.1` GitHub
 release publishes both the macOS DMG and Android APK with a combined
 `SHA256SUMS.txt`; `v1.1.0` and `v1.0.0` remain archived untouched.
 
+**Update-checker + version-display release (v1.1.2, 2026-12-23):** in-app update
+checks on macOS + Android now compare version → published build/versionCode →
+embedded source fingerprint, so refreshed downloadables are offered as an
+update; user-facing UI shows the marketing version only (no `(3)`/build count);
+release scripts embed and publish the fingerprint marker; `bump-version.sh`
+requires a strictly greater marketing version for updated downloadables.
+macOS 166/166 tests, Android 50/50 tests; local Release app updated at
+`/Applications/Sethu.app` (1.1.2 build 4).
+
+**Current macOS artifact:** `dist/Sethu-1.1.2-unsigned.dmg` (2,486,806 bytes,
+version 1.1.2 build 4 — fingerprint `1297153575a474087e76`) — SHA-256
+`b52809e58410f27f01a8b045a31a2c9ce2a80dae21362cb30b1dbb20090a697e`.
+DMG checksum, mount contents, `codesign --verify --deep --strict`, version
+1.1.2 build 4 and fingerprint verified.
+
+**Current Android artifact:** `dist/Sethu-1.1.2-android.apk` (933,067 bytes,
+versionName 1.1.2 / versionCode 4, fingerprint `1297153575a474087e76`) — SHA-256
+`43c3f1a00ef50478aaddc93c18867382d75f741d73a78d960875bf209857b5ec`.
+
 See [`docs/test-matrix.md`](docs/test-matrix.md) for full PASS/FAIL/SKIP
 coverage, bug-fix verification and residual test notes.
 
@@ -349,14 +368,15 @@ coverage, bug-fix verification and residual test notes.
   configured;
 - **Android job:** sets up JDK 17, runs `scripts/build-android.sh` (Android JVM
   unit tests + release APK, debug-signed);
-- **publish job:** downloads both artifacts, writes a combined `SHA256SUMS.txt`
-  covering the DMG and APK, and creates/updates the GitHub Release.
+- **publish job:** downloads both artifacts, merges build metadata into the
+  release notes, writes a combined `SHA256SUMS.txt` covering the DMG and APK, and
+  creates/updates the GitHub Release.
 
 CI (`.github/workflows/ci.yml`) runs the macOS build/tests and an Android APK
 build job. Git remote `origin` is configured to
-https://github.com/maker224/sethu.git. Tag `v1.1.1` is the current versioned
-release with fresh DMG/APK artifacts; `v1.1.0` and `v1.0.0` remain archived
-untouched. Run `./scripts/bump-version.sh <next-version>` before updating
+https://github.com/maker224/sethu.git. Tag `v1.1.2` is the current versioned
+release with fresh DMG/APK artifacts; `v1.1.1`, `v1.1.0` and `v1.0.0` remain
+archived untouched. Run `./scripts/bump-version.sh <next-version>` before updating
 downloadables so version, build number and Android versionCode always advance
 for in-app update checks and package upgrades.
 

@@ -478,3 +478,62 @@ project. Re-read it at the start of every session and after any context compacti
   no-op / Pair offered disconnected), 01MAG80AK8XGKCK9NF8AVGJ84A (Android manual
   hosts cannot be removed/invalid input silent). Testing record
   added in Flowlist Testing; test environment cleaned up/unpaired.
+
+- Refreshed-downloadable update-check fix (2026-12-23, Flowlist task
+  01MAGAQMGCVWBBSJHZWB4YBEWH): in-app update checks now compare version, then
+  published build (`CFBundleVersion` / Android `versionCode`), then an embedded
+  source fingerprint. `scripts/release_metadata.py` computes the deterministic
+  fingerprint (b991f3f7484e13b0b369 at verification) and writes/merges a hidden
+  `<!-- sethu-release: {...} -->` release-notes marker;
+  `package-release.sh`/`build-android.sh` embed it (`SethuBuildFingerprint` in
+  project.yml info.properties + `BuildConfig.SETHU_BUILD_FINGERPRINT`),
+  write `dist/release-metadata-<platform>.json`, and update
+  `docs/release-notes.md` for default dist; `release.yml` merges both metadata
+  files and runs `gh release edit` when refreshing an existing tag. Parsers
+  fall back to the human-readable `macOS X (build N)` / `Android X (versionCode N)`
+  line in older releases such as v1.1.1. macOS 165/165 and Android 50/50 tests
+  pass; temp Release DMG/APK builds verified fingerprint/metadata/checksums/
+  codesign/aapt2; live GitHub v1.1.1 checks verified 1.1.0 update available,
+  1.1.1 same fingerprint up to date, refreshed fingerprint/build 4 update
+  available; live Release app Settings -> Updates -> Check for Updates shows
+  “Sethu 1.1.1 (3) is up to date.” Logged fixed bugs in Flowlist Sethu/Bugs:
+  HIGH 01MAGAQMPGY59DVRZ1JJ166HT1 (stale update result for refreshed
+  downloadables), MEDIUM 01MAGAQMVJ9TD39080P15X9T7Q (xcodegen erased
+  SethuBuildFingerprint from Info.plist), MEDIUM 01MAGAQN0P5DWVHTEJZ66JTGME
+  (release workflow skipped gh release edit on existing tags / dropped Android
+  metadata artifact). Testing task 01MAGAR0C7R4HKARSQA6HSG9V1 in
+  Sethu/Testing. Local Release app (1.1.1 build 3, fingerprint
+  b991f3f7484e13b0b369) installed at /Applications/Sethu.app; dist/ release
+  artifacts and GitHub release not republished; temp test app/process cleaned
+  up.
+
+- Version display cleanup + mandatory version bump (2026-12-23, Flowlist task
+  01MAGC6RCBKBFTWQAPGQSNEMJ1): removed internal build counts from all
+  user-facing version/update strings on macOS and Android (Settings shows
+  “Sethu 1.1.1”, status “Sethu 1.1.1 is up to date.”, update “Update available:
+  Sethu 1.2.0.” / Android “Update available: v1.1.1 (current: v1.1.1)”);
+  build/versionCode and fingerprint comparison remain internal for refreshed
+  downloadable detection. `bump-version.sh` rejects same-or-lower marketing
+  versions so updated downloadables visibly change the app version. macOS
+  166/166, Android 50/50 tests pass; temp Release DMG (2,486,780 bytes SHA-256
+  518cea9163c82cf4cea1d12c8cfb0ef0cd241cf0e3f7956466973bba02453be4) and APK
+  (933,063 bytes SHA-256
+  1b0caf1fb99e8f8ad5c9561de2ca1ae1328f12142eaec1e913a0473b720ddd57) both
+  fingerprint 6a2a2158e73a4feb5751; local `/Applications/Sethu.app` updated and
+  live UI check shows “Sethu 1.1.1 is up to date.” with no `(3)`/build suffix.
+  Logged fixed UI bug in Flowlist Sethu/Bugs:
+  MEDIUM 01MAGC6RJ6NPHAF033651T21HF (update UI exposed build counts).
+
+- v1.1.2 release (2026-12-23, Flowlist task 01MAGCETNGNDFSHHW0RDBK7JFE): bumped
+  1.1.1 build 3 -> 1.1.2 build 4 / Android versionName 1.1.2 versionCode 4;
+  built refreshed downloadables in dist/ with source fingerprint
+  1297153575a474087e76: `Sethu-1.1.2-unsigned.dmg` 2,486,806 bytes SHA-256
+  b52809e58410f27f01a8b045a31a2c9ce2a80dae21362cb30b1dbb20090a697e and
+  `Sethu-1.1.2-android.apk` 933,067 bytes SHA-256
+  43c3f1a00ef50478aaddc93c18867382d75f741d73a78d960875bf209857b5ec plus
+  combined SHA256SUMS.txt and release-metadata markers. macOS 166/166, Android
+  50/50 tests; DMG mount/codesign/Info.plist 1.1.2 build 4, APK aapt2
+  versionName 1.1.2 versionCode 4, BuildConfig fingerprint and checksums
+  verified; docs/release-notes.md updated for 1.1.2; local Release app installed
+  at /Applications/Sethu.app (1.1.2 build 4). Main branch pushed and GitHub
+  release v1.1.2 published with refreshed DMG/APK/SHA256SUMS.txt.

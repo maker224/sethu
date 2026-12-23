@@ -15,6 +15,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Pure Java GitHub release update checker. Kept free of Android framework
@@ -108,18 +110,28 @@ final class UpdateChecker {
         final String releaseUrl;
         final String apkUrl;
         final String notes;
+        /** Published build number / Android versionCode, or -1 when unknown. */
+        final int build;
+        /** Source fingerprint embedded at build time, or empty when absent. */
+        final String fingerprint;
 
         ReleaseInfo(String tagName, String version, String releaseUrl,
-                    String apkUrl, String notes) {
+                    String apkUrl, String notes, int build, String fingerprint) {
             this.tagName = tagName == null ? "" : tagName;
             this.version = version == null ? "" : version;
             this.releaseUrl = releaseUrl == null ? "" : releaseUrl;
             this.apkUrl = apkUrl == null ? "" : apkUrl;
             this.notes = notes == null ? "" : notes;
+            this.build = build;
+            this.fingerprint = fingerprint == null ? "" : fingerprint;
         }
 
         boolean hasApk() {
             return !apkUrl.isEmpty();
+        }
+
+        String displayVersion() {
+            return "v" + version;
         }
 
         /** Prefers the APK download asset, falling back to the release page. */
@@ -182,6 +194,30 @@ final class UpdateChecker {
             throw new UpdateException("The update information from GitHub could not be read.");
         }
         String notes = optString(root, "body");
+        int remoteBuild = -1;
+        String remoteFingerprint = "";
+        JSONObject metadata = parseMetadataMarker(notes);
+        if (metadata != null) {
+            JSONObject target = metadata.optJSONObject("android");
+            if (target != null) {
+                int parsedBuild = target.optInt("build", target.optInt("versionCode", -1));
+                if (parsedBuild > 0) remoteBuild = parsedBuild;
+                String parsedFingerprint = optString(target, "fingerprint");
+                if (!parsedFingerprint.isEmpty()) remoteFingerprint = parsedFingerprint;
+            }
+        }
+        if (remoteBuild < 0) {
+            // Older release notes carry the versionCode in the human-readable
+            // "**Version:** macOS X (build N) · Android Y (versionCode M)" line.
+            Matcher matcher = ANDROID_VERSION_CODE_PATTERN.matcher(notes);
+            if (matcher.find()) {
+                try {
+                    int parsedBuild = Integer.parseInt(matcher.group(2));
+                    if (parsedBuild > 0) remoteBuild = parsedBuild;
+                } catch (NumberFormatException ignored) {
+                }
+            }
+        }
         String apkUrl = "";
         boolean stable = !root.optBoolean("draft", false)
                 && !root.optBoolean("prerelease", false);
@@ -198,39 +234,91 @@ final class UpdateChecker {
                 break;
             }
         }
-        if (!stable) apkUrl = "";
+        if (!stable) {
+            apkUrl = "";
+            remoteBuild = -1;
+            remoteFingerprint = "";
+        }
         try {
             Version parsed = Version.parse(tagName);
-            return new ReleaseInfo(tagName, parsed.normalized, releaseUrl, apkUrl, notes);
+            return new ReleaseInfo(tagName, parsed.normalized, releaseUrl, apkUrl, notes,
+                    remoteBuild, remoteFingerprint);
         } catch (UpdateException e) {
             throw new UpdateException("The update information from GitHub could not be read.");
         }
     }
 
-    /** Pure comparison of the installed version with a parsed release. */
-    static CheckResult evaluate(String currentVersion, ReleaseInfo release) {
+    private static final Pattern ANDROID_VERSION_CODE_PATTERN = Pattern.compile(
+            "Android\\s+([0-9]+(?:\\.[0-9]+)*)\\s*\\(versionCode\\s+([0-9]+)\\)");
+
+    private static JSONObject parseMetadataMarker(String notes) {
+        if (notes == null) return null;
+        String prefix = "<!-- sethu-release:";
+        int start = notes.indexOf(prefix);
+        if (start < 0) return null;
+        int jsonStart = start + prefix.length();
+        int end = notes.indexOf("-->", jsonStart);
+        if (end < 0) return null;
+        try {
+            return new JSONObject(notes.substring(jsonStart, end).trim());
+        } catch (JSONException e) {
+            return null;
+        }
+    }
+
+    /** Pure comparison of the installed version/build/fingerprint with a parsed release. */
+    static CheckResult evaluate(String currentVersion, long currentBuild,
+                                String currentFingerprint, ReleaseInfo release) {
         if (release == null) {
             return CheckResult.error("The update information from GitHub could not be read.");
         }
         try {
             int comparison = compareVersions(currentVersion, release.version);
-            if (comparison < 0) {
+            boolean newer = comparison < 0;
+            if (!newer && comparison == 0) {
+                if (release.build > 0 && currentBuild > 0 && release.build != currentBuild) {
+                    newer = release.build > currentBuild;
+                } else {
+                    newer = fingerprintsDiffer(currentFingerprint, release.fingerprint);
+                }
+            }
+            String currentDisplay = "v" + normalizedVersion(currentVersion);
+            if (newer) {
                 return new CheckResult(Status.UPDATE_AVAILABLE,
-                        "Update available: v" + release.version
-                                + " (current: " + normalizedVersion(currentVersion) + ")", release);
+                        "Update available: " + release.displayVersion()
+                                + " (current: " + currentDisplay + ")", release);
             }
             return new CheckResult(Status.UP_TO_DATE,
-                    "You're up to date (v" + normalizedVersion(currentVersion) + ").", release);
+                    "You're up to date (" + currentDisplay + ").", release);
         } catch (UpdateException e) {
             return CheckResult.error("Could not compare app versions: " + e.getMessage());
         }
     }
 
-    /**
-     * Fetches the latest GitHub release over HTTPS and compares it with
-     * {@code currentVersion}. Blocks the calling thread (use a worker thread).
-     */
+    private static boolean fingerprintsDiffer(String local, String remote) {
+        if (remote == null) return false;
+        String right = remote.trim().toLowerCase(Locale.US);
+        if (right.isEmpty()) return false;
+        String left = local == null ? "" : local.trim().toLowerCase(Locale.US);
+        return !left.equals(right);
+    }
+
+    /** Backwards-compatible evaluation when only the marketing version is known. */
+    static CheckResult evaluate(String currentVersion, ReleaseInfo release) {
+        return evaluate(currentVersion, -1L, "", release);
+    }
+
+    /** Backwards-compatible check when only the marketing version is known. */
     static CheckResult checkForUpdate(String currentVersion, String endpoint) {
+        return checkForUpdate(currentVersion, -1L, "", endpoint);
+    }
+
+    /**
+     * Fetches the latest GitHub release over HTTPS and compares it with the
+     * installed version/build/fingerprint. Blocks the calling thread.
+     */
+    static CheckResult checkForUpdate(String currentVersion, long currentBuild,
+                                      String currentFingerprint, String endpoint) {
         try {
             Version.parse(currentVersion);
         } catch (UpdateException e) {
@@ -262,7 +350,7 @@ final class UpdateChecker {
             stream = connection.getInputStream();
             String body = readLimited(stream, MAX_RESPONSE_BYTES);
             ReleaseInfo release = parseRelease(body);
-            return evaluate(currentVersion, release);
+            return evaluate(currentVersion, currentBuild, currentFingerprint, release);
         } catch (UpdateException e) {
             return CheckResult.error(e.getMessage());
         } catch (IOException e) {

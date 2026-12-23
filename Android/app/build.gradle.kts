@@ -2,8 +2,9 @@ plugins {
     id("com.android.application")
 }
 
-val sethuVersionName = (project.findProperty("sethuVersionName") as String?) ?: "1.1.1"
-val sethuVersionCode = (project.findProperty("sethuVersionCode") as String?)?.toIntOrNull() ?: 3
+val sethuVersionName = (project.findProperty("sethuVersionName") as String?) ?: "1.1.2"
+val sethuVersionCode = (project.findProperty("sethuVersionCode") as String?)?.toIntOrNull() ?: 4
+val sethuBuildFingerprint = (project.findProperty("sethuBuildFingerprint") as String?) ?: ""
 
 android {
     namespace = "com.maker224.sethu"
@@ -15,6 +16,11 @@ android {
         targetSdk = 35
         versionCode = sethuVersionCode
         versionName = sethuVersionName
+        buildConfigField("String", "SETHU_BUILD_FINGERPRINT", "\"$sethuBuildFingerprint\"")
+    }
+
+    buildFeatures {
+        buildConfig = true
     }
 
     buildTypes {

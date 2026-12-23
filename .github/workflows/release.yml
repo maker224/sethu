@@ -132,7 +132,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: sethu-android-artifact
-          path: dist/Sethu-*-android.apk
+          path: |
+            dist/Sethu-*-android.apk
+            dist/release-metadata-android.json
           if-no-files-found: error
 
   publish:
@@ -161,14 +163,25 @@ jobs:
           mkdir -p dist
           cp artifacts/macos/* dist/
           cp artifacts/android/Sethu-*-android.apk dist/
+          cp artifacts/android/release-metadata-android.json dist/ 2>/dev/null || true
           rm -f dist/SHA256SUMS.txt
           (cd dist && sha256sum Sethu-* > SHA256SUMS.txt)
           cat dist/SHA256SUMS.txt
+          NOTES="docs/release-notes.md"
+          if ls dist/release-metadata-*.json >/dev/null 2>&1; then
+            python3 scripts/release_metadata.py merge \
+              --notes docs/release-notes.md \
+              --metadata-dir dist \
+              --output "$RUNNER_TEMP/release-notes.md"
+            NOTES="$RUNNER_TEMP/release-notes.md"
+          fi
+          rm -f dist/release-metadata-*.json
           TAG="${GITHUB_REF_NAME}"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber
+            gh release edit "$TAG" --notes-file "$NOTES"
           else
             gh release create "$TAG" dist/* \
               --title "Sethu ${TAG}" \
-              --notes-file docs/release-notes.md
+              --notes-file "$NOTES"
           fi
