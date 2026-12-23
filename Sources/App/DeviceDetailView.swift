@@ -50,7 +50,7 @@ struct DeviceDetailView: View {
                     } else {
                         offlineNotice(device)
                     }
-                    if let error = model.lastPluginError {
+                    if let error = model.pluginError(for: device.deviceId) {
                         GroupBox {
                             Label(error, systemImage: "exclamationmark.triangle")
                                 .foregroundStyle(.orange)
@@ -111,11 +111,8 @@ struct DeviceDetailView: View {
                 if let battery = device.pluginState.battery {
                     Label("Battery \(battery.currentCharge)%\(battery.isCharging ? " (charging)" : "")", systemImage: "battery.75")
                 }
-                if let connectivity = device.pluginState.connectivity, !connectivity.signalStrengths.isEmpty {
-                    let summary = connectivity.signalStrengths.map { signal in
-                        let name = signal.name ?? signal.networkType
-                        return "\(name) \(signal.networkType) \(signal.signalStrength)/4"
-                    }.joined(separator: ", ")
+                if let connectivity = device.pluginState.connectivity,
+                   let summary = ConnectivitySummaryFormatter.summary(for: connectivity) {
                     Label(summary, systemImage: "antenna.radiowaves.left.and.right")
                 }
                 if let locked = device.pluginState.peerLocked {
@@ -138,12 +135,22 @@ struct DeviceDetailView: View {
         GroupBox("Connection") {
             HStack(spacing: 10) {
                 if device.state != .connected {
-                    Button {
-                        model.connect(device.deviceId)
-                    } label: {
-                        Label("Connect", systemImage: "link")
+                    if device.state == .connecting {
+                        Label("Connecting…", systemImage: "arrow.triangle.2.circlepath")
+                            .foregroundStyle(.secondary)
+                    } else if device.address != nil, device.tcpPort != nil {
+                        Button {
+                            model.connect(device.deviceId)
+                        } label: {
+                            Label("Connect", systemImage: "link")
+                        }
+                        .accessibilityLabel("Connect to \(device.name)")
+                        .help("Connect to \(device.name)")
+                    } else {
+                        Label("Waiting for \(device.name) on Wi-Fi", systemImage: "wifi.exclamationmark")
+                            .foregroundStyle(.secondary)
+                            .help("The device has no known network address yet. Wait for discovery or add its IP in the sidebar.")
                     }
-                    .accessibilityLabel("Connect to \(device.name)")
                 }
                 if device.state == .connected && !device.isPaired {
                     Button {
@@ -192,9 +199,8 @@ struct DeviceDetailView: View {
                     } label: {
                         Label("Ping", systemImage: "bell")
                     }
-                    .keyboardShortcut("p", modifiers: [.command, .shift])
                     .disabled(device.state != .connected)
-                    .help("Send a ping to the device (⇧⌘P)")
+                    .help("Send a ping to the device (⇧⌘P when this device is selected)")
                     .accessibilityLabel("Send ping to \(device.name)")
                 }
                 HStack(spacing: 8) {
@@ -227,9 +233,9 @@ struct DeviceDetailView: View {
                     .disabled(device.state != .connected || !model.isPluginSupported(pluginId: "notifications", device: device))
                     .help(model.isPluginSupported(pluginId: "notifications", device: device) ? "Send a test notification to the phone" : "Not supported by this device")
                 }
-                .buttonStyle(.bordered)
+                .themeAwareBorderedButtons(for: model.preferences.appearance)
+                .padding(4)
             }
-            .padding(4)
         }
     }
 
@@ -310,8 +316,18 @@ struct DeviceDetailView: View {
                 Text("Plugins become available when the device reconnects. Paired devices reconnect automatically when discovered on the network.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                Button("Connect Now") { model.connect(device.deviceId) }
-                    .buttonStyle(.borderedProminent)
+                if device.state == .connecting {
+                    Label("Connecting…", systemImage: "arrow.triangle.2.circlepath")
+                        .foregroundStyle(.secondary)
+                } else if device.address != nil, device.tcpPort != nil {
+                    Button("Connect Now") { model.connect(device.deviceId) }
+                        .buttonStyle(.borderedProminent)
+                        .help("Connect to \(device.name) at \(device.address ?? ""):\(device.tcpPort.map(String.init) ?? "")")
+                } else {
+                    Label("Waiting for the device on Wi-Fi. Add its IP in the sidebar or wait for discovery; it will reconnect automatically.", systemImage: "wifi.exclamationmark")
+                        .font(.callout)
+                        .foregroundStyle(.orange)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(6)

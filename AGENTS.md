@@ -594,3 +594,23 @@ project. Re-read it at the start of every session and after any context compacti
   986932b11d39c06b8841 and relaunched automatically. Local /Applications/Sethu.app
   intentionally left at v1.1.4 (build 6) showing Update available 1.1.5 for the
   user to trigger in-app; temp copy/process removed.
+
+- v1.1.6 bug-fix round (2026-12-23): fixed all 11 Flowlist Sethu/Bugs items:
+  HIGH manual add-by-IP synthetic device (separate manual endpoints + remove UI
+  + no manual: ID, real identity registers device); MEDIUM Glass button contrast
+  (custom readable glass button style + picker contrast), stale plugin error
+  (device-scoped errors, clear on connect/pair/disconnect/selection, SMS panel
+  gated on paired+connected+supported); LOW outgoing Reveal sourceURL, Android
+  name field sanitized sync, Help 8-character copy, Ping Selected Device
+  shortcut ⇧⌘P with selected-connected target + disconnected Pair disabled, UNKNOWN
+  connectivity label formatter/filter, SFTP live connection info via
+  PluginEvent/DevicePluginState, offline Connect/Pair gating + missingEndpoint
+  guidance, Android manual host validation/remove/inline error. macOS 173/173,
+  Android 53/53 tests; temp v1.1.6 UI verified Help/menu copy and Glass
+  screenshot contrast. Bumped 1.1.5 build 7 -> 1.1.6 build 8 / Android
+  versionName 1.1.6 versionCode 8; dist artifacts fingerprint
+  dccd66d6c75d78d4d9ad: DMG 2,565,636 bytes SHA-256
+  ecc72923ffaccd0de84480ba72bafa788d63fd4b1696c72da25623cc5fa6cadc, APK
+  938,295 bytes SHA-256
+  a8429906b9566f5c599acb81ca2fdc7beff6395112793de36f8294c5ef35cfad.
+  docs/release-notes.md/README/CHANGELOG/test-matrix updated; dist verified.

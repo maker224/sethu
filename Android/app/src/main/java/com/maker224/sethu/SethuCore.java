@@ -696,27 +696,95 @@ public final class SethuCore {
         return fallback;
     }
 
-    public void addManualTarget(String input) {
-        if (input == null) return;
+    static String normalizeManualHost(String input) {
+        if (input == null) return null;
         String trimmed = input.trim();
-        if (trimmed.isEmpty() || trimmed.contains(" ") || trimmed.contains("\n")) {
-            log("Invalid host address");
-            return;
+        if (trimmed.isEmpty()) return null;
+        for (int i = 0; i < trimmed.length(); i++) {
+            char ch = trimmed.charAt(i);
+            if (Character.isWhitespace(ch) || ch == '/' || ch == '@' || ch == '\\') return null;
         }
-        String host = hostPart(trimmed);
-        int port = portPart(trimmed, DEFAULT_PORT);
-        if (host.isEmpty() || port <= 0 || port > 65535) {
-            log("Invalid host address");
-            return;
+        String host;
+        int port = DEFAULT_PORT;
+        if (trimmed.startsWith("[")) {
+            int close = trimmed.indexOf(']');
+            if (close <= 1) return null;
+            host = trimmed.substring(1, close);
+            String rest = trimmed.substring(close + 1);
+            if (!rest.isEmpty()) {
+                if (!rest.startsWith(":") || rest.length() == 1) return null;
+                try {
+                    port = Integer.parseInt(rest.substring(1));
+                } catch (Exception e) {
+                    return null;
+                }
+            }
+        } else {
+            int colonCount = 0;
+            for (int i = 0; i < trimmed.length(); i++) if (trimmed.charAt(i) == ':') colonCount++;
+            if (colonCount == 1) {
+                int idx = trimmed.indexOf(':');
+                host = trimmed.substring(0, idx);
+                String portText = trimmed.substring(idx + 1);
+                if (portText.isEmpty()) return null;
+                try {
+                    port = Integer.parseInt(portText);
+                } catch (Exception e) {
+                    return null;
+                }
+            } else {
+                host = trimmed;
+            }
         }
-        String normalized = port == DEFAULT_PORT ? host : host + ":" + port;
+        if (host.isEmpty() || port <= 0 || port > 65535) return null;
+        boolean ipv6 = host.indexOf(':') >= 0;
+        if (ipv6) {
+            for (int i = 0; i < host.length(); i++) {
+                char ch = host.charAt(i);
+                boolean hex = (ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F');
+                if (!hex && ch != ':' && ch != '.' && ch != '%') return null;
+            }
+        } else {
+            if (!host.matches("[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?")) return null;
+        }
+        if (port == DEFAULT_PORT) return host;
+        return ipv6 ? "[" + host + "]:" + port : host + ":" + port;
+    }
+
+    /**
+     * Adds a manual host after validating it.
+     * @return null on success, or a user-facing error message when invalid.
+     */
+    public String addManualTarget(String input) {
+        String normalized = normalizeManualHost(input);
+        if (normalized == null) {
+            log("Invalid host address");
+            return "Enter a valid IP address or hostname (optional port 1-65535)";
+        }
         synchronized (lock) {
-            manualHosts.add(normalized);
-            saveManualHostsLocked();
+            if (manualHosts.add(normalized)) {
+                saveManualHostsLocked();
+            }
         }
         log("Manual host added: " + normalized);
         workers.execute(this::broadcastIdentity);
         notifyChanged();
+        return null;
+    }
+
+    public boolean removeManualTarget(String host) {
+        if (host == null) return false;
+        String target = host.trim();
+        boolean removed;
+        synchronized (lock) {
+            removed = manualHosts.remove(target);
+            if (removed) saveManualHostsLocked();
+        }
+        if (removed) {
+            log("Manual host removed: " + target);
+            notifyChanged();
+        }
+        return removed;
     }
 
     // MARK: - TCP listener / connections

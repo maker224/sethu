@@ -213,4 +213,83 @@ extension View {
     func themedPill() -> some View {
         self
     }
+
+    /// Default-style buttons in Glass use a dark translucent fill + light label
+    /// so they stay readable over pale frosted panels (the white accent tint
+    /// otherwise leaves standard bordered buttons near-white on light).
+    func glassCompatibleDefaultButtons(for theme: AppearanceMode) -> some View {
+        modifier(GlassCompatibleButtonStyleModifier(theme: theme))
+    }
+
+    /// Bordered buttons (explicit `.buttonStyle(.bordered)` call sites) get the
+    /// same readable Glass treatment while keeping native bordered elsewhere.
+    func themeAwareBorderedButtons(for theme: AppearanceMode) -> some View {
+        modifier(ThemeAwareBorderedButtonsModifier(theme: theme))
+    }
+
+    /// Pickers/fields in Glass render with the light system control look so
+    /// their labels are dark on the pale translucent surface.
+    func glassControlContrast(for theme: AppearanceMode) -> some View {
+        modifier(GlassControlContrastModifier(theme: theme))
+    }
+}
+
+struct GlassReadableButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.callout.weight(.medium))
+            .foregroundStyle(Color.white.opacity(isEnabled ? 0.96 : 0.55))
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(Color.black.opacity(configuration.isPressed ? 0.34 : (isEnabled ? 0.20 : 0.10)))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(Color.white.opacity(isEnabled ? 0.40 : 0.18), lineWidth: 1)
+            )
+            .opacity(configuration.isPressed ? 0.9 : 1)
+    }
+}
+
+private struct GlassCompatibleButtonStyleModifier: ViewModifier {
+    let theme: AppearanceMode
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if theme.isGlass {
+            content.buttonStyle(GlassReadableButtonStyle())
+        } else {
+            content
+        }
+    }
+}
+
+private struct ThemeAwareBorderedButtonsModifier: ViewModifier {
+    let theme: AppearanceMode
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if theme.isGlass {
+            content.buttonStyle(GlassReadableButtonStyle())
+        } else {
+            content.buttonStyle(.bordered)
+        }
+    }
+}
+
+private struct GlassControlContrastModifier: ViewModifier {
+    let theme: AppearanceMode
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if theme.isGlass {
+            content.environment(\.colorScheme, .light)
+        } else {
+            content
+        }
+    }
 }

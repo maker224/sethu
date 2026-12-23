@@ -60,7 +60,7 @@ public final class SFTPPlugin: PacketPlugin, @unchecked Sendable {
             let currentContext = lock.withLock { context }
             let message = "SFTP file browsing is not available on this device (permission or plugin support missing)"
             await currentContext?.publish(.pluginError(deviceId: deviceId, pluginId: "sftp", message: message))
-            await currentContext?.publish(.sftpConnectionUpdated(deviceId: deviceId, available: false, errorMessage: message))
+            await currentContext?.publish(.sftpConnectionUpdated(deviceId: deviceId, available: false, errorMessage: message, info: nil))
         }
     }
 
@@ -75,7 +75,7 @@ public final class SFTPPlugin: PacketPlugin, @unchecked Sendable {
             return (hadConnection, context)
         }
         if removal.0 {
-            await removal.1?.publish(.sftpConnectionUpdated(deviceId: deviceId, available: false, errorMessage: nil))
+            await removal.1?.publish(.sftpConnectionUpdated(deviceId: deviceId, available: false, errorMessage: nil, info: nil))
         }
     }
 
@@ -86,19 +86,19 @@ public final class SFTPPlugin: PacketPlugin, @unchecked Sendable {
 
         if let error = info.errorMessage, !error.isEmpty {
             lock.withLock { connections.removeValue(forKey: deviceId) }
-            await currentContext?.publish(.sftpConnectionUpdated(deviceId: deviceId, available: false, errorMessage: error))
+            await currentContext?.publish(.sftpConnectionUpdated(deviceId: deviceId, available: false, errorMessage: error, info: nil))
             await currentContext?.publish(.pluginError(deviceId: deviceId, pluginId: "sftp", message: error))
             return
         }
         guard info.available else {
             lock.withLock { connections.removeValue(forKey: deviceId) }
             let message = "Invalid SFTP connection details received"
-            await currentContext?.publish(.sftpConnectionUpdated(deviceId: deviceId, available: false, errorMessage: message))
+            await currentContext?.publish(.sftpConnectionUpdated(deviceId: deviceId, available: false, errorMessage: message, info: nil))
             await currentContext?.publish(.pluginError(deviceId: deviceId, pluginId: "sftp", message: message))
             return
         }
         lock.withLock { connections[deviceId] = info }
-        await currentContext?.publish(.sftpConnectionUpdated(deviceId: deviceId, available: true, errorMessage: nil))
+        await currentContext?.publish(.sftpConnectionUpdated(deviceId: deviceId, available: true, errorMessage: nil, info: info))
     }
 
     /// Sends `kdeconnect.sftp.request {startBrowsing:true}`.

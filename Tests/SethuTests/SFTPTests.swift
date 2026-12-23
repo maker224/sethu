@@ -117,7 +117,7 @@ final class SFTPTests: XCTestCase {
             return false
         })
         XCTAssertTrue(recorder.published.contains { event in
-            if case .sftpConnectionUpdated(_, let available, let error) = event {
+            if case .sftpConnectionUpdated(_, let available, let error, _) = event {
                 return !available && error?.contains("not available") == true
             }
             return false
@@ -146,7 +146,7 @@ final class SFTPTests: XCTestCase {
         await plugin.handlePacket(try NetworkPacket(type: PacketTypes.sftp, body: validBody), from: deviceId)
         let stored = try XCTUnwrap(plugin.connectionInfo(for: deviceId))
         XCTAssertEqual(stored.password, "UzcNCrI7T668JyxUFjOxQncBPNcO")
-        XCTAssertTrue(recorder.published.contains(.sftpConnectionUpdated(deviceId: deviceId, available: true, errorMessage: nil)))
+        XCTAssertTrue(recorder.published.contains(.sftpConnectionUpdated(deviceId: deviceId, available: true, errorMessage: nil, info: stored)))
 
         // Open in system/default SFTP handler.
         let opened = try await plugin.openConnection(deviceId: deviceId)
@@ -182,7 +182,7 @@ final class SFTPTests: XCTestCase {
             "errorMessage": .string("Storage permission not granted")
         ]), from: deviceId)
         XCTAssertNil(plugin.connectionInfo(for: deviceId))
-        XCTAssertTrue(recorder.published.contains(.sftpConnectionUpdated(deviceId: deviceId, available: false, errorMessage: "Storage permission not granted")))
+        XCTAssertTrue(recorder.published.contains(.sftpConnectionUpdated(deviceId: deviceId, available: false, errorMessage: "Storage permission not granted", info: nil)))
         XCTAssertTrue(recorder.published.contains { event in
             if case .pluginError(_, let pluginId, let message) = event {
                 return pluginId == "sftp" && message == "Storage permission not granted"
@@ -195,11 +195,26 @@ final class SFTPTests: XCTestCase {
         await plugin.handlePacket(try NetworkPacket(type: PacketTypes.sftp, body: ["ip": .string("1.2.3.4")]), from: deviceId)
         XCTAssertNil(plugin.connectionInfo(for: deviceId))
         XCTAssertTrue(recorder.published.contains { event in
-            if case .sftpConnectionUpdated(_, let available, let error) = event {
+            if case .sftpConnectionUpdated(_, let available, let error, _) = event {
                 return !available && error != nil
             }
             return false
         })
+
+        // A restarted session (same availability) publishes updated connection
+        // info so the SFTP panel never keeps stale credentials/paths.
+        var secondBody = validBody
+        secondBody["port"] = .number(1744)
+        secondBody["password"] = .string("new-session-password")
+        secondBody["path"] = .string("/storage/new-session")
+        recorder.clear()
+        await plugin.handlePacket(try NetworkPacket(type: PacketTypes.sftp, body: secondBody), from: deviceId)
+        let secondStored = try XCTUnwrap(plugin.connectionInfo(for: deviceId))
+        XCTAssertEqual(secondStored.port, 1744)
+        XCTAssertEqual(secondStored.path, "/storage/new-session")
+        XCTAssertTrue(recorder.published.contains(.sftpConnectionUpdated(
+            deviceId: deviceId, available: true, errorMessage: nil, info: secondStored
+        )))
 
         // Disconnect clears in-memory credentials.
         await plugin.handlePacket(try NetworkPacket(type: PacketTypes.sftp, body: validBody), from: deviceId)
@@ -207,7 +222,7 @@ final class SFTPTests: XCTestCase {
         recorder.clear()
         await plugin.deviceDisconnected(deviceId: deviceId)
         XCTAssertNil(plugin.connectionInfo(for: deviceId))
-        XCTAssertTrue(recorder.published.contains(.sftpConnectionUpdated(deviceId: deviceId, available: false, errorMessage: nil)))
+        XCTAssertTrue(recorder.published.contains(.sftpConnectionUpdated(deviceId: deviceId, available: false, errorMessage: nil, info: nil)))
 
         // Deactivate clears everything.
         await plugin.handlePacket(try NetworkPacket(type: PacketTypes.sftp, body: validBody), from: deviceId)

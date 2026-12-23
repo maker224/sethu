@@ -36,6 +36,24 @@ public final class ProtocolUnitTest {
     }
 
     @Test
+    public void manualHostValidationNormalizesAndRejectsBadInput() {
+        assertEquals("192.168.1.50", SethuCore.normalizeManualHost(" 192.168.1.50 "));
+        assertEquals("192.168.1.50", SethuCore.normalizeManualHost("192.168.1.50:1716"));
+        assertEquals("192.168.1.50:1800", SethuCore.normalizeManualHost("192.168.1.50:1800"));
+        assertEquals("fe80::1", SethuCore.normalizeManualHost("[fe80::1]"));
+        assertEquals("[fe80::1]:1800", SethuCore.normalizeManualHost("[fe80::1]:1800"));
+        assertEquals("fe80::1", SethuCore.normalizeManualHost("fe80::1"));
+        assertEquals("my-mac.local", SethuCore.normalizeManualHost("my-mac.local"));
+        for (String bad : new String[] {
+                null, "", "   ", "two words", "host/path", "user@host",
+                "host:0", "host:65536", "host:abc", "host:", "[fe80::1",
+                "-badhost", "bad_host"
+        }) {
+            assertNull("expected invalid manual host: " + bad, SethuCore.normalizeManualHost(bad));
+        }
+    }
+
+    @Test
     public void deviceIdentitySanitizesNamesAndValidatesDeviceIds() {
         assertEquals("My Pixel 8", DeviceIdentity.sanitizeName("  My, Pixel: 8!! "));
         String longName = DeviceIdentity.sanitizeName("1234567890123456789012345678901234567890");

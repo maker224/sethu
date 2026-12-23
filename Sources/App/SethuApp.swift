@@ -12,6 +12,7 @@ struct SethuApp: App {
                 .environment(\.appTheme, model.preferences.appearance)
                 .environment(\.appAccent, model.effectiveAccentColor)
                 .groupBoxStyle(ThemedGroupBoxStyle(theme: model.preferences.appearance, accent: model.effectiveAccentColor))
+                .glassCompatibleDefaultButtons(for: model.preferences.appearance)
                 .task {
                     model.start()
                 }
@@ -24,13 +25,13 @@ struct SethuApp: App {
                 }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
                 Divider()
-                Button("Ping Connected Device") {
-                    if let device = model.devices.first(where: { $0.state == .connected }) {
+                Button("Ping Selected Device") {
+                    if let device = model.selectedConnectedDevice {
                         model.sendPing(device.deviceId, message: "Ping from \(AppInfo.appName)")
                     }
                 }
-                .keyboardShortcut("p", modifiers: [.command, .option])
-                .disabled(!model.devices.contains(where: { $0.state == .connected }))
+                .keyboardShortcut("p", modifiers: [.command, .shift])
+                .disabled(model.selectedConnectedDevice == nil)
                 Button("Find Connected Phone") {
                     if let device = model.devices.first(where: { $0.state == .connected }) {
                         model.ringPhone(device.deviceId)
@@ -60,6 +61,7 @@ struct SethuApp: App {
                             Button("Unpair") { model.unpair(device.deviceId) }
                         } else {
                             Button("Pair") { model.requestPairing(device.deviceId) }
+                                .disabled(device.state != .connected)
                         }
                     }
                 }

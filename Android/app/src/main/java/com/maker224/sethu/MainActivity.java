@@ -80,7 +80,8 @@ public final class MainActivity extends Activity {
     private TextView deviceIdText;
     private TextView listenText;
     private TextView clipboardText;
-    private TextView manualHostsText;
+    private LinearLayout manualHostsContainer;
+    private TextView manualInputError;
     private TextView emptyDevicesText;
     private TextView eventsText;
     private EditText nameInput;
@@ -99,6 +100,7 @@ public final class MainActivity extends Activity {
     private Button downloadUpdateButton;
     private LinearLayout cardsContainer;
     private boolean initialNameLoaded = false;
+    private String lastSyncedDeviceName = "";
     private String pendingSharePeerId = "";
     private String currentVersionName = "1.0.0";
     private long currentVersionCode = -1L;
@@ -412,10 +414,24 @@ public final class MainActivity extends Activity {
         nameRow.addView(nameInput, weighted());
         Button saveName = button("Save name", false, false);
         saveName.setOnClickListener(v -> {
-            core.setDeviceName(nameInput.getText().toString());
+            String requested = nameInput.getText().toString();
+            core.setDeviceName(requested);
             nameInput.clearFocus();
             hideKeyboard(nameInput);
-            Toast.makeText(this, "Device name updated", Toast.LENGTH_SHORT).show();
+            SethuState.UiSnapshot snap = core.getSnapshot();
+            String saved = snap.deviceName == null ? "" : snap.deviceName;
+            if (!saved.isEmpty()) {
+                nameInput.setText(saved);
+                lastSyncedDeviceName = saved;
+                String trimmedRequest = requested.trim();
+                if (!saved.equals(trimmedRequest)) {
+                    Toast.makeText(this, "Device name updated to \"" + saved + "\"", Toast.LENGTH_LONG).show();
+                } else {
+                    Toast.makeText(this, "Device name updated", Toast.LENGTH_SHORT).show();
+                }
+            } else {
+                Toast.makeText(this, "Enter a valid device name", Toast.LENGTH_SHORT).show();
+            }
         });
         nameRow.addView(saveName, weighted());
         statusCard.addView(nameRow);
@@ -584,21 +600,35 @@ public final class MainActivity extends Activity {
         addManual.setOnClickListener(v -> {
             String value = manualInput.getText().toString().trim();
             if (value.isEmpty()) {
-                Toast.makeText(this, "Enter your Mac's IP address", Toast.LENGTH_SHORT).show();
+                showManualInputError("Enter your Mac's IP address or hostname");
                 return;
             }
-            core.addManualTarget(value);
+            String error = core.addManualTarget(value);
+            if (error != null) {
+                showManualInputError(error);
+                Toast.makeText(this, error, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            manualInputError.setVisibility(View.GONE);
+            manualInputError.setText("");
             manualInput.setText("");
             manualInput.clearFocus();
             hideKeyboard(manualInput);
+            refresh();
         });
         manualRow.addView(addManual, weighted());
         manualCard.addView(manualRow);
-        manualHostsText = textView("No manual hosts", 12f, COLOR_MUTED, false);
-        LinearLayout.LayoutParams manualHostsParams = new LinearLayout.LayoutParams(
+        manualInputError = textView("", 12f, COLOR_RED, false);
+        manualInputError.setVisibility(View.GONE);
+        LinearLayout.LayoutParams manualErrorParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        manualHostsParams.topMargin = dp(6);
-        manualCard.addView(manualHostsText, manualHostsParams);
+        manualErrorParams.topMargin = dp(4);
+        manualCard.addView(manualInputError, manualErrorParams);
+        manualHostsContainer = new LinearLayout(this);
+        manualHostsContainer.setOrientation(LinearLayout.VERTICAL);
+        manualHostsContainer.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        manualCard.addView(manualHostsContainer);
         content.addView(manualCard);
 
         // Devices section
@@ -666,6 +696,45 @@ public final class MainActivity extends Activity {
         return singleLine.substring(0, Math.max(0, max - 1)) + "…";
     }
 
+    private void showManualInputError(String message) {
+        if (manualInputError == null) return;
+        manualInputError.setText(message);
+        manualInputError.setVisibility(View.VISIBLE);
+    }
+
+    private void rebuildManualHostsList(List<String> hosts) {
+        if (manualHostsContainer == null) return;
+        manualHostsContainer.removeAllViews();
+        if (hosts == null || hosts.isEmpty()) {
+            TextView none = textView("No manual hosts", 12f, COLOR_MUTED, false);
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            params.topMargin = dp(6);
+            manualHostsContainer.addView(none, params);
+            return;
+        }
+        for (final String host : hosts) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rowParams.topMargin = dp(6);
+            row.setLayoutParams(rowParams);
+            TextView label = textView("Probing: " + host, 12f, COLOR_MUTED, false);
+            row.addView(label, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            Button remove = button("Remove", false, true);
+            remove.setTextSize(11f);
+            remove.setPadding(dp(8), dp(4), dp(8), dp(4));
+            remove.setOnClickListener(v -> {
+                core.removeManualTarget(host);
+                refresh();
+            });
+            row.addView(remove);
+            manualHostsContainer.addView(row);
+        }
+    }
+
     private void refresh() {
         if (isFinishing() || isDestroyed()) return;
         SethuState.UiSnapshot snapshot = core.getSnapshot();
@@ -681,11 +750,18 @@ public final class MainActivity extends Activity {
                 + (snapshot.ringing ? " • FIND MY PHONE RINGING" : ""));
         clipboardText.setText("Clipboard: " + (snapshot.localClipboard.isEmpty()
                 ? "(empty)" : shorten(snapshot.localClipboard, 140)));
+        String snapshotName = snapshot.deviceName == null ? "" : snapshot.deviceName;
         if (!initialNameLoaded && snapshot.initialized) {
             if (!nameInput.hasFocus() || nameInput.getText().toString().isEmpty()) {
-                nameInput.setText(snapshot.deviceName);
+                nameInput.setText(snapshotName);
             }
+            lastSyncedDeviceName = snapshotName;
             initialNameLoaded = true;
+        } else if (!snapshotName.isEmpty() && !snapshotName.equals(lastSyncedDeviceName)) {
+            lastSyncedDeviceName = snapshotName;
+            if (!nameInput.hasFocus()) {
+                nameInput.setText(snapshotName);
+            }
         }
         notificationButton.setText(snapshot.notificationAccess
                 ? "Notification access enabled ✓ (tap to manage)"
@@ -717,16 +793,7 @@ public final class MainActivity extends Activity {
         versionText.setText("Current version: " + currentVersionDisplay());
         stopRingingButton.setVisibility(snapshot.ringing ? View.VISIBLE : View.GONE);
 
-        if (snapshot.manualHosts.isEmpty()) {
-            manualHostsText.setText("No manual hosts");
-        } else {
-            StringBuilder builder = new StringBuilder("Probing: ");
-            for (int i = 0; i < snapshot.manualHosts.size(); i++) {
-                if (i > 0) builder.append(", ");
-                builder.append(snapshot.manualHosts.get(i));
-            }
-            manualHostsText.setText(builder.toString());
-        }
+        rebuildManualHostsList(snapshot.manualHosts);
 
         // Synchronize device cards, keeping existing views to preserve typing/focus.
         Set<String> wanted = new LinkedHashSet<>();

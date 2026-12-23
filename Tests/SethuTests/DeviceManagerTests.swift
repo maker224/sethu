@@ -339,6 +339,45 @@ final class DeviceManagerTests: XCTestCase {
         XCTAssertFalse(after.isPaired)
     }
 
+    func testConnectToOfflineDeviceWithoutEndpointThrowsGuidance() async throws {
+        let local = try makePeer(name: "Local Mac")
+        let remote = try makePeer(name: "Remote Phone")
+        let storeDir = tempDirectory("missing-endpoint-store")
+        let settingsDir = tempDirectory("missing-endpoint-settings")
+        defer {
+            try? FileManager.default.removeItem(at: storeDir)
+            try? FileManager.default.removeItem(at: settingsDir)
+        }
+        let store = PairedDeviceStore(directoryURL: storeDir)
+        let settings = PluginSettingsStore(directoryURL: settingsDir)
+        try store.save(PairedDevice(
+            peerIdentity: try remote.deviceIdentity,
+            peerCertificate: remote.peerCertificate,
+            pairedAt: Date()
+        ))
+        let remoteId = remote.identity.deviceId
+        let manager = DeviceManager(
+            localIdentity: local.identity,
+            tlsIdentity: local.tls,
+            store: store,
+            pluginSettings: settings,
+            discovery: nil,
+            configuration: DeviceManagerConfiguration(autoConnect: false, autoReconnect: false)
+        )
+        try await manager.start()
+        defer { Task { await manager.stop() } }
+
+        do {
+            try await manager.connect(to: remoteId)
+            XCTFail("offline device without endpoint should throw")
+        } catch let error as DeviceManagerError {
+            XCTAssertEqual(error, .missingEndpoint(remoteId))
+            XCTAssertTrue(error.localizedDescription.contains("No network address"))
+        } catch {
+            XCTFail("unexpected error \(error)")
+        }
+    }
+
     func testConnectCapabilityNegotiationAndPluginRoutingToggle() async throws {
         let local = try makePeer(name: "Local Mac")
         let remote = try makePeer(name: "Remote Phone")

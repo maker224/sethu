@@ -202,29 +202,25 @@ public final class DiscoveryService: @unchecked Sendable {
 
         let probe = await ManualProbe.probe(host: endpoint.host, port: endpoint.port)
         emit(.manualProbe(endpoint: endpoint, reachable: probe.reachable, message: probe.message))
-
-        let syntheticId = "manual:\(endpoint.host):\(endpoint.port)"
-        let device = DiscoveredDevice(
-            deviceId: syntheticId,
-            name: endpoint.host,
-            protocolVersion: DeviceIdentity.currentProtocolVersion,
-            address: endpoint.host,
-            tcpPort: endpoint.port,
-            source: .manual,
-            lastSeen: Date()
-        )
-        upsert(device)
+        // Never synthesize a protocol device ID from an IP/port. The entry is
+        // tracked as a manual endpoint above; when the real peer answers the
+        // unicast probe its identity packet registers the actual device ID.
         return endpoint
+    }
+
+    public func manualEndpointSnapshot() -> [ManualEndpoint] {
+        lock.withLock { manualEndpoints }
     }
 
     public func removeManualDevice(_ endpoint: ManualEndpoint) {
         lock.lock()
         manualEndpoints.removeAll { $0 == endpoint }
-        let id = "manual:\(endpoint.host):\(endpoint.port)"
-        let removed = devices.removeValue(forKey: id)
+        // Clean up a legacy synthetic entry if one exists from an older build.
+        let legacyId = "manual:\(endpoint.host):\(endpoint.port)"
+        let removed = devices.removeValue(forKey: legacyId)
         lock.unlock()
         if removed != nil {
-            emit(.deviceLost(deviceId: id))
+            emit(.deviceLost(deviceId: legacyId))
         }
     }
 
@@ -303,9 +299,8 @@ public final class DiscoveryService: @unchecked Sendable {
 
     private func pruneStaleDevices(now: Date = Date()) {
         lock.lock()
-        let manualIds = Set(manualEndpoints.map { "manual:\($0.host):\($0.port)" })
         var removedIds: [String] = []
-        for (id, device) in devices where !manualIds.contains(id) {
+        for (id, device) in devices {
             if now.timeIntervalSince(device.lastSeen) > configuration.deviceTimeout {
                 devices.removeValue(forKey: id)
                 removedIds.append(id)

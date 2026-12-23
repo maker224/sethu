@@ -32,12 +32,13 @@ struct ContentView: View {
                                 DeviceRow(device: device, isSelected: selection == .device(device.deviceId))
                                     .tag(SidebarSelection.device(device.deviceId))
                                     .contextMenu {
-                                        if device.state != .connected {
+                                        if device.state != .connected, device.state != .connecting,
+                                           device.address != nil, device.tcpPort != nil {
                                             Button("Connect") { model.connect(device.deviceId) }
                                         }
                                         if device.isPaired {
                                             Button("Unpair", role: .destructive) { model.unpair(device.deviceId) }
-                                        } else {
+                                        } else if device.state == .connected {
                                             Button("Pair") { model.requestPairing(device.deviceId) }
                                         }
                                         Divider()
@@ -78,6 +79,33 @@ struct ContentView: View {
                         Button("Add") { model.addManualDevice() }
                             .disabled(model.manualAddress.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
+                    if !model.manualEndpoints.isEmpty {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text("Manual endpoints")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                            ForEach(model.manualEndpoints, id: \.self) { endpoint in
+                                HStack(spacing: 6) {
+                                    Image(systemName: "network")
+                                        .font(.caption)
+                                    Text("\(endpoint.host):\(endpoint.port)")
+                                        .font(.caption.monospaced())
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                    Spacer(minLength: 4)
+                                    Button {
+                                        model.removeManualEndpoint(endpoint)
+                                    } label: {
+                                        Image(systemName: "xmark.circle.fill")
+                                    }
+                                    .buttonStyle(.plain)
+                                    .help("Remove manual endpoint")
+                                    .accessibilityLabel("Remove manual endpoint \(endpoint.host):\(endpoint.port)")
+                                }
+                            }
+                        }
+                        .padding(.top, 2)
+                    }
                     if let message = model.manualMessage {
                         Text(message)
                             .font(.caption)
@@ -109,15 +137,28 @@ struct ContentView: View {
                 .background(ThemeBackground(theme: model.preferences.appearance))
                 .tint(model.effectiveAccentColor)
                 .groupBoxStyle(ThemedGroupBoxStyle(theme: model.preferences.appearance, accent: model.effectiveAccentColor))
+                .glassCompatibleDefaultButtons(for: model.preferences.appearance)
         }
         .onAppear {
             if selection == nil, let first = model.devices.first {
                 selection = .device(first.deviceId)
             }
+            if case .device(let id) = selection {
+                model.selectedDeviceId = id
+            }
         }
         .onChange(of: model.devices) { _, newDevices in
             if selection == nil, let first = newDevices.first {
                 selection = .device(first.deviceId)
+                model.selectedDeviceId = first.deviceId
+            }
+        }
+        .onChange(of: selection) { _, newSelection in
+            model.clearPluginError()
+            if case .device(let id) = newSelection {
+                model.selectedDeviceId = id
+            } else {
+                model.selectedDeviceId = nil
             }
         }
         .toolbar {
@@ -273,7 +314,7 @@ struct HelpView: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Label("Install Sethu on your phone and connect both devices to the same Wi-Fi network.", systemImage: "wifi")
                         Label("Wait for the phone to appear under Devices, select it and click Pair.", systemImage: "link")
-                        Label("Compare the 6-character pairing code on both devices and accept.", systemImage: "lock.shield")
+                        Label("Compare the 8-character pairing code on both devices and accept.", systemImage: "lock.shield")
                         Label("If discovery is blocked, add the phone or computer IP manually in the sidebar.", systemImage: "plus.circle")
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(4)
                 }

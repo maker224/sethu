@@ -79,6 +79,7 @@ struct SettingsView: View {
                                 }
                             }
                             .frame(width: 150)
+                            .glassControlContrast(for: model.preferences.appearance)
                             Button("Save") {
                                 model.updateDeviceIdentity(name: deviceName, deviceType: deviceType)
                             }

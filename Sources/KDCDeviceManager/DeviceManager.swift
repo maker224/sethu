@@ -85,11 +85,27 @@ public enum DeviceManagerEvent: Sendable {
     case error(String)
 }
 
-public enum DeviceManagerError: Error, Equatable, Sendable {
+public enum DeviceManagerError: Error, Equatable, LocalizedError, Sendable {
     case notRunning
     case noActiveLink(String)
     case invalidDevice(String)
     case discoveryUnavailable
+    case missingEndpoint(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .notRunning:
+            return "Sethu's connection service isn't running yet."
+        case .noActiveLink(let deviceId):
+            return "No active connection to \(deviceId.prefix(8))."
+        case .invalidDevice(let deviceId):
+            return "Unknown device \(deviceId.prefix(8))."
+        case .discoveryUnavailable:
+            return "Device discovery isn't available."
+        case .missingEndpoint(let deviceId):
+            return "No network address is known for \(deviceId.prefix(8)). Wait for discovery or add its IP in the sidebar."
+        }
+    }
 }
 
 public struct DeviceManagerConfiguration: Sendable {
@@ -460,9 +476,10 @@ public actor DeviceManager {
                 device.pluginState.contacts = contacts
             case .pluginError:
                 break
-            case .sftpConnectionUpdated(_, let available, let errorMessage):
+            case .sftpConnectionUpdated(_, let available, let errorMessage, let info):
                 device.pluginState.sftpAvailable = available
                 device.pluginState.sftpErrorMessage = errorMessage
+                device.pluginState.sftpConnectionInfo = available ? info : nil
             }
             devices[deviceId] = device
         }
@@ -503,6 +520,14 @@ public actor DeviceManager {
     public func addManualDevice(_ input: String) async throws -> ManualEndpoint {
         guard let discovery else { throw DeviceManagerError.discoveryUnavailable }
         return try await discovery.addManualDevice(input)
+    }
+
+    public func manualEndpoints() -> [ManualEndpoint] {
+        discovery?.manualEndpointSnapshot() ?? []
+    }
+
+    public func removeManualDevice(_ endpoint: ManualEndpoint) {
+        discovery?.removeManualDevice(endpoint)
     }
 
     /// Records a discovered device (also used by discovery events and tests).
@@ -568,10 +593,13 @@ public actor DeviceManager {
 
     /// Explicitly connects to a known device (if not already connected/connecting).
     public func connect(to deviceId: String) async throws {
-        guard devices[deviceId] != nil else {
+        guard let device = devices[deviceId] else {
             throw DeviceManagerError.invalidDevice(deviceId)
         }
         guard running else { throw DeviceManagerError.notRunning }
+        guard device.address != nil, device.tcpPort != nil else {
+            throw DeviceManagerError.missingEndpoint(deviceId)
+        }
         guard links[deviceId] == nil, connectTasks[deviceId] == nil else { return }
         reconnectTasks[deviceId]?.cancel()
         reconnectTasks[deviceId] = nil

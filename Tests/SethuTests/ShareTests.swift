@@ -273,7 +273,10 @@ final class ShareTests: XCTestCase {
         XCTAssertEqual(transfer.totalBytes, Int64(payload.count))
         XCTAssertEqual(transfer.bytesTransferred, Int64(payload.count))
         XCTAssertEqual(transfer.state, .completed)
+        XCTAssertEqual(transfer.sourceURL, fileURL)
         XCTAssertEqual(progress.last?.0, Int64(payload.count))
+        plugin.revealInFinder(transferId: transfer.id)
+        XCTAssertEqual(opener.revealedURLs.last, fileURL)
 
         let sent = try XCTUnwrap(recorder.sentPayloadsSnapshot.last)
         XCTAssertEqual(sent.type, PacketTypes.shareRequest)

@@ -869,3 +869,42 @@ error response (no bundled SFTP server).
 - Release notes marker matches v1.1.5 build 7 fingerprint; local installed app
   intentionally kept at v1.1.4 so **Update Now** is exercised from the previous
   release; live UI/temp copy updates in-app to v1.1.5.
+
+## v1.1.6 bug-fix round — all 11 Flowlist bugs (2026-12-23)
+
+- Fixed HIGH: manual add-by-IP uses separate `ManualEndpoint` tracking + UI
+  Remove list; no synthetic `manual:host:port` devices; real peer identity
+  registers actual device ID. Updated DiscoveryTests.
+- Fixed MEDIUM Glass theme controls with `GlassReadableButtonStyle` (dark
+  translucent fill/light label) + light control contrast for picker; live
+  screenshot pixel check on Save button showed dark fill vs light label
+  (luminance range ~103–188, not white-on-white) while selected theme indicators
+  keep white accent.
+- Fixed MEDIUM plugin error leakage: device-scoped `lastPluginErrorDeviceId`,
+  clear on connect/disconnect/pair/unpair/selection, SMSPanel gates initial
+  refresh on connected+paired+supported and retries on pairing/state changes.
+- Fixed LOW outgoing Reveal via `ShareTransfer.sourceURL` (ShareTests assert
+  reveal URL), Android name sync after sanitization, 8-character Help copy,
+  Device-menu Ping Selected Device ⇧⌘P with selected-connected target and
+  disabled disconnected Pair, `ConnectivitySummaryFormatter` (test added),
+  SFTP connection info carried in events/DevicePluginState and panel renders live
+  info (session-restart test added), offline Connect/Pair gating +
+  `DeviceManager.connect` missingEndpoint error (test added), Android manual host
+  validation/normalization + Remove buttons persisted + inline errors (unit test
+  added).
+- Bumped 1.1.5 build 7 → **1.1.6 build 8** / Android versionName 1.1.6
+  versionCode 8; dist artifacts fingerprint `dccd66d6c75d78d4d9ad`:
+  - `dist/Sethu-1.1.6-unsigned.dmg` — 2,565,636 bytes, SHA-256
+    `ecc72923ffaccd0de84480ba72bafa788d63fd4b1696c72da25623cc5fa6cadc`
+  - `dist/Sethu-1.1.6-android.apk` — 938,295 bytes, SHA-256
+    `a8429906b9566f5c599acb81ca2fdc7beff6395112793de36f8294c5ef35cfad`
+
+| Check | Command / fixture | Result |
+|---|---|---|
+| macOS unit suite | `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` | **PASS** — 173/173 tests |
+| Android unit suite | via `./scripts/build-android.sh 1.1.6` | **PASS** — 53/53 tests |
+| DMG verification | mount read-only; PlistBuddy; codesign; checksum | **PASS** — version 1.1.6 build 8 fingerprint `dccd66d6c75d78d4d9ad`, codesign OK |
+| APK verification | aapt2 badging/permissions; BuildConfig; checksum | **PASS** — versionName 1.1.6 versionCode 8 fingerprint `dccd66d6c75d78d4d9ad`, REQUEST_INSTALL_PACKAGES present |
+| Live UI copy/menu | temp v1.1.6 app: Help + Device menu | **PASS** — Help shows “8-character pairing code” and “Ping: ⇧⌘P (when a connected device is selected)”; Device menu shows Ping Selected Device |
+| Live Glass screenshot | temp v1.1.6 app Glass theme screenshot | **PASS** — Save control dark translucent fill with light label (luminance min 103 / p50 105 / max 188) instead of white-on-light |
+| Release notes marker | docs/release-notes.md + dist metadata JSON | **PASS** — v1.1.6 build 8 marker matches both platforms |

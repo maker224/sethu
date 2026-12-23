@@ -23,6 +23,7 @@ final class AppModel {
     var discoveryError: String?
     var manualAddress: String = ""
     var manualMessage: String?
+    var manualEndpoints: [ManualEndpoint] = []
     var pendingPairing: PendingPairing?
     var pluginDescriptors: [PluginDescriptor] = []
     var pluginSettingsMap: [String: [String: Bool]] = [:]
@@ -34,6 +35,8 @@ final class AppModel {
     var launchAtLogin: Bool = false
     var isRunning: Bool = false
     var lastPluginError: String?
+    var lastPluginErrorDeviceId: String?
+    var selectedDeviceId: String?
     var preferences: AppPreferences = AppPreferences()
     var isCheckingForUpdates: Bool = false
     var isInstallingUpdate: Bool = false
@@ -182,6 +185,7 @@ final class AppModel {
         isRunning = snapshot.isRunning
         pluginDescriptors = await manager.pluginDescriptors()
         pluginSettingsMap = (try? manager.pluginSettings.allSettings()) ?? [:]
+        manualEndpoints = await manager.manualEndpoints()
         if let runCommand = await manager.plugin(id: "runcommand") as? RunCommandPlugin {
             localCommands = runCommand.localCommands
         }
@@ -198,13 +202,16 @@ final class AppModel {
                 pluginSettingsMap = (try? manager.pluginSettings.allSettings()) ?? [:]
             }
         case .deviceConnected(let deviceId, let identity, let isPaired):
+            clearPluginError(for: deviceId)
             log.info("Connected to \(deviceId, privacy: .public) (\(identity.deviceName, privacy: .public), paired: \(isPaired, privacy: .public))")
         case .deviceDisconnected(let deviceId, let reason):
+            clearPluginError(for: deviceId)
             log.info("Disconnected from \(deviceId, privacy: .public): \(reason ?? "unknown", privacy: .public)")
         case .pairingRequest(let deviceId, let code, let deadline, let incoming):
             pendingPairing = PendingPairing(deviceId: deviceId, code: code, deadline: deadline, incoming: incoming)
         case .pairingCompleted(let device):
             if pendingPairing?.deviceId == device.deviceId { pendingPairing = nil }
+            clearPluginError(for: device.deviceId)
             manualMessage = "Paired with \(device.name)"
         case .pairingRejected(let deviceId):
             if pendingPairing?.deviceId == deviceId { pendingPairing = nil }
@@ -214,10 +221,11 @@ final class AppModel {
             manualMessage = "Pairing with \(deviceId.prefix(8))… timed out"
         case .unpaired(let deviceId):
             if pendingPairing?.deviceId == deviceId { pendingPairing = nil }
+            clearPluginError(for: deviceId)
             manualMessage = "Unpaired \(deviceId.prefix(8))…"
         case .pluginEvent(let pluginEvent):
-            if case .pluginError(_, let pluginId, let message) = pluginEvent {
-                lastPluginError = "\(pluginId): \(message)"
+            if case .pluginError(let deviceId, let pluginId, let message) = pluginEvent {
+                setPluginError("\(pluginId): \(message)", for: deviceId)
             }
         case .error(let message):
             discoveryError = message
@@ -239,12 +247,21 @@ final class AppModel {
         Task {
             do {
                 let endpoint = try await manager.addManualDevice(input)
-                manualMessage = "Added \(endpoint.host):\(endpoint.port)"
+                manualEndpoints = await manager.manualEndpoints()
+                manualMessage = "Added \(endpoint.host):\(endpoint.port) — waiting for device identity"
                 manualAddress = ""
                 await refresh()
             } catch {
-                manualMessage = "Invalid address: \(error)"
+                manualMessage = "Invalid address: \(error.localizedDescription)"
             }
+        }
+    }
+
+    func removeManualEndpoint(_ endpoint: ManualEndpoint) {
+        Task {
+            await manager?.removeManualDevice(endpoint)
+            manualEndpoints = await manager?.manualEndpoints() ?? []
+            manualMessage = "Removed \(endpoint.host):\(endpoint.port)"
         }
     }
 
@@ -254,7 +271,7 @@ final class AppModel {
                 try await manager?.connect(to: deviceId)
                 await refresh()
             } catch {
-                manualMessage = "Connect failed: \(error)"
+                manualMessage = "Connect failed: \(error.localizedDescription)"
             }
         }
     }
@@ -323,9 +340,10 @@ final class AppModel {
         Task {
             do {
                 try await manager?.setPluginEnabled(enabled, pluginId: pluginId, deviceId: deviceId)
+                clearPluginError(for: deviceId)
                 await refresh()
             } catch {
-                lastPluginError = "Failed to update plugin: \(error)"
+                setPluginError("Failed to update plugin: \(error)", for: deviceId)
             }
         }
     }
@@ -360,13 +378,41 @@ final class AppModel {
         return nil
     }
 
+    func pluginError(for deviceId: String) -> String? {
+        guard let lastPluginError else { return nil }
+        if let errorDevice = lastPluginErrorDeviceId, errorDevice != deviceId {
+            return nil
+        }
+        return lastPluginError
+    }
+
+    func clearPluginError(for deviceId: String? = nil) {
+        if let deviceId, let errorDevice = lastPluginErrorDeviceId, errorDevice != deviceId {
+            return
+        }
+        lastPluginError = nil
+        lastPluginErrorDeviceId = nil
+    }
+
+    private func setPluginError(_ message: String?, for deviceId: String? = nil) {
+        lastPluginError = message
+        lastPluginErrorDeviceId = message == nil ? nil : deviceId
+    }
+
     private func failPluginAction(pluginId: String, deviceId: String, fallback: String) {
         if let device = devices.first(where: { $0.deviceId == deviceId }),
            let reason = pluginUnavailableReason(pluginId: pluginId, device: device) {
-            lastPluginError = reason
+            setPluginError(reason, for: deviceId)
         } else {
-            lastPluginError = fallback
+            setPluginError(fallback, for: deviceId)
         }
+    }
+
+    var selectedConnectedDevice: ManagedDevice? {
+        guard let selectedDeviceId,
+              let device = devices.first(where: { $0.deviceId == selectedDeviceId }),
+              device.state == .connected else { return nil }
+        return device
     }
 
     // MARK: - Quick actions
@@ -402,7 +448,7 @@ final class AppModel {
             }
             do {
                 try await plugin.lockPeer(deviceId: deviceId)
-                lastPluginError = nil
+                clearPluginError(for: deviceId)
                 manualMessage = "Lock requested — enable Device admin on the phone if it does not lock"
             } catch {
                 failPluginAction(pluginId: "lockdevice", deviceId: deviceId, fallback: "Lock failed: \(error)")
@@ -425,7 +471,7 @@ final class AppModel {
             }
             do {
                 try await plugin.muteRinger(deviceId: deviceId)
-                lastPluginError = nil
+                clearPluginError(for: deviceId)
                 manualMessage = "Mute ringer request sent"
             } catch {
                 failPluginAction(pluginId: "telephony", deviceId: deviceId, fallback: "Mute ringer failed: \(error)")
@@ -493,7 +539,7 @@ final class AppModel {
     }
 
     func revealTransfer(_ transfer: ShareTransfer) {
-        if let url = transfer.savedURL {
+        if let url = transfer.savedURL ?? transfer.sourceURL {
             NSWorkspace.shared.activateFileViewerSelecting([url])
         } else {
             sharePlugin?.revealInFinder(transferId: transfer.id)
@@ -516,7 +562,7 @@ final class AppModel {
             do {
                 try await plugin.reply(notificationId: notificationId, deviceId: deviceId, message: trimmed)
             } catch {
-                lastPluginError = "Reply failed: \(error)"
+                setPluginError("Reply failed: \(error)", for: deviceId)
             }
         }
     }
@@ -548,7 +594,7 @@ final class AppModel {
                     text: "Hello from your Mac",
                     to: deviceId
                 )
-                lastPluginError = nil
+                clearPluginError(for: deviceId)
                 manualMessage = "Test notification sent"
             } catch {
                 failPluginAction(pluginId: "notifications", deviceId: deviceId, fallback: "Test notification failed: \(error)")
@@ -561,16 +607,16 @@ final class AppModel {
     func addLocalCommand(name: String, command: String) {
         Task {
             guard let plugin = await manager?.plugin(id: "runcommand") as? RunCommandPlugin else {
-                lastPluginError = "Run Commands plugin unavailable"
+                setPluginError("Run Commands plugin unavailable")
                 return
             }
             do {
                 _ = try await plugin.addLocalCommand(name: name, command: command)
                 localCommands = plugin.localCommands
                 commandsRevision += 1
-                lastPluginError = nil
+                clearPluginError()
             } catch {
-                lastPluginError = "Command not saved: \(error)"
+                setPluginError("Command not saved: \(error)")
             }
         }
     }
@@ -599,7 +645,7 @@ final class AppModel {
             }
             do {
                 try await plugin.requestRemoteCommandList(deviceId: deviceId)
-                lastPluginError = nil
+                clearPluginError(for: deviceId)
                 manualMessage = "Requested remote commands from phone"
             } catch {
                 failPluginAction(pluginId: "runcommand", deviceId: deviceId, fallback: "Remote command request failed: \(error)")
@@ -622,7 +668,7 @@ final class AppModel {
             }
             do {
                 try await plugin.startBrowsing(deviceId: deviceId)
-                lastPluginError = nil
+                clearPluginError(for: deviceId)
                 manualMessage = "Requested SFTP connection from phone"
             } catch {
                 failPluginAction(pluginId: "sftp", deviceId: deviceId, fallback: "SFTP request failed: \(error)")
@@ -636,10 +682,10 @@ final class AppModel {
             do {
                 let opened = try await plugin.openConnection(deviceId: deviceId, path: path)
                 if !opened {
-                    lastPluginError = "No SFTP handler available — install an SFTP client (FileZilla, Cyberduck, etc.)"
+                    setPluginError("No SFTP handler available — install an SFTP client (FileZilla, Cyberduck, etc.)", for: deviceId)
                 }
             } catch {
-                lastPluginError = "SFTP unavailable: \(error)"
+                setPluginError("SFTP unavailable: \(error)", for: deviceId)
             }
         }
     }
@@ -654,7 +700,7 @@ final class AppModel {
             }
             do {
                 try await plugin.requestConversations(deviceId: deviceId)
-                lastPluginError = nil
+                clearPluginError(for: deviceId)
                 manualMessage = "Requested SMS conversations from phone"
             } catch {
                 failPluginAction(pluginId: "sms", deviceId: deviceId, fallback: "SMS request failed: \(error)")
@@ -677,7 +723,7 @@ final class AppModel {
             do {
                 try await plugin.sendMessage(deviceId: deviceId, addresses: addresses, body: trimmed)
             } catch {
-                lastPluginError = "SMS send failed: \(error)"
+                setPluginError("SMS send failed: \(error)", for: deviceId)
             }
         }
     }
@@ -697,7 +743,7 @@ final class AppModel {
             }
             do {
                 try await plugin.requestAllUIDsTimestamps(deviceId: deviceId)
-                lastPluginError = nil
+                clearPluginError(for: deviceId)
                 manualMessage = "Requested contacts from phone"
             } catch {
                 failPluginAction(pluginId: "contacts", deviceId: deviceId, fallback: "Contacts sync failed: \(error)")
@@ -724,7 +770,7 @@ final class AppModel {
                 if let first = players.first {
                     try await plugin.requestRemoteNowPlaying(deviceId: deviceId, player: first)
                 }
-                lastPluginError = nil
+                clearPluginError(for: deviceId)
                 manualMessage = "Requested media players from phone"
             } catch {
                 failPluginAction(pluginId: "mpris", deviceId: deviceId, fallback: "Remote media request failed: \(error)")
@@ -761,7 +807,7 @@ final class AppModel {
             }
             do {
                 try await plugin.requestRemoteSinks(deviceId: deviceId)
-                lastPluginError = nil
+                clearPluginError(for: deviceId)
                 manualMessage = "Requested audio outputs from phone"
             } catch {
                 failPluginAction(pluginId: "systemvolume", deviceId: deviceId, fallback: "Volume request failed: \(error)")
@@ -965,7 +1011,7 @@ final class AppModel {
             defaults.removeObject(forKey: "kdc.downloadDirectory")
             localCommands = []
             pendingPairing = nil
-            lastPluginError = nil
+            clearPluginError()
             await refresh()
             manualMessage = "All pairing trust and local data cleared"
         }

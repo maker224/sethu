@@ -203,7 +203,7 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
     }
 
     public func revealInFinder(transferId: String) {
-        guard let url = lock.withLock({ transfers[transferId]?.savedURL }) else { return }
+        guard let url = lock.withLock({ transfers[transferId]?.savedURL ?? transfers[transferId]?.sourceURL }) else { return }
         urlOpener.revealInFinder(url)
     }
 
@@ -318,6 +318,7 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
             totalBytes: size,
             bytesTransferred: 0,
             state: .inProgress,
+            sourceURL: fileURL,
             startedAt: started,
             numberOfFiles: numberOfFiles,
             totalPayloadSize: totalPayloadSize

@@ -63,7 +63,7 @@ public enum PluginEvent: Sendable, Equatable {
     case smsAttachmentReceived(deviceId: String, filename: String, savedURL: URL)
     case contactsUpdated(deviceId: String, contacts: [VCardContact])
     case pluginError(deviceId: String, pluginId: String, message: String)
-    case sftpConnectionUpdated(deviceId: String, available: Bool, errorMessage: String?)
+    case sftpConnectionUpdated(deviceId: String, available: Bool, errorMessage: String?, info: SFTPConnectionInfo?)
 
     public var deviceId: String {
         switch self {
@@ -106,7 +106,7 @@ public enum PluginEvent: Sendable, Equatable {
              .smsAttachmentReceived(let deviceId, _, _),
              .contactsUpdated(let deviceId, _),
              .pluginError(let deviceId, _, _),
-             .sftpConnectionUpdated(let deviceId, _, _):
+             .sftpConnectionUpdated(let deviceId, _, _, _):
             return deviceId
         }
     }

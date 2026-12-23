@@ -165,6 +165,26 @@ final class PluginTests: XCTestCase {
         XCTAssertEqual(mixed?.signalStrengths.first?.signalStrength, 4)
     }
 
+    func testConnectivitySummaryHidesUnknownAndZeroSignals() {
+        let emulator = ConnectivityReport(signalStrengths: [
+            SignalStrength(id: "1", networkType: "UNKNOWN", signalStrength: 0),
+            SignalStrength(id: "2", networkType: "IWLAN", signalStrength: 0)
+        ])
+        XCTAssertNil(ConnectivitySummaryFormatter.summary(for: emulator))
+
+        let mixed = ConnectivityReport(signalStrengths: [
+            SignalStrength(id: "1", networkType: "UNKNOWN", signalStrength: 0),
+            SignalStrength(id: "2", networkType: "UNKNOWN", signalStrength: 3, name: "Airtel"),
+            SignalStrength(id: "3", networkType: "LTE", signalStrength: 4, name: "Vodafone"),
+            SignalStrength(id: "4", networkType: "UNKNOWN", signalStrength: 4, name: "UNKNOWN"),
+            SignalStrength(id: "5", networkType: "LTE", signalStrength: 2)
+        ])
+        XCTAssertEqual(
+            ConnectivitySummaryFormatter.summary(for: mixed),
+            "Airtel 3/4, Vodafone LTE 4/4, LTE 2/4"
+        )
+    }
+
     // MARK: - Ping plugin
 
     func testPingPluginSendReceiveAndNotifier() async throws {

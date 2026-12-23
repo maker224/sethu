@@ -108,6 +108,38 @@ public struct ConnectivityReport: Sendable, Equatable {
     }
 }
 
+/// Formats cellular signal strengths for display without exposing raw
+/// UNKNOWN/IWLAN or zero-strength noise from emulators/unsupported radios.
+public enum ConnectivitySummaryFormatter {
+    public static func summary(for report: ConnectivityReport) -> String? {
+        let usable = report.signalStrengths.filter { signal in
+            let type = signal.networkType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            let name = signal.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let knownName = !name.isEmpty && name.uppercased() != "UNKNOWN"
+            let knownType = !type.isEmpty && type != "UNKNOWN" && type != "IWLAN"
+            guard knownName || knownType else { return false }
+            return signal.signalStrength > 0
+        }
+        guard !usable.isEmpty else { return nil }
+        return usable.map { signal in
+            let type = signal.networkType.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+            let rawName = signal.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let knownName = !rawName.isEmpty && rawName.uppercased() != "UNKNOWN"
+            let knownType = !type.isEmpty && type != "UNKNOWN" && type != "IWLAN"
+            var parts: [String] = []
+            if knownName {
+                parts.append(rawName)
+            }
+            if knownType, type != rawName.uppercased() {
+                parts.append(type)
+            }
+            if parts.isEmpty { parts.append("Cellular") }
+            return "\(parts.joined(separator: " ")) \(signal.signalStrength)/4"
+        }
+        .joined(separator: ", ")
+    }
+}
+
 public struct PingRecord: Sendable, Equatable {
     public let message: String?
     public let incoming: Bool
@@ -141,6 +173,8 @@ public struct ShareTransfer: Sendable, Equatable, Identifiable {
     public var bytesTransferred: Int64
     public var state: ShareTransferState
     public var savedURL: URL?
+    /// Local source file for outgoing transfers (used by Reveal).
+    public var sourceURL: URL?
     public var startedAt: Date
     public var numberOfFiles: Int?
     public var totalPayloadSize: Int64?
@@ -154,6 +188,7 @@ public struct ShareTransfer: Sendable, Equatable, Identifiable {
         bytesTransferred: Int64 = 0,
         state: ShareTransferState = .inProgress,
         savedURL: URL? = nil,
+        sourceURL: URL? = nil,
         startedAt: Date = Date(),
         numberOfFiles: Int? = nil,
         totalPayloadSize: Int64? = nil
@@ -166,6 +201,7 @@ public struct ShareTransfer: Sendable, Equatable, Identifiable {
         self.bytesTransferred = bytesTransferred
         self.state = state
         self.savedURL = savedURL
+        self.sourceURL = sourceURL
         self.startedAt = startedAt
         self.numberOfFiles = numberOfFiles
         self.totalPayloadSize = totalPayloadSize
@@ -1320,6 +1356,7 @@ public struct DevicePluginState: Sendable, Equatable {
     public var lastSMSAttachmentURL: URL?
     public var sftpAvailable: Bool
     public var sftpErrorMessage: String?
+    public var sftpConnectionInfo: SFTPConnectionInfo?
 
     public init() {
         self.shareTransfers = []
@@ -1342,5 +1379,6 @@ public struct DevicePluginState: Sendable, Equatable {
         self.lastSMSAttachmentURL = nil
         self.sftpAvailable = false
         self.sftpErrorMessage = nil
+        self.sftpConnectionInfo = nil
     }
 }

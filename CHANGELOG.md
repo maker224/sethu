@@ -2,6 +2,56 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.1.6] - 2026-12-23
+
+### Fixed
+
+- **Add device by IP / manual endpoints (HIGH):** removed synthetic
+  `manual:host:port` devices; manual endpoints are tracked separately with a
+  sidebar list + Remove control, unicast discovery triggers real identity
+  registration, and Connect uses real protocol device IDs (`DiscoveryService`,
+  `DeviceManager`, `AppModel`, `ContentView`).
+- **Glass theme button contrast (MEDIUM):** `GlassReadableButtonStyle` /
+  theme-aware modifiers give standard and bordered buttons dark translucent
+  fills with light labels over frosted panels; picker/control contrast uses
+  light appearance in Glass.
+- **Stale plugin error banner (MEDIUM):** per-device `lastPluginErrorDeviceId`
+  scoping + `pluginError(for:)`/`clearPluginError(for:)`, cleared on
+  connection/pairing/disconnection/selection; SMS panel requests only when
+  connected+paired+supported and retries on pairing/connection changes.
+- **Outgoing Reveal (LOW):** outgoing `ShareTransfer.sourceURL` retained;
+  Reveal selects the source file in Finder.
+- **Android device name field (LOW):** Save writes the sanitized saved name
+  back to `nameInput`; refresh syncs external name changes; toast reports the
+  normalized value.
+- **Help pairing code copy (LOW):** now 8-character.
+- **Ping shortcut consistency (LOW):** Device → Ping Selected Device uses ⇧⌘P
+  and targets the selected connected device; duplicate detail shortcut removed;
+  menu-bar Pair disabled while disconnected.
+- **Connectivity header noise (LOW):** `ConnectivitySummaryFormatter` hides
+  UNKNOWN/IWLAN/zero-strength entries, avoids duplicate UNKNOWN, formats clean
+  names/types.
+- **SFTP panel stale credentials (LOW):** `sftpConnectionUpdated` carries
+  `SFTPConnectionInfo`; `DevicePluginState.sftpConnectionInfo` drives the panel
+  directly, updating on restarted sessions.
+- **Offline Connect/Pair actions (LOW):** Connect/Connect Now gated on known
+  address/port with waiting guidance; `DeviceManager.connect` throws
+  `missingEndpoint`; disconnected unpaired devices cannot trigger Pair from
+  context/menu-bar menus.
+- **Android manual hosts (LOW):** `SethuCore.normalizeManualHost` validates and
+  normalizes hosts/ports; invalid input keeps field text with inline error +
+  Toast; persisted hosts render with Remove buttons.
+
+### Tests
+
+- macOS **173/173** unit tests pass; Android **53/53** JVM unit tests pass.
+- Release `v1.1.6` artifacts: `Sethu-1.1.6-unsigned.dmg` (2,565,636 bytes,
+  SHA-256 `ecc72923ffaccd0de84480ba72bafa788d63fd4b1696c72da25623cc5fa6cadc`)
+  and `Sethu-1.1.6-android.apk` (938,295 bytes, SHA-256
+  `a8429906b9566f5c599acb81ca2fdc7beff6395112793de36f8294c5ef35cfad`); both
+  carry fingerprint `dccd66d6c75d78d4d9ad` (macOS 1.1.6 build 8, Android
+  versionName 1.1.6 versionCode 8).
+
 ## [1.1.5] - 2026-12-23
 
 ### Changed

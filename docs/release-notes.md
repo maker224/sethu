@@ -1,78 +1,106 @@
-# Sethu 1.1.5 — Release Notes
+# Sethu 1.1.6 — Release Notes
 
 **Release date:** 2026-12-23
 **Requires:** macOS 14 or newer (Apple silicon or Intel); Android 8.0+ (API 26+) for the Android companion
-**Version:** macOS 1.1.5 (build 7) · Android 1.1.5 (versionCode 7)
+**Version:** macOS 1.1.6 (build 8) · Android 1.1.6 (versionCode 8)
 
-This release carries the in-app update feature introduced in 1.1.4 and is the
-current update target for it: clicking **Update Now** downloads, verifies and
-installs the new Sethu build inside the app instead of opening a browser
-download. It retains the refreshed-downloadable update detection, clean
-version-only UI, and mandatory version bumps from earlier releases.
+This release fixes all 11 open bugs reported in the Flowlist Sethu/Bugs round
+(Add device by IP, Glass theme button contrast, stale plugin errors, outgoing
+Reveal, Android device-name sync, Help pairing-code copy, Ping shortcuts,
+connectivity label noise, SFTP panel refresh, offline Connect/Pair actions and
+Android manual-host management) while keeping in-app updates from 1.1.4+.
 
 ## Downloadables
 
-- `Sethu-1.1.5-unsigned.dmg` — macOS app, ad-hoc signed, not Developer ID
-  notarized. 2,515,282 bytes. SHA-256
-  `997e4a9983a5380a83f42ffe21002009c003fc3facd6b9669c6029193857f049`
-- `Sethu-1.1.5-android.apk` — Android companion, debug-signed for sideloading
-  (APK Signature Scheme v2, same signing key as previous releases). 937,027 bytes.
+- `Sethu-1.1.6-unsigned.dmg` — macOS app, ad-hoc signed, not Developer ID
+  notarized. 2,565,636 bytes. SHA-256
+  `ecc72923ffaccd0de84480ba72bafa788d63fd4b1696c72da25623cc5fa6cadc`
+- `Sethu-1.1.6-android.apk` — Android companion, debug-signed for sideloading
+  (APK Signature Scheme v2, same signing key as previous releases). 938,295 bytes.
   SHA-256
-  `9eb72b17e664228ad0ac008c29b9e5d27821436297dec43330bc9bd821c1fcbc`
+  `a8429906b9566f5c599acb81ca2fdc7beff6395112793de36f8294c5ef35cfad`
 - `SHA256SUMS.txt` — combined checksums for both files.
 
 Verify with `shasum -a 256 -c SHA256SUMS.txt`.
 
-## Highlights since 1.1.3
+## Bug fixes since 1.1.5
 
-### In-app updates (macOS + Android)
+### HIGH
 
-- **Update Now:** the available-update action is **Update Now**. Sethu
-  downloads the published artifact directly inside the app and shows progress
-  in Settings/Status.
-- **macOS in-app installer:**
-  1. Downloads the latest DMG with `URLSession` and verifies its GitHub asset
-     SHA-256 digest.
-  2. Mounts the DMG read-only, checks the enclosed `Sethu.app` marketing
-     version, build number and source fingerprint against the release metadata,
-     and verifies its code signature.
-  3. Stages the new app beside the installed bundle, then spawns a small helper
-     that waits for the current process to exit, swaps the bundle in place,
-     clears quarantine and relaunches the new version automatically.
-  4. Network/checksum/verification/install errors are shown in Settings without
-     disturbing the installed app.
-- **Android in-app installer:**
-  1. Requests the one-time “Install unknown apps” permission if needed, then
-     downloads the release APK in-app to app cache with progress.
-  2. Verifies the GitHub asset SHA-256 digest, exposes the APK through a
-     read-only `ApkFileProvider` content URI (no `file://` exposure), and opens
-     the system package installer for an in-place upgrade.
-  3. Keeps the same debug signing key so the sideloaded APK upgrades cleanly over
-     the installed app.
-- **Update checking:** version → build/versionCode → embedded source fingerprint
-  comparison remains, including skipping example/malformed `sethu-release`
-  markers in release-note prose and reading the real metadata marker.
-- **Version display:** UI shows marketing versions only (no `(build N)`/
-  `(versionCode N)` suffixes); `bump-version.sh` requires a strictly greater
-  marketing version for updated downloadables.
+- **Add device by IP no longer creates an invalid synthetic device:** manual
+  endpoints are stored/displayed separately with a Remove control; Sethu sends
+  the unicast discovery trigger and only adds a device when the real peer's
+  identity arrives (real protocol device ID). No `manual:host:port` rows and no
+  `invalidDeviceId` errors; duplicate endpoints are avoided and remove cleans up
+  legacy rows.
 
-### Tests
+### MEDIUM
 
-- macOS: **169/169** unit tests pass (added AppModel in-app install success/
-  failure tests plus all update-checker/parser/version-display tests).
-- Android: **52/52** JVM unit tests pass (added SHA-256 digest verification test
-  plus all update-checker/parser tests).
-- macOS updater integration verified downloading/checksum-verifying/mounting/
-  validating/staging/swapping/relaunching a real DMG on a temporary app bundle,
-  and the installed v1.1.4 app offers v1.1.5 via **Update Now**.
-- Release artifacts verified: DMG mounted Info.plist 1.1.5 build 7, fingerprint
-  `986932b11d39c06b8841`, codesign verify OK, checksum OK; APK versionName 1.1.5,
-  versionCode 7, BuildConfig fingerprint `986932b11d39c06b8841`, installer
-  permission/provider present, checksum OK.
+- **Glass theme button contrast:** Glass controls use a readable dark
+  translucent fill with light labels, and picker/control labels render with the
+  light control look so standard bordered buttons, Save/Choose/Check for
+  Updates/Unpair All/Reset All Data/Open Notification Settings stay readable on
+  frosted panels. Selected theme cards/accents keep the white highlight.
+- **Stale plugin error banner:** plugin errors are now scoped to the device that
+  produced them, cleared on connection/pairing/disconnection/selection changes,
+  and SMS panels only auto-request conversations when the device is connected,
+  paired and SMS-capable (and retry when pairing/connection completes).
+
+### LOW
+
+- **Outgoing transfer Reveal works:** outgoing `ShareTransfer` records its local
+  `sourceURL`; Reveal selects the original source file in Finder.
+- **Android device name field syncs sanitized value:** Save name writes the
+  normalized/saved name back to the field immediately and refreshes when the
+  name changes externally; a longer toast reports the sanitized result.
+- **Help copy corrected:** says 8-character pairing code.
+- **Ping shortcut unified:** Device → **Ping Selected Device** uses ⇧⌘P and pings
+  the selected connected device only; duplicate detail shortcut removed; Help
+  matches the behavior. Menu-bar Pair is disabled while a device is disconnected.
+- **Connectivity label cleanup:** `ConnectivitySummaryFormatter` hides
+  UNKNOWN/IWLAN/zero-strength noise, avoids duplicated “UNKNOWN UNKNOWN 0/4” and
+  formats entries like `Vodafone LTE 3/4` (or hides the row when no usable
+  cellular signal exists).
+- **SFTP panel always refreshes:** connection info is published in
+  `sftpConnectionUpdated` events and stored in `DevicePluginState`, and the panel
+  renders directly from plugin state so restarted sessions update credentials,
+  ports and paths immediately.
+- **Offline Connect/Pair actions gated:** Connect/Connect Now only appear when a
+  peer address/port is known (otherwise clear Wi-Fi waiting guidance is shown);
+  `DeviceManager.connect` throws `missingEndpoint` with a friendly message
+  instead of silently doing nothing; disconnected unpaired devices no longer
+  expose Pair in context/menu-bar menus.
+- **Android manual hosts manageable:** Add host validates IP/hostname and
+  optional port (IPv4, hostname, bracketed/unbracketed IPv6), returns a
+  user-facing error and keeps the input with an inline red message + Toast on
+  invalid input, adds successfully, and renders each persisted host with a
+  Remove button.
+
+## In-app updates (from 1.1.4+)
+
+- **Update Now** downloads the published DMG/APK inside Sethu, verifies GitHub
+  asset SHA-256 digest and release metadata, and on macOS stages/validates/swaps
+  Sethu.app and relaunches automatically; on Android it opens the system package
+  installer through the read-only `ApkFileProvider`.
+- Update checks compare version → build/versionCode → embedded source
+  fingerprint and parse the `sethu-release` metadata marker (skipping example
+  markers in prose). Current v1.1.5 app can click **Update Now** to install
+  v1.1.6 in-app.
+
+## Tests
+
+- macOS: **173/173** unit tests pass (new tests for manual endpoints without
+  synthetic devices, outgoing Reveal, connectivity summary, SFTP session info
+  update, offline connect guidance, plugin error scoping, selected-device ping
+  targeting and version display).
+- Android: **53/53** JVM unit tests pass (new manual-host validation tests).
+- Release artifacts verified: DMG mounted Info.plist 1.1.6 build 8, fingerprint
+  `dccd66d6c75d78d4d9ad`, codesign verify OK, checksum OK; APK versionName 1.1.6,
+  versionCode 8, BuildConfig fingerprint `dccd66d6c75d78d4d9ad`, checksum OK.
 
 ## Install macOS
 
-1. Open `Sethu-1.1.5-unsigned.dmg`, drag **Sethu** to **Applications**.
+1. Open `Sethu-1.1.6-unsigned.dmg`, drag **Sethu** to **Applications**.
 2. Unsigned build: right-click Sethu → Open → Open, or run
    `xattr -dr com.apple.quarantine "/Applications/Sethu.app"`.
 3. Grant Local Network, Notifications and Accessibility as needed.
@@ -83,7 +111,7 @@ signs and notarizes automatically.
 
 ## Install Android
 
-1. Allow installs from your browser/files app and open `Sethu-1.1.5-android.apk`.
+1. Allow installs from your browser/files app and open `Sethu-1.1.6-android.apk`.
 2. Open Sethu, allow notifications; enable Notification access for notification
    sync, Enable call sync & caller ID, Enable SMS sync, Lock device (Device
    admin), and optionally Enable full storage access for SFTP.
@@ -91,22 +119,14 @@ signs and notarizes automatically.
 
 ## Upgrading from an older version
 
-- macOS: **Settings → Check for Updates** reports Sethu 1.1.5 is available on
-  1.1.4 and older versions and up to date on 1.1.5. Click **Update Now**; Sethu
-  downloads, verifies, swaps and relaunches automatically. Builds older than
-  1.1.4 still use the previous Download Update button once to reach a build with
-  the in-app updater.
-- Android: **Check for Updates** reports v1.1.5 on older versions; tap **Update
-  Now** to download and open the system installer in-app (allow unknown-app
-  installs when prompted).
+- macOS: **Settings → Check for Updates** reports Sethu 1.1.6 is available on
+  older versions; click **Update Now** to download, verify, swap and relaunch
+  in-app. Builds older than 1.1.4 use the previous Download Update button once.
+- Android: **Check for Updates** reports v1.1.6 on older versions; tap **Update
+  Now** to download and open the system installer in-app.
 
 ## Known limitations
 
-- macOS updates require the app bundle to live in a writable location such as
-  `/Applications` and need a moment to relaunch; the current window closes during
-  the swap.
-- Android package installation always shows the system installer confirmation
-  dialog; fully silent updates require a device-owner/MDM setup.
 - MPRIS shuffle/loop control depends on media-app custom actions/extras;
   album-art payload is sent Android → Mac when the app exposes local artwork.
 - SFTP defaults to app-scoped Downloads; optional All-files access switches the
@@ -118,4 +138,4 @@ signs and notarizes automatically.
   providers may vary. No support for share-input-devices, virtual monitor, or
   ModemManager telephony.
 
-<!-- sethu-release: {"android":{"build":7,"fingerprint":"986932b11d39c06b8841","version":"1.1.5"},"macos":{"build":7,"fingerprint":"986932b11d39c06b8841","version":"1.1.5"}} -->
+<!-- sethu-release: {"android":{"build":8,"fingerprint":"dccd66d6c75d78d4d9ad","version":"1.1.6"},"macos":{"build":8,"fingerprint":"dccd66d6c75d78d4d9ad","version":"1.1.6"}} -->

@@ -318,7 +318,7 @@ struct MediaPanel: View {
                         Button { model.sendRemoteMprisAction(.next, deviceId: device.deviceId, player: selectedPlayer) } label: { Image(systemName: "forward.fill") }
                             .accessibilityLabel("Next track")
                     }
-                    .buttonStyle(.bordered)
+                    .themeAwareBorderedButtons(for: model.preferences.appearance)
                     .disabled(selectedPlayer.isEmpty)
                     HStack {
                         Image(systemName: "speaker.wave.2")
@@ -450,6 +450,8 @@ struct SMSPanel: View {
                 HStack {
                     Button("Refresh Conversations") { model.refreshSMS(device.deviceId) }
                         .controlSize(.small)
+                        .disabled(!canRequestSMS)
+                        .help(canRequestSMS ? "Ask the phone for its SMS conversations" : "Pair and connect the phone before requesting SMS conversations")
                     if conversations.isEmpty {
                         Text("No conversations yet. SMS requires the Messaging permission on the phone.")
                             .font(.caption)
@@ -540,12 +542,21 @@ struct SMSPanel: View {
             }
             .padding(4)
         }
-        .onAppear {
-            if !didInitialRefresh, conversations.isEmpty {
-                didInitialRefresh = true
-                model.refreshSMS(device.deviceId)
-            }
-        }
+        .onAppear { refreshIfNeeded() }
+        .onChange(of: device.isPaired) { _, _ in refreshIfNeeded() }
+        .onChange(of: device.state) { _, _ in refreshIfNeeded() }
+    }
+
+    private var canRequestSMS: Bool {
+        device.state == .connected
+            && device.isPaired
+            && model.isPluginSupported(pluginId: "sms", device: device)
+    }
+
+    private func refreshIfNeeded() {
+        guard canRequestSMS, !didInitialRefresh, conversations.isEmpty else { return }
+        didInitialRefresh = true
+        model.refreshSMS(device.deviceId)
     }
 
     private func conversationTitle(_ conversation: SMSConversation) -> String {
@@ -778,7 +789,7 @@ struct CommandsPanel: View {
 struct SFTPPanel: View {
     @Bindable var model: AppModel
     let device: ManagedDevice
-    @State private var info: SFTPConnectionInfo?
+    private var info: SFTPConnectionInfo? { device.pluginState.sftpConnectionInfo }
 
     var body: some View {
         GroupBox("SFTP File Browser") {
@@ -826,9 +837,6 @@ struct SFTPPanel: View {
                 }
             }
             .padding(4)
-        }
-        .task(id: device.pluginState.sftpAvailable) {
-            info = await model.sftpConnectionInfo(deviceId: device.deviceId)
         }
     }
 }

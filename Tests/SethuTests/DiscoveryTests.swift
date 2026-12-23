@@ -256,11 +256,15 @@ final class DiscoveryTests: XCTestCase {
         // Manual add probes the TCP listener we just started and succeeds.
         let probe = try await service.addManualDevice("127.0.0.1:\(basePort)")
         XCTAssertEqual(probe, ManualEndpoint(host: "127.0.0.1", port: basePort))
-        let manual = try XCTUnwrap(service.devicesSnapshot().first { $0.source == DiscoverySource.manual })
-        XCTAssertEqual(manual.address, "127.0.0.1")
-        XCTAssertEqual(manual.tcpPort, basePort)
+        XCTAssertEqual(service.manualEndpointSnapshot(), [probe])
+        // A manual endpoint must never synthesize a fake protocol device.
+        XCTAssertFalse(service.devicesSnapshot().contains { $0.source == DiscoverySource.manual || $0.deviceId.hasPrefix("manual:") })
+        // When the real peer answers with its identity, the real device ID is registered.
+        let real = try XCTUnwrap(service.devicesSnapshot().first { $0.deviceId == remoteId })
+        XCTAssertEqual(real.source, .udpBroadcast)
         service.removeManualDevice(probe)
-        XCTAssertFalse(service.devicesSnapshot().contains { $0.source == DiscoverySource.manual })
+        XCTAssertTrue(service.manualEndpointSnapshot().isEmpty)
+        XCTAssertFalse(service.devicesSnapshot().contains { $0.deviceId.hasPrefix("manual:") })
 
         // Invalid manual address throws.
         do {
