@@ -574,7 +574,7 @@ project. Re-read it at the start of every session and after any context compacti
   CHANGELOG/test-matrix updated.
 
 - In-app updater release v1.1.5 (2026-12-23, Flowlist task
-  01MAGCH6U0V8K2M5XWQ8X9VJ3D): refreshed release (macOS 1.1.5 build 7 / Android
+  01MAGET2WQKHMGV319HBVE9KNP): refreshed release (macOS 1.1.5 build 7 / Android
   1.1.5 versionCode 7, fingerprint 986932b11d39c06b8841) so the v1.1.4 build
   with the in-app updater can upgrade entirely in-app. Artifacts in dist/:
   Sethu-1.1.5-unsigned.dmg 2,515,282 bytes SHA-256
