@@ -36,6 +36,7 @@ final class AppModel {
     var lastPluginError: String?
     var preferences: AppPreferences = AppPreferences()
     var isCheckingForUpdates: Bool = false
+    var isInstallingUpdate: Bool = false
     var updateStatusMessage: String = "Check GitHub for the latest Sethu release."
     var updateCheckFailed: Bool = false
     var updateIsCurrent: Bool = false
@@ -43,6 +44,7 @@ final class AppModel {
     var showOnboardingGuide: Bool = false
 
     @ObservationIgnored private let updateChecker: any UpdateChecking
+    @ObservationIgnored private let updateInstaller: any UpdateInstalling
     @ObservationIgnored private var manager: DeviceManager?
     @ObservationIgnored private var discovery: DiscoveryService?
     @ObservationIgnored private var sharePlugin: SharePlugin?
@@ -53,8 +55,12 @@ final class AppModel {
     @ObservationIgnored private let preferencesStore = PreferencesStore.defaultStore()
     @ObservationIgnored private let launchManager = LaunchAtLoginManager()
 
-    init(updateChecker: any UpdateChecking = GitHubUpdateChecker()) {
+    init(
+        updateChecker: any UpdateChecking = GitHubUpdateChecker(),
+        updateInstaller: any UpdateInstalling = MacUpdateInstaller()
+    ) {
         self.updateChecker = updateChecker
+        self.updateInstaller = updateInstaller
         if !UserDefaults.standard.bool(forKey: "sethu.onboardingCompleted") {
             self.showOnboardingGuide = true
         }
@@ -784,7 +790,7 @@ final class AppModel {
     }
 
     func checkForUpdates() async {
-        guard !isCheckingForUpdates else { return }
+        guard !isCheckingForUpdates, !isInstallingUpdate else { return }
         isCheckingForUpdates = true
         updateCheckFailed = false
         updateIsCurrent = false
@@ -824,9 +830,45 @@ final class AppModel {
         }
     }
 
-    func openUpdateDownload() {
+    /// Installs the available update inside the app: downloads and verifies the
+    /// DMG, stages the new app, then relaunches into the replaced bundle.
+    func installAvailableUpdate() async {
+        guard let update = availableUpdate, !isInstallingUpdate, !isCheckingForUpdates else { return }
+        isInstallingUpdate = true
+        updateCheckFailed = false
+        updateStatusMessage = "Downloading and preparing Sethu \(update.version)…"
+        defer { isInstallingUpdate = false }
+
+        do {
+            let prepared = try await updateInstaller.prepareUpdate(update)
+            updateStatusMessage = "Update ready — restarting Sethu \(prepared.version)…"
+            try await Task.sleep(for: .milliseconds(500))
+            do {
+                try prepared.apply()
+            } catch {
+                updateCheckFailed = true
+                updateStatusMessage = "Couldn't install update: \(error.localizedDescription)"
+                return
+            }
+            if prepared.restartsApp {
+                NSApplication.shared.terminate(nil)
+            } else {
+                updateIsCurrent = true
+                availableUpdate = nil
+                updateStatusMessage = "Sethu \(prepared.version) is ready to use."
+            }
+        } catch is CancellationError {
+            updateCheckFailed = true
+            updateStatusMessage = "Update cancelled."
+        } catch {
+            updateCheckFailed = true
+            updateStatusMessage = "Couldn't install update: \(error.localizedDescription)"
+        }
+    }
+
+    func openUpdateReleasePage() {
         guard let update = availableUpdate else { return }
-        NSWorkspace.shared.open(update.downloadURL ?? update.releaseURL)
+        NSWorkspace.shared.open(update.releaseURL)
     }
 
     func openReleasePage() {

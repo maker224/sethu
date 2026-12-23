@@ -31,6 +31,13 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -47,6 +54,7 @@ import java.util.concurrent.Executors;
 public final class MainActivity extends Activity {
     private static final int REQUEST_SHARE_FILE = 201;
     private static final int REQUEST_FULL_STORAGE = 103;
+    private static final int REQUEST_INSTALL_UNKNOWN_SOURCES = 104;
     private static final int COLOR_BG = 0xFFF3F5FA;
     private static final int COLOR_CARD = 0xFFFFFFFF;
     private static final int COLOR_BORDER = 0xFFDCE2EE;
@@ -96,7 +104,12 @@ public final class MainActivity extends Activity {
     private long currentVersionCode = -1L;
     private String currentBuildFingerprint = "";
     private String pendingUpdateUrl = "";
+    private String pendingApkUrl = "";
+    private String pendingApkDigest = "";
+    private String pendingUpdateVersion = "";
     private boolean updateCheckRunning = false;
+    private boolean updateDownloadRunning = false;
+    private boolean awaitingInstallPermission = false;
 
     private final SethuCore.Listener coreListener = new SethuCore.Listener() {
         @Override
@@ -142,6 +155,15 @@ public final class MainActivity extends Activity {
         handler.removeCallbacks(clipboardTick);
         handler.postDelayed(clipboardTick, 600);
         refresh();
+        if (awaitingInstallPermission) {
+            awaitingInstallPermission = false;
+            if (canInstallPackages()) {
+                startApkDownload();
+            } else {
+                updateStatusText.setTextColor(COLOR_RED);
+                updateStatusText.setText("Allow Sethu to install unknown apps to update in the app.");
+            }
+        }
     }
 
     @Override
@@ -512,12 +534,12 @@ public final class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         updateStatusParams.topMargin = dp(6);
         statusCard.addView(updateStatusText, updateStatusParams);
-        downloadUpdateButton = button("Download Update", true, false);
+        downloadUpdateButton = button("Update Now", true, false);
         downloadUpdateButton.setVisibility(View.GONE);
         LinearLayout.LayoutParams downloadParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         downloadParams.topMargin = dp(6);
-        downloadUpdateButton.setOnClickListener(v -> openPendingUpdate());
+        downloadUpdateButton.setOnClickListener(v -> startPendingUpdate());
         statusCard.addView(downloadUpdateButton, downloadParams);
         updateNotesText = textView("", 11f, COLOR_MUTED, false);
         updateNotesText.setVisibility(View.GONE);
@@ -821,9 +843,12 @@ public final class MainActivity extends Activity {
     }
 
     private void checkForUpdates() {
-        if (updateCheckRunning) return;
+        if (updateCheckRunning || updateDownloadRunning) return;
         updateCheckRunning = true;
         pendingUpdateUrl = "";
+        pendingApkUrl = "";
+        pendingApkDigest = "";
+        pendingUpdateVersion = "";
         checkUpdatesButton.setEnabled(false);
         checkUpdatesButton.setText("Checking for updates…");
         updateStatusText.setVisibility(View.VISIBLE);
@@ -862,10 +887,14 @@ public final class MainActivity extends Activity {
             updateStatusText.setText(result.message);
             UpdateChecker.ReleaseInfo release = result.release;
             pendingUpdateUrl = release == null ? "" : release.targetUrl();
-            if (!pendingUpdateUrl.isEmpty()) {
+            pendingApkUrl = release == null ? "" : release.apkUrl;
+            pendingApkDigest = release == null ? "" : release.apkDigest;
+            pendingUpdateVersion = release == null ? "" : release.version;
+            if (!pendingUpdateUrl.isEmpty() || !pendingApkUrl.isEmpty()) {
                 downloadUpdateButton.setVisibility(View.VISIBLE);
+                downloadUpdateButton.setEnabled(true);
                 downloadUpdateButton.setText(release != null && release.hasApk()
-                        ? "Download Update (APK)" : "Open Release Page");
+                        ? "Update Now" : "Open Release Page");
             } else {
                 downloadUpdateButton.setVisibility(View.GONE);
             }
@@ -890,7 +919,165 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void openPendingUpdate() {
+    private void startPendingUpdate() {
+        if (updateDownloadRunning) return;
+        if (pendingApkUrl == null || pendingApkUrl.isEmpty()) {
+            openUpdateReleasePage();
+            return;
+        }
+        if (!canInstallPackages()) {
+            awaitingInstallPermission = true;
+            updateStatusText.setTextColor(COLOR_MUTED);
+            updateStatusText.setText("Allow Sethu to install unknown apps, then return to finish the in-app update.");
+            try {
+                Intent intent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getPackageName()));
+                startActivityForResult(intent, REQUEST_INSTALL_UNKNOWN_SOURCES);
+            } catch (Exception e) {
+                awaitingInstallPermission = false;
+                updateStatusText.setTextColor(COLOR_RED);
+                updateStatusText.setText("Couldn't open install permission settings: " + e.getMessage());
+            }
+            return;
+        }
+        startApkDownload();
+    }
+
+    private boolean canInstallPackages() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            return getPackageManager().canRequestPackageInstalls();
+        }
+        return true;
+    }
+
+    private void startApkDownload() {
+        if (updateDownloadRunning) return;
+        final String apkUrl = pendingApkUrl;
+        final String expectedDigest = pendingApkDigest;
+        final String version = pendingUpdateVersion;
+        if (apkUrl == null || apkUrl.isEmpty()) {
+            openUpdateReleasePage();
+            return;
+        }
+        updateDownloadRunning = true;
+        downloadUpdateButton.setEnabled(false);
+        downloadUpdateButton.setText("Updating…");
+        checkUpdatesButton.setEnabled(false);
+        updateStatusText.setVisibility(View.VISIBLE);
+        updateStatusText.setTextColor(COLOR_BLUE);
+        updateStatusText.setText("Downloading Sethu " + (version.isEmpty() ? "update" : "v" + version) + "…");
+        updateExecutor.execute(() -> {
+            final File target = ApkFileProvider.apkFile(MainActivity.this);
+            final File temp = new File(target.getParentFile(), ApkFileProvider.APK_FILE_NAME + ".part");
+            try {
+                if (temp.exists()) temp.delete();
+                downloadFile(apkUrl, temp);
+                String actualDigest;
+                try (InputStream input = new FileInputStream(temp)) {
+                    actualDigest = UpdateChecker.computeSha256Hex(input);
+                }
+                if (!UpdateChecker.matchesSha256Digest(expectedDigest, actualDigest)) {
+                    throw new IOException("Downloaded update failed its integrity check.");
+                }
+                if (target.exists()) target.delete();
+                if (!temp.renameTo(target)) {
+                    throw new IOException("Couldn't store the downloaded update.");
+                }
+                handler.post(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    updateDownloadRunning = false;
+                    checkUpdatesButton.setEnabled(true);
+                    downloadUpdateButton.setEnabled(true);
+                    downloadUpdateButton.setText("Update Now");
+                    updateStatusText.setTextColor(COLOR_BLUE);
+                    updateStatusText.setText("Opening installer for Sethu "
+                            + (version.isEmpty() ? "update" : "v" + version) + "…");
+                    launchApkInstaller();
+                });
+            } catch (Exception e) {
+                if (temp.exists()) temp.delete();
+                final String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                handler.post(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    updateDownloadRunning = false;
+                    checkUpdatesButton.setEnabled(true);
+                    downloadUpdateButton.setEnabled(true);
+                    downloadUpdateButton.setText("Update Now");
+                    updateStatusText.setTextColor(COLOR_RED);
+                    updateStatusText.setText("Couldn't install update: " + message);
+                });
+            }
+        });
+    }
+
+    private void downloadFile(String urlString, File output) throws Exception {
+        HttpURLConnection connection = null;
+        try {
+            URL url = new URL(urlString);
+            connection = (HttpURLConnection) url.openConnection();
+            connection.setRequestMethod("GET");
+            connection.setConnectTimeout(20_000);
+            connection.setReadTimeout(30_000);
+            connection.setInstanceFollowRedirects(true);
+            connection.setRequestProperty("Accept", "application/octet-stream");
+            connection.setRequestProperty("User-Agent", "Sethu/" + currentVersionName);
+            int code = connection.getResponseCode();
+            if (code < 200 || code >= 300) {
+                throw new IOException("Download server returned HTTP " + code);
+            }
+            long total = connection.getContentLengthLong();
+            byte[] buffer = new byte[64 * 1024];
+            long downloaded = 0L;
+            long lastProgressPost = 0L;
+            try (InputStream input = connection.getInputStream();
+                 FileOutputStream out = new FileOutputStream(output)) {
+                int read;
+                while ((read = input.read(buffer)) >= 0) {
+                    if (read == 0) continue;
+                    out.write(buffer, 0, read);
+                    downloaded += read;
+                    long now = System.currentTimeMillis();
+                    if (now - lastProgressPost > 200) {
+                        lastProgressPost = now;
+                        final int percent = total > 0
+                                ? (int) Math.min(99L, (downloaded * 100L) / total)
+                                : -1;
+                        handler.post(() -> {
+                            if (!updateDownloadRunning || isFinishing() || isDestroyed()) return;
+                            updateStatusText.setText(percent >= 0
+                                    ? "Downloading update… " + percent + "%"
+                                    : "Downloading update…");
+                        });
+                    }
+                }
+                out.flush();
+            }
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
+    private void launchApkInstaller() {
+        File apk = ApkFileProvider.apkFile(this);
+        if (!apk.isFile()) {
+            updateStatusText.setTextColor(COLOR_RED);
+            updateStatusText.setText("Downloaded update file is missing.");
+            return;
+        }
+        Uri uri = ApkFileProvider.updateUri(this);
+        Intent intent = new Intent(Intent.ACTION_VIEW);
+        intent.setDataAndType(uri, "application/vnd.android.package-archive");
+        intent.setClipData(ClipData.newRawUri("Sethu update", uri));
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            startActivity(intent);
+        } catch (Exception e) {
+            updateStatusText.setTextColor(COLOR_RED);
+            updateStatusText.setText("Couldn't open the Android installer: " + e.getMessage());
+        }
+    }
+
+    private void openUpdateReleasePage() {
         String url = pendingUpdateUrl;
         if (url == null || url.isEmpty()) return;
         try {

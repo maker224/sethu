@@ -12,6 +12,7 @@ import java.net.HttpURLConnection;
 import java.net.URI;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -109,6 +110,7 @@ final class UpdateChecker {
         final String version;
         final String releaseUrl;
         final String apkUrl;
+        final String apkDigest;
         final String notes;
         /** Published build number / Android versionCode, or -1 when unknown. */
         final int build;
@@ -116,11 +118,13 @@ final class UpdateChecker {
         final String fingerprint;
 
         ReleaseInfo(String tagName, String version, String releaseUrl,
-                    String apkUrl, String notes, int build, String fingerprint) {
+                    String apkUrl, String notes, int build, String fingerprint,
+                    String apkDigest) {
             this.tagName = tagName == null ? "" : tagName;
             this.version = version == null ? "" : version;
             this.releaseUrl = releaseUrl == null ? "" : releaseUrl;
             this.apkUrl = apkUrl == null ? "" : apkUrl;
+            this.apkDigest = apkDigest == null ? "" : apkDigest;
             this.notes = notes == null ? "" : notes;
             this.build = build;
             this.fingerprint = fingerprint == null ? "" : fingerprint;
@@ -219,6 +223,7 @@ final class UpdateChecker {
             }
         }
         String apkUrl = "";
+        String apkDigest = "";
         boolean stable = !root.optBoolean("draft", false)
                 && !root.optBoolean("prerelease", false);
         JSONArray assets = root.optJSONArray("assets");
@@ -231,21 +236,46 @@ final class UpdateChecker {
                 if (!name.toLowerCase(Locale.US).endsWith(".apk")) continue;
                 if (!isHttpUrl(browserUrl)) continue;
                 apkUrl = browserUrl;
+                apkDigest = optString(asset, "digest");
                 break;
             }
         }
         if (!stable) {
             apkUrl = "";
+            apkDigest = "";
             remoteBuild = -1;
             remoteFingerprint = "";
         }
         try {
             Version parsed = Version.parse(tagName);
             return new ReleaseInfo(tagName, parsed.normalized, releaseUrl, apkUrl, notes,
-                    remoteBuild, remoteFingerprint);
+                    remoteBuild, remoteFingerprint, apkDigest);
         } catch (UpdateException e) {
             throw new UpdateException("The update information from GitHub could not be read.");
         }
+    }
+
+    static String computeSha256Hex(InputStream input) throws Exception {
+        MessageDigest digest = MessageDigest.getInstance("SHA-256");
+        byte[] buffer = new byte[8192];
+        int read;
+        while ((read = input.read(buffer)) >= 0) {
+            if (read > 0) digest.update(buffer, 0, read);
+        }
+        byte[] hash = digest.digest();
+        StringBuilder hex = new StringBuilder(hash.length * 2);
+        for (byte value : hash) {
+            hex.append(String.format(Locale.US, "%02x", value & 0xff));
+        }
+        return hex.toString();
+    }
+
+    static boolean matchesSha256Digest(String expectedDigest, String actualSha256Hex) {
+        if (expectedDigest == null) return true;
+        String expected = expectedDigest.trim().toLowerCase(Locale.US);
+        if (expected.isEmpty()) return true;
+        if (expected.startsWith("sha256:")) expected = expected.substring("sha256:".length()).trim();
+        return expected.equals(actualSha256Hex == null ? "" : actualSha256Hex.trim().toLowerCase(Locale.US));
     }
 
     private static final Pattern ANDROID_VERSION_CODE_PATTERN = Pattern.compile(

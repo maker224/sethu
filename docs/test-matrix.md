@@ -824,3 +824,33 @@ error response (no bundled SFTP server).
 | Release notes marker | docs/release-notes.md + dist metadata JSON | **PASS** — marker version 1.1.3 build 5 fingerprint matches both platforms |
 | Local install | dist DMG → `/Applications/Sethu.app` | **PASS** — codesign OK; version 1.1.3 launched |
 | GitHub main + release | push main; `gh release create v1.1.3` with dist assets + notes | **PASS** — see AGENTS release log |
+
+## v1.1.4 release — in-app updates (2026-12-23)
+
+- **macOS:** added `Sources/App/InAppUpdater.swift` (`MacUpdateInstaller`,
+  `PreparedUpdate`, `InAppUpdateError`); Update Now downloads the DMG in-app,
+  verifies GitHub asset SHA-256 digest, mounts read-only, validates app
+  version/build/fingerprint + codesign, stages beside installed app and swaps/
+  relaunches with a detached helper after the old process exits. UpdateChecker
+  parses asset `digest`/`size`; AppModel exposes `isInstallingUpdate` and UI uses
+  Update Now/progress.
+- **Android:** Update Now checks unknown-app install permission, downloads APK
+  on update executor with progress, verifies GitHub asset SHA-256 digest, stores
+  in app cache and opens system package installer via read-only
+  `ApkFileProvider` content URI. Manifest declares `REQUEST_INSTALL_PACKAGES`
+  and provider.
+- Bumped 1.1.3 build 5 → **1.1.4 build 6** / Android versionName 1.1.4
+  versionCode 6; artifacts in dist/ fingerprint `3252d241859871399c6b`:
+  - `dist/Sethu-1.1.4-unsigned.dmg` — 2,515,274 bytes, SHA-256
+    `fdf5a9a6d1dd8ec499935239185dcc5f32c74fa09d6c7be5c72273e0415c74e4`
+  - `dist/Sethu-1.1.4-android.apk` — 937,023 bytes, SHA-256
+    `27279f2b8236c86c76f977256c7c4c36737f0960f54c31060d8614d12ed19690`
+
+| Check | Command / fixture | Result |
+|---|---|---|
+| macOS unit suite | `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` | **PASS** — 169/169 tests (in-app install success/failure, digest parsing, prior tests) |
+| Android unit suite | via `./scripts/build-android.sh 1.1.4` | **PASS** — 52/52 tests (SHA-256 digest verification, asset digest parsing, prior tests) |
+| macOS updater integration | temp app copy 1.1.2 + local HTTP serving real v1.1.4 DMG + harness | **PASS** — download, SHA-256 digest check, mount, Info.plist 1.1.4/build 6/fingerprint validation, codesign, staging, helper swap → target app became 1.1.4 build 6 fingerprint `3252d241859871399c6b`, no staging/backup leftovers |
+| DMG verification | mount read-only; PlistBuddy; codesign; checksum | **PASS** — version 1.1.4 build 6 fingerprint `3252d241859871399c6b`, codesign OK |
+| APK verification | aapt2 badging/xmltree; BuildConfig; checksum | **PASS** — versionName 1.1.4 versionCode 6 fingerprint `3252d241859871399c6b`; REQUEST_INSTALL_PACKAGES permission + com.maker224.sethu.updates read-only provider present |
+| Release notes marker | docs/release-notes.md + dist metadata JSON | **PASS** — marker version 1.1.4 build 6 fingerprint matches both platforms |

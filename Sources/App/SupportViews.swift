@@ -255,15 +255,15 @@ struct SettingsView: View {
                                     .fixedSize(horizontal: false, vertical: true)
                             }
                             Spacer()
-                            if model.isCheckingForUpdates {
+                            if model.isCheckingForUpdates || model.isInstallingUpdate {
                                 ProgressView()
                                     .controlSize(.small)
-                                    .accessibilityLabel("Checking for updates")
+                                    .accessibilityLabel(model.isInstallingUpdate ? "Installing update" : "Checking for updates")
                             }
                             Button("Check for Updates") {
                                 Task { await model.checkForUpdates() }
                             }
-                            .disabled(model.isCheckingForUpdates)
+                            .disabled(model.isCheckingForUpdates || model.isInstallingUpdate)
                             .accessibilityLabel("Check for updates")
                         }
                         if let update = model.availableUpdate {
@@ -273,12 +273,21 @@ struct SettingsView: View {
                                     .font(.callout.weight(.medium))
                                     .foregroundStyle(.green)
                                 Spacer()
-                                Button(update.downloadURL == nil ? "Open Release Page" : "Download Update") {
-                                    model.openUpdateDownload()
-                                }
-                                .buttonStyle(.borderedProminent)
-                                if update.downloadURL != nil {
+                                if update.downloadURL == nil {
+                                    Button("Open Release Page") {
+                                        model.openUpdateReleasePage()
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .disabled(model.isInstallingUpdate)
+                                } else {
+                                    Button(model.isInstallingUpdate ? "Updating…" : "Update Now") {
+                                        Task { await model.installAvailableUpdate() }
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .disabled(model.isInstallingUpdate)
+                                    .accessibilityLabel("Install update in app")
                                     Button("Release Notes") { model.openReleasePage() }
+                                        .disabled(model.isInstallingUpdate)
                                 }
                             }
                         }

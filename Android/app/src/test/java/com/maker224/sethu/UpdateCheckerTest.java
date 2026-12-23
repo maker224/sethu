@@ -6,6 +6,9 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
+import java.io.ByteArrayInputStream;
+import java.nio.charset.StandardCharsets;
+
 import org.junit.Test;
 
 /** JVM tests for version comparison and GitHub release JSON parsing. */
@@ -42,11 +45,13 @@ public final class UpdateCheckerTest {
                 + "{\"name\":\"Sethu-2.1.0-unsigned.dmg\","
                 + " \"browser_download_url\":\"https://example.com/Sethu.dmg\"},"
                 + "{\"name\":\"Sethu-2.1.0-android.apk\","
-                + " \"browser_download_url\":\"https://example.com/Sethu.apk\"}"
+                + " \"browser_download_url\":\"https://example.com/Sethu.apk\","
+                + " \"digest\":\"sha256:abcd1234\", \"size\":12345}"
                 + "]}";
         UpdateChecker.ReleaseInfo release = UpdateChecker.parseRelease(json);
         assertEquals("v2.1.0", release.tagName);
         assertEquals("2.1.0", release.version);
+        assertEquals("sha256:abcd1234", release.apkDigest);
         assertEquals("https://github.com/maker224/sethu/releases/tag/v2.1.0",
                 release.releaseUrl);
         assertEquals("https://example.com/Sethu.apk", release.apkUrl);
@@ -157,6 +162,21 @@ public final class UpdateCheckerTest {
         assertEquals("1.2.3", release.version);
         assertEquals(9, release.build);
         assertEquals("real-fp", release.fingerprint);
+    }
+
+    @Test
+    public void verifiesDownloadedApkSha256Digest() throws Exception {
+        String expected = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+        String actual;
+        try (ByteArrayInputStream input =
+                     new ByteArrayInputStream("abc".getBytes(StandardCharsets.UTF_8))) {
+            actual = UpdateChecker.computeSha256Hex(input);
+        }
+        assertEquals(expected, actual);
+        assertTrue(UpdateChecker.matchesSha256Digest("sha256:" + expected, actual));
+        assertTrue(UpdateChecker.matchesSha256Digest(expected.toUpperCase(), actual));
+        assertTrue(UpdateChecker.matchesSha256Digest("", "anything"));
+        assertFalse(UpdateChecker.matchesSha256Digest("sha256:deadbeef", actual));
     }
 
     @Test

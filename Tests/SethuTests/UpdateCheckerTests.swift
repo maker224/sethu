@@ -1,3 +1,4 @@
+import os
 import XCTest
 @testable import Sethu
 
@@ -30,6 +31,24 @@ private struct MockUpdateChecker: UpdateChecking {
 
     func fetchLatestRelease() async throws -> UpdateRelease {
         try result.get()
+    }
+}
+
+private final class MockUpdateInstaller: UpdateInstalling, @unchecked Sendable {
+    private let state = OSAllocatedUnfairLock(initialState: [UpdateRelease]())
+    private let handler: @Sendable (UpdateRelease) async throws -> PreparedUpdate
+
+    init(handler: @escaping @Sendable (UpdateRelease) async throws -> PreparedUpdate) {
+        self.handler = handler
+    }
+
+    func prepareUpdate(_ release: UpdateRelease) async throws -> PreparedUpdate {
+        state.withLock { $0.append(release) }
+        return try await handler(release)
+    }
+
+    var receivedReleases: [UpdateRelease] {
+        state.withLock { $0 }
     }
 }
 
@@ -349,6 +368,61 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertNil(model.availableUpdate)
         XCTAssertFalse(model.updateIsCurrent)
         XCTAssertTrue(model.updateStatusMessage.contains("Couldn't compare versions"), model.updateStatusMessage)
+    }
+
+    @MainActor
+    func testAppModelInstallsUpdateInApp() async {
+        let download = URL(string: "https://github.com/maker224/sethu/releases/download/v99.0.0/Sethu-99.0.0.dmg")!
+        let newer = UpdateRelease(
+            tagName: "v99.0.0",
+            releaseURL: releaseURL,
+            downloadURL: download,
+            build: 9,
+            fingerprint: "abc",
+            downloadDigest: "sha256:deadbeef",
+            downloadSize: 1234
+        )
+        let installer = MockUpdateInstaller { release in
+            PreparedUpdate(version: release.version, restartsApp: false) {}
+        }
+        let model = AppModel(
+            updateChecker: MockUpdateChecker(result: .success(newer)),
+            updateInstaller: installer
+        )
+        await model.checkForUpdates()
+        XCTAssertEqual(model.availableUpdate, newer)
+        XCTAssertEqual(newer.downloadDigest, "sha256:deadbeef")
+        XCTAssertEqual(newer.downloadSize, 1234)
+
+        await model.installAvailableUpdate()
+        XCTAssertEqual(installer.receivedReleases, [newer])
+        XCTAssertFalse(model.isInstallingUpdate)
+        XCTAssertFalse(model.updateCheckFailed)
+        XCTAssertTrue(model.updateIsCurrent)
+        XCTAssertNil(model.availableUpdate)
+        XCTAssertEqual(model.updateStatusMessage, "Sethu 99.0.0 is ready to use.")
+    }
+
+    @MainActor
+    func testAppModelReportsInAppInstallFailure() async {
+        let download = URL(string: "https://github.com/maker224/sethu/releases/download/v99.0.0/Sethu-99.0.0.dmg")!
+        let newer = UpdateRelease(tagName: "v99.0.0", releaseURL: releaseURL, downloadURL: download)
+        let installer = MockUpdateInstaller { _ in
+            throw InAppUpdateError.downloadFailed("offline")
+        }
+        let model = AppModel(
+            updateChecker: MockUpdateChecker(result: .success(newer)),
+            updateInstaller: installer
+        )
+        await model.checkForUpdates()
+        await model.installAvailableUpdate()
+        XCTAssertEqual(installer.receivedReleases, [newer])
+        XCTAssertFalse(model.isInstallingUpdate)
+        XCTAssertTrue(model.updateCheckFailed)
+        XCTAssertFalse(model.updateIsCurrent)
+        XCTAssertEqual(model.availableUpdate, newer)
+        XCTAssertTrue(model.updateStatusMessage.contains("Couldn't install update"), model.updateStatusMessage)
+        XCTAssertTrue(model.updateStatusMessage.contains("offline"), model.updateStatusMessage)
     }
 
     @MainActor

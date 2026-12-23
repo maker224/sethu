@@ -70,8 +70,8 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.maker224.sethu
         PRODUCT_NAME: Sethu
         PRODUCT_MODULE_NAME: Sethu
-        MARKETING_VERSION: "1.1.3"
-        CURRENT_PROJECT_VERSION: "5"
+        MARKETING_VERSION: "1.1.4"
+        CURRENT_PROJECT_VERSION: "6"
         GENERATE_INFOPLIST_FILE: NO
         INFOPLIST_FILE: Resources/Info.plist
         CODE_SIGN_ENTITLEMENTS: Resources/Sethu.entitlements

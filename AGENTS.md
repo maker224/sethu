@@ -557,3 +557,18 @@ project. Re-read it at the start of every session and after any context compacti
   v1.1.2 superseded/archived. Tag-triggered duplicate release workflow canceled
   to preserve manually verified assets; live latest release/body marker and
   in-app checks verified.
+
+- In-app updates release v1.1.4 (2026-12-23): implemented in-app updater on
+  macOS (`Sources/App/InAppUpdater.swift` + AppModel/Settings Update Now,
+  download DMG, GitHub digest check, mount/verify version-build-fingerprint/
+  codesign, stage and helper swap+relaunch) and Android (MainActivity Update
+  Now download APK with progress, SHA-256 digest check, `ApkFileProvider`
+  content URI + system installer, `REQUEST_INSTALL_PACKAGES`). Bumped 1.1.3
+  build 5 -> 1.1.4 build 6 / Android versionCode 6; dist artifacts fingerprint
+  3252d241859871399c6b: DMG 2,515,274 bytes SHA-256
+  fdf5a9a6d1dd8ec499935239185dcc5f32c74fa09d6c7be5c72273e0415c74e4, APK
+  937,023 bytes SHA-256
+  27279f2b8236c86c76f977256c7c4c36737f0960f54c31060d8614d12ed19690.
+  macOS 169/169, Android 52/52 tests; macOS updater harness passed real
+  download/digest/mount/validate/swap flow; docs release notes/README/
+  CHANGELOG/test-matrix updated.

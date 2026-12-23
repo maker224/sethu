@@ -2,6 +2,36 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.1.4] - 2026-12-23
+
+### Added
+
+- **In-app updates (macOS + Android):** the available-update action is now
+  **Update Now** and completes inside Sethu instead of opening a browser.
+  - macOS `MacUpdateInstaller` + `InAppUpdateError`/`PreparedUpdate`:
+    downloads the published DMG with `URLSession`, verifies GitHub asset SHA-256
+    digest, mounts read-only with `hdiutil`, validates the enclosed `Sethu.app`
+    version/build/fingerprint and code signature, stages it beside the installed
+    bundle, then a detached helper waits for the old process to exit, swaps the
+    app, clears quarantine and relaunches the new version. `AppModel` tracks
+    `isInstallingUpdate`, reports errors in Settings, and `UpdateChecker` now
+    parses asset `digest`/`size`.
+  - Android `MainActivity`: **Update Now** checks
+    `REQUEST_INSTALL_PACKAGES`/unknown-app permission, downloads the release APK
+    on the update executor with progress, verifies the GitHub asset SHA-256
+    digest (`UpdateChecker.computeSha256Hex`/`matchesSha256Digest`), stores it in
+    app cache and opens the system package installer via the new read-only
+    `ApkFileProvider` content URI (no `file://` exposure). Manifest declares the
+    install permission and provider.
+- Regression tests for in-app install success/failure and SHA-256 digest
+  verification; macOS **169/169**, Android **52/52** tests pass.
+- Release `v1.1.4` artifacts: `Sethu-1.1.4-unsigned.dmg` (2,515,274 bytes,
+  SHA-256 `fdf5a9a6d1dd8ec499935239185dcc5f32c74fa09d6c7be5c72273e0415c74e4`)
+  and `Sethu-1.1.4-android.apk` (937,023 bytes, SHA-256
+  `27279f2b8236c86c76f977256c7c4c36737f0960f54c31060d8614d12ed19690`); both
+  carry fingerprint `3252d241859871399c6b` (macOS 1.1.4 build 6, Android
+  versionName 1.1.4 versionCode 6).
+
 ## [1.1.3] - 2026-12-23
 
 ### Fixed

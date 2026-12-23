@@ -63,6 +63,9 @@ struct UpdateRelease: Equatable, Sendable {
     let build: Int?
     /// Source fingerprint embedded in builds and published in release metadata.
     let fingerprint: String?
+    /// GitHub asset digest (e.g. `sha256:...`) for the selected download.
+    let downloadDigest: String?
+    let downloadSize: Int?
 
     init(
         tagName: String,
@@ -71,7 +74,9 @@ struct UpdateRelease: Equatable, Sendable {
         downloadURL: URL? = nil,
         notes: String = "",
         build: Int? = nil,
-        fingerprint: String? = nil
+        fingerprint: String? = nil,
+        downloadDigest: String? = nil,
+        downloadSize: Int? = nil
     ) {
         let cleanedTag = tagName.trimmingCharacters(in: .whitespacesAndNewlines)
         self.tagName = cleanedTag
@@ -89,6 +94,9 @@ struct UpdateRelease: Equatable, Sendable {
         self.build = build
         let cleanedFingerprint = fingerprint?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         self.fingerprint = cleanedFingerprint.isEmpty ? nil : cleanedFingerprint
+        let cleanedDigest = downloadDigest?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        self.downloadDigest = cleanedDigest.isEmpty ? nil : cleanedDigest
+        self.downloadSize = downloadSize.flatMap { $0 > 0 ? $0 : nil }
     }
 }
 
@@ -172,10 +180,14 @@ enum GitHubReleaseParser {
     private struct Asset: Decodable {
         let name: String
         let browserDownloadURL: URL
+        let digest: String?
+        let size: Int?
 
         enum CodingKeys: String, CodingKey {
             case name
             case browserDownloadURL = "browser_download_url"
+            case digest
+            case size
         }
     }
 
@@ -258,7 +270,9 @@ enum GitHubReleaseParser {
             downloadURL: isStable ? preferred?.browserDownloadURL : nil,
             notes: payload.body ?? "",
             build: remoteBuild,
-            fingerprint: targetMetadata?.fingerprint
+            fingerprint: targetMetadata?.fingerprint,
+            downloadDigest: isStable ? preferred?.digest : nil,
+            downloadSize: isStable ? preferred?.size : nil
         )
     }
 }
