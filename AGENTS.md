@@ -572,3 +572,25 @@ project. Re-read it at the start of every session and after any context compacti
   macOS 169/169, Android 52/52 tests; macOS updater harness passed real
   download/digest/mount/validate/swap flow; docs release notes/README/
   CHANGELOG/test-matrix updated.
+
+- In-app updater release v1.1.5 (2026-12-23, Flowlist task
+  01MAGCH6U0V8K2M5XWQ8X9VJ3D): refreshed release (macOS 1.1.5 build 7 / Android
+  1.1.5 versionCode 7, fingerprint 986932b11d39c06b8841) so the v1.1.4 build
+  with the in-app updater can upgrade entirely in-app. Artifacts in dist/:
+  Sethu-1.1.5-unsigned.dmg 2,515,282 bytes SHA-256
+  997e4a9983a5380a83f42ffe21002009c003fc3facd6b9669c6029193857f049 and
+  Sethu-1.1.5-android.apk 937,027 bytes SHA-256
+  9eb72b17e664228ad0ac008c29b9e5d27821436297dec43330bc9bd821c1fcbc plus
+  combined SHA256SUMS.txt and release metadata markers. Verified macOS
+  169/169, Android 52/52 tests; DMG mount/codesign/Info.plist 1.1.5 build 7,
+  APK aapt2 versionName 1.1.5 versionCode 7, digest/size parsing from live
+  GitHub release (sha256:997e4a99…, 2515282) and live decision 1.1.4 -> update
+  available / 1.1.5 -> up to date. Main commit b471663 pushed; GitHub releases
+  v1.1.4 (commit 2a795b5) and v1.1.5 published with refreshed assets; duplicate
+  tag release workflow runs canceled. Full UI in-app update verified on a
+  temporary v1.1.4 app copy: Settings -> Check for Updates showed “Update
+  available: Sethu 1.1.5.”, clicking Update Now showed “Downloading and
+  preparing Sethu 1.1.5…”, swapped the temp bundle to 1.1.5 build 7 fingerprint
+  986932b11d39c06b8841 and relaunched automatically. Local /Applications/Sethu.app
+  intentionally left at v1.1.4 (build 6) showing Update available 1.1.5 for the
+  user to trigger in-app; temp copy/process removed.
