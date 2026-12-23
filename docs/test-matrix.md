@@ -854,3 +854,18 @@ error response (no bundled SFTP server).
 | DMG verification | mount read-only; PlistBuddy; codesign; checksum | **PASS** — version 1.1.4 build 6 fingerprint `3252d241859871399c6b`, codesign OK |
 | APK verification | aapt2 badging/xmltree; BuildConfig; checksum | **PASS** — versionName 1.1.4 versionCode 6 fingerprint `3252d241859871399c6b`; REQUEST_INSTALL_PACKAGES permission + com.maker224.sethu.updates read-only provider present |
 | Release notes marker | docs/release-notes.md + dist metadata JSON | **PASS** — marker version 1.1.4 build 6 fingerprint matches both platforms |
+
+## v1.1.5 release — in-app updater target (2026-12-23)
+
+- Refreshed release containing the in-app update feature (macOS 1.1.5 build 7 /
+  Android 1.1.5 versionCode 7, fingerprint `986932b11d39c06b8841`) so the
+  installed v1.1.4 app can upgrade to v1.1.5 entirely in-app.
+- Artifacts: `dist/Sethu-1.1.5-unsigned.dmg` (2,515,282 bytes, SHA-256
+  `997e4a9983a5380a83f42ffe21002009c003fc3facd6b9669c6029193857f049`),
+  `dist/Sethu-1.1.5-android.apk` (937,027 bytes, SHA-256
+  `9eb72b17e664228ad0ac008c29b9e5d27821436297dec43330bc9bd821c1fcbc`),
+  `dist/SHA256SUMS.txt`.
+- macOS 169/169 tests, Android 52/52 tests (via build-android 1.1.5).
+- Release notes marker matches v1.1.5 build 7 fingerprint; local installed app
+  intentionally kept at v1.1.4 so **Update Now** is exercised from the previous
+  release; live UI/temp copy updates in-app to v1.1.5.

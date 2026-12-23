@@ -2,6 +2,19 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.1.5] - 2026-12-23
+
+### Changed
+
+- Refreshed release with the in-app update feature from 1.1.4 (macOS 1.1.5
+  build 7 / Android 1.1.5 versionCode 7, fingerprint
+  `986932b11d39c06b8841`) so v1.1.4 apps can upgrade entirely in-app via
+  **Update Now**. macOS **169/169**, Android **52/52** tests pass.
+- Release artifacts: `Sethu-1.1.5-unsigned.dmg` (2,515,282 bytes, SHA-256
+  `997e4a9983a5380a83f42ffe21002009c003fc3facd6b9669c6029193857f049`) and
+  `Sethu-1.1.5-android.apk` (937,027 bytes, SHA-256
+  `9eb72b17e664228ad0ac008c29b9e5d27821436297dec43330bc9bd821c1fcbc`).
+
 ## [1.1.4] - 2026-12-23
 
 ### Added
