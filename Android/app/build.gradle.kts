@@ -2,8 +2,8 @@ plugins {
     id("com.android.application")
 }
 
-val sethuVersionName = (project.findProperty("sethuVersionName") as String?) ?: "1.1.2"
-val sethuVersionCode = (project.findProperty("sethuVersionCode") as String?)?.toIntOrNull() ?: 4
+val sethuVersionName = (project.findProperty("sethuVersionName") as String?) ?: "1.1.3"
+val sethuVersionCode = (project.findProperty("sethuVersionCode") as String?)?.toIntOrNull() ?: 5
 val sethuBuildFingerprint = (project.findProperty("sethuBuildFingerprint") as String?) ?: ""
 
 android {

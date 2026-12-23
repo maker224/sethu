@@ -254,16 +254,21 @@ final class UpdateChecker {
     private static JSONObject parseMetadataMarker(String notes) {
         if (notes == null) return null;
         String prefix = "<!-- sethu-release:";
-        int start = notes.indexOf(prefix);
-        if (start < 0) return null;
-        int jsonStart = start + prefix.length();
-        int end = notes.indexOf("-->", jsonStart);
-        if (end < 0) return null;
-        try {
-            return new JSONObject(notes.substring(jsonStart, end).trim());
-        } catch (JSONException e) {
-            return null;
+        int start = 0;
+        while (start < notes.length()) {
+            int markerStart = notes.indexOf(prefix, start);
+            if (markerStart < 0) return null;
+            int jsonStart = markerStart + prefix.length();
+            int end = notes.indexOf("-->", jsonStart);
+            if (end < 0) return null;
+            try {
+                JSONObject metadata = new JSONObject(notes.substring(jsonStart, end).trim());
+                if (metadata.has("android")) return metadata;
+            } catch (JSONException ignored) {
+            }
+            start = end + 3;
         }
+        return null;
     }
 
     /** Pure comparison of the installed version/build/fingerprint with a parsed release. */

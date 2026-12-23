@@ -134,6 +134,19 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertFalse(AppInfo.versionDisplay.contains("build"))
     }
 
+    func testParserSkipsExampleMarkerBeforeRealReleaseMetadata() throws {
+        let body = """
+        Release notes mention the `<!-- sethu-release: {...} -->` marker as documentation.
+
+        <!-- sethu-release: {"macos":{"version":"1.2.3","build":9,"fingerprint":"real-fp"}} -->
+        """
+        let data = try releaseData(tag: "v1.2.3", body: body)
+        let release = try GitHubReleaseParser.parse(data: data)
+        XCTAssertEqual(release.version, "1.2.3")
+        XCTAssertEqual(release.build, 9)
+        XCTAssertEqual(release.fingerprint, "real-fp")
+    }
+
     func testParserFallsBackToHumanReadableBuildLine() throws {
         let data = try releaseData(
             tag: "v1.2.3",

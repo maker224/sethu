@@ -2,9 +2,14 @@
 
 All notable changes to Sethu are documented here.
 
-## [1.1.2] - 2026-12-23
+## [1.1.3] - 2026-12-23
 
 ### Fixed
+
+- **Release-note marker parsing (macOS + Android):** parsers now skip malformed
+  or example `sethu-release` marker text in the notes prose and continue scanning
+  for the real metadata marker instead of stopping at the first marker-like
+  substring. Supersedes v1.1.2.
 
 - **In-app update check missed refreshed downloadables (macOS + Android):** the
   checkers only compared the marketing version/tag, so refreshing DMG/APK assets
@@ -36,20 +41,22 @@ All notable changes to Sethu are documented here.
 
 ### Tests
 
-- macOS: **166/166** unit tests pass (added marker/human build parsing,
-  same-version newer-build, refreshed-fingerprint, prerelease, AppModel
-  newer-build, and version-display-without-build tests); live GitHub `v1.1.1`
-  check verified 1.1.0 → update available, 1.1.1 build 3 → up to date, refreshed
-  fingerprint → update available; live Settings UI shows “Sethu 1.1.1 is up to
+- macOS: **167/167** unit tests pass (added marker/human build parsing,
+  malformed/example marker skipping, same-version newer-build,
+  refreshed-fingerprint, prerelease, AppModel newer-build, and
+  version-display-without-build tests); live GitHub checks verified 1.1.0/1.1.1
+  → update available, 1.1.3 build 5 matching fingerprint → up to date, refreshed
+  fingerprint → update available; live Settings UI shows “Sethu 1.1.3 is up to
   date.” with no build suffix.
-- Android: **50/50** JVM unit tests pass (build/versionCode + fingerprint +
-  human-readable versionCode parsing tests; update text has no build count).
-- Release `v1.1.2` artifacts: `Sethu-1.1.2-unsigned.dmg` (2,486,806 bytes,
-  SHA-256 `b52809e58410f27f01a8b045a31a2c9ce2a80dae21362cb30b1dbb20090a697e`)
-  and `Sethu-1.1.2-android.apk` (933,067 bytes, SHA-256
-  `43c3f1a00ef50478aaddc93c18867382d75f741d73a78d960875bf209857b5ec`); both
-  carry fingerprint `1297153575a474087e76` (macOS 1.1.2 build 4, Android
-  versionName 1.1.2 versionCode 4).
+- Android: **51/51** JVM unit tests pass (build/versionCode + fingerprint +
+  human-readable versionCode parsing + example-marker skipping tests; update
+  text has no build count).
+- Release `v1.1.3` artifacts: `Sethu-1.1.3-unsigned.dmg` (2,486,496 bytes,
+  SHA-256 `5dd6bab63d8494f1b06c53c23d2dfd5780b9ae09e9d59a4239e083be82b2b3b4`)
+  and `Sethu-1.1.3-android.apk` (933,231 bytes, SHA-256
+  `240242f4516a6096b27efd8bf06a40c76853ec01526de378847748ffdba190d0`); both
+  carry fingerprint `285c2479df518d5d6a07` (macOS 1.1.3 build 5, Android
+  versionName 1.1.3 versionCode 5).
 
 ## [1.1.1] - 2026-12-22
 

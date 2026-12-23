@@ -147,6 +147,19 @@ public final class UpdateCheckerTest {
     }
 
     @Test
+    public void skipsExampleMarkerBeforeRealReleaseMetadata() throws Exception {
+        UpdateChecker.ReleaseInfo release = UpdateChecker.parseRelease("{"
+                + "\"tag_name\":\"v1.2.3\","
+                + "\"html_url\":\"https://github.com/maker224/sethu/releases/tag/v1.2.3\","
+                + "\"body\":\"Docs mention `<!-- sethu-release: {...} -->` as an example.\\n\\n"
+                + "<!-- sethu-release: {\\\"android\\\":{\\\"version\\\":\\\"1.2.3\\\",\\\"build\\\":9,\\\"fingerprint\\\":\\\"real-fp\\\"}} -->\""
+                + "}");
+        assertEquals("1.2.3", release.version);
+        assertEquals(9, release.build);
+        assertEquals("real-fp", release.fingerprint);
+    }
+
+    @Test
     public void evaluateReportsUpdateAvailableAndUpToDate() throws Exception {
         UpdateChecker.ReleaseInfo newer = UpdateChecker.parseRelease("{"
                 + "\"tag_name\":\"v1.2.0\","

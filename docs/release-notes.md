@@ -1,23 +1,27 @@
-# Sethu 1.1.2 — Release Notes
+# Sethu 1.1.3 — Release Notes
 
 **Release date:** 2026-12-23
 **Requires:** macOS 14 or newer (Apple silicon or Intel); Android 8.0+ (API 26+) for the Android companion
-**Version:** macOS 1.1.2 (build 4) · Android 1.1.2 (versionCode 4)
+**Version:** macOS 1.1.3 (build 5) · Android 1.1.3 (versionCode 5)
 
 This release makes the in-app update check reliable when release downloadables are
 refreshed, removes internal build counts from the user-facing version display, and
 publishes build/source metadata with the release artifacts so updated downloadables
 are detected as available updates.
 
+**Supersedes v1.1.2:** release-note parsers on both platforms now skip example
+`sethu-release` marker text mentioned in the notes prose and continue to the real
+metadata marker instead of stopping at the first marker-like string.
+
 ## Downloadables
 
-- `Sethu-1.1.2-unsigned.dmg` — macOS app, ad-hoc signed, not Developer ID
-  notarized. 2,486,806 bytes. SHA-256
-  `b52809e58410f27f01a8b045a31a2c9ce2a80dae21362cb30b1dbb20090a697e`
-- `Sethu-1.1.2-android.apk` — Android companion, debug-signed for sideloading
-  (APK Signature Scheme v2, same signing key as previous releases). 933,067 bytes.
+- `Sethu-1.1.3-unsigned.dmg` — macOS app, ad-hoc signed, not Developer ID
+  notarized. 2,486,496 bytes. SHA-256
+  `5dd6bab63d8494f1b06c53c23d2dfd5780b9ae09e9d59a4239e083be82b2b3b4`
+- `Sethu-1.1.3-android.apk` — Android companion, debug-signed for sideloading
+  (APK Signature Scheme v2, same signing key as previous releases). 933,231 bytes.
   SHA-256
-  `43c3f1a00ef50478aaddc93c18867382d75f741d73a78d960875bf209857b5ec`
+  `240242f4516a6096b27efd8bf06a40c76853ec01526de378847748ffdba190d0`
 - `SHA256SUMS.txt` — combined checksums for both files.
 
 Verify with `shasum -a 256 -c SHA256SUMS.txt`.
@@ -34,14 +38,15 @@ Verify with `shasum -a 256 -c SHA256SUMS.txt`.
 - **Release metadata marker:** release scripts embed a deterministic source
   fingerprint (`SethuBuildFingerprint` in macOS Info.plist,
   `BuildConfig.SETHU_BUILD_FINGERPRINT` on Android) and publish a hidden
-  `<!-- sethu-release: {...} -->` marker in the release notes. Parsers fall back to
-  the human-readable `macOS X (build N)` / `Android Y (versionCode M)` line for
-  older releases such as v1.1.1.
+  `sethu-release` metadata comment in the release notes. Parsers skip malformed
+  or example markers, read the real metadata marker, and fall back to the
+  human-readable `macOS X (build N)` / `Android Y (versionCode M)` line for older
+  releases such as v1.1.1.
 - **No build counts in the UI:** Settings shows only the version, e.g.
-  `Sethu 1.1.2`, status reads `Sethu 1.1.2 is up to date.`, and available updates
+  `Sethu 1.1.3`, status reads `Sethu 1.1.3 is up to date.`, and available updates
   show the new version without `(build N)`/`(versionCode N)` suffixes.
 - **Version bumps are mandatory for updated downloadables:**
-  `scripts/bump-version.sh` now rejects same-or-lower marketing versions so an
+  `scripts/bump-version.sh` rejects same-or-lower marketing versions so an
   updated app visibly changes the version shown after installing.
 
 ### Release tooling
@@ -57,18 +62,18 @@ Verify with `shasum -a 256 -c SHA256SUMS.txt`.
 
 ### Tests
 
-- macOS: **166/166** unit tests pass (update marker/human build parsing,
-  newer-build, refreshed-fingerprint, prerelease withholding, AppModel and
-  version-display tests).
-- Android: **50/50** JVM unit tests pass (versionCode, fingerprint and
-  human-readable release-note parsing/evaluation tests).
-- Release artifacts verified: DMG mounted Info.plist 1.1.2 build 4, fingerprint
-  `1297153575a474087e76`, codesign verify OK, checksum OK; APK versionName 1.1.2,
-  versionCode 4, BuildConfig fingerprint `1297153575a474087e76`, checksum OK.
+- macOS: **167/167** unit tests pass (update marker/human build parsing,
+  malformed/example marker skipping, newer-build, refreshed-fingerprint,
+  prerelease withholding, AppModel and version-display tests).
+- Android: **51/51** JVM unit tests pass (versionCode, fingerprint,
+  human-readable release-note parsing and example-marker skipping tests).
+- Release artifacts verified: DMG mounted Info.plist 1.1.3 build 5, fingerprint
+  `285c2479df518d5d6a07`, codesign verify OK, checksum OK; APK versionName 1.1.3,
+  versionCode 5, BuildConfig fingerprint `285c2479df518d5d6a07`, checksum OK.
 
 ## Install macOS
 
-1. Open `Sethu-1.1.2-unsigned.dmg`, drag **Sethu** to **Applications**.
+1. Open `Sethu-1.1.3-unsigned.dmg`, drag **Sethu** to **Applications**.
 2. Unsigned build: right-click Sethu → Open → Open, or run
    `xattr -dr com.apple.quarantine "/Applications/Sethu.app"`.
 3. Grant Local Network, Notifications and Accessibility as needed.
@@ -79,7 +84,7 @@ signs and notarizes automatically.
 
 ## Install Android
 
-1. Allow installs from your browser/files app and open `Sethu-1.1.2-android.apk`.
+1. Allow installs from your browser/files app and open `Sethu-1.1.3-android.apk`.
 2. Open Sethu, allow notifications; enable Notification access for notification
    sync, Enable call sync & caller ID, Enable SMS sync, Lock device (Device
    admin), and optionally Enable full storage access for SFTP.
@@ -87,11 +92,11 @@ signs and notarizes automatically.
 
 ## Upgrading from an older version
 
-- macOS: **Settings → Check for Updates** reports Sethu 1.1.2 is available on
-  older versions (1.1.1 / 1.1.0) and up to date on 1.1.2; download the DMG and drag
-  Sethu to Applications.
-- Android: **Check for Updates** reports v1.1.2 on older versions and offers the
-  APK; installing it upgrades in place (same debug signing key, versionCode 4).
+- macOS: **Settings → Check for Updates** reports Sethu 1.1.3 is available on
+  older versions (1.1.2 / 1.1.1 / 1.1.0) and up to date on 1.1.3; download the DMG
+  and drag Sethu to Applications.
+- Android: **Check for Updates** reports v1.1.3 on older versions and offers the
+  APK; installing it upgrades in place (same debug signing key, versionCode 5).
 
 ## Known limitations
 
@@ -106,4 +111,4 @@ signs and notarizes automatically.
   providers may vary. No support for share-input-devices, virtual monitor, or
   ModemManager telephony.
 
-<!-- sethu-release: {"android":{"build":4,"fingerprint":"1297153575a474087e76","version":"1.1.2"},"macos":{"build":4,"fingerprint":"1297153575a474087e76","version":"1.1.2"}} -->
+<!-- sethu-release: {"android":{"build":5,"fingerprint":"285c2479df518d5d6a07","version":"1.1.3"},"macos":{"build":5,"fingerprint":"285c2479df518d5d6a07","version":"1.1.3"}} -->

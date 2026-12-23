@@ -796,3 +796,31 @@ error response (no bundled SFTP server).
 | Release notes marker | `docs/release-notes.md` tail + `dist/release-metadata-*.json` | **PASS** — marker version 1.1.2 build 4 fingerprint matches both platforms |
 | Local install | mounted DMG → `/Applications/Sethu.app` | **PASS** — codesign OK; version 1.1.2 launched |
 | GitHub main + release | commit/push main; `gh release create v1.1.2`; upload dist assets | **PASS** — see AGENTS release log |
+
+## v1.1.3 release — marker parser fix (2026-12-23)
+
+- Live check of the published v1.1.2 release exposed that release-note prose
+  contained an example `<!-- sethu-release: {...} -->` string before the real
+  metadata marker; both parsers stopped at the first marker and returned no
+  fingerprint. Fixed Swift `macOSTargetMetadata` and Android
+  `parseMetadataMarker` to scan all marker occurrences until valid target
+  metadata decodes; added example-marker regression tests on both platforms.
+- Bumped 1.1.2 build 4 → **1.1.3 build 5** / Android versionName 1.1.3
+  versionCode 5.
+- Refreshed `dist/` artifacts (source fingerprint `285c2479df518d5d6a07`):
+  - `dist/Sethu-1.1.3-unsigned.dmg` — 2,486,496 bytes, SHA-256
+    `5dd6bab63d8494f1b06c53c23d2dfd5780b9ae09e9d59a4239e083be82b2b3b4`
+  - `dist/Sethu-1.1.3-android.apk` — 933,231 bytes, SHA-256
+    `240242f4516a6096b27efd8bf06a40c76853ec01526de378847748ffdba190d0`
+  - `dist/SHA256SUMS.txt`, `dist/release-metadata-{macos,android}.json`.
+
+| Check | Command | Result |
+|---|---|---|
+| macOS unit suite | `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` | **PASS** — 167/167 tests (example-marker regression included) |
+| Android unit suite | via `./scripts/build-android.sh 1.1.3` | **PASS** — 51/51 tests (example-marker regression included) |
+| Live v1.1.2 parser | `GitHubReleaseParser.parse` on GitHub latest body | **PASS** — build 4, fingerprint `1297153575a474087e76` parsed after fix |
+| DMG verification | mount read-only; PlistBuddy; codesign; checksum | **PASS** — version 1.1.3 build 5 fingerprint `285c2479df518d5d6a07`, codesign OK |
+| APK verification | aapt2 badging; BuildConfig; checksum | **PASS** — versionName 1.1.3 versionCode 5 fingerprint `285c2479df518d5d6a07` |
+| Release notes marker | docs/release-notes.md + dist metadata JSON | **PASS** — marker version 1.1.3 build 5 fingerprint matches both platforms |
+| Local install | dist DMG → `/Applications/Sethu.app` | **PASS** — codesign OK; version 1.1.3 launched |
+| GitHub main + release | push main; `gh release create v1.1.3` with dist assets + notes | **PASS** — see AGENTS release log |

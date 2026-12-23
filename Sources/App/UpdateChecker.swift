@@ -197,14 +197,16 @@ enum GitHubReleaseParser {
     /// human-readable `macOS X.Y.Z (build N)` line in older release notes.
     private static func macOSTargetMetadata(in body: String?) -> ReleaseMetadata.Target? {
         guard let body, !body.isEmpty else { return nil }
-        if let start = body.range(of: "<!-- sethu-release:"),
-           let end = body.range(of: "-->", range: start.upperBound..<body.endIndex) {
+        var searchStart = body.startIndex
+        while let start = body.range(of: "<!-- sethu-release:", range: searchStart..<body.endIndex) {
+            guard let end = body.range(of: "-->", range: start.upperBound..<body.endIndex) else { break }
             let json = body[start.upperBound..<end.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
             if let data = json.data(using: .utf8),
                let metadata = try? JSONDecoder().decode(ReleaseMetadata.self, from: data),
                let target = metadata.macos {
                 return target
             }
+            searchStart = end.upperBound
         }
         guard let regex = try? NSRegularExpression(
             pattern: #"macOS\s+([0-9]+(?:\.[0-9]+)*)\s*\(build\s+([0-9]+)\)"#

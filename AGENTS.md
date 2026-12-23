@@ -537,3 +537,23 @@ project. Re-read it at the start of every session and after any context compacti
   verified; docs/release-notes.md updated for 1.1.2; local Release app installed
   at /Applications/Sethu.app (1.1.2 build 4). Main branch pushed and GitHub
   release v1.1.2 published with refreshed DMG/APK/SHA256SUMS.txt.
+
+- v1.1.3 release + marker parser fix (2026-12-23, Flowlist task
+  01MAGCQK30Z5PFJJXWY0JBJKZ9; bug 01MAGCQJXVBSZ94ZBV26SVZ3ZN): live v1.1.2
+  verification found release-note prose contained an example
+  `<!-- sethu-release: {...} -->` before the real marker, so parsers stopped
+  early and returned no fingerprint. Fixed Swift/Android marker parsing to scan
+  all occurrences until valid target metadata decodes; added regression tests
+  (macOS 167/167, Android 51/51 tests). Bumped 1.1.2 build 4 -> 1.1.3 build 5 /
+  Android versionName 1.1.3 versionCode 5; built refreshed dist artifacts with
+  fingerprint 285c2479df518d5d6a07: Sethu-1.1.3-unsigned.dmg 2,486,496 bytes
+  SHA-256 5dd6bab63d8494f1b06c53c23d2dfd5780b9ae09e9d59a4239e083be82b2b3b4 and
+  Sethu-1.1.3-android.apk 933,231 bytes SHA-256
+  240242f4516a6096b27efd8bf06a40c76853ec01526de378847748ffdba190d0 plus
+  combined SHA256SUMS.txt and release metadata markers; DMG/APK/codesign/aapt2
+  verified; docs/release-notes.md/README/CHANGELOG updated for 1.1.3; local
+  Release app installed at /Applications/Sethu.app (1.1.3 build 5). Main branch
+  pushed and GitHub release v1.1.3 published with refreshed DMG/APK/SHA256SUMS;
+  v1.1.2 superseded/archived. Tag-triggered duplicate release workflow canceled
+  to preserve manually verified assets; live latest release/body marker and
+  in-app checks verified.
