@@ -614,3 +614,7 @@ project. Re-read it at the start of every session and after any context compacti
   938,295 bytes SHA-256
   a8429906b9566f5c599acb81ca2fdc7beff6395112793de36f8294c5ef35cfad.
   docs/release-notes.md/README/CHANGELOG/test-matrix updated; dist verified.
+  Flowlist bug-fix task 01MAGNF2XGYPSYCA63R0P9BWS0 and testing task
+  01MAGNF32ZN5YNPMZ56SN8W3GS completed; all 11 Flowlist Sethu/Bugs tasks
+  completed with resolution notes. GitHub release v1.1.6 published and
+  tag-triggered duplicate release workflow canceled.
