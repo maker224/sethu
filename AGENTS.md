@@ -688,3 +688,14 @@ project. Re-read it at the start of every session and after any context compacti
   51c590d568d864ecdb84564bbaf26a9c6f4d78c91e149bb72d93d0e00c909f2b.
   macOS 173/173, Android 53/53; emulator screenshot verified Android header
   scrim + 10 theme grid.
+
+- v1.1.11 compact Android header (2026-12-24): dynamic header height
+  statusBarHeight + 66dp (~90dp vs fixed 136dp), title 24sp/status 12sp/tighter
+  padding/22dp corners/compact History-Refresh pills; frosted scrim
+  highlight/divider retained. Bumped 1.1.10 build 12 -> 1.1.11 build 13 /
+  Android versionName 1.1.11 versionCode 13; dist fp 46db0fe45a101b821d4e:
+  DMG 2,585,773 bytes SHA-256
+  b54a30b2d6b64da60545fe38ec875138387dd9514cefb38abe59e8847e62ebd2, APK
+  947,439 bytes SHA-256
+  5deb4c321b59e219d5452bbaa73c83eac41b83032061bbf17f74501389fec6d5.
+  macOS 173/173, Android 53/53; emulator screenshot verified compact header.

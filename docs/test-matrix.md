@@ -1017,3 +1017,21 @@ error response (no bundled SFTP server).
 | Android unit suite | via `./scripts/build-android.sh 1.1.10` | **PASS** — 53/53 tests |
 | Android emulator UI | v1.1.10 release APK on Medium_Phone | **PASS** — frosted transparent header with highlight/divider, readable title/Connection/History/Refresh, 10-theme two-column Settings grid visible |
 | Artifacts | checksum/DMG mount/codesign/aapt2 | **PASS** — v1.1.10 build 12/code 12, fingerprint `e25078670b57079f2900` |
+
+## v1.1.11 release — compact Android frosted header (2026-12-24)
+
+- Android header height now dynamic `statusBarHeight + 66dp` (~90dp vs fixed
+  136dp); title 24sp, status 12sp, tighter padding, 22dp corner radius, compact
+  History/Refresh buttons; frosted highlight/divider/border/shadow retained.
+- Bumped 1.1.10 build 12 → **1.1.11 build 13** / Android versionName 1.1.11
+  versionCode 13; dist fingerprint `46db0fe45a101b821d4e`:
+  - `dist/Sethu-1.1.11-unsigned.dmg` — 2,585,773 bytes, SHA-256
+    `b54a30b2d6b64da60545fe38ec875138387dd9514cefb38abe59e8847e62ebd2`
+  - `dist/Sethu-1.1.11-android.apk` — 947,439 bytes, SHA-256
+    `5deb4c321b59e219d5452bbaa73c83eac41b83032061bbf17f74501389fec6d5`
+
+| Check | Fixture | Result |
+|---|---|---|
+| macOS tests | `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` | **PASS** — 173/173 |
+| Android tests | via `./scripts/build-android.sh 1.1.11` | **PASS** — 53/53 |
+| Android emulator UI | v1.1.11 APK on Medium_Phone | **PASS** — compact frosted header (Sethu y79-164, status y164-207, content starts y400; previously y441), visible highlight/divider, 10-theme grid |

@@ -2,6 +2,28 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.1.11] - 2026-12-24
+
+### Fixed
+
+- **Android header too large:** header height is now dynamic
+  (`statusBarHeight + 66dp`, ~90dp vs fixed 136dp), with 24sp title, 12sp
+  Connection status, tighter padding, 22dp corner radius and compact
+  History/Refresh pill buttons; frosted highlight/divider/border/shadow remain
+  clearly visible and fixed controls stay readable above content.
+
+### Tests
+
+- macOS **173/173**, Android **53/53** tests; emulator v1.1.11 APK verified
+  compact header bounds (Sethu y79-164, Connection y164-207, content starts
+  y400) and clean 10-theme grid.
+- Release `v1.1.11` artifacts: `Sethu-1.1.11-unsigned.dmg` (2,585,773 bytes,
+  SHA-256 `b54a30b2d6b64da60545fe38ec875138387dd9514cefb38abe59e8847e62ebd2`)
+  and `Sethu-1.1.11-android.apk` (947,439 bytes, SHA-256
+  `5deb4c321b59e219d5452bbaa73c83eac41b83032061bbf17f74501389fec6d5`); both
+  carry fingerprint `46db0fe45a101b821d4e` (macOS 1.1.11 build 13, Android
+  versionName 1.1.11 versionCode 13).
+
 ## [1.1.10] - 2026-12-24
 
 ### Fixed
