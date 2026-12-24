@@ -3,6 +3,7 @@ import SwiftUI
 enum SidebarSelection: Hashable {
     case device(String)
     case transfers
+    case pasteboard
     case settings
     case onboarding
     case help
@@ -57,6 +58,9 @@ struct ContentView: View {
                         Label("Transfers", systemImage: "arrow.up.arrow.down")
                             .badge(transferCount)
                             .tag(SidebarSelection.transfers)
+                        Label("Pasteboard Timeline", systemImage: "doc.on.clipboard")
+                            .badge(model.pasteboardHistory.count)
+                            .tag(SidebarSelection.pasteboard)
                         Label("Settings", systemImage: "gearshape")
                             .tag(SidebarSelection.settings)
                         Label("Permissions & Onboarding", systemImage: "checkmark.shield")
@@ -176,6 +180,9 @@ struct ContentView: View {
         .overlay(alignment: .top) {
             MacWindowHeaderBackdrop(theme: model.preferences.appearance)
         }
+        .overlay(alignment: .topTrailing) {
+            OTPGlassHUD(model: model)
+        }
     }
 
     @ViewBuilder
@@ -189,6 +196,8 @@ struct ContentView: View {
             }
         case .transfers:
             TransfersView(model: model)
+        case .pasteboard:
+            PasteboardTimelineView(model: model)
         case .settings:
             SettingsView(model: model)
         case .onboarding:

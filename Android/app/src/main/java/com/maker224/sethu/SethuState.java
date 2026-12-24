@@ -42,6 +42,14 @@ public final class SethuState {
         public boolean peerSupportsDigitizer = false;
     }
 
+    public static final class PasteboardItemUi {
+        public String id = "";
+        public String kind = "text";
+        public String text = "";
+        public long timestampMs = 0;
+        public String source = "";
+    }
+
     public static final class TransferUi {
         public String id = "";
         public String filename = "";
@@ -74,6 +82,12 @@ public final class SethuState {
         public List<DeviceUi> devices = new ArrayList<>();
         public List<EventItem> events = new ArrayList<>();
         public List<TransferUi> transfers = new ArrayList<>();
+        public List<PasteboardItemUi> pasteboardHistory = new ArrayList<>();
+        public String otpCode = "";
+        public String otpSource = "";
+        public long otpTimestampMs = 0;
+        public String activeMacApp = "";
+        public String activeMacContext = "desktop";
         public List<String> manualHosts = new ArrayList<>();
     }
 

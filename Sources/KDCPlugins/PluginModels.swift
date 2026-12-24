@@ -1373,6 +1373,7 @@ public struct DevicePluginState: Sendable, Equatable {
     public var battery: BatteryState?
     public var connectivity: ConnectivityReport?
     public var clipboardLastReceived: String?
+    public var pasteboardHistory: [PasteboardHistoryItem] = []
     public var lastPing: PingRecord?
     public var shareTransfers: [ShareTransfer]
     public var lastSharedText: String?

@@ -29,6 +29,8 @@ public enum PluginEvent: Sendable, Equatable {
     case batteryUpdated(deviceId: String, battery: BatteryState)
     case clipboardReceived(deviceId: String, text: String)
     case clipboardSent(deviceId: String, text: String)
+    case pasteboardItemAdded(deviceId: String, item: PasteboardHistoryItem)
+    case otpDetected(deviceId: String, code: String, sourceApp: String)
     case connectivityUpdated(deviceId: String, report: ConnectivityReport)
     case shareTransferUpdated(deviceId: String, transfer: ShareTransfer)
     case shareTextReceived(deviceId: String, text: String)
@@ -72,6 +74,8 @@ public enum PluginEvent: Sendable, Equatable {
              .batteryUpdated(let deviceId, _),
              .clipboardReceived(let deviceId, _),
              .clipboardSent(let deviceId, _),
+             .pasteboardItemAdded(let deviceId, _),
+             .otpDetected(let deviceId, _, _),
              .connectivityUpdated(let deviceId, _),
              .shareTransferUpdated(let deviceId, _),
              .shareTextReceived(let deviceId, _),

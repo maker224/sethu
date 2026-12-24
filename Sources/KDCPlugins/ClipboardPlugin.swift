@@ -33,18 +33,30 @@ public final class ClipboardPlugin: PacketPlugin, @unchecked Sendable {
     public let descriptor = PluginDescriptor(
         id: "clipboard",
         name: "Clipboard synchronization",
-        incomingPacketTypes: [PacketTypes.clipboard, PacketTypes.clipboardConnect],
-        outgoingPacketTypes: [PacketTypes.clipboard, PacketTypes.clipboardConnect]
+        incomingPacketTypes: [
+            PacketTypes.clipboard,
+            PacketTypes.clipboardConnect,
+            PacketTypes.sethuPasteboardHistory
+        ],
+        outgoingPacketTypes: [
+            PacketTypes.clipboard,
+            PacketTypes.clipboardConnect,
+            PacketTypes.sethuPasteboardHistory
+        ]
     )
 
     private let clipboard: any ClipboardAccess
     private let pollInterval: TimeInterval
     private let now: @Sendable () -> Date
+    private let historyURL: URL?
+    private let fileManager: FileManager
     private let timerQueue = DispatchQueue(label: "com.maker224.sethu.clipboard.timer")
     private let lock = NSLock()
     private var context: PluginContext?
     private var timer: DispatchSourceTimer?
     private var connectedDevices: Set<String> = []
+    private var historyCapableDevices: Set<String> = []
+    private var history: [PasteboardHistoryItem] = []
     private var lastChangeCount: Int = 0
     private var lastSyncedText: String?
     private var localTimestampMs: Int64 = 0
@@ -52,15 +64,89 @@ public final class ClipboardPlugin: PacketPlugin, @unchecked Sendable {
     public init(
         clipboard: any ClipboardAccess = SystemClipboard(),
         pollInterval: TimeInterval = 0.5,
-        now: @escaping @Sendable () -> Date = { Date() }
+        now: @escaping @Sendable () -> Date = { Date() },
+        historyURL: URL? = nil,
+        fileManager: FileManager = .default
     ) {
         self.clipboard = clipboard
         self.pollInterval = pollInterval
         self.now = now
+        self.historyURL = historyURL
+        self.fileManager = fileManager
+        if let historyURL {
+            self.history = Self.loadHistory(from: historyURL)
+        }
+    }
+
+    public var allHistory: [PasteboardHistoryItem] {
+        lock.withLock { history }
+    }
+
+    private static func loadHistory(from url: URL) -> [PasteboardHistoryItem] {
+        guard let data = try? Data(contentsOf: url),
+              let decoded = try? JSONDecoder().decode([PasteboardHistoryItem].self, from: data) else {
+            return []
+        }
+        return Array(decoded.sorted { $0.timestamp > $1.timestamp }.prefix(20))
+    }
+
+    private func persistHistory(_ items: [PasteboardHistoryItem]) {
+        guard let historyURL else { return }
+        do {
+            try fileManager.createDirectory(
+                at: historyURL.deletingLastPathComponent(),
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700]
+            )
+            let data = try JSONEncoder().encode(items)
+            try data.write(to: historyURL, options: [.atomic])
+            try? fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: historyURL.path)
+        } catch {
+            // Clipboard timeline persistence is best-effort.
+        }
     }
 
     private func currentMillis() -> Int64 {
         Int64((now().timeIntervalSince1970 * 1000).rounded())
+    }
+
+    @discardableResult
+    private func recordHistory(_ text: String, sourceDeviceId: String?, sourceApp: String? = nil) -> PasteboardHistoryItem? {
+        let cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return nil }
+        let item = PasteboardHistoryItem(
+            kind: PasteboardItemKind.classify(text),
+            text: text,
+            timestamp: now(),
+            sourceDeviceId: sourceDeviceId,
+            sourceApp: sourceApp
+        )
+        var didAdd = false
+        let snapshot: [PasteboardHistoryItem] = lock.withLock {
+            if let idx = history.firstIndex(where: { $0.text == text }) {
+                // Move repeated copy to the top without growing duplicates.
+                history.remove(at: idx)
+            }
+            history.insert(item, at: 0)
+            if history.count > 20 { history = Array(history.prefix(20)) }
+            didAdd = true
+            return history
+        }
+        if didAdd { persistHistory(snapshot) }
+        return item
+    }
+
+    private func publishHistoryItem(_ item: PasteboardHistoryItem, deviceId: String) async {
+        let currentContext = lock.withLock { context }
+        await currentContext?.publish(.pasteboardItemAdded(deviceId: deviceId, item: item))
+    }
+
+    private func sendHistoryPacket(_ item: PasteboardHistoryItem, to deviceId: String) async {
+        guard let packet = try? NetworkPacket(
+            type: PacketTypes.sethuPasteboardHistory,
+            body: item.body
+        ) else { return }
+        await send(packet, to: deviceId)
     }
 
     public func activate(context: PluginContext) async {
@@ -89,11 +175,18 @@ public final class ClipboardPlugin: PacketPlugin, @unchecked Sendable {
             timer = nil
             context = nil
             connectedDevices.removeAll()
+            historyCapableDevices.removeAll()
         }
     }
 
     public func deviceConnected(deviceId: String, peerCapabilities: Capabilities) async {
-        lock.withLock { _ = connectedDevices.insert(deviceId) }
+        lock.withLock {
+            _ = connectedDevices.insert(deviceId)
+            if peerCapabilities.incoming.contains(PacketTypes.sethuPasteboardHistory)
+                || peerCapabilities.outgoing.contains(PacketTypes.sethuPasteboardHistory) {
+                _ = historyCapableDevices.insert(deviceId)
+            }
+        }
         let supportsClipboard = peerCapabilities.incoming.contains(PacketTypes.clipboardConnect)
             || peerCapabilities.incoming.contains(PacketTypes.clipboard)
         guard supportsClipboard else { return }
@@ -114,7 +207,10 @@ public final class ClipboardPlugin: PacketPlugin, @unchecked Sendable {
     }
 
     public func deviceDisconnected(deviceId: String) async {
-        lock.withLock { connectedDevices.remove(deviceId) }
+        lock.withLock {
+            connectedDevices.remove(deviceId)
+            historyCapableDevices.remove(deviceId)
+        }
     }
 
     public func handlePacket(_ packet: NetworkPacket, from deviceId: String) async {
@@ -129,6 +225,20 @@ public final class ClipboardPlugin: PacketPlugin, @unchecked Sendable {
             // Ignore timestamp 0 or older than our current clipboard content.
             guard timestamp > 0, timestamp > localTimestamp else { return }
             await applyReceived(content, from: deviceId, remoteTimestamp: timestamp)
+        case PacketTypes.sethuPasteboardHistory:
+            let item = PasteboardHistoryItem(body: packet.body, deviceId: deviceId)
+            guard !item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            let snapshot: [PasteboardHistoryItem] = lock.withLock {
+                if let idx = history.firstIndex(where: { $0.id == item.id || $0.text == item.text }) {
+                    history.remove(at: idx)
+                }
+                history.insert(item, at: 0)
+                history.sort { $0.timestamp > $1.timestamp }
+                if history.count > 20 { history = Array(history.prefix(20)) }
+                return history
+            }
+            persistHistory(snapshot)
+            await publishHistoryItem(item, deviceId: deviceId)
         default:
             break
         }
@@ -144,24 +254,39 @@ public final class ClipboardPlugin: PacketPlugin, @unchecked Sendable {
         let text = clipboard.readString() ?? ""
         let devices: [String]
         let shouldSend: Bool
-        (devices, shouldSend) = lock.withLock {
+        let historyDevices: [String]
+        (devices, shouldSend, historyDevices) = lock.withLock {
             lastChangeCount = changeCount
             if !text.isEmpty, text != lastSyncedText {
                 lastSyncedText = text
                 localTimestampMs = currentMillis()
-                return (connectedDevices.sorted(), true)
+                return (connectedDevices.sorted(), true, historyCapableDevices.sorted())
             } else {
                 lastSyncedText = text
-                return ([], false)
+                return ([], false, [])
             }
         }
-        guard shouldSend, !devices.isEmpty else { return }
+        guard shouldSend else { return }
+        let historyItem = recordHistory(text, sourceDeviceId: nil)
+        if let historyItem {
+            let currentContext = lock.withLock { context }
+            if devices.isEmpty {
+                await currentContext?.publish(.pasteboardItemAdded(deviceId: "", item: historyItem))
+            }
+            for deviceId in devices {
+                await publishHistoryItem(historyItem, deviceId: deviceId)
+            }
+        }
+        guard !devices.isEmpty else { return }
         guard let packet = try? NetworkPacket(
             type: PacketTypes.clipboard,
             body: ["content": .string(text)]
         ) else { return }
         for deviceId in devices {
             await send(packet, to: deviceId)
+            if let historyItem, historyDevices.contains(deviceId) {
+                await sendHistoryPacket(historyItem, to: deviceId)
+            }
             let currentContext = lock.withLock { context }
             await currentContext?.publish(.clipboardSent(deviceId: deviceId, text: text))
         }
@@ -183,6 +308,9 @@ public final class ClipboardPlugin: PacketPlugin, @unchecked Sendable {
         }
         let currentContext = lock.withLock { context }
         await currentContext?.publish(.clipboardReceived(deviceId: deviceId, text: content))
+        if let item = recordHistory(content, sourceDeviceId: deviceId) {
+            await publishHistoryItem(item, deviceId: deviceId)
+        }
     }
 
     private func send(_ packet: NetworkPacket, to deviceId: String) async {

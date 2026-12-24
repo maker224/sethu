@@ -98,6 +98,10 @@ public final class MainActivity extends Activity {
     private TextView transferHistoryText;
     private TextView transferReceivedText;
     private LinearLayout receivedFilesContainer;
+    private LinearLayout pasteboardContainer;
+    private TextView pasteboardCountText;
+    private TextView macContextText;
+    private String lastOtpHudKey = "";
     private EditText transferInput;
     private Button transferSendBtn;
     private Button transferFileBtn;
@@ -965,6 +969,40 @@ public final class MainActivity extends Activity {
         transferCard.addView(transferActions);
         content.addView(transferCard);
 
+        LinearLayout contextCard = cardContainer();
+        contextCard.addView(textView("ADAPTIVE STUDIO CONTEXT", 11f, COLOR_MUTED, true));
+        macContextText = textView("Waiting for Mac active-app context…", 13f, COLOR_TEXT, false);
+        LinearLayout.LayoutParams contextParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        contextParams.topMargin = dp(4);
+        contextCard.addView(macContextText, contextParams);
+        content.addView(contextCard);
+
+        LinearLayout pasteboardCard = cardContainer();
+        LinearLayout pasteboardHeader = row();
+        pasteboardHeader.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        TextView pasteboardTitle = textView("SMART PASTEBOARD", 11f, COLOR_MUTED, true);
+        pasteboardHeader.addView(pasteboardTitle, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        pasteboardCountText = textView("0/20", 11f, COLOR_MUTED, false);
+        pasteboardHeader.addView(pasteboardCountText);
+        pasteboardCard.addView(pasteboardHeader);
+        TextView pasteboardHint = textView(
+                "Last 20 copied items synced with your Mac. Tap Copy to reuse; OTP codes auto-clear after 60s.",
+                12f, COLOR_MUTED, false);
+        LinearLayout.LayoutParams pbHintParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        pbHintParams.topMargin = dp(2);
+        pasteboardCard.addView(pasteboardHint, pbHintParams);
+        pasteboardContainer = new LinearLayout(this);
+        pasteboardContainer.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams pbParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        pbParams.topMargin = dp(6);
+        pasteboardCard.addView(pasteboardContainer, pbParams);
+        content.addView(pasteboardCard);
+
         LinearLayout receivedCard = cardContainer();
         receivedCard.addView(textView("RECEIVED FROM MAC", 11f, COLOR_MUTED, true));
         transferReceivedText = textView("Incoming files are saved to Sethu Downloads.", 12f, COLOR_MUTED, false);
@@ -1560,6 +1598,9 @@ public final class MainActivity extends Activity {
 
         updateReceivedFiles(snapshot.transfers);
         updateTransferHistory(snapshot);
+        updatePasteboardTimeline(snapshot.pasteboardHistory);
+        updateAdaptiveContext(snapshot);
+        handleOtpHud(snapshot);
     }
 
     private void updateHeaderAndTransfer(SethuState.UiSnapshot snapshot) {
@@ -1619,6 +1660,136 @@ public final class MainActivity extends Activity {
             transferReceivedText.setText("Incoming files are saved to Sethu Downloads (internal app storage is used as fallback):\n"
                     + core.getShareDownloadDirectoryPath());
         }
+    }
+
+    private void updateAdaptiveContext(SethuState.UiSnapshot snapshot) {
+        if (macContextText == null) return;
+        String app = snapshot.activeMacApp == null ? "" : snapshot.activeMacApp.trim();
+        if (app.isEmpty()) {
+            macContextText.setText("Waiting for Mac active-app context…");
+            return;
+        }
+        String context = snapshot.activeMacContext == null ? "desktop" : snapshot.activeMacContext;
+        String label;
+        switch (context) {
+            case "media": label = "Media deck"; break;
+            case "presentation": label = "Presenter remote"; break;
+            case "code": label = "Action Deck"; break;
+            default: label = "Desktop / browser trackpad"; break;
+        }
+        macContextText.setText("Mac active: " + app + " · " + label);
+    }
+
+    private void updatePasteboardTimeline(List<SethuState.PasteboardItemUi> items) {
+        if (pasteboardContainer == null) return;
+        pasteboardContainer.removeAllViews();
+        if (pasteboardCountText != null) {
+            pasteboardCountText.setText((items == null ? 0 : items.size()) + "/20");
+        }
+        if (items == null || items.isEmpty()) {
+            pasteboardContainer.addView(textView(
+                    "Nothing copied yet. Copy text, links, code or OTP codes on Mac or Android to fill the timeline.",
+                    12f, COLOR_MUTED, false));
+            return;
+        }
+        int shown = 0;
+        for (final SethuState.PasteboardItemUi item : items) {
+            if (item == null || item.text == null || item.text.trim().isEmpty()) continue;
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(10), dp(7), dp(8), dp(7));
+            row.setBackground(rounded(COLOR_BG, COLOR_BORDER, 14));
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rowParams.topMargin = dp(6);
+            row.setLayoutParams(rowParams);
+
+            String kind = item.kind == null ? "text" : item.kind;
+            int badgeColor = COLOR_BLUE;
+            if ("link".equals(kind)) badgeColor = COLOR_BLUE;
+            else if ("code".equals(kind)) badgeColor = 0xFF7C3AED;
+            else if ("otp".equals(kind)) badgeColor = 0xFFEA580C;
+            TextView badge = textView(kind.toUpperCase(Locale.US), 9f, badgeColor, true);
+            badge.setGravity(Gravity.CENTER);
+            badge.setPadding(dp(6), dp(4), dp(6), dp(4));
+            badge.setBackground(rounded(COLOR_CARD, COLOR_BORDER, 8));
+            row.addView(badge);
+
+            TextView text = textView(shorten(item.text.replace('\n', ' '), 120), 12f,
+                    COLOR_TEXT, false);
+            text.setMaxLines(2);
+            text.setPadding(dp(8), 0, dp(6), 0);
+            row.addView(text, new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+            String time = item.timestampMs > 0
+                    ? timeFormat.format(new Date(item.timestampMs)) : "";
+            TextView meta = textView(time, 10f, COLOR_MUTED, false);
+            row.addView(meta);
+
+            Button copy = button("Copy", false, false);
+            copy.setTextSize(11f);
+            copy.setPadding(dp(10), dp(4), dp(10), dp(4));
+            copy.setContentDescription("Copy " + kind + " item");
+            copy.setOnClickListener(v -> copyTextToClipboard(item.text, "otp".equals(kind)));
+            LinearLayout.LayoutParams copyParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            copyParams.leftMargin = dp(6);
+            row.addView(copy, copyParams);
+            pasteboardContainer.addView(row);
+            shown++;
+            if (shown >= 20) break;
+        }
+    }
+
+    private void copyTextToClipboard(String text, boolean scheduleAutoClear) {
+        if (text == null || text.isEmpty()) return;
+        try {
+            ClipboardManager manager = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (manager == null) return;
+            manager.setPrimaryClip(ClipData.newPlainText("Sethu", text));
+            Toast.makeText(this, "Copied to clipboard", Toast.LENGTH_SHORT).show();
+            if (scheduleAutoClear) {
+                handler.postDelayed(() -> {
+                    try {
+                        ClipboardManager current = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                        if (current == null || !current.hasPrimaryClip()) return;
+                        ClipData clip = current.getPrimaryClip();
+                        if (clip == null || clip.getItemCount() == 0) return;
+                        CharSequence value = clip.getItemAt(0).coerceToText(this);
+                        if (value != null && text.equals(value.toString())) {
+                            current.clearPrimaryClip();
+                        }
+                    } catch (Exception ignored) {}
+                }, 60_000L);
+            }
+        } catch (Exception e) {
+            Toast.makeText(this, "Clipboard unavailable", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void handleOtpHud(SethuState.UiSnapshot snapshot) {
+        if (snapshot == null || snapshot.otpCode == null || snapshot.otpCode.isEmpty()) {
+            lastOtpHudKey = "";
+            return;
+        }
+        final String code = snapshot.otpCode;
+        String key = code + "|" + snapshot.otpTimestampMs;
+        if (key.equals(lastOtpHudKey)) return;
+        lastOtpHudKey = key;
+        String source = snapshot.otpSource == null ? "" : snapshot.otpSource;
+        new AlertDialog.Builder(this)
+                .setTitle("Verification code")
+                .setMessage("Copy " + code + (source.isEmpty() ? "" : " from " + source)
+                        + "?\nIt auto-clears from the clipboard after 60 seconds.")
+                .setPositiveButton("Copy & Paste " + code, (dialog, which) -> {
+                    copyTextToClipboard(code, true);
+                    core.dismissOtpHud();
+                })
+                .setNegativeButton("Dismiss", (dialog, which) -> core.dismissOtpHud())
+                .setOnCancelListener(dialog -> core.dismissOtpHud())
+                .show();
     }
 
     private void updateReceivedFiles(List<SethuState.TransferUi> items) {

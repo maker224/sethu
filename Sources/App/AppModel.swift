@@ -6,6 +6,13 @@ import ServiceManagement
 import UserNotifications
 import os
 
+struct OTPBanner: Identifiable, Equatable {
+    let id = UUID()
+    let code: String
+    let sourceApp: String
+    let expiresAt: Date
+}
+
 struct PendingPairing: Identifiable, Equatable {
     let id = UUID()
     let deviceId: String
@@ -45,14 +52,23 @@ final class AppModel {
     var updateIsCurrent: Bool = false
     var availableUpdate: UpdateRelease?
     var showOnboardingGuide: Bool = false
+    var pasteboardHistory: [PasteboardHistoryItem] = []
+    var otpBanner: OTPBanner?
+    var activeMacAppName: String = ""
+    var activeMacContext: String = "desktop"
 
     @ObservationIgnored private let updateChecker: any UpdateChecking
     @ObservationIgnored private let updateInstaller: any UpdateInstalling
     @ObservationIgnored private var manager: DeviceManager?
     @ObservationIgnored private var discovery: DiscoveryService?
     @ObservationIgnored private var sharePlugin: SharePlugin?
+    @ObservationIgnored private var clipboardPlugin: ClipboardPlugin?
+    @ObservationIgnored private var contextBridgePlugin: ContextBridgePlugin?
     @ObservationIgnored private var eventTask: Task<Void, Never>?
     @ObservationIgnored private var wakeObserver: NSObjectProtocol?
+    @ObservationIgnored private var contextObserver: NSObjectProtocol?
+    @ObservationIgnored private var otpDismissTask: Task<Void, Never>?
+    @ObservationIgnored private var clipboardClearTask: Task<Void, Never>?
     @ObservationIgnored private let log = Logger(subsystem: AppInfo.bundleIdentifier, category: "app")
     @ObservationIgnored private let defaults = UserDefaults.standard
     @ObservationIgnored private let preferencesStore = PreferencesStore.defaultStore()
@@ -125,7 +141,15 @@ final class AppModel {
                 let inputInjector = SystemRemoteInputInjector()
                 await manager.registerPlugin(PingPlugin())
                 await manager.registerPlugin(BatteryPlugin())
-                await manager.registerPlugin(ClipboardPlugin())
+                let clipboard = ClipboardPlugin(
+                    historyURL: IdentityStore.defaultDirectoryURL.appendingPathComponent("pasteboard-history.json", isDirectory: false)
+                )
+                self.clipboardPlugin = clipboard
+                self.pasteboardHistory = clipboard.allHistory
+                await manager.registerPlugin(clipboard)
+                let contextBridge = ContextBridgePlugin()
+                self.contextBridgePlugin = contextBridge
+                await manager.registerPlugin(contextBridge)
                 await manager.registerPlugin(ConnectivityReportPlugin())
                 await manager.registerPlugin(share)
                 await manager.registerPlugin(NotificationPlugin())
@@ -146,9 +170,17 @@ final class AppModel {
                 do {
                     try await manager.start()
                     await self.refresh()
+                    self.publishActiveMacApp()
                 } catch {
                     self.setError("Device manager failed to start: \(error)")
                 }
+            }
+            contextObserver = NotificationCenter.default.addObserver(
+                forName: NSWorkspace.didActivateApplicationNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in self?.publishActiveMacApp() }
             }
             wakeObserver = NotificationCenter.default.addObserver(
                 forName: NSWorkspace.didWakeNotification,
@@ -168,12 +200,22 @@ final class AppModel {
             NotificationCenter.default.removeObserver(wakeObserver)
             self.wakeObserver = nil
         }
+        if let contextObserver {
+            NotificationCenter.default.removeObserver(contextObserver)
+            self.contextObserver = nil
+        }
+        otpDismissTask?.cancel()
+        otpDismissTask = nil
+        clipboardClearTask?.cancel()
+        clipboardClearTask = nil
         eventTask?.cancel()
         eventTask = nil
         let currentManager = manager
         manager = nil
         discovery = nil
         sharePlugin = nil
+        clipboardPlugin = nil
+        contextBridgePlugin = nil
         Task {
             await currentManager?.stop()
         }
@@ -228,8 +270,15 @@ final class AppModel {
             clearPluginError(for: deviceId)
             manualMessage = "Unpaired \(deviceId.prefix(8))…"
         case .pluginEvent(let pluginEvent):
-            if case .pluginError(let deviceId, let pluginId, let message) = pluginEvent {
+            switch pluginEvent {
+            case .pluginError(let deviceId, let pluginId, let message):
                 setPluginError("\(pluginId): \(message)", for: deviceId)
+            case .pasteboardItemAdded(_, let item):
+                mergePasteboardItem(item)
+            case .otpDetected(_, let code, let sourceApp):
+                showOTPBanner(code: code, sourceApp: sourceApp)
+            default:
+                break
             }
         case .error(let message):
             discoveryError = message
@@ -596,6 +645,79 @@ final class AppModel {
 
     func transferCount() -> Int {
         allTransfers().count
+    }
+
+    // MARK: - Smart Pasteboard, OTP HUD & Active Context
+
+    private func mergePasteboardItem(_ item: PasteboardHistoryItem) {
+        pasteboardHistory.removeAll { $0.id == item.id || $0.text == item.text }
+        pasteboardHistory.insert(item, at: 0)
+        pasteboardHistory.sort { $0.timestamp > $1.timestamp }
+        if pasteboardHistory.count > 20 {
+            pasteboardHistory = Array(pasteboardHistory.prefix(20))
+        }
+    }
+
+    private func showOTPBanner(code: String, sourceApp: String) {
+        let banner = OTPBanner(code: code, sourceApp: sourceApp, expiresAt: Date().addingTimeInterval(60))
+        otpBanner = banner
+        otpDismissTask?.cancel()
+        otpDismissTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 60_000_000_000)
+            guard !Task.isCancelled else { return }
+            if self?.otpBanner?.id == banner.id { self?.otpBanner = nil }
+        }
+    }
+
+    func acceptOTP(_ banner: OTPBanner) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(banner.code, forType: .string)
+        otpBanner = nil
+        scheduleClipboardAutoClear(ifMatching: banner.code)
+    }
+
+    func dismissOTP() {
+        otpBanner = nil
+    }
+
+    func copyPasteboardItem(_ item: PasteboardHistoryItem) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(item.text, forType: .string)
+        if item.kind == .otp, item.text.range(of: #"^\d{4,8}$"#, options: .regularExpression) != nil {
+            scheduleClipboardAutoClear(ifMatching: item.text)
+        }
+    }
+
+    private func scheduleClipboardAutoClear(ifMatching expected: String) {
+        clipboardClearTask?.cancel()
+        clipboardClearTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 60_000_000_000)
+            guard !Task.isCancelled else { return }
+            let pasteboard = NSPasteboard.general
+            if pasteboard.string(forType: .string) == expected {
+                pasteboard.clearContents()
+            }
+            _ = self
+        }
+    }
+
+    /// Publishes the frontmost macOS app so Android's Adaptive Studio Remote
+    /// can morph between desktop, media, presentation and code surfaces.
+    func publishActiveMacApp() {
+        if let app = NSWorkspace.shared.frontmostApplication {
+            let name = app.localizedName ?? "Mac"
+            let bundleId = app.bundleIdentifier
+            let context = ContextBridgePlugin.classify(bundleId: bundleId, appName: name)
+            if activeMacAppName != name || activeMacContext != context {
+                activeMacAppName = name
+                activeMacContext = context
+            }
+            Task { [weak self] in
+                await self?.contextBridgePlugin?.broadcast(appName: name, bundleId: bundleId)
+            }
+        }
     }
 
     // MARK: - Notifications

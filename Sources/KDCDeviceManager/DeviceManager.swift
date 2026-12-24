@@ -372,6 +372,18 @@ public actor DeviceManager {
                 device.pluginState.lastPing = PingRecord(message: message, incoming: false, date: Date())
             case .clipboardSent:
                 break
+            case .pasteboardItemAdded(_, let item):
+                if let index = device.pluginState.pasteboardHistory.firstIndex(where: { $0.id == item.id || $0.text == item.text }) {
+                    device.pluginState.pasteboardHistory[index] = item
+                } else {
+                    device.pluginState.pasteboardHistory.insert(item, at: 0)
+                }
+                device.pluginState.pasteboardHistory.sort { $0.timestamp > $1.timestamp }
+                if device.pluginState.pasteboardHistory.count > 20 {
+                    device.pluginState.pasteboardHistory = Array(device.pluginState.pasteboardHistory.prefix(20))
+                }
+            case .otpDetected:
+                break
             case .shareTransferUpdated(_, let transfer):
                 if let index = device.pluginState.shareTransfers.firstIndex(where: { $0.id == transfer.id }) {
                     let existing = device.pluginState.shareTransfers[index]

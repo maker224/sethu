@@ -49,4 +49,12 @@ public enum PacketTypes {
     public static let contactsRequestVCardsByUID = "kdeconnect.contacts.request_vcards_by_uid"
     public static let contactsResponseUIDsTimestamps = "kdeconnect.contacts.response_uids_timestamps"
     public static let contactsResponseVCards = "kdeconnect.contacts.response_vcards"
+
+    // Sethu continuity extensions (used only when both peers advertise them).
+    public static let sethuPasteboardHistory = "sethu.pasteboard.history"
+    public static let sethuOTP = "sethu.otp"
+    public static let sethuContextActiveApp = "sethu.context.activeApp"
+    public static let sethuVaultSync = "sethu.vault.sync"
+    public static let sethuAutomationEvent = "sethu.automation.event"
+    public static let sethuBridgeMetrics = "sethu.bridge.metrics"
 }

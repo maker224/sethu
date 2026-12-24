@@ -157,13 +157,15 @@ public final class NotificationPlugin: PacketPlugin, @unchecked Sendable {
             PacketTypes.notification,
             PacketTypes.notificationAction,
             PacketTypes.notificationReply,
-            PacketTypes.notificationRequest
+            PacketTypes.notificationRequest,
+            PacketTypes.sethuOTP
         ],
         outgoingPacketTypes: [
             PacketTypes.notification,
             PacketTypes.notificationAction,
             PacketTypes.notificationReply,
-            PacketTypes.notificationRequest
+            PacketTypes.notificationRequest,
+            PacketTypes.sethuOTP
         ]
     )
 
@@ -243,6 +245,12 @@ public final class NotificationPlugin: PacketPlugin, @unchecked Sendable {
                     publish: true
                 )
             }
+        case PacketTypes.sethuOTP:
+            if let code = packet.body["code"]?.stringValue, !code.isEmpty {
+                let source = packet.body["source"]?.stringValue ?? "Android"
+                let currentContext = lock.withLock { context }
+                await currentContext?.publish(.otpDetected(deviceId: deviceId, code: code, sourceApp: source))
+            }
         default:
             break
         }
@@ -270,6 +278,24 @@ public final class NotificationPlugin: PacketPlugin, @unchecked Sendable {
         }
         let currentContext = lock.withLock { context }
         await currentContext?.publish(.notificationReceived(deviceId: deviceId, notification: notification))
+
+        // Smart OTP interceptor: detect verification codes in incoming Android
+        // notifications/SMS and surface a transient HUD without waiting for the
+        // full notification text to be copied manually.
+        if let code = OTPDetector.detect(in: "\(notification.title)\n\(notification.text)") {
+            let source = notification.appName.isEmpty ? "Android notification" : notification.appName
+            await currentContext?.publish(.otpDetected(deviceId: deviceId, code: code, sourceApp: source))
+            if let otpPacket = try? NetworkPacket(
+                type: PacketTypes.sethuOTP,
+                body: [
+                    "code": .string(code),
+                    "source": .string(source),
+                    "expiresInSec": .number(60)
+                ]
+            ) {
+                try? await currentContext?.sendPacket(otpPacket, deviceId)
+            }
+        }
 
         let notificationId = notification.id
         await presenter.present(

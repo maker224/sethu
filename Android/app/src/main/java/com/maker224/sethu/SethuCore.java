@@ -157,6 +157,12 @@ public final class SethuCore {
     private final LinkedHashMap<String, Long> connectAttempts = new LinkedHashMap<>();
     private final ArrayList<SethuState.EventItem> events = new ArrayList<>();
     private final ArrayList<SethuState.TransferUi> transfers = new ArrayList<>();
+    private final ArrayList<SethuState.PasteboardItemUi> pasteboardHistory = new ArrayList<>();
+    private volatile String otpCode = "";
+    private volatile String otpSource = "";
+    private volatile long otpTimestampMs = 0L;
+    private volatile String activeMacApp = "";
+    private volatile String activeMacContext = "desktop";
     private final Map<String, OutgoingNotificationRecord> outgoingNotifications = new HashMap<>();
     private final Map<String, MacNotifRecord> macNotifications = new HashMap<>();
     private final Object sftpLock = new Object();
@@ -354,6 +360,7 @@ public final class SethuCore {
             loadPaired();
             loadManualHosts();
             loadTransfers();
+            loadPasteboardHistory();
 
             crypto = SethuCrypto.loadOrCreate(app, deviceId);
             running = true;
@@ -1612,6 +1619,15 @@ public final class SethuCore {
             case NetworkPacket.TYPE_SHARE_REQUEST_UPDATE:
                 handleShareRequestUpdate(connection, packet.body);
                 break;
+            case NetworkPacket.TYPE_SETHU_PASTEBOARD_HISTORY:
+                handleSethuPasteboardHistory(connection, packet.body);
+                break;
+            case NetworkPacket.TYPE_SETHU_OTP:
+                handleSethuOtp(connection, packet.body);
+                break;
+            case NetworkPacket.TYPE_SETHU_CONTEXT_ACTIVE_APP:
+                handleSethuActiveContext(connection, packet.body);
+                break;
             case NetworkPacket.TYPE_SFTP_REQUEST:
                 handleSftpRequest(connection, packet.body);
                 break;
@@ -1712,6 +1728,7 @@ public final class SethuCore {
         if (text.equals(lastLocalClipboard)) return;
         lastLocalClipboard = text;
         localClipboardTimestampMs = System.currentTimeMillis();
+        final SethuState.PasteboardItemUi item = recordPasteboard(text, null, null, "Android", localClipboardTimestampMs);
         notifyChanged();
         workers.execute(() -> {
             List<Connection> targets = pairedConnectionsSnapshot();
@@ -1720,6 +1737,7 @@ public final class SethuCore {
                 boolean sent = false;
                 for (Connection c : targets) {
                     if (sendToPaired(c, p, true)) sent = true;
+                    sendPasteboardHistory(c, item);
                 }
                 if (sent) log("Clipboard sent");
             } catch (Exception ignored) {}
@@ -1731,6 +1749,7 @@ public final class SethuCore {
         if (text == null || text.isEmpty()) return;
         lastLocalClipboard = text;
         localClipboardTimestampMs = System.currentTimeMillis();
+        final SethuState.PasteboardItemUi item = recordPasteboard(text, null, null, "Android", localClipboardTimestampMs);
         notifyChanged();
         workers.execute(() -> {
             List<Connection> targets = pairedConnectionsSnapshot();
@@ -1739,6 +1758,7 @@ public final class SethuCore {
                 boolean sent = false;
                 for (Connection c : targets) {
                     if (sendToPaired(c, p, true)) sent = true;
+                    sendPasteboardHistory(c, item);
                 }
                 log(sent ? "Clipboard sent" : "No paired device supports clipboard");
             } catch (Exception e) {
@@ -1761,6 +1781,150 @@ public final class SethuCore {
         } catch (Exception ignored) {}
     }
 
+    // MARK: - Smart Pasteboard, OTP HUD & active Mac context
+
+    private void loadPasteboardHistory() {
+        String raw = app.getSharedPreferences("sethu_pasteboard", Context.MODE_PRIVATE)
+                .getString("items", "[]");
+        synchronized (lock) {
+            pasteboardHistory.clear();
+            try {
+                JSONArray array = new JSONArray(raw);
+                for (int i = 0; i < array.length() && pasteboardHistory.size() < 20; i++) {
+                    JSONObject object = array.optJSONObject(i);
+                    if (object == null) continue;
+                    SethuState.PasteboardItemUi item = new SethuState.PasteboardItemUi();
+                    item.id = object.optString("id", "");
+                    item.text = object.optString("text", "");
+                    if (item.id.isEmpty()) item.id = UUID.randomUUID().toString();
+                    if (item.text.trim().isEmpty()) continue;
+                    item.kind = object.optString("kind", ContinuitySupport.classifyPasteboard(item.text));
+                    item.timestampMs = object.optLong("timestampMs", 0L);
+                    item.source = object.optString("source", "");
+                    pasteboardHistory.add(item);
+                }
+            } catch (Exception ignored) {
+                pasteboardHistory.clear();
+            }
+        }
+    }
+
+    private void savePasteboardHistoryLocked() {
+        JSONArray array = new JSONArray();
+        for (SethuState.PasteboardItemUi item : pasteboardHistory) {
+            try {
+                JSONObject object = new JSONObject();
+                object.put("id", item.id);
+                object.put("kind", item.kind);
+                object.put("text", item.text);
+                object.put("timestampMs", item.timestampMs);
+                object.put("source", item.source);
+                array.put(object);
+            } catch (Exception ignored) {}
+        }
+        app.getSharedPreferences("sethu_pasteboard", Context.MODE_PRIVATE)
+                .edit().putString("items", array.toString()).apply();
+    }
+
+    private SethuState.PasteboardItemUi recordPasteboard(String text, String kindHint,
+                                                         String ignoredSourceDevice, String source,
+                                                         long timestampMs) {
+        return recordPasteboardWithId(text, kindHint, source, null, timestampMs);
+    }
+
+    private SethuState.PasteboardItemUi recordPasteboardWithId(String text, String kindHint,
+                                                               String source, String providedId,
+                                                               long timestampMs) {
+        if (text == null || text.trim().isEmpty()) return null;
+        synchronized (lock) {
+            for (int i = pasteboardHistory.size() - 1; i >= 0; i--) {
+                if (pasteboardHistory.get(i).text.equals(text)) pasteboardHistory.remove(i);
+            }
+            SethuState.PasteboardItemUi item = new SethuState.PasteboardItemUi();
+            item.id = providedId == null || providedId.isEmpty() ? UUID.randomUUID().toString() : providedId;
+            item.text = text;
+            item.kind = kindHint != null && !kindHint.isEmpty()
+                    ? kindHint : ContinuitySupport.classifyPasteboard(text);
+            item.timestampMs = timestampMs > 0L ? timestampMs : System.currentTimeMillis();
+            item.source = source == null ? "" : source;
+            pasteboardHistory.add(0, item);
+            while (pasteboardHistory.size() > 20) pasteboardHistory.remove(pasteboardHistory.size() - 1);
+            savePasteboardHistoryLocked();
+            return item;
+        }
+    }
+
+    private void sendPasteboardHistory(Connection connection, SethuState.PasteboardItemUi item) {
+        if (connection == null || item == null || !connection.isPaired) return;
+        if (!peerCanReceive(connection, NetworkPacket.TYPE_SETHU_PASTEBOARD_HISTORY)) return;
+        try {
+            JSONObject body = new JSONObject();
+            body.put("id", item.id);
+            body.put("kind", item.kind);
+            body.put("text", item.text);
+            body.put("timestamp", item.timestampMs);
+            sendToPaired(connection, packet(NetworkPacket.TYPE_SETHU_PASTEBOARD_HISTORY, body), false);
+        } catch (Exception ignored) {}
+    }
+
+    private void handleSethuPasteboardHistory(Connection connection, JSONObject body) {
+        String text = body.optString("text", "");
+        if (text.trim().isEmpty()) return;
+        String id = body.optString("id", "");
+        String kind = body.optString("kind", "");
+        long timestamp = body.optLong("timestamp", System.currentTimeMillis());
+        recordPasteboardWithId(text, kind, connection == null ? "" : connection.name, id, timestamp);
+        notifyChanged();
+    }
+
+    private void showOtpHud(String code, String source) {
+        showOtpHud(code, source, true);
+    }
+
+    private void showOtpHud(String code, String source, boolean broadcast) {
+        if (code == null || code.trim().isEmpty()) return;
+        otpCode = code.trim();
+        otpSource = source == null ? "" : source;
+        otpTimestampMs = System.currentTimeMillis();
+        notifyChanged();
+        if (!broadcast) return;
+        workers.execute(() -> {
+            List<Connection> targets = pairedConnectionsSnapshot();
+            try {
+                JSONObject body = new JSONObject();
+                body.put("code", otpCode);
+                body.put("source", otpSource);
+                body.put("expiresInSec", 60);
+                NetworkPacket p = packet(NetworkPacket.TYPE_SETHU_OTP, body);
+                for (Connection c : targets) {
+                    if (peerCanReceive(c, NetworkPacket.TYPE_SETHU_OTP)) {
+                        sendToPaired(c, p, false);
+                    }
+                }
+            } catch (Exception ignored) {}
+        });
+    }
+
+    private void handleSethuOtp(Connection connection, JSONObject body) {
+        String code = body.optString("code", "");
+        if (code.trim().isEmpty()) return;
+        String source = body.optString("source", connection == null ? "Mac" : connection.name);
+        showOtpHud(code, source, false);
+    }
+
+    public void dismissOtpHud() {
+        otpCode = "";
+        otpSource = "";
+        otpTimestampMs = 0L;
+        notifyChanged();
+    }
+
+    private void handleSethuActiveContext(Connection connection, JSONObject body) {
+        activeMacApp = body.optString("appName", "");
+        activeMacContext = body.optString("context", "desktop");
+        notifyChanged();
+    }
+
     private void handleRemoteClipboard(Connection connection, JSONObject body, boolean connectPacket) {
         String content = body.optString("content", "");
         if (content.isEmpty()) return;
@@ -1772,6 +1936,7 @@ public final class SethuCore {
             localClipboardTimestampMs = Math.max(localClipboardTimestampMs, System.currentTimeMillis());
         }
         lastLocalClipboard = content;
+        recordPasteboard(content, null, connection.name, connection.name, System.currentTimeMillis());
         applyClipboardText(content);
         log("Clipboard received from " + connection.name);
         notifyChanged();
@@ -2081,6 +2246,10 @@ public final class SethuCore {
 
             synchronized (lock) {
                 outgoingNotifications.put(key, record);
+            }
+            String otp = ContinuitySupport.detectOtp(title + "\n" + text);
+            if (otp != null) {
+                showOtpHud(otp, appLabel == null ? "Android notification" : appLabel.toString());
             }
             forwardAndroidNotification(record);
         } catch (Exception ignored) {
@@ -3953,6 +4122,12 @@ public final class SethuCore {
     private void tickTask() {
         if (!initialized) return;
         long now = System.currentTimeMillis();
+        if (!otpCode.isEmpty() && now - otpTimestampMs > 60_000L) {
+            otpCode = "";
+            otpSource = "";
+            otpTimestampMs = 0L;
+            notifyChanged();
+        }
         List<Discovered> targets = new ArrayList<>();
         synchronized (lock) {
             // Prune stale discovery entries (but keep paired devices visible).
@@ -4001,6 +4176,20 @@ public final class SethuCore {
             snapshot.localClipboard = lastLocalClipboard;
             snapshot.manualHosts.addAll(manualHosts);
             snapshot.events.addAll(events);
+            snapshot.otpCode = otpCode;
+            snapshot.otpSource = otpSource;
+            snapshot.otpTimestampMs = otpTimestampMs;
+            snapshot.activeMacApp = activeMacApp;
+            snapshot.activeMacContext = activeMacContext;
+            for (SethuState.PasteboardItemUi item : pasteboardHistory) {
+                SethuState.PasteboardItemUi copy = new SethuState.PasteboardItemUi();
+                copy.id = item.id;
+                copy.kind = item.kind;
+                copy.text = item.text;
+                copy.timestampMs = item.timestampMs;
+                copy.source = item.source;
+                snapshot.pasteboardHistory.add(copy);
+            }
 
             // Merge persisted transfer history with actual files in Sethu
             // Downloads so files received by older versions are still listed

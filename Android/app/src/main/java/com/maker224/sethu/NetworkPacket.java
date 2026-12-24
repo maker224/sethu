@@ -54,6 +54,14 @@ public final class NetworkPacket {
     public static final String TYPE_SFTP = "kdeconnect.sftp";
     public static final String TYPE_SFTP_REQUEST = "kdeconnect.sftp.request";
 
+    // Sethu continuity extensions (used when both peers advertise them).
+    public static final String TYPE_SETHU_PASTEBOARD_HISTORY = "sethu.pasteboard.history";
+    public static final String TYPE_SETHU_OTP = "sethu.otp";
+    public static final String TYPE_SETHU_CONTEXT_ACTIVE_APP = "sethu.context.activeApp";
+    public static final String TYPE_SETHU_VAULT_SYNC = "sethu.vault.sync";
+    public static final String TYPE_SETHU_AUTOMATION_EVENT = "sethu.automation.event";
+    public static final String TYPE_SETHU_BRIDGE_METRICS = "sethu.bridge.metrics";
+
     public long id;
     public String type;
     public JSONObject body;
