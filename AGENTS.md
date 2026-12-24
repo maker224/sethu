@@ -642,3 +642,8 @@ project. Re-read it at the start of every session and after any context compacti
   macOS 173/173, Android 53/53 tests; emulator screenshots verified redesign,
   live Dark theme switch and Contacts permission popup/deep-link. docs/release-
   notes.md/README/CHANGELOG/test-matrix updated.
+  Flowlist: task 01MAJT8PVX7SJTZRVK47273W7Z, bugs
+  01MAJT8Q42NNK0CGRPPKJPDA7Q (Keychain prompt) and
+  01MAJT8Q9M7DQXM3QQA5C7960F (contacts permission) completed; testing
+  01MAJT8YZD2JSPSADCWWABCZY9 completed. GitHub release v1.1.7 published;
+  duplicate tag release workflow canceled.
