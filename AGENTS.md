@@ -664,3 +664,15 @@ project. Re-read it at the start of every session and after any context compacti
   macOS 173/173 (theme count test updated), Android 53/53; temp macOS Release
   screenshot verified transparent header + 10 theme cards; emulator screenshot
   verified Android transparent header + 2-column theme grid.
+
+- v1.1.9 header readability fix (2026-12-24): added MacWindowHeaderBackdrop
+  overlay in ContentView (ultraThinMaterial frosted scrim + theme tint + hairline
+  divider) behind transparent full-size macOS titlebar/toolbar so fixed “Sethu”
+  title/Refresh remain readable while scrolled content blurs under header instead
+  of mixing. Bumped 1.1.8 build 10 -> 1.1.9 build 11 / Android versionName 1.1.9
+  versionCode 11; dist fingerprint 41c1ec7392f8a373bc18: DMG 2,585,745 bytes
+  SHA-256 0a40481b74d24add9cc81fef0bdea0b3d529eb89fee4af69d6c7d2293569da95,
+  APK 947,427 bytes SHA-256
+  6f2fa46cd6b01376cdef1a574800f08a405af9cc0c37f5d50fa0834c96ea9cf6.
+  macOS 173/173, Android 53/53 tests; temp v1.1.9 Glass app scrolled screenshot
+  verified frosted header scrim readability. docs updated.

@@ -977,3 +977,23 @@ error response (no bundled SFTP server).
 | Android emulator UI | installed v1.1.8 APK on Medium_Phone | **PASS** — frosted transparent header (~40% tint), Settings two-column grid shows Midnight/Ocean/Sunset/Forest/Aurora/Rose (plus System/Light/Dark/Glass above), no layout issues |
 | Artifacts | checksum/DMG mount/Info.plist/codesign/aapt2 | **PASS** — v1.1.8 build 10/code 10, fingerprint `22648fdb325dc3cd2422` |
 | Release notes marker | docs/release-notes.md + dist metadata JSON | **PASS** — v1.1.8 marker matches both platforms |
+
+## v1.1.9 release — macOS frosted header scrim for scroll readability (2026-12-24)
+
+- Added `MacWindowHeaderBackdrop` overlay in ContentView: `ultraThinMaterial`
+  frosted scrim + theme-aware subtle tint + hairline bottom divider behind the
+  transparent full-size titlebar/toolbar so fixed “Sethu” title and Refresh
+  button never mix with scrolled Settings/device content.
+- Bumped 1.1.8 build 10 → **1.1.9 build 11** / Android versionName 1.1.9
+  versionCode 11; dist fingerprint `41c1ec7392f8a373bc18`:
+  - `dist/Sethu-1.1.9-unsigned.dmg` — 2,585,745 bytes, SHA-256
+    `0a40481b74d24add9cc81fef0bdea0b3d529eb89fee4af69d6c7d2293569da95`
+  - `dist/Sethu-1.1.9-android.apk` — 947,427 bytes, SHA-256
+    `6f2fa46cd6b01376cdef1a574800f08a405af9cc0c37f5d50fa0834c96ea9cf6`
+
+| Check | Command / fixture | Result |
+|---|---|---|
+| macOS unit suite | `CODE_SIGNING_ALLOWED=OFF ./scripts/test.sh` | **PASS** — 173/173 tests |
+| Android unit suite | via `./scripts/build-android.sh 1.1.9` | **PASS** — 53/53 tests |
+| macOS scrolled header screenshot | temp v1.1.9 Release app Glass theme + Settings scroll | **PASS** — frosted blur bar + divider separates scrolled content from fixed Sethu title/Refresh; no mixed text |
+| Artifacts | checksum/DMG mount/Info.plist/codesign/aapt2 | **PASS** — v1.1.9 build 11/code 11, fingerprint `41c1ec7392f8a373bc18` |

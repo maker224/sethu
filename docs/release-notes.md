@@ -1,100 +1,86 @@
-# Sethu 1.1.8 — Release Notes
+# Sethu 1.1.9 — Release Notes
 
 **Release date:** 2026-12-24
 **Requires:** macOS 14 or newer (Apple silicon or Intel); Android 8.0+ (API 26+) for the Android companion
-**Version:** macOS 1.1.8 (build 10) · Android 1.1.8 (versionCode 10)
+**Version:** macOS 1.1.9 (build 11) · Android 1.1.9 (versionCode 11)
 
-This release expands appearance themes on both platforms (System, Light, Dark,
-Glass, Midnight, Ocean, Sunset, Forest, Aurora, Rose), makes the Android header
-more transparent and glass-like with a compact two-column theme gallery, and
-gives macOS a fully transparent immersive titlebar/toolbar with a 10-theme
-gallery under Settings → Appearance.
+This release fixes the macOS transparent header readability issue while keeping
+the immersive edge-to-edge look, and carries forward the 10 themes and Android
+redesign from 1.1.8.
 
 ## Downloadables
 
-- `Sethu-1.1.8-unsigned.dmg` — macOS app, ad-hoc signed, not Developer ID
-  notarized. 2,577,792 bytes. SHA-256
-  `4497c4ee84dba6bbc1cd1696dd2c1fa54606e3290918e6a682b9614cc3723cfa`
-- `Sethu-1.1.8-android.apk` — Android companion, debug-signed for sideloading
-  (APK Signature Scheme v2, same signing key as previous releases). 947,423 bytes.
+- `Sethu-1.1.9-unsigned.dmg` — macOS app, ad-hoc signed, not Developer ID
+  notarized. 2,585,745 bytes. SHA-256
+  `0a40481b74d24add9cc81fef0bdea0b3d529eb89fee4af69d6c7d2293569da95`
+- `Sethu-1.1.9-android.apk` — Android companion, debug-signed for sideloading
+  (APK Signature Scheme v2, same signing key as previous releases). 947,427 bytes.
   SHA-256
-  `71e20edd9493322c944ba006a77628299c6ce9e8fae80eedc2600a47468e9d80`
+  `6f2fa46cd6b01376cdef1a574800f08a405af9cc0c37f5d50fa0834c96ea9cf6`
 - `SHA256SUMS.txt` — combined checksums for both files.
 
 Verify with `shasum -a 256 -c SHA256SUMS.txt`.
 
-## Highlights since 1.1.7
+## Highlights since 1.1.8
 
-### Themes (macOS + Android)
+### macOS header readability fix
 
-- **10 selectable themes on both platforms:**
-  - System (follows OS light/dark), Light, Dark, Glass, Midnight, Ocean,
-    Sunset, Forest, **Aurora** (northern lights teal/green/violet) and **Rose**
-    (soft rose daylight).
-- **macOS:** Settings → Appearance shows all 10 theme cards in the adaptive grid
-  (System, Light, Dark, Glass, Midnight, Ocean, Sunset, Forest, Aurora, Rose)
-  with preview swatches and the existing 8 accent colors.
-- **Android:** Settings → Appearance now shows all 10 themes in a compact
-  two-column card grid with color swatches and selection checkmarks; choices
-  persist in `sethu_ui` and apply app-wide immediately (including the frosted
-  header, cards, buttons and navigation).
+- The fixed window title (`Sethu`) and toolbar no longer collide visually with
+  scrolled content. Added `MacWindowHeaderBackdrop`: an `ultraThinMaterial`
+  frosted glass scrim with a subtle theme-aware tint and hairline divider behind
+  the transparent titlebar/toolbar. Content still extends edge-to-edge and
+  blurs beneath the header, but the title and Refresh control stay clearly
+  readable while scrolling Settings, devices or any detail page.
 
-### Transparent, immersive headers
+### Included from 1.1.8
 
-- **macOS:** transparent titlebar/toolbar with full-size content view, hidden
-  title text and themed window background, so the sidebar/detail content runs
-  edge-to-edge behind the traffic lights and glass Refresh toolbar button; the
-  titlebar no longer appears as an opaque grey strip.
-- **Android:** header glass overlay reduced to ~40% opacity (was 60%) with a
-  stronger 34px backdrop blur over layered gradient/glow blobs, bright subtle
-  border and elevation shadow; title, Connection status, History and Refresh
-  remain fully opaque and readable.
-
-### Retained from 1.1.7
-
-- Android redesign: bottom navigation Devices / Transfer / Settings / Help,
-  dedicated Transfer from phone to Mac page, smooth gradient ripple pill
-  buttons, elevated rounded cards, History dialog, Help page.
-- Android Contacts permission popup or notification with automatic resync.
-- macOS aligned device-detail cards, smooth Glass buttons, no Keychain prompts
-  (0600 file secrets + process prompt guard + non-locking temp TLS keychain).
-- In-app Update Now on macOS + Android.
+- **10 themes on macOS + Android:** System, Light, Dark, Glass, Midnight, Ocean,
+  Sunset, Forest, Aurora, Rose.
+  - macOS Settings → Appearance shows all 10 theme cards.
+  - Android Settings → Appearance shows all 10 in a compact two-column swatch
+    grid with live app-wide theme switching.
+- **Transparent immersive headers:** macOS transparent full-size
+  titlebar/toolbar with hidden title and themed background; Android ~40% glass
+  header with stronger blur, subtle border and soft shadow.
+- **Android redesign:** frosted header with History/Refresh, bottom navigation
+  Devices / Transfer / Settings / Help, dedicated Transfer-from-phone-to-Mac page,
+  smooth gradient pill buttons, elevated rounded cards.
+- **Android contacts permission UX:** foreground popup or high-priority
+  notification with tap-to-allow and automatic resync after grant.
+- **macOS robustness:** no Keychain prompts (0600 file secrets, prompt guard,
+  non-locking temp TLS keychain), aligned connected-device sections, smooth glass
+  buttons.
+- **In-app Update Now** on both platforms.
 
 ## Tests
 
-- macOS: **173/173** unit tests pass; temp Release app verified transparent
-  full-size titlebar/toolbar and 10 theme cards in Settings → Appearance.
-- Android: **53/53** JVM unit tests pass; emulator release APK verified
-  10-theme two-column grid in Settings, more transparent frosted header,
-  Devices/Transfer/Settings/Help pages and Contacts permission button/flow.
-- Artifacts verified: DMG mounted Info.plist 1.1.8 build 10, fingerprint
-  `22648fdb325dc3cd2422`, codesign OK, checksums OK; APK versionName 1.1.8,
-  versionCode 10, BuildConfig fingerprint `22648fdb325dc3cd2422`, checksum OK.
+- macOS: **173/173** unit tests pass; temp Release app scrolled Settings and
+  verified the frosted header scrim keeps `Sethu` and the Refresh control
+  readable with no mixed text underneath.
+- Android: **53/53** JVM unit tests pass; release APK builds/signs and version
+  metadata verifies.
+- Artifacts verified: DMG mounted Info.plist 1.1.9 build 11, fingerprint
+  `41c1ec7392f8a373bc18`, codesign OK, checksums OK; APK versionName 1.1.9,
+  versionCode 11, BuildConfig fingerprint `41c1ec7392f8a373bc18`, checksum OK.
 
 ## Install macOS
 
-1. Open `Sethu-1.1.8-unsigned.dmg`, drag **Sethu** to **Applications**.
+1. Open `Sethu-1.1.9-unsigned.dmg`, drag **Sethu** to **Applications**.
 2. Unsigned build: right-click Sethu → Open → Open, or run
    `xattr -dr com.apple.quarantine "/Applications/Sethu.app"`.
 3. Grant Local Network, Notifications and Accessibility as needed.
 
-Signed/notarized builds require the repository Developer ID secrets
-(`MACOS_CERTIFICATE_P12_BASE64`, etc.); when configured the release workflow
-signs and notarizes automatically.
-
 ## Install Android
 
-1. Allow installs from your browser/files app and open `Sethu-1.1.8-android.apk`.
-2. Open Sethu, allow notifications; enable Notification access, call sync,
-   SMS sync, lock device and any permissions you want to use.
+1. Allow installs from your browser/files app and open `Sethu-1.1.9-android.apk`.
+2. Open Sethu, allow notifications; enable permissions you want to use.
 3. Pick any of the 10 themes in **Settings → Appearance**.
 
 ## Upgrading from an older version
 
-- macOS: **Settings → Check for Updates** reports Sethu 1.1.8 on older versions;
-  click **Update Now** to download, verify, swap and relaunch in-app. Builds
-  older than 1.1.4 use the previous Download Update button once.
-- Android: **Check for Updates** reports v1.1.8; tap **Update Now** to download
+- macOS: **Settings → Check for Updates** reports Sethu 1.1.9; click **Update
+  Now** to download, verify, swap and relaunch in-app.
+- Android: **Check for Updates** reports v1.1.9; tap **Update Now** to download
   and open the system installer in-app.
 
 ## Known limitations
@@ -114,4 +100,4 @@ signs and notarizes automatically.
   providers may vary. No support for share-input-devices, virtual monitor, or
   ModemManager telephony.
 
-<!-- sethu-release: {"android":{"build":10,"fingerprint":"22648fdb325dc3cd2422","version":"1.1.8"},"macos":{"build":10,"fingerprint":"22648fdb325dc3cd2422","version":"1.1.8"}} -->
+<!-- sethu-release: {"android":{"build":11,"fingerprint":"41c1ec7392f8a373bc18","version":"1.1.9"},"macos":{"build":11,"fingerprint":"41c1ec7392f8a373bc18","version":"1.1.9"}} -->

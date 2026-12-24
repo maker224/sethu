@@ -173,6 +173,9 @@ struct ContentView: View {
                 .accessibilityLabel("Refresh device list")
             }
         }
+        .overlay(alignment: .top) {
+            MacWindowHeaderBackdrop(theme: model.preferences.appearance)
+        }
     }
 
     @ViewBuilder
@@ -195,6 +198,34 @@ struct ContentView: View {
         case nil:
             WelcomeView(model: model)
         }
+    }
+}
+
+/// Frosted glass scrim behind the transparent macOS titlebar/toolbar. It keeps
+/// the fixed window title and toolbar readable while content scrolls beneath.
+struct MacWindowHeaderBackdrop: View {
+    let theme: AppearanceMode
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            Rectangle()
+                .fill(.ultraThinMaterial)
+            LinearGradient(
+                colors: [
+                    Color.white.opacity(theme.isDarkLike ? 0.10 : 0.24),
+                    Color.white.opacity(theme.isDarkLike ? 0.02 : 0.06)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            Rectangle()
+                .fill(Color.black.opacity(theme.isDarkLike ? 0.20 : 0.02))
+            Divider()
+                .opacity(0.45)
+        }
+        .frame(height: 54)
+        .ignoresSafeArea(edges: .top)
+        .allowsHitTesting(false)
     }
 }
 

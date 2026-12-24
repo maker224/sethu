@@ -2,6 +2,28 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.1.9] - 2026-12-24
+
+### Fixed
+
+- **macOS transparent header readability:** added `MacWindowHeaderBackdrop`, a
+  frosted `ultraThinMaterial` scrim with subtle theme-aware tint and hairline
+  divider behind the transparent titlebar/toolbar. Scrolled Settings/device
+  content now blurs beneath the header instead of mixing with the fixed
+  “Sethu” title and Refresh control, while keeping the immersive edge-to-edge
+  look.
+
+### Tests
+
+- macOS **173/173**, Android **53/53** tests; temp v1.1.9 Release app scrolled
+  Settings verified header scrim readability.
+- Release `v1.1.9` artifacts: `Sethu-1.1.9-unsigned.dmg` (2,585,745 bytes,
+  SHA-256 `0a40481b74d24add9cc81fef0bdea0b3d529eb89fee4af69d6c7d2293569da95`)
+  and `Sethu-1.1.9-android.apk` (947,427 bytes, SHA-256
+  `6f2fa46cd6b01376cdef1a574800f08a405af9cc0c37f5d50fa0834c96ea9cf6`); both
+  carry fingerprint `41c1ec7392f8a373bc18` (macOS 1.1.9 build 11, Android
+  versionName 1.1.9 versionCode 11).
+
 ## [1.1.8] - 2026-12-24
 
 ### Added
