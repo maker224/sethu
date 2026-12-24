@@ -26,6 +26,7 @@ descriptors (Swift) and `DeviceIdentity` (Android).
 | `sethu.vault.sync` | bidirectional | `{folderId, path, filename, size, mtime, chunk?}` | Future Drop Folder / chunked resumable vault sync; payload side-channel still uses `kdeconnect.share.request` for files. |
 | `sethu.automation.event` | bidirectional | `{rule: "dnd"\|"callMute"\|"proximityLock"\|"stepAway", active, timestampMs, enabled?, graceSeconds?}` | Context Rules state and opt-in configuration: DND mirroring, call auto-mute, one-tap Step Away lock, LAN-drop grace auto-lock. `enabled`/`graceSeconds` appear only on rule-config events; state events omit them. Standard `kdeconnect.telephony` remains the non-Sethu call fallback. |
 | `sethu.bridge.metrics` | bidirectional | `{macBattery, macCharging, androidBattery, androidCharging, signalLevel, dndActive, latencyMs, throughputMbps, timestampMs, echoTimestampMs}` | Spatial Bridge heartbeat every 5s plus immediate RTT echo replies. Receiver merges both ends' battery, signal, DND, throughput and measured round-trip latency. |
+| `sethu.notification.media` | bidirectional | `{notificationId, appName, mime: "image/jpeg", timestampMs}` + payload side-channel | Compressed notification thumbnail (JPEG/PNG, max 256 KiB). Sent only when both peers advertise the capability; standard `kdeconnect.notification` remains the baseline transport and carries the notification itself. Receiver validates size/signature, stores in the LRU thumbnail cache and publishes it to the Focus Feed. |
 
 Compatibility rule: official KDE Connect peers never see required `sethu.*`
 packets; Sethu checks `peerCapabilities.incoming` before sending custom state.
@@ -132,7 +133,51 @@ command traffic remains operational as fallback.
      `automationLog`/`automationRuntimeUpdated`, stored in per-device plugin
      state and shown in the Context Rules card activity list (macOS) or the
      Bridge card automation activity feed (Android events log).
-5. **Grouped Focus Feed**: app-grouped notification cards, image previews,
-   quick-reply threads, silence-app-on-Mac, OTP interception from SMS.
+5. **Grouped Focus Feed** (implemented in Slice 5):
+   - **Models/grouping** (`Sources/KDCPlugins/FocusFeedModels.swift`,
+     `Android/.../FeedStoreSupport.java`): categories (`All`/`Messages`/
+     `Calls`/`Apps`/`System`), app + sender/conversation group keys, search
+     across titles/senders/bodies, unread counts and active vs silenced
+     sections. Rapid grouping/search/silence logic is shared pure code tested
+     on both platforms.
+   - **macOS Focus Feed** (`Sources/App/FocusFeedView.swift`): sidebar surface
+     with frosted filter pills, instant search, spring-expanded app/
+     conversation cards, unread count pills, inline conversation threads and
+     reply bars, optimistic `sending` → `sent`/`failed` status, inline media
+     thumbnails with click-to-expand Quick Look, per-card Dismiss, group Clear
+     and Clear Feed. Dismissing sends `kdeconnect.notification.request` with
+     `cancel` back to Android; clearing a group syncs every notification.
+   - **Per-app Silence on Mac**: bell toggle on each group header persists the
+     app in `SilencedAppsStore` (`sethu.feed.silencedApps` in macOS
+     UserDefaults). Gated apps no longer present macOS banners and move into a
+     collapsible Silenced section; Android continues delivering normally.
+     Toggling silence withdraws already-presented banners.
+   - **Inline media previews**: Android captures `Notification.EXTRA_PICTURE`,
+     downscales to ≤320px and compresses to JPEG ≤96 KiB, keeps an in-memory
+     LRU (`FeedStoreSupport.ThumbnailLru`), then streams it over the encrypted
+     payload side-channel as `sethu.notification.media` when the Mac advertises
+     the capability. macOS validates size/JPEG/PNG magic, stores in
+     `~/.sethu/feed/thumbnails` with LRU count/byte caps and shows the preview
+     inside the expanded card.
+   - **Android Feed tab**: bottom bar is now `Bridge`, `Drop`, `Remote`,
+     `Feed`, `Settings` (`Help & About` moved under Settings, tab migration
+     `tab_v3_feed`). The Feed tab renders grouped app/conversation stacks with
+     category pills, search, spring expansion, captured local thumbnails,
+     incoming Mac notification threads, optimistic inline replies, per-item
+     Dismiss and group Clear; clearing/dismissing sends the cancel request to
+     the Mac.
+   - **History/thumbnail cache + purge**: `FocusFeedStore` (`~/.sethu/feed`)
+     caps notification history at 200, replies at 40 per notification and
+     thumbnails at 48 items / 6 MiB with access-tick LRU eviction, all
+     `0700`/`0600`. Android persists feed history in private SharedPreferences
+     (200 cap) and keeps thumbnails in an LRU. Forget Device / Unpair All /
+     Reset All Data / Clear Feed purge cached notifications, replies, and
+     thumbnails from disk; Android unpair purges that peer's feed entries and
+     thumbnail LRU.
+   - **Focus / DND respect**: notifications arriving while DND/Step Away
+     suppression is active still enter the Feed, increment a queued counter
+     and surface a compact "arrived quietly while Focus was active" summary
+     badge once Focus ends on both platforms. OTP interception still feeds the
+     existing OTP HUD.
 6. **Platform polish**: macOS `NSStatusItem` popover, Android Quick Settings
    Tile + Home Screen Widget, final navigation replacement and visual QA.

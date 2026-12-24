@@ -63,6 +63,34 @@ public final class SethuState {
         public boolean fileExists = false;
     }
 
+    public static final class FeedReplyUi {
+        public String id = "";
+        public String notificationId = "";
+        public String deviceId = "";
+        public String message = "";
+        public String status = "sending";
+        public long timestampMs = 0L;
+    }
+
+    public static final class FeedNotificationUi {
+        public String id = "";
+        public String deviceId = "";
+        public String direction = "in";
+        public String peerName = "";
+        public String appName = "";
+        public String title = "";
+        public String text = "";
+        public String sender = "";
+        public String groupName = "";
+        public String requestReplyId = "";
+        public List<String> actions = new ArrayList<>();
+        public long timeMs = 0L;
+        public boolean clearable = true;
+        public boolean silent = false;
+        public boolean hasThumbnail = false;
+        public List<FeedReplyUi> replies = new ArrayList<>();
+    }
+
     public static final class BridgeUi {
         public String peerId = "";
         public String peerName = "";
@@ -163,6 +191,9 @@ public final class SethuState {
         public boolean remoteVolumeMuted = false;
         public List<String> manualHosts = new ArrayList<>();
         public BridgeUi bridge = new BridgeUi();
+        public List<FeedNotificationUi> feedNotifications = new ArrayList<>();
+        public boolean feedFocusSummaryPending = false;
+        public int feedFocusQueuedCount = 0;
     }
 
     private SethuState() {}

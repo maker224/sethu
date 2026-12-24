@@ -58,6 +58,13 @@ final class AppModel {
     var activeMacContext: String = "desktop"
     var automationRules: AutomationRules = .allOff
     var automationActivity: [AutomationActivityEntry] = []
+    // Grouped Focus Feed (Slice 5)
+    var feedNotifications: [DeviceNotification] = []
+    var feedThumbnails: [String: Data] = [:]
+    var feedReplies: [String: [FeedReplyEntry]] = [:]
+    var silencedApps: Set<String> = []
+    var focusQueuedNotificationIds: Set<String> = []
+    var focusSummaryPending: Bool = false
 
     @ObservationIgnored private let updateChecker: any UpdateChecking
     @ObservationIgnored private let updateInstaller: any UpdateInstalling
@@ -68,6 +75,8 @@ final class AppModel {
     @ObservationIgnored private var contextBridgePlugin: ContextBridgePlugin?
     @ObservationIgnored private var notificationPlugin: NotificationPlugin?
     @ObservationIgnored private var automationPlugin: AutomationPlugin?
+    @ObservationIgnored private var feedStore: FocusFeedStore?
+    @ObservationIgnored private let silencedAppsStore = SilencedAppsStore()
     @ObservationIgnored private var eventTask: Task<Void, Never>?
     @ObservationIgnored private var wakeObserver: NSObjectProtocol?
     @ObservationIgnored private var contextObserver: NSObjectProtocol?
@@ -157,8 +166,16 @@ final class AppModel {
                 await manager.registerPlugin(contextBridge)
                 await manager.registerPlugin(ConnectivityReportPlugin())
                 await manager.registerPlugin(share)
-                let notification = NotificationPlugin()
+                let historyStore = FocusFeedStore()
+                self.feedStore = historyStore
+                self.reloadFeedFromStore()
+                self.silencedApps = self.silencedAppsStore.all
+                let notification = NotificationPlugin(feedStore: historyStore)
                 self.notificationPlugin = notification
+                let silencedStore = self.silencedAppsStore
+                await notification.setPresentationGate { _, notification in
+                    silencedStore.isSilenced(notification.appName)
+                }
                 let automation = AutomationPlugin(
                     throughputProvider: { [weak share] in share?.currentThroughputMbps ?? 0 }
                 )
@@ -238,6 +255,7 @@ final class AppModel {
         contextBridgePlugin = nil
         notificationPlugin = nil
         automationPlugin = nil
+        feedStore = nil
         Task {
             await currentManager?.stop()
         }
@@ -290,6 +308,7 @@ final class AppModel {
         case .unpaired(let deviceId):
             if pendingPairing?.deviceId == deviceId { pendingPairing = nil }
             clearPluginError(for: deviceId)
+            purgeFeedForDevice(deviceId)
             manualMessage = "Unpaired \(deviceId.prefix(8))…"
         case .pluginEvent(let pluginEvent):
             switch pluginEvent {
@@ -309,10 +328,23 @@ final class AppModel {
                 if event.enabled != nil {
                     automationRules = automationPlugin?.currentRules ?? automationRules
                 }
-            case .automationRuntimeUpdated:
+            case .automationRuntimeUpdated(_, let runtime):
+                if !runtime.notificationSuppressed, !focusQueuedNotificationIds.isEmpty {
+                    focusSummaryPending = true
+                }
                 Task { [weak self] in
                     await self?.notificationPlugin?.withdrawSuppressedPresented()
                 }
+            case .notificationReceived(_, let notification):
+                feedStore?.saveNotification(notification)
+                reloadFeedFromStore()
+                if automationPlugin?.shouldSuppressNotifications(deviceId: notification.deviceId) == true {
+                    focusQueuedNotificationIds.insert(notification.id)
+                }
+            case .notificationCancelled(let deviceId, let notificationId):
+                removeFeedNotification(deviceId: deviceId, notificationId: notificationId)
+            case .notificationMediaReceived(_, let notificationId, let data):
+                feedThumbnails[notificationId] = data
             default:
                 break
             }
@@ -825,24 +857,140 @@ final class AppModel {
 
     // MARK: - Notifications
 
+    private func feedReplyKey(deviceId: String, notificationId: String) -> String {
+        "\(deviceId)|\(notificationId)"
+    }
+
+    var feedUnreadCount: Int {
+        FocusFeedGrouper.group(notifications: feedNotifications, silencedApps: silencedApps).totalUnread
+    }
+
+    var focusQueuedCount: Int { focusQueuedNotificationIds.count }
+
+    private func reloadFeedFromStore() {
+        guard let feedStore else { return }
+        feedNotifications = feedStore.notifications()
+        let replies = feedStore.allReplies()
+        feedReplies = Dictionary(grouping: replies) { feedReplyKey(deviceId: $0.deviceId, notificationId: $0.notificationId) }
+        feedThumbnails = feedStore.allThumbnails()
+    }
+
+    private func removeFeedNotification(deviceId: String, notificationId: String) {
+        feedStore?.removeNotification(deviceId: deviceId, id: notificationId)
+        feedNotifications.removeAll { $0.deviceId == deviceId && $0.id == notificationId }
+        feedThumbnails.removeValue(forKey: notificationId)
+        feedReplies.removeValue(forKey: feedReplyKey(deviceId: deviceId, notificationId: notificationId))
+        focusQueuedNotificationIds.remove(notificationId)
+    }
+
+    private func purgeFeedForDevice(_ deviceId: String) {
+        feedStore?.clear(deviceId: deviceId)
+        reloadFeedFromStore()
+        focusQueuedNotificationIds.formIntersection(Set(feedNotifications.map(\.id)))
+        if feedNotifications.isEmpty { focusSummaryPending = false }
+    }
+
+    func feedReplyEntries(notificationId: String, deviceId: String) -> [FeedReplyEntry] {
+        feedReplies[feedReplyKey(deviceId: deviceId, notificationId: notificationId)] ?? []
+    }
+
+    /// Optimistically appends the outgoing reply to the local thread with a
+    /// "sending" state, then upgrades it to sent/failed after the peer packet.
     func replyNotification(notificationId: String, deviceId: String, message: String) {
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        let entry = FeedReplyEntry(
+            notificationId: notificationId,
+            deviceId: deviceId,
+            message: trimmed,
+            status: .sending,
+            timestamp: Date()
+        )
+        let key = feedReplyKey(deviceId: deviceId, notificationId: notificationId)
+        feedReplies[key, default: []].append(entry)
+        feedStore?.addReply(entry)
         Task {
-            guard let plugin = await manager?.plugin(id: "notifications") as? NotificationPlugin else { return }
+            guard let plugin = await manager?.plugin(id: "notifications") as? NotificationPlugin else {
+                updateFeedReplyStatus(replyId: entry.id, key: key, status: .failed)
+                setPluginError("Reply failed: Notifications plugin unavailable", for: deviceId)
+                return
+            }
             do {
                 try await plugin.reply(notificationId: notificationId, deviceId: deviceId, message: trimmed)
+                updateFeedReplyStatus(replyId: entry.id, key: key, status: .sent)
             } catch {
+                updateFeedReplyStatus(replyId: entry.id, key: key, status: .failed)
                 setPluginError("Reply failed: \(error)", for: deviceId)
             }
         }
     }
 
+    private func updateFeedReplyStatus(replyId: String, key: String, status: FeedReplyStatus) {
+        if var entries = feedReplies[key], let index = entries.firstIndex(where: { $0.id == replyId }) {
+            entries[index].status = status
+            feedReplies[key] = entries
+        }
+        feedStore?.updateReplyStatus(replyId: replyId, status: status)
+    }
+
     func dismissNotification(notificationId: String, deviceId: String) {
+        removeFeedNotification(deviceId: deviceId, notificationId: notificationId)
         Task {
             guard let plugin = await manager?.plugin(id: "notifications") as? NotificationPlugin else { return }
             try? await plugin.dismiss(notificationId: notificationId, deviceId: deviceId)
         }
+    }
+
+    /// Clears an app/conversation group locally and asks Android to dismiss
+    /// every corresponding notification so both feeds stay in sync.
+    func dismissFeedGroup(_ group: FocusFeedGroup) {
+        let targets = group.notifications
+        for notification in targets {
+            removeFeedNotification(deviceId: notification.deviceId, notificationId: notification.id)
+        }
+        Task {
+            guard let plugin = await manager?.plugin(id: "notifications") as? NotificationPlugin else { return }
+            for notification in targets {
+                try? await plugin.dismiss(notificationId: notification.id, deviceId: notification.deviceId)
+            }
+        }
+    }
+
+    /// Clears cached feed history, thumbnails and thread replies. Passing a
+    /// device scopes the purge to that device; nil clears everything.
+    func clearFeed(deviceId: String? = nil) {
+        let targets = feedNotifications.filter { deviceId == nil || $0.deviceId == deviceId }
+        if let deviceId {
+            feedStore?.clear(deviceId: deviceId)
+        } else {
+            feedStore?.clearAll()
+        }
+        reloadFeedFromStore()
+        focusQueuedNotificationIds.subtract(Set(targets.map(\.id)))
+        if deviceId == nil || feedNotifications.isEmpty { focusSummaryPending = false }
+        guard let plugin = notificationPlugin else { return }
+        for notification in targets where plugin.notification(deviceId: notification.deviceId, id: notification.id) != nil {
+            Task {
+                try? await plugin.dismiss(notificationId: notification.id, deviceId: notification.deviceId)
+            }
+        }
+    }
+
+    @discardableResult
+    func setAppSilenced(_ appName: String, silenced: Bool) -> Bool {
+        guard silencedAppsStore.setSilenced(appName, silenced) else { return silenced }
+        silencedApps = silencedAppsStore.all
+        if silenced {
+            Task { [weak self] in
+                await self?.notificationPlugin?.withdrawSuppressedPresented()
+            }
+        }
+        return silenced
+    }
+
+    func acknowledgeFocusSummary() {
+        focusQueuedNotificationIds.removeAll()
+        focusSummaryPending = false
     }
 
     func activateNotificationAction(notificationId: String, deviceId: String, action: String) {
@@ -1256,6 +1404,10 @@ final class AppModel {
     func unpairAllDevices() {
         Task {
             await manager?.unpairAll()
+            feedStore?.clearAll()
+            reloadFeedFromStore()
+            focusQueuedNotificationIds.removeAll()
+            focusSummaryPending = false
             pendingPairing = nil
             await refresh()
             manualMessage = "All devices unpaired"
@@ -1274,6 +1426,12 @@ final class AppModel {
             let defaultDownloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
                 ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Downloads", isDirectory: true)
             try? FileManager.default.removeItem(at: IdentityStore.defaultDirectoryURL.appendingPathComponent("sms-attachments", isDirectory: true))
+            feedStore?.clearAll()
+            reloadFeedFromStore()
+            silencedAppsStore.clear()
+            silencedApps = silencedAppsStore.all
+            focusQueuedNotificationIds.removeAll()
+            focusSummaryPending = false
             try? preferencesStore.reset(legacyDownloadPath: defaultDownloads.path)
             preferences = preferencesStore.load(legacyDownloadPath: defaultDownloads.path)
             applyAppAppearance()

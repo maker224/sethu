@@ -514,6 +514,8 @@ public actor DeviceManager {
                 if device.pluginState.automationLog.count > 20 {
                     device.pluginState.automationLog = Array(device.pluginState.automationLog.prefix(20))
                 }
+            case .notificationMediaReceived:
+                break
             }
             devices[deviceId] = device
         }

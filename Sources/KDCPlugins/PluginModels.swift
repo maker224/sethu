@@ -255,7 +255,7 @@ public struct ShareTransfer: Sendable, Equatable, Identifiable, Codable {
     }
 }
 
-public struct NotificationMessage: Sendable, Equatable {
+public struct NotificationMessage: Codable, Sendable, Equatable {
     public let sender: String
     public let content: String
 
@@ -265,7 +265,7 @@ public struct NotificationMessage: Sendable, Equatable {
     }
 }
 
-public struct DeviceNotification: Sendable, Equatable, Identifiable {
+public struct DeviceNotification: Codable, Sendable, Equatable, Identifiable {
     public let id: String
     public let deviceId: String
     public var appName: String

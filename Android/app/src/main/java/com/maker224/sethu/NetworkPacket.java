@@ -61,6 +61,7 @@ public final class NetworkPacket {
     public static final String TYPE_SETHU_VAULT_SYNC = "sethu.vault.sync";
     public static final String TYPE_SETHU_AUTOMATION_EVENT = "sethu.automation.event";
     public static final String TYPE_SETHU_BRIDGE_METRICS = "sethu.bridge.metrics";
+    public static final String TYPE_SETHU_NOTIFICATION_MEDIA = "sethu.notification.media";
     public static final String TYPE_SETHU_RUN_COMMAND_CANCEL = "sethu.runcommand.cancel";
 
     public long id;

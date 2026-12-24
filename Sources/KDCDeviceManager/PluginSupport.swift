@@ -70,6 +70,7 @@ public enum PluginEvent: Sendable, Equatable {
     case automationEventReceived(deviceId: String, event: AutomationEvent)
     case automationRuntimeUpdated(deviceId: String, runtime: AutomationRuntimeState)
     case automationLog(deviceId: String, entry: AutomationActivityEntry)
+    case notificationMediaReceived(deviceId: String, notificationId: String, data: Data)
 
     public var deviceId: String {
         switch self {
@@ -118,7 +119,8 @@ public enum PluginEvent: Sendable, Equatable {
              .bridgeMetricsUpdated(let deviceId, _),
              .automationEventReceived(let deviceId, _),
              .automationRuntimeUpdated(let deviceId, _),
-             .automationLog(let deviceId, _):
+             .automationLog(let deviceId, _),
+             .notificationMediaReceived(let deviceId, _, _):
             return deviceId
         }
     }

@@ -3,6 +3,7 @@ import SwiftUI
 enum SidebarSelection: Hashable {
     case device(String)
     case transfers
+    case feed
     case pasteboard
     case settings
     case onboarding
@@ -58,6 +59,9 @@ struct ContentView: View {
                         Label("Transfers", systemImage: "arrow.up.arrow.down")
                             .badge(transferCount)
                             .tag(SidebarSelection.transfers)
+                        Label("Focus Feed", systemImage: "bell.badge")
+                            .badge(model.focusSummaryPending ? max(1, model.focusQueuedCount) : model.feedUnreadCount)
+                            .tag(SidebarSelection.feed)
                         Label("Pasteboard Timeline", systemImage: "doc.on.clipboard")
                             .badge(model.pasteboardHistory.count)
                             .tag(SidebarSelection.pasteboard)
@@ -196,6 +200,8 @@ struct ContentView: View {
             }
         case .transfers:
             TransfersView(model: model)
+        case .feed:
+            FocusFeedView(model: model)
         case .pasteboard:
             PasteboardTimelineView(model: model)
         case .settings:

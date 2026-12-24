@@ -253,89 +253,40 @@ struct SharePanel: View {
 struct NotificationsPanel: View {
     @Bindable var model: AppModel
     let device: ManagedDevice
-    @State private var replies: [String: String] = [:]
 
-    private var notifications: [DeviceNotification] {
-        device.pluginState.notifications.sorted { ($0.time ?? .distantPast) > ($1.time ?? .distantPast) }
+    private var active: [DeviceNotification] {
+        device.pluginState.notifications
+    }
+
+    private var apps: [String] {
+        Array(Set(active.map { FocusFeedClassifier.displayAppName($0.appName) })).sorted()
     }
 
     var body: some View {
         GroupBox("Notifications") {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Phone notifications appear here and as macOS notifications. Reply to repliable notifications below.")
+                Text("Notifications are now organized in the app-grouped **Focus Feed** in the sidebar, with inline media previews, threaded replies, search and per-app silence.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                if notifications.isEmpty {
-                    Text("No active notifications.")
+                HStack(spacing: 12) {
+                    Label("\(active.count) active", systemImage: "bell.badge")
+                    Label("\(model.feedNotifications.count) cached", systemImage: "clock.arrow.circlepath")
+                    Label("\(model.silencedApps.count) silenced", systemImage: "bell.slash")
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                if !apps.isEmpty {
+                    Text("Active apps: \(apps.joined(separator: ", "))")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                } else {
-                    ForEach(notifications) { notification in
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text(notification.title.isEmpty ? notification.appName : notification.title)
-                                    .font(.callout.weight(.medium))
-                                Text(notification.appName)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                Spacer()
-                                if let time = notification.time {
-                                    Text(time, style: .time)
-                                        .font(.caption2)
-                                        .foregroundStyle(.tertiary)
-                                }
-                                Button("Dismiss") {
-                                    model.dismissNotification(notificationId: notification.id, deviceId: device.deviceId)
-                                }
-                                .controlSize(.small)
-                            }
-                            if !notification.text.isEmpty {
-                                Text(notification.text)
-                                    .font(.callout)
-                                    .textSelection(.enabled)
-                            }
-                            if !notification.actions.isEmpty {
-                                HStack(spacing: 6) {
-                                    ForEach(notification.actions, id: \.self) { action in
-                                        Button(action) {
-                                            model.activateNotificationAction(
-                                                notificationId: notification.id,
-                                                deviceId: device.deviceId,
-                                                action: action
-                                            )
-                                        }
-                                        .controlSize(.small)
-                                    }
-                                }
-                            }
-                            if notification.requestReplyId != nil {
-                                HStack {
-                                    TextField("Reply…", text: Binding(
-                                        get: { replies[notification.id] ?? "" },
-                                        set: { replies[notification.id] = $0 }
-                                    ))
-                                    .textFieldStyle(.roundedBorder)
-                                    .onSubmit { sendReply(notification) }
-                                    .accessibilityLabel("Reply to \(notification.title)")
-                                    Button("Reply") { sendReply(notification) }
-                                        .disabled((replies[notification.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                                }
-                            }
-                        }
-                        .padding(6)
-                        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
-                    }
+                        .lineLimit(2)
                 }
+                Text("Android still receives and displays its notifications normally; per-app silence only affects macOS banners.")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
             }
             .padding(4)
         }
-    }
-
-    private func sendReply(_ notification: DeviceNotification) {
-        let message = (replies[notification.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !message.isEmpty else { return }
-        model.replyNotification(notificationId: notification.id, deviceId: device.deviceId, message: message)
-        replies[notification.id] = ""
     }
 }
 

@@ -19,6 +19,8 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.database.Cursor;
 import android.media.AudioAttributes;
 import android.media.AudioManager;
@@ -47,6 +49,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedOutputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.Closeable;
 import java.io.EOFException;
 import java.io.File;
@@ -180,6 +183,11 @@ public final class SethuCore {
     private final ArrayList<SethuState.EventItem> events = new ArrayList<>();
     private final ArrayList<SethuState.TransferUi> transfers = new ArrayList<>();
     private final ArrayList<SethuState.PasteboardItemUi> pasteboardHistory = new ArrayList<>();
+    private final ArrayList<SethuState.FeedNotificationUi> feedNotifications = new ArrayList<>();
+    private final FeedStoreSupport.ThumbnailLru feedThumbnails = new FeedStoreSupport.ThumbnailLru();
+    private static final String LOCAL_FEED_DEVICE = "local";
+    private int feedFocusQueuedCount = 0;
+    private boolean feedFocusSummaryPending = false;
     private final LinkedHashMap<String, ActiveTransferJob> activeTransfers = new LinkedHashMap<>();
     private volatile String otpCode = "";
     private volatile String otpSource = "";
@@ -305,6 +313,7 @@ public final class SethuCore {
         JSONObject body = new JSONObject();
         Map<String, Integer> actionTitleToIndex = new HashMap<>();
         Notification notification;
+        byte[] thumbnail;
     }
 
     private static final class Connection {
@@ -413,6 +422,7 @@ public final class SethuCore {
             loadManualHosts();
             loadTransfers();
             loadPasteboardHistory();
+            loadFeedHistory();
             loadAutomationRules();
             localDndActive = readLocalDnd();
 
@@ -1424,6 +1434,7 @@ public final class SethuCore {
             } catch (Exception ignored) {}
         }
         removePaired(peerId);
+        clearFeedForDevice(peerId);
         stopSftpForPeer(peerId, "SFTP session closed (unpaired)");
         if (connection != null) {
             connection.isPaired = false;
@@ -1707,6 +1718,9 @@ public final class SethuCore {
                 break;
             case NetworkPacket.TYPE_SETHU_AUTOMATION_EVENT:
                 handleSethuAutomationEvent(connection, packet.body);
+                break;
+            case NetworkPacket.TYPE_SETHU_NOTIFICATION_MEDIA:
+                handleSethuNotificationMedia(connection, packet);
                 break;
             case NetworkPacket.TYPE_SFTP_REQUEST:
                 handleSftpRequest(connection, packet.body);
@@ -2179,6 +2193,7 @@ public final class SethuCore {
             default:
                 break;
         }
+        maybeSurfaceFocusSummary();
     }
 
     private void automationTick(long now) {
@@ -2206,6 +2221,7 @@ public final class SethuCore {
                 }
             }
         }
+        maybeSurfaceFocusSummary();
     }
 
     public void setAutomationRule(String rule, boolean enabled) {
@@ -2219,6 +2235,7 @@ public final class SethuCore {
         if (!changed) return;
         log("Automation: Rule " + rule + " " + (enabled ? "enabled" : "disabled"));
         broadcastAutomationEvent(rule, false, enabled, "proximityLock".equals(rule) ? grace : null);
+        maybeSurfaceFocusSummary();
         notifyChanged();
     }
 
@@ -2300,6 +2317,426 @@ public final class SethuCore {
                 bridge.macBattery = chosen.remoteBatteryCharge;
                 bridge.macCharging = chosen.remoteBatteryCharging;
             }
+        }
+    }
+
+    // MARK: - Grouped Focus Feed (Slice 5)
+
+    private String feedThumbKey(String deviceId, String notificationId) {
+        return (deviceId == null ? "" : deviceId) + "|" + (notificationId == null ? "" : notificationId);
+    }
+
+    private void loadFeedHistory() {
+        String raw = app.getSharedPreferences("sethu_feed", Context.MODE_PRIVATE)
+                .getString("items", "[]");
+        synchronized (lock) {
+            feedNotifications.clear();
+            try {
+                JSONArray array = new JSONArray(raw);
+                for (int i = 0; i < array.length() && feedNotifications.size() < FeedStoreSupport.MAX_HISTORY; i++) {
+                    JSONObject object = array.optJSONObject(i);
+                    if (object == null) continue;
+                    SethuState.FeedNotificationUi item = new SethuState.FeedNotificationUi();
+                    item.id = object.optString("id", "");
+                    if (item.id.isEmpty()) continue;
+                    item.deviceId = object.optString("deviceId", "");
+                    item.direction = "out".equals(object.optString("direction", "in")) ? "out" : "in";
+                    item.peerName = object.optString("peerName", "");
+                    item.appName = object.optString("appName", "");
+                    item.title = object.optString("title", "");
+                    item.text = object.optString("text", "");
+                    item.sender = object.optString("sender", "");
+                    item.groupName = object.optString("groupName", "");
+                    item.requestReplyId = object.optString("requestReplyId", "");
+                    JSONArray actions = object.optJSONArray("actions");
+                    if (actions != null) {
+                        for (int a = 0; a < actions.length(); a++) {
+                            String action = actions.optString(a, "");
+                            if (!action.isEmpty()) item.actions.add(action);
+                        }
+                    }
+                    item.timeMs = object.optLong("timeMs", 0L);
+                    item.clearable = object.optBoolean("clearable", true);
+                    item.silent = object.optBoolean("silent", false);
+                    item.hasThumbnail = object.optBoolean("hasThumbnail", false);
+                    JSONArray replies = object.optJSONArray("replies");
+                    if (replies != null) {
+                        for (int r = 0; r < replies.length() && item.replies.size() < FeedStoreSupport.MAX_REPLIES_PER_NOTIFICATION; r++) {
+                            JSONObject replyObject = replies.optJSONObject(r);
+                            if (replyObject == null) continue;
+                            SethuState.FeedReplyUi reply = new SethuState.FeedReplyUi();
+                            reply.id = replyObject.optString("id", "");
+                            reply.notificationId = item.id;
+                            reply.deviceId = item.deviceId;
+                            reply.message = replyObject.optString("message", "");
+                            reply.status = replyObject.optString("status", "sent");
+                            reply.timestampMs = replyObject.optLong("timestampMs", 0L);
+                            if (!reply.id.isEmpty() && !reply.message.isEmpty()) item.replies.add(reply);
+                        }
+                    }
+                    feedNotifications.add(item);
+                }
+            } catch (Exception ignored) {
+                feedNotifications.clear();
+            }
+        }
+    }
+
+    private void saveFeedLocked() {
+        JSONArray array = new JSONArray();
+        for (SethuState.FeedNotificationUi item : feedNotifications) {
+            try {
+                JSONObject object = new JSONObject();
+                object.put("id", item.id);
+                object.put("deviceId", item.deviceId);
+                object.put("direction", item.direction);
+                object.put("peerName", item.peerName);
+                object.put("appName", item.appName);
+                object.put("title", item.title);
+                object.put("text", item.text);
+                object.put("sender", item.sender);
+                object.put("groupName", item.groupName);
+                object.put("requestReplyId", item.requestReplyId);
+                JSONArray actions = new JSONArray();
+                for (String action : item.actions) actions.put(action);
+                object.put("actions", actions);
+                object.put("timeMs", item.timeMs);
+                object.put("clearable", item.clearable);
+                object.put("silent", item.silent);
+                object.put("hasThumbnail", item.hasThumbnail);
+                JSONArray replies = new JSONArray();
+                for (SethuState.FeedReplyUi reply : item.replies) {
+                    JSONObject replyObject = new JSONObject();
+                    replyObject.put("id", reply.id);
+                    replyObject.put("message", reply.message);
+                    replyObject.put("status", reply.status);
+                    replyObject.put("timestampMs", reply.timestampMs);
+                    replies.put(replyObject);
+                }
+                object.put("replies", replies);
+                array.put(object);
+            } catch (Exception ignored) {}
+        }
+        app.getSharedPreferences("sethu_feed", Context.MODE_PRIVATE)
+                .edit().putString("items", array.toString()).apply();
+    }
+
+    private void upsertFeedLocked(SethuState.FeedNotificationUi item) {
+        for (int i = feedNotifications.size() - 1; i >= 0; i--) {
+            SethuState.FeedNotificationUi existing = feedNotifications.get(i);
+            if (existing.id.equals(item.id) && existing.deviceId.equals(item.deviceId)
+                    && existing.direction.equals(item.direction)) {
+                feedNotifications.remove(i);
+            }
+        }
+        feedNotifications.add(0, item);
+        while (feedNotifications.size() > FeedStoreSupport.MAX_HISTORY) {
+            feedNotifications.remove(feedNotifications.size() - 1);
+        }
+    }
+
+    private SethuState.FeedNotificationUi findFeedLocked(String id, String deviceId, String direction) {
+        if (id == null || id.isEmpty()) return null;
+        for (SethuState.FeedNotificationUi item : feedNotifications) {
+            if (!item.id.equals(id)) continue;
+            if (direction != null && !direction.equals(item.direction)) continue;
+            if (deviceId != null && !deviceId.equals(item.deviceId)) continue;
+            return item;
+        }
+        return null;
+    }
+
+    private SethuState.FeedNotificationUi removeFeedByIdLocked(String id, String deviceId, String direction) {
+        for (int i = feedNotifications.size() - 1; i >= 0; i--) {
+            SethuState.FeedNotificationUi item = feedNotifications.get(i);
+            if (!item.id.equals(id)) continue;
+            if (direction != null && !direction.equals(item.direction)) continue;
+            if (deviceId != null && !deviceId.equals(item.deviceId)) continue;
+            feedNotifications.remove(i);
+            return item;
+        }
+        return null;
+    }
+
+    private void recordIncomingMacNotificationInFeed(Connection connection, String id, JSONObject body) {
+        String appName = body.optString("appName", connection == null ? "Mac" : connection.name);
+        String title = body.optString("title", "");
+        String text = body.optString("text", "");
+        String requestReplyId = body.optString("requestReplyId", "");
+        JSONArray actions = body.optJSONArray("actions");
+        SethuState.FeedNotificationUi item = new SethuState.FeedNotificationUi();
+        item.id = id;
+        item.deviceId = connection == null ? "" : connection.deviceId;
+        item.direction = "in";
+        item.peerName = connection == null ? "Mac" : connection.name;
+        item.appName = appName;
+        item.title = title;
+        item.text = text;
+        item.sender = title;
+        item.groupName = body.optString("groupName", "");
+        item.requestReplyId = requestReplyId;
+        if (actions != null) {
+            for (int i = 0; i < actions.length(); i++) {
+                String action = actions.optString(i, "");
+                if (!action.isEmpty()) item.actions.add(action);
+            }
+        }
+        long timestamp = body.optLong("time", 0L);
+        if (timestamp <= 0L) timestamp = System.currentTimeMillis();
+        item.timeMs = timestamp;
+        item.clearable = body.optBoolean("isClearable", true);
+        item.silent = body.optBoolean("silent", false);
+        synchronized (lock) {
+            // Keep any existing optimistic replies for this notification id.
+            SethuState.FeedNotificationUi existing = findFeedLocked(id, item.deviceId, "in");
+            if (existing != null) item.replies.addAll(existing.replies);
+            upsertFeedLocked(item);
+            saveFeedLocked();
+        }
+    }
+
+    private void maybeSurfaceFocusSummary() {
+        boolean announce = false;
+        int count = 0;
+        synchronized (lock) {
+            if (feedFocusQueuedCount > 0 && !feedFocusSummaryPending
+                    && !shouldSuppressMirroredNotifications()) {
+                feedFocusSummaryPending = true;
+                announce = true;
+                count = feedFocusQueuedCount;
+            }
+        }
+        if (announce) {
+            log("Automation: Focus ended — " + count + " queued notification(s) ready in Feed");
+            notifyChanged();
+        }
+    }
+
+    /** Public: clears all cached feed history, replies and thumbnails. */
+    public void clearFeed() {
+        synchronized (lock) {
+            feedNotifications.clear();
+            feedFocusQueuedCount = 0;
+            feedFocusSummaryPending = false;
+            saveFeedLocked();
+        }
+        feedThumbnails.clear();
+        log("Feed cleared");
+        notifyChanged();
+    }
+
+    public void acknowledgeFeedFocusSummary() {
+        synchronized (lock) {
+            feedFocusQueuedCount = 0;
+            feedFocusSummaryPending = false;
+        }
+        notifyChanged();
+    }
+
+    private void clearFeedForDevice(String peerId) {
+        boolean changed = false;
+        synchronized (lock) {
+            for (int i = feedNotifications.size() - 1; i >= 0; i--) {
+                SethuState.FeedNotificationUi item = feedNotifications.get(i);
+                if ("in".equals(item.direction) && item.deviceId.equals(peerId)) {
+                    feedNotifications.remove(i);
+                    changed = true;
+                }
+            }
+            if (changed) saveFeedLocked();
+        }
+        feedThumbnails.removeDevice(peerId);
+        if (changed) log("Feed cache cleared for forgotten device");
+        notifyChanged();
+    }
+
+    public byte[] getFeedThumbnail(String deviceId, String notificationId) {
+        return feedThumbnails.get(feedThumbKey(deviceId, notificationId));
+    }
+
+    /** Public: dismiss a notification from the Feed and sync the dismiss. */
+    public void dismissFeedNotification(String notificationId, String deviceId, String direction) {
+        if (notificationId == null || notificationId.isEmpty()) return;
+        SethuState.FeedNotificationUi removed;
+        synchronized (lock) {
+            removed = removeFeedByIdLocked(notificationId, deviceId, direction);
+            if (removed != null) saveFeedLocked();
+        }
+        if (removed == null) return;
+        feedThumbnails.remove(feedThumbKey(deviceId, notificationId));
+        if ("in".equals(removed.direction)) {
+            onMacNotificationDismissed(removed.deviceId, removed.id);
+        } else {
+            dismissLocalOutgoingNotification(removed.id);
+        }
+        notifyChanged();
+    }
+
+    private void dismissLocalOutgoingNotification(String statusBarKey) {
+        OutgoingNotificationRecord record;
+        synchronized (lock) {
+            record = outgoingNotifications.remove(statusBarKey);
+        }
+        SethuNotificationListener.cancelStatusBarNotification(statusBarKey);
+        if (record == null) return;
+        workers.execute(() -> {
+            try {
+                JSONObject body = new JSONObject();
+                body.put("id", statusBarKey);
+                body.put("isCancel", true);
+                NetworkPacket p = packet(NetworkPacket.TYPE_NOTIFICATION, body);
+                for (Connection connection : pairedConnectionsSnapshot()) {
+                    if (peerCanReceive(connection, NetworkPacket.TYPE_NOTIFICATION)) {
+                        sendToPaired(connection, p, false);
+                    }
+                }
+            } catch (Exception ignored) {}
+        });
+    }
+
+    /** Optimistic inline reply from the Android Feed to a Mac notification. */
+    public boolean sendFeedReply(String peerId, String notificationId, String message) {
+        if (peerId == null || notificationId == null || message == null) return false;
+        SethuState.FeedNotificationUi target;
+        SethuState.FeedReplyUi reply;
+        synchronized (lock) {
+            target = findFeedLocked(notificationId, peerId, "in");
+            if (target == null || target.requestReplyId == null || target.requestReplyId.isEmpty()) return false;
+            reply = FeedStoreSupport.appendOptimisticReply(target, message, System.currentTimeMillis());
+            if (reply == null) return false;
+            saveFeedLocked();
+        }
+        notifyChanged();
+        final String requestReplyId = target.requestReplyId;
+        final SethuState.FeedReplyUi pending = reply;
+        final String notificationIdFinal = notificationId;
+        workers.execute(() -> {
+            Connection connection = activeConnection(peerId);
+            boolean sent = false;
+            if (connection != null && connection.isPaired) {
+                try {
+                    JSONObject body = new JSONObject();
+                    body.put("requestReplyId", requestReplyId);
+                    body.put("message", pending.message);
+                    sent = sendToPaired(connection, packet(NetworkPacket.TYPE_NOTIFICATION_REPLY, body), true);
+                } catch (Exception ignored) {}
+            }
+            synchronized (lock) {
+                SethuState.FeedNotificationUi item = findFeedLocked(notificationIdFinal, peerId, "in");
+                if (item != null) {
+                    FeedStoreSupport.markReplyStatus(item, pending.id, sent ? "sent" : "failed");
+                    saveFeedLocked();
+                }
+            }
+            if (!sent) log("Reply failed — Mac unavailable");
+            notifyChanged();
+        });
+        return true;
+    }
+
+    private byte[] extractNotificationThumbnail(Notification notification) {
+        try {
+            android.os.Bundle extras = notification.extras;
+            if (extras == null) return null;
+            Object picture = extras.get(Notification.EXTRA_PICTURE);
+            if (!(picture instanceof Bitmap)) return null;
+            Bitmap source = (Bitmap) picture;
+            int width = source.getWidth();
+            int height = source.getHeight();
+            if (width <= 0 || height <= 0) return null;
+            float scale = Math.min(1f, 320f / Math.max(width, height));
+            int targetW = Math.max(1, Math.round(width * scale));
+            int targetH = Math.max(1, Math.round(height * scale));
+            Bitmap scaled = source;
+            if (targetW != width || targetH != height) {
+                scaled = Bitmap.createScaledBitmap(source, targetW, targetH, true);
+            }
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            int quality = 68;
+            byte[] result = null;
+            while (quality >= 32) {
+                out.reset();
+                scaled.compress(Bitmap.CompressFormat.JPEG, quality, out);
+                result = out.toByteArray();
+                if (result.length <= 96 * 1024) break;
+                quality -= 12;
+            }
+            if (scaled != source) scaled.recycle();
+            if (result != null && FeedStoreSupport.isSupportedThumbnail(result)) return result;
+            return null;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void sendNotificationThumbnail(Connection connection, OutgoingNotificationRecord record) {
+        if (connection == null || connection.closed || !connection.isPaired) return;
+        if (record == null || record.thumbnail == null || record.thumbnail.length == 0) return;
+        if (!peerCanReceive(connection, NetworkPacket.TYPE_SETHU_NOTIFICATION_MEDIA)) return;
+        if (!FeedStoreSupport.isSupportedThumbnail(record.thumbnail)) return;
+        ServerSocket payloadServer = null;
+        Socket accepted = null;
+        TlsConnection payloadTls = null;
+        try {
+            boolean inverted = connection.peerIncoming != null
+                    && connection.peerIncoming.contains(SETHU_PAYLOAD_CAPABILITY);
+            JSONObject body = new JSONObject();
+            body.put("notificationId", record.body.optString("id", record.statusBarKey));
+            body.put("appName", record.body.optString("appName", ""));
+            body.put("mime", "image/jpeg");
+            body.put("timestampMs", System.currentTimeMillis());
+            if (inverted) body.put(SETHU_PAYLOAD_ROLE_KEY, SETHU_PAYLOAD_ROLE_MAC_SERVER);
+            payloadServer = bindPayloadServer();
+            payloadServer.setSoTimeout(PAYLOAD_CONNECT_TIMEOUT_MS);
+            NetworkPacket packet = ShareSupport.buildPayloadPacket(
+                    NetworkPacket.TYPE_SETHU_NOTIFICATION_MEDIA, body, record.thumbnail.length,
+                    payloadServer.getLocalPort());
+            if (!sendToPaired(connection, packet, false)) return;
+            accepted = payloadServer.accept();
+            accepted.setTcpNoDelay(true);
+            accepted.setSoTimeout(PAYLOAD_SOCKET_TIMEOUT_MS);
+            payloadTls = new TlsConnection(accepted, crypto.sslContext, inverted);
+            verifyPayloadPeer(payloadTls, connection);
+            payloadTls.writeBytes(record.thumbnail, 0, record.thumbnail.length);
+        } catch (Exception e) {
+            log("Notification thumbnail send failed: " + friendlyMessage(e));
+        } finally {
+            if (payloadTls != null) payloadTls.close();
+            closeQuietly(accepted);
+            closeQuietly(payloadServer);
+        }
+    }
+
+    private void handleSethuNotificationMedia(Connection connection, NetworkPacket packet) {
+        String notificationId = packet.body.optString("notificationId", "");
+        if (notificationId.isEmpty()) return;
+        if (!ShareSupport.isValidPayload(packet, FeedStoreSupport.MAX_THUMBNAIL_BYTES)) return;
+        long size = packet.payloadSize;
+        int port = ShareSupport.parsePayloadPort(packet);
+        Socket socket = null;
+        TlsConnection payloadTls = null;
+        try {
+            socket = connectPayloadSocket(connection, port);
+            payloadTls = new TlsConnection(socket, crypto.sslContext, true);
+            verifyPayloadPeer(payloadTls, connection);
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            payloadTls.readPayload(size, out);
+            byte[] data = out.toByteArray();
+            if (data.length == size && FeedStoreSupport.isSupportedThumbnail(data)) {
+                feedThumbnails.put(feedThumbKey(connection.deviceId, notificationId), connection.deviceId, data);
+                synchronized (lock) {
+                    SethuState.FeedNotificationUi item = findFeedLocked(notificationId, connection.deviceId, "in");
+                    if (item != null) {
+                        item.hasThumbnail = true;
+                        saveFeedLocked();
+                    }
+                }
+                notifyChanged();
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (payloadTls != null) payloadTls.close();
+            closeQuietly(socket);
         }
     }
 
@@ -2538,12 +2975,25 @@ public final class SethuCore {
         if (body.optBoolean("isCancel", false)) {
             MacNotifRecord record = macNotifications.remove(connection.deviceId + "|" + id);
             if (record != null) cancelMacNotification(record);
+            boolean feedChanged = false;
+            synchronized (lock) {
+                if (removeFeedByIdLocked(id, connection.deviceId, "in") != null) {
+                    saveFeedLocked();
+                    feedChanged = true;
+                }
+            }
+            feedThumbnails.remove(feedThumbKey(connection.deviceId, id));
             log("Notification cleared from " + connection.name);
             notifyChanged();
             return;
         }
+        recordIncomingMacNotificationInFeed(connection, id, body);
         if (shouldSuppressMirroredNotifications()) {
-            log("Automation: Mirrored notification suppressed (DND/Step Away)");
+            synchronized (lock) {
+                feedFocusQueuedCount++;
+                feedFocusSummaryPending = false;
+            }
+            log("Automation: Mirrored notification suppressed (DND/Step Away) — queued in Feed");
             notifyChanged();
             return;
         }
@@ -2766,14 +3216,46 @@ public final class SethuCore {
                     && notification.getGroupAlertBehavior() == Notification.GROUP_ALERT_SUMMARY);
             body.put("silent", silent);
             String groupKey = sbn.getGroupKey();
-            if (groupKey != null && !groupKey.isEmpty()) body.put("groupName", groupKey);
+            String groupName = groupKey == null ? "" : groupKey;
+            if (!groupName.isEmpty()) body.put("groupName", groupName);
             if (!record.replyId.isEmpty()) body.put("requestReplyId", record.replyId);
             if (actionTitles.length() > 0) body.put("actions", actionTitles);
+            try {
+                JSONArray conversation = extractConversation(notification);
+                if (conversation.length() > 0) body.put("conversation", conversation);
+            } catch (Exception ignored) {}
             record.body = body;
+            record.thumbnail = extractNotificationThumbnail(notification);
+
+            SethuState.FeedNotificationUi feedItem = new SethuState.FeedNotificationUi();
+            feedItem.id = key;
+            feedItem.deviceId = LOCAL_FEED_DEVICE;
+            feedItem.direction = "out";
+            feedItem.peerName = "This phone";
+            feedItem.appName = appLabel == null ? "" : appLabel.toString();
+            feedItem.title = title;
+            feedItem.text = text;
+            feedItem.sender = title.isEmpty() ? feedItem.appName : title;
+            feedItem.groupName = groupName;
+            feedItem.requestReplyId = record.replyId;
+            for (int i = 0; i < actionTitles.length(); i++) {
+                String action = actionTitles.optString(i, "");
+                if (!action.isEmpty()) feedItem.actions.add(action);
+            }
+            feedItem.timeMs = sbn.getPostTime();
+            feedItem.clearable = sbn.isClearable();
+            feedItem.silent = silent;
+            feedItem.hasThumbnail = record.thumbnail != null;
 
             synchronized (lock) {
                 outgoingNotifications.put(key, record);
+                upsertFeedLocked(feedItem);
+                saveFeedLocked();
             }
+            if (record.thumbnail != null) {
+                feedThumbnails.put(feedThumbKey(LOCAL_FEED_DEVICE, key), LOCAL_FEED_DEVICE, record.thumbnail);
+            }
+            notifyChanged();
             String otp = ContinuitySupport.detectOtp(title + "\n" + text);
             if (otp != null) {
                 showOtpHud(otp, appLabel == null ? "Android notification" : appLabel.toString());
@@ -2787,6 +3269,36 @@ public final class SethuCore {
         return value == null ? "" : value.toString();
     }
 
+    /** Extracts recent MessagingStyle entries (sender + content) for threaded replies. */
+    private JSONArray extractConversation(Notification notification) {
+        JSONArray array = new JSONArray();
+        try {
+            android.os.Bundle extras = notification.extras;
+            if (extras == null) return array;
+            Object raw = extras.get(Notification.EXTRA_MESSAGES);
+            if (!(raw instanceof Object[])) return array;
+            Object[] messages = (Object[]) raw;
+            int start = Math.max(0, messages.length - 6);
+            for (int i = start; i < messages.length; i++) {
+                if (!(messages[i] instanceof android.os.Bundle)) continue;
+                android.os.Bundle message = (android.os.Bundle) messages[i];
+                CharSequence content = message.getCharSequence("text");
+                if (content == null) content = message.getCharSequence(Notification.EXTRA_TEXT);
+                if (content == null || content.length() == 0) continue;
+                CharSequence sender = message.getCharSequence("sender");
+                if (sender == null) {
+                    Object person = message.get("sender_person");
+                    if (person != null) sender = person.toString();
+                }
+                JSONObject entry = new JSONObject();
+                entry.put("sender", sender == null ? "" : sender.toString());
+                entry.put("content", content.toString());
+                array.put(entry);
+            }
+        } catch (Exception ignored) {}
+        return array;
+    }
+
     private void forwardAndroidNotification(OutgoingNotificationRecord record) {
         workers.execute(() -> {
             List<Connection> targets = pairedConnectionsSnapshot();
@@ -2796,15 +3308,29 @@ public final class SethuCore {
                     sendToPaired(connection, p, false);
                 }
             }
+            if (record.thumbnail != null) {
+                for (Connection connection : targets) {
+                    if (connection != null && peerCanReceive(connection, NetworkPacket.TYPE_SETHU_NOTIFICATION_MEDIA)) {
+                        sendNotificationThumbnail(connection, record);
+                    }
+                }
+            }
         });
     }
 
     public void onAndroidNotificationRemoved(String statusBarKey) {
         if (statusBarKey == null || statusBarKey.isEmpty()) return;
         OutgoingNotificationRecord removed;
+        boolean feedChanged = false;
         synchronized (lock) {
             removed = outgoingNotifications.remove(statusBarKey);
+            if (removeFeedByIdLocked(statusBarKey, LOCAL_FEED_DEVICE, "out") != null) {
+                saveFeedLocked();
+                feedChanged = true;
+            }
         }
+        feedThumbnails.remove(feedThumbKey(LOCAL_FEED_DEVICE, statusBarKey));
+        if (feedChanged) notifyChanged();
         if (removed == null) return;
         workers.execute(() -> {
             List<Connection> targets = pairedConnectionsSnapshot();
@@ -2864,6 +3390,15 @@ public final class SethuCore {
                     log("Notification cancelled by " + connection.name);
                     notifyChanged();
                 }
+                boolean feedChanged = false;
+                synchronized (lock) {
+                    if (removeFeedByIdLocked(cancelId, LOCAL_FEED_DEVICE, "out") != null) {
+                        saveFeedLocked();
+                        feedChanged = true;
+                    }
+                }
+                feedThumbnails.remove(feedThumbKey(LOCAL_FEED_DEVICE, cancelId));
+                if (feedChanged) notifyChanged();
             }
             return;
         }
@@ -5056,6 +5591,37 @@ public final class SethuCore {
                 copy.source = item.source;
                 snapshot.pasteboardHistory.add(copy);
             }
+            for (SethuState.FeedNotificationUi item : feedNotifications) {
+                SethuState.FeedNotificationUi copy = new SethuState.FeedNotificationUi();
+                copy.id = item.id;
+                copy.deviceId = item.deviceId;
+                copy.direction = item.direction;
+                copy.peerName = item.peerName;
+                copy.appName = item.appName;
+                copy.title = item.title;
+                copy.text = item.text;
+                copy.sender = item.sender;
+                copy.groupName = item.groupName;
+                copy.requestReplyId = item.requestReplyId;
+                copy.actions.addAll(item.actions);
+                copy.timeMs = item.timeMs;
+                copy.clearable = item.clearable;
+                copy.silent = item.silent;
+                copy.hasThumbnail = item.hasThumbnail;
+                for (SethuState.FeedReplyUi reply : item.replies) {
+                    SethuState.FeedReplyUi replyCopy = new SethuState.FeedReplyUi();
+                    replyCopy.id = reply.id;
+                    replyCopy.notificationId = reply.notificationId;
+                    replyCopy.deviceId = reply.deviceId;
+                    replyCopy.message = reply.message;
+                    replyCopy.status = reply.status;
+                    replyCopy.timestampMs = reply.timestampMs;
+                    copy.replies.add(replyCopy);
+                }
+                snapshot.feedNotifications.add(copy);
+            }
+            snapshot.feedFocusSummaryPending = feedFocusSummaryPending;
+            snapshot.feedFocusQueuedCount = feedFocusQueuedCount;
 
             // Merge persisted transfer history with actual files in Sethu
             // Downloads so files received by older versions are still listed

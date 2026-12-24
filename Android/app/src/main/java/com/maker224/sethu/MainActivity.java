@@ -33,8 +33,10 @@ import android.net.Uri;
 import android.os.Looper;
 import android.os.ParcelFileDescriptor;
 import android.provider.Settings;
+import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
@@ -67,6 +69,7 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -101,6 +104,17 @@ public final class MainActivity extends Activity {
     private int activeTab = 0;
 
     private LinearLayout pageHost;
+    // Grouped Focus Feed (Slice 5)
+    private LinearLayout feedListContainer;
+    private LinearLayout feedSummaryContainer;
+    private EditText feedSearchInput;
+    private final List<Button> feedFilterButtons = new ArrayList<>();
+    private final String[] feedFilterKeys = new String[] {"all", "messages", "calls", "apps", "system"};
+    private final String[] feedFilterLabels = new String[] {"All", "Messages", "Calls", "Apps", "System"};
+    private String feedFilter = "all";
+    private String feedRenderedSignature = "";
+    private final Set<String> expandedFeedGroups = new LinkedHashSet<>();
+    private final Map<String, String> feedReplyDrafts = new LinkedHashMap<>();
     // Spatial Bridge & Context Rules (Slice 4)
     private BridgeBeamView bridgeBeamView;
     private TextView bridgeStatusText;
@@ -122,6 +136,7 @@ public final class MainActivity extends Activity {
     private ScrollView pageDevices;
     private ScrollView pageTransfer;
     private ScrollView pageRemote;
+    private ScrollView pageFeed;
     private ScrollView pageSettings;
     private ScrollView pageHelp;
     private LinearLayout bottomNav;
@@ -264,6 +279,13 @@ public final class MainActivity extends Activity {
         if (!uiPrefs.getBoolean("tab_v2_remote", false)) {
             if (activeTab >= 2) activeTab += 1;
             uiPrefs.edit().putInt("tab", activeTab).putBoolean("tab_v2_remote", true).apply();
+        }
+        if (!uiPrefs.getBoolean("tab_v3_feed", false)) {
+            // Old order: 0 Bridge, 1 Drop, 2 Remote, 3 Settings, 4 Help.
+            // New order: 0 Bridge, 1 Drop, 2 Remote, 3 Feed, 4 Settings, 5 Help (via Settings).
+            if (activeTab == 3) activeTab = 4;
+            else if (activeTab == 4) activeTab = 5;
+            uiPrefs.edit().putInt("tab", activeTab).putBoolean("tab_v3_feed", true).apply();
         }
         try {
             getWindow().setStatusBarColor(COLOR_BG);
@@ -777,11 +799,13 @@ public final class MainActivity extends Activity {
         pageDevices = buildDevicesPage();
         pageTransfer = buildTransferPage();
         pageRemote = buildRemotePage();
+        pageFeed = buildFeedPage();
         pageSettings = buildSettingsPage();
         pageHelp = buildHelpPage();
         pageHost.addView(pageDevices);
         pageHost.addView(pageTransfer);
         pageHost.addView(pageRemote);
+        pageHost.addView(pageFeed);
         pageHost.addView(pageSettings);
         pageHost.addView(pageHelp);
         shell.addView(pageHost);
@@ -913,6 +937,524 @@ public final class MainActivity extends Activity {
         content.setStroke(dp(1), 0x66FFFFFF);
         button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44FFFFFF), content, null));
         return button;
+    }
+
+    // MARK: - Grouped Focus Feed (Slice 5)
+
+    private ScrollView buildFeedPage() {
+        LinearLayout content = pageContent();
+        content.addView(sectionTitle("GROUPED FOCUS FEED"));
+
+        LinearLayout topCard = cardContainer();
+        topCard.addView(textView("GROUPED BY APP & CONVERSATION", 11f, COLOR_MUTED, true));
+        topCard.addView(textView(
+                "Incoming and captured notifications stay clustered by app and sender. Filter, search, expand a stack, reply inline, or clear a group to sync the dismiss with your Mac.",
+                11f, COLOR_MUTED, false));
+
+        LinearLayout searchRow = new LinearLayout(this);
+        searchRow.setOrientation(LinearLayout.HORIZONTAL);
+        searchRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams searchRowParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        searchRowParams.topMargin = dp(10);
+        feedSearchInput = new EditText(this);
+        feedSearchInput.setHint("Search titles, senders, bodies");
+        feedSearchInput.setSingleLine(true);
+        feedSearchInput.setTextSize(13f);
+        feedSearchInput.setInputType(InputType.TYPE_CLASS_TEXT);
+        feedSearchInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        styleInput(feedSearchInput);
+        feedSearchInput.setContentDescription("Search notifications");
+        feedSearchInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) {
+                feedRenderedSignature = "";
+                if (core != null) updateFeedUi(core.getSnapshot());
+            }
+        });
+        searchRow.addView(feedSearchInput, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Button clearFeed = button("Clear Feed", false, false);
+        clearFeed.setTextSize(11f);
+        clearFeed.setPadding(dp(10), dp(7), dp(10), dp(7));
+        clearFeed.setContentDescription("Clear all cached feed history and thumbnails");
+        clearFeed.setOnClickListener(v -> {
+            expandedFeedGroups.clear();
+            feedReplyDrafts.clear();
+            feedRenderedSignature = "";
+            core.clearFeed();
+            refresh();
+        });
+        LinearLayout.LayoutParams clearParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        clearParams.leftMargin = dp(8);
+        searchRow.addView(clearFeed, clearParams);
+        topCard.addView(searchRow, searchRowParams);
+
+        LinearLayout filterRow = new LinearLayout(this);
+        filterRow.setOrientation(LinearLayout.HORIZONTAL);
+        feedFilterButtons.clear();
+        for (int i = 0; i < feedFilterKeys.length; i++) {
+            final String key = feedFilterKeys[i];
+            Button pill = button(feedFilterLabels[i], false, false);
+            pill.setTextSize(11f);
+            pill.setPadding(dp(12), dp(6), dp(12), dp(6));
+            pill.setMinWidth(0);
+            pill.setMinimumWidth(0);
+            pill.setContentDescription(feedFilterLabels[i] + " notification filter");
+            pill.setOnClickListener(v -> {
+                feedFilter = key;
+                feedRenderedSignature = "";
+                refresh();
+            });
+            LinearLayout.LayoutParams pillParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            pillParams.rightMargin = dp(6);
+            filterRow.addView(pill, pillParams);
+            feedFilterButtons.add(pill);
+        }
+        HorizontalScrollView filterScroll = new HorizontalScrollView(this);
+        filterScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout.LayoutParams filterParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        filterParams.topMargin = dp(10);
+        filterScroll.addView(filterRow, new HorizontalScrollView.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        topCard.addView(filterScroll, filterParams);
+        content.addView(topCard);
+
+        feedSummaryContainer = new LinearLayout(this);
+        feedSummaryContainer.setOrientation(LinearLayout.VERTICAL);
+        feedSummaryContainer.setVisibility(View.GONE);
+        LinearLayout.LayoutParams summaryParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        summaryParams.bottomMargin = dp(10);
+        content.addView(feedSummaryContainer, summaryParams);
+
+        feedListContainer = new LinearLayout(this);
+        feedListContainer.setOrientation(LinearLayout.VERTICAL);
+        content.addView(feedListContainer, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        return wrapPage(content);
+    }
+
+    private int feedAccentColor(FeedStoreSupport.Group group) {
+        switch (group.category) {
+            case FeedStoreSupport.CATEGORY_MESSAGES: return COLOR_GREEN;
+            case FeedStoreSupport.CATEGORY_CALLS: return 0xFFEA580C;
+            case FeedStoreSupport.CATEGORY_SYSTEM: return COLOR_MUTED;
+            default: return COLOR_BLUE;
+        }
+    }
+
+    private void updateFeedUi(SethuState.UiSnapshot snapshot) {
+        if (feedListContainer == null || snapshot == null) return;
+        for (int i = 0; i < feedFilterButtons.size() && i < feedFilterKeys.length; i++) {
+            boolean selected = feedFilterKeys[i].equals(feedFilter);
+            Button pill = feedFilterButtons.get(i);
+            pill.setBackground(smoothButtonBackground(selected, false));
+            pill.setTextColor(selected ? 0xFFFFFFFF : COLOR_BLUE);
+            pill.setTypeface(Typeface.DEFAULT, selected ? Typeface.BOLD : Typeface.NORMAL);
+        }
+        String query = feedSearchInput == null ? "" : feedSearchInput.getText().toString();
+        FeedStoreSupport.GroupingResult result = FeedStoreSupport.group(
+                snapshot.feedNotifications, feedFilter, query, Collections.emptySet());
+        StringBuilder signature = new StringBuilder();
+        signature.append(feedFilter).append('|').append(query).append('|')
+                .append(snapshot.feedFocusSummaryPending ? '1' : '0').append(':')
+                .append(snapshot.feedFocusQueuedCount).append('|');
+        for (FeedStoreSupport.Group group : result.activeGroups) {
+            signature.append("G:").append(group.id).append(':').append(group.items.size()).append(':')
+                    .append(group.preview());
+            for (SethuState.FeedNotificationUi item : group.items) {
+                signature.append('|').append(item.id).append(',').append(item.deviceId).append(',')
+                        .append(item.direction).append(',').append(item.title).append(',')
+                        .append(item.text).append(',').append(item.timeMs).append(',')
+                        .append(item.hasThumbnail ? '1' : '0').append(',');
+                for (SethuState.FeedReplyUi reply : item.replies) {
+                    signature.append(reply.id).append(':').append(reply.status).append(',');
+                }
+            }
+        }
+        for (String expanded : expandedFeedGroups) signature.append("E:").append(expanded).append('|');
+        String nextSignature = signature.toString();
+        if (nextSignature.equals(feedRenderedSignature)) return;
+        feedRenderedSignature = nextSignature;
+
+        feedListContainer.removeAllViews();
+        feedSummaryContainer.removeAllViews();
+        if (snapshot.feedFocusSummaryPending) {
+            feedSummaryContainer.setVisibility(View.VISIBLE);
+            LinearLayout summary = new LinearLayout(this);
+            summary.setOrientation(LinearLayout.HORIZONTAL);
+            summary.setGravity(Gravity.CENTER_VERTICAL);
+            summary.setPadding(dp(14), dp(10), dp(14), dp(10));
+            summary.setBackground(rounded(blendColor(COLOR_BLUE_SOFT, COLOR_CARD, 0.15f), COLOR_BORDER, 16));
+            int count = Math.max(1, snapshot.feedFocusQueuedCount);
+            summary.addView(textView(count + " alert" + (count == 1 ? "" : "s")
+                    + " arrived quietly while Focus / DND was active. Open a group below to review.",
+                    12f, COLOR_TEXT, true), new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            Button review = button("Got it", false, false);
+            review.setTextSize(11f);
+            review.setPadding(dp(10), dp(5), dp(10), dp(5));
+            review.setOnClickListener(v -> {
+                core.acknowledgeFeedFocusSummary();
+                feedRenderedSignature = "";
+                refresh();
+            });
+            summary.addView(review);
+            feedSummaryContainer.addView(summary);
+        } else {
+            feedSummaryContainer.setVisibility(View.GONE);
+        }
+
+        if (result.activeGroups.isEmpty()) {
+            LinearLayout empty = cardContainer();
+            empty.setGravity(Gravity.CENTER);
+            TextView emptyText = textView(
+                    snapshot.feedNotifications.isEmpty()
+                            ? "No notifications captured yet.\nCaptured Android notifications and mirrored Mac alerts appear here grouped by app and conversation."
+                            : "No notifications match this filter or search.",
+                    13f, COLOR_MUTED, false);
+            emptyText.setGravity(Gravity.CENTER);
+            emptyText.setPadding(dp(10), dp(20), dp(10), dp(20));
+            empty.addView(emptyText);
+            feedListContainer.addView(empty);
+            return;
+        }
+        for (FeedStoreSupport.Group group : result.activeGroups) {
+            addFeedGroupCard(feedListContainer, group);
+        }
+    }
+
+    private void addFeedGroupCard(LinearLayout parent, FeedStoreSupport.Group group) {
+        final boolean expanded = expandedFeedGroups.contains(group.id);
+        int accent = feedAccentColor(group);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(14), dp(14), dp(14), dp(14));
+        card.setBackground(rounded(COLOR_CARD, COLOR_BORDER, 20));
+        card.setElevation(dp(1));
+        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cardParams.bottomMargin = dp(10);
+        card.setLayoutParams(cardParams);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+
+        String initial = group.appName == null || group.appName.trim().isEmpty()
+                ? "?" : group.appName.trim().substring(0, 1).toUpperCase(Locale.US);
+        TextView badge = textView(initial, 15f, 0xFFFFFFFF, true);
+        badge.setGravity(Gravity.CENTER);
+        badge.setBackground(rounded(accent, 0, 11));
+        header.addView(badge, new LinearLayout.LayoutParams(dp(38), dp(38)));
+
+        LinearLayout textCol = new LinearLayout(this);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        textParams.leftMargin = dp(10);
+
+        TextView title = textView(group.senderLabel, 13f, COLOR_TEXT, true);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        textCol.addView(title);
+
+        LinearLayout subtitle = new LinearLayout(this);
+        subtitle.setOrientation(LinearLayout.HORIZONTAL);
+        subtitle.setGravity(Gravity.CENTER_VERTICAL);
+        subtitle.addView(textView(group.appName, 10f, COLOR_MUTED, false));
+        TextView countPill = textView(" " + group.unreadCount(), 10f, 0xFFFFFFFF, true);
+        countPill.setPadding(dp(5), dp(1), dp(5), dp(1));
+        countPill.setBackground(rounded(accent, 0, 8));
+        LinearLayout.LayoutParams countParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        countParams.leftMargin = dp(6);
+        subtitle.addView(countPill, countParams);
+        if (group.hasReply()) {
+            TextView replyMark = textView("  ↩", 10f, COLOR_MUTED, false);
+            subtitle.addView(replyMark);
+        }
+        textCol.addView(subtitle);
+
+        TextView preview = textView(group.preview().isEmpty() ? "No preview text" : group.preview(),
+                11f, COLOR_MUTED, false);
+        preview.setSingleLine(true);
+        preview.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        previewParams.topMargin = dp(2);
+        textCol.addView(preview, previewParams);
+        header.addView(textCol, textParams);
+
+        LinearLayout rightCol = new LinearLayout(this);
+        rightCol.setOrientation(LinearLayout.VERTICAL);
+        rightCol.setGravity(Gravity.END);
+        SethuState.FeedNotificationUi latest = group.latest();
+        long latestTime = latest == null ? 0L : latest.timeMs;
+        rightCol.addView(textView(latestTime > 0L ? timeFormat.format(new Date(latestTime)) : "",
+                10f, COLOR_MUTED, false));
+        Button clear = button("Clear", false, false);
+        clear.setTextSize(10f);
+        clear.setPadding(dp(8), dp(3), dp(8), dp(3));
+        clear.setContentDescription("Clear " + group.appName + " notifications");
+        clear.setOnClickListener(v -> {
+            for (SethuState.FeedNotificationUi item : new ArrayList<>(group.items)) {
+                core.dismissFeedNotification(item.id, item.deviceId, item.direction);
+            }
+            expandedFeedGroups.remove(group.id);
+            feedRenderedSignature = "";
+            refresh();
+        });
+        rightCol.addView(clear);
+        header.addView(rightCol);
+
+        TextView chevron = textView(expanded ? "▾" : "▸", 16f, COLOR_MUTED, true);
+        LinearLayout.LayoutParams chevronParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        chevronParams.leftMargin = dp(6);
+        header.addView(chevron, chevronParams);
+
+        header.setContentDescription((expanded ? "Collapse " : "Expand ") + group.senderLabel
+                + " from " + group.appName);
+        header.setOnClickListener(v -> {
+            if (expandedFeedGroups.contains(group.id)) expandedFeedGroups.remove(group.id);
+            else expandedFeedGroups.add(group.id);
+            feedRenderedSignature = "";
+            refresh();
+        });
+        card.addView(header);
+
+        if (expanded) {
+            View divider = new View(this);
+            divider.setBackgroundColor(COLOR_BORDER);
+            LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
+            dividerParams.topMargin = dp(10);
+            dividerParams.bottomMargin = dp(2);
+            card.addView(divider, dividerParams);
+
+            LinearLayout body = new LinearLayout(this);
+            body.setOrientation(LinearLayout.VERTICAL);
+            body.setAlpha(0f);
+            body.setTranslationY(dp(10));
+            for (SethuState.FeedNotificationUi item : group.items) {
+                addFeedNotificationBlock(body, item);
+            }
+            card.addView(body);
+            body.animate().alpha(1f).translationY(0f).setDuration(260)
+                    .setInterpolator(new OvershootInterpolator(0.7f)).start();
+        }
+        parent.addView(card);
+    }
+
+    private void addFeedNotificationBlock(LinearLayout parent, SethuState.FeedNotificationUi item) {
+        LinearLayout block = new LinearLayout(this);
+        block.setOrientation(LinearLayout.VERTICAL);
+        block.setPadding(dp(10), dp(10), dp(10), dp(10));
+        block.setBackground(rounded(blendColor(COLOR_BLUE_SOFT, COLOR_CARD, 0.55f), 0, 12));
+        LinearLayout.LayoutParams blockParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        blockParams.topMargin = dp(8);
+        block.setLayoutParams(blockParams);
+
+        LinearLayout topRow = new LinearLayout(this);
+        topRow.setOrientation(LinearLayout.HORIZONTAL);
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = textView(item.title == null || item.title.isEmpty() ? item.appName : item.title,
+                12f, COLOR_TEXT, true);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        topRow.addView(title, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        if (item.timeMs > 0L) {
+            TextView time = textView(timeFormat.format(new Date(item.timeMs)), 10f, COLOR_MUTED, false);
+            LinearLayout.LayoutParams timeParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            timeParams.leftMargin = dp(6);
+            topRow.addView(time, timeParams);
+        }
+        Button dismiss = button("Dismiss", false, false);
+        dismiss.setTextSize(10f);
+        dismiss.setPadding(dp(8), dp(3), dp(8), dp(3));
+        dismiss.setContentDescription("Dismiss notification from " + item.appName);
+        dismiss.setOnClickListener(v -> {
+            feedReplyDrafts.remove(item.deviceId + "|" + item.id);
+            core.dismissFeedNotification(item.id, item.deviceId, item.direction);
+            feedRenderedSignature = "";
+            refresh();
+        });
+        LinearLayout.LayoutParams dismissParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        dismissParams.leftMargin = dp(6);
+        topRow.addView(dismiss, dismissParams);
+        block.addView(topRow);
+
+        boolean hasReply = item.requestReplyId != null && !item.requestReplyId.isEmpty();
+        if (hasReply) {
+            LinearLayout thread = new LinearLayout(this);
+            thread.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams threadParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            threadParams.topMargin = dp(6);
+            for (FeedStoreSupport.ThreadItem entry : FeedStoreSupport.thread(item)) {
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.TOP);
+                row.setPadding(dp(6), dp(4), dp(6), dp(4));
+                if (entry.outgoing) {
+                    row.setBackground(rounded(COLOR_BLUE_SOFT, 0, 8));
+                }
+                TextView sender = textView(entry.sender, 10f, entry.outgoing ? COLOR_BLUE : COLOR_MUTED, true);
+                sender.setSingleLine(true);
+                sender.setEllipsize(TextUtils.TruncateAt.END);
+                LinearLayout.LayoutParams senderParams = new LinearLayout.LayoutParams(
+                        dp(66), LinearLayout.LayoutParams.WRAP_CONTENT);
+                senderParams.rightMargin = dp(6);
+                row.addView(sender, senderParams);
+                TextView content = textView(entry.content, 11f, COLOR_TEXT, false);
+                content.setTextIsSelectable(true);
+                row.addView(content, new LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                if (entry.outgoing) {
+                    String status = "sending".equals(entry.status) ? "⏳"
+                            : ("sent".equals(entry.status) ? "✓" : "!");
+                    TextView marker = textView(status, 11f,
+                            "sent".equals(entry.status) ? COLOR_GREEN
+                                    : ("sending".equals(entry.status) ? COLOR_MUTED : COLOR_RED), true);
+                    marker.setContentDescription("sent".equals(entry.status) ? "Sent"
+                            : ("sending".equals(entry.status) ? "Sending" : "Failed"));
+                    LinearLayout.LayoutParams markerParams = new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                    markerParams.leftMargin = dp(6);
+                    row.addView(marker, markerParams);
+                }
+                LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                rowParams.topMargin = dp(3);
+                thread.addView(row, rowParams);
+            }
+            if ("in".equals(item.direction)) {
+                LinearLayout replyRow = new LinearLayout(this);
+                replyRow.setOrientation(LinearLayout.HORIZONTAL);
+                replyRow.setGravity(Gravity.CENTER_VERTICAL);
+                final String draftKey = item.deviceId + "|" + item.id;
+                EditText replyInput = new EditText(this);
+                replyInput.setHint("Reply to " + (item.title == null || item.title.isEmpty()
+                        ? item.appName : item.title) + "…");
+                replyInput.setSingleLine(true);
+                replyInput.setTextSize(12f);
+                styleInput(replyInput);
+                replyInput.setContentDescription("Reply to " + item.title);
+                replyInput.setText(feedReplyDrafts.containsKey(draftKey)
+                        ? feedReplyDrafts.get(draftKey) : "");
+                replyInput.addTextChangedListener(new TextWatcher() {
+                    @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+                    @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+                    @Override public void afterTextChanged(Editable s) {
+                        String value = s == null ? "" : s.toString();
+                        if (value.isEmpty()) feedReplyDrafts.remove(draftKey);
+                        else feedReplyDrafts.put(draftKey, value);
+                    }
+                });
+                replyRow.addView(replyInput, new LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                Button send = button("Send", true, false);
+                send.setTextSize(11f);
+                send.setPadding(dp(10), dp(6), dp(10), dp(6));
+                send.setContentDescription("Send reply to " + item.title);
+                send.setOnClickListener(v -> {
+                    String draft = feedReplyDrafts.get(draftKey);
+                    if (draft == null || draft.trim().isEmpty()) return;
+                    if (core.sendFeedReply(item.deviceId, item.id, draft.trim())) {
+                        feedReplyDrafts.remove(draftKey);
+                        feedRenderedSignature = "";
+                        refresh();
+                    } else {
+                        Toast.makeText(this, "Reply unavailable — Mac is not connected", Toast.LENGTH_SHORT).show();
+                    }
+                });
+                LinearLayout.LayoutParams sendParams = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                sendParams.leftMargin = dp(6);
+                replyRow.addView(send, sendParams);
+                LinearLayout.LayoutParams replyRowParams = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                replyRowParams.topMargin = dp(6);
+                thread.addView(replyRow, replyRowParams);
+            }
+            LinearLayout.LayoutParams threadAddParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            threadAddParams.topMargin = dp(4);
+            block.addView(thread, threadAddParams);
+        } else if (item.text != null && !item.text.isEmpty()) {
+            TextView text = textView(item.text, 12f, COLOR_TEXT, false);
+            text.setTextIsSelectable(true);
+            LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            textParams.topMargin = dp(4);
+            block.addView(text, textParams);
+        }
+
+        if (item.hasThumbnail) {
+            final byte[] data = core.getFeedThumbnail(item.deviceId, item.id);
+            if (data != null && data.length > 0) {
+                Bitmap bitmap = BitmapFactory.decodeByteArray(data, 0, data.length);
+                if (bitmap != null) {
+                    ImageView image = new ImageView(this);
+                    image.setAdjustViewBounds(true);
+                    image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                    image.setImageBitmap(bitmap);
+                    image.setContentDescription("Notification media preview from " + item.appName);
+                    LinearLayout.LayoutParams imageParams = new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT, dp(180));
+                    imageParams.topMargin = dp(8);
+                    block.addView(image, imageParams);
+                    image.setOnClickListener(v -> showFeedThumbnailDialog(item, bitmap));
+                }
+            }
+        }
+
+        if ("in".equals(item.direction) && item.actions != null && !item.actions.isEmpty()) {
+            LinearLayout actions = new LinearLayout(this);
+            actions.setOrientation(LinearLayout.HORIZONTAL);
+            for (String action : item.actions) {
+                Button actionButton = button(action, false, false);
+                actionButton.setTextSize(10f);
+                actionButton.setPadding(dp(8), dp(4), dp(8), dp(4));
+                actionButton.setOnClickListener(v -> {
+                    core.activateMacNotificationAction(item.deviceId, item.id, action);
+                    Toast.makeText(this, "Action sent: " + action, Toast.LENGTH_SHORT).show();
+                });
+                LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                actionParams.rightMargin = dp(6);
+                actionParams.topMargin = dp(6);
+                actions.addView(actionButton, actionParams);
+            }
+            block.addView(actions);
+        }
+        parent.addView(block);
+    }
+
+    private void showFeedThumbnailDialog(SethuState.FeedNotificationUi item, Bitmap bitmap) {
+        ImageView image = new ImageView(this);
+        image.setAdjustViewBounds(true);
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        image.setImageBitmap(bitmap);
+        image.setContentDescription("Expanded notification media preview from " + item.appName);
+        int padding = dp(12);
+        image.setPadding(padding, padding, padding, padding);
+        new AlertDialog.Builder(this)
+                .setTitle(item.appName == null || item.appName.isEmpty() ? "Media preview" : item.appName)
+                .setView(image)
+                .setPositiveButton("Close", null)
+                .show();
     }
 
     // MARK: - Spatial Bridge & Context Rules (Slice 4)
@@ -1791,6 +2333,16 @@ public final class MainActivity extends Activity {
         updateCard.addView(updateNotesText, notesParams);
         content.addView(updateCard);
 
+        LinearLayout helpCard = cardContainer();
+        helpCard.addView(textView("HELP & ABOUT", 11f, COLOR_MUTED, true));
+        Button openHelp = button("Open Help & About", false, false);
+        openHelp.setOnClickListener(v -> showPage(5));
+        LinearLayout.LayoutParams helpParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        helpParams.topMargin = dp(8);
+        helpCard.addView(openHelp, helpParams);
+        content.addView(helpCard);
+
         return wrapPage(content);
     }
 
@@ -2546,6 +3098,12 @@ public final class MainActivity extends Activity {
 
     private ScrollView buildHelpPage() {
         LinearLayout content = pageContent();
+        Button backToSettings = button("‹ Back to Settings", false, false);
+        backToSettings.setOnClickListener(v -> showPage(4));
+        LinearLayout.LayoutParams backParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        backParams.bottomMargin = dp(6);
+        content.addView(backToSettings, backParams);
         content.addView(sectionTitle("HELP & ABOUT"));
 
         LinearLayout startCard = cardContainer();
@@ -2601,7 +3159,7 @@ public final class MainActivity extends Activity {
         nav.setBackground(rounded(COLOR_CARD, COLOR_BORDER, 24));
         nav.setElevation(dp(10));
         navButtons.clear();
-        String[] labels = new String[] {"Bridge", "Drop", "Remote", "Settings", "Help"};
+        String[] labels = new String[] {"Bridge", "Drop", "Remote", "Feed", "Settings"};
         for (int i = 0; i < labels.length; i++) {
             final int index = i;
             Button tab = button(labels[i], false, false);
@@ -2619,16 +3177,18 @@ public final class MainActivity extends Activity {
 
     private void showPage(int index) {
         if (pageDevices == null) return;
-        activeTab = Math.max(0, Math.min(4, index));
+        activeTab = Math.max(0, Math.min(5, index));
         getSharedPreferences("sethu_ui", MODE_PRIVATE).edit().putInt("tab", activeTab).apply();
         pageDevices.setVisibility(activeTab == 0 ? View.VISIBLE : View.GONE);
         pageTransfer.setVisibility(activeTab == 1 ? View.VISIBLE : View.GONE);
         pageRemote.setVisibility(activeTab == 2 ? View.VISIBLE : View.GONE);
-        pageSettings.setVisibility(activeTab == 3 ? View.VISIBLE : View.GONE);
-        pageHelp.setVisibility(activeTab == 4 ? View.VISIBLE : View.GONE);
+        pageFeed.setVisibility(activeTab == 3 ? View.VISIBLE : View.GONE);
+        pageSettings.setVisibility(activeTab == 4 ? View.VISIBLE : View.GONE);
+        pageHelp.setVisibility(activeTab == 5 ? View.VISIBLE : View.GONE);
+        int highlight = activeTab == 5 ? 4 : activeTab;
         for (int i = 0; i < navButtons.size(); i++) {
             Button tab = navButtons.get(i);
-            boolean selected = i == activeTab;
+            boolean selected = i == highlight;
             tab.setBackground(smoothButtonBackground(selected, false));
             tab.setTextColor(selected ? 0xFFFFFFFF : COLOR_BLUE);
             tab.setTypeface(Typeface.DEFAULT, selected ? Typeface.BOLD : Typeface.NORMAL);
@@ -2862,6 +3422,7 @@ public final class MainActivity extends Activity {
         updateOutputSheet(snapshot);
         updateActiveTransfers(snapshot.activeTransfers);
         updateBridgeUi(snapshot);
+        updateFeedUi(snapshot);
         handleIncomingPreviewIntent();
     }
 
