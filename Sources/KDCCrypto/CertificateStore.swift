@@ -27,21 +27,13 @@ public struct CertificateStore: Sendable {
     }
 
     public static func defaultStore() -> CertificateStore {
-        // Hosted unit tests share the app process; never touch the user's login
-        // Keychain from a test run, and never let a Keychain prompt block startup.
-        let environment = ProcessInfo.processInfo.environment
-        let isTesting = environment["XCTestConfigurationFilePath"] != nil
-            || environment["XCTestBundlePath"] != nil
-            || NSClassFromString("XCTestCase") != nil
-        let primary: any SecretStoring = isTesting
-            ? UnavailableSecretStore()
-            : BoundedSecretStore(
-                underlying: KeychainSecretStore(service: "com.maker224.sethu.identity"),
-                timeout: 0.75
-            )
-        return CertificateStore(
+        // Persist the device certificate/private key only in 0600 files in
+        // Application Support. The app never touches the login Keychain on
+        // offline reconnect or background refresh, so macOS can never prompt
+        // for Keychain access. Existing 0600 secret files are loaded directly.
+        CertificateStore(
             directoryURL: IdentityStore.defaultDirectoryURL,
-            primaryStore: primary,
+            primaryStore: UnavailableSecretStore(),
             fallbackStore: FileSecretStore(directoryURL: IdentityStore.defaultDirectoryURL)
         )
     }

@@ -111,6 +111,8 @@ public final class SethuCore {
     private static final String CHANNEL_PING = "sethu_ping";
     private static final String CHANNEL_MAC = "sethu_mac";
     private static final String CHANNEL_ALARM = "sethu_alarm";
+    private static final String CHANNEL_PERMISSION = "sethu_permissions";
+    private static final int NOTIFICATION_ID_CONTACTS_PERMISSION = 2401;
 
     private static volatile SethuCore instance;
 
@@ -171,6 +173,8 @@ public final class SethuCore {
     private volatile boolean notificationListenerConnected = false;
     private volatile boolean ringing = false;
     private volatile String ringingFrom = "";
+    private boolean contactsPermissionRequested = false;
+    private long lastContactsPermissionPromptMs = 0L;
     private volatile DatagramSocket udpSocket;
     private volatile ServerSocket serverSocket;
     private Ringtone ringtone;
@@ -1701,9 +1705,12 @@ public final class SethuCore {
         NotificationChannel ping = new NotificationChannel(CHANNEL_PING, "Pings", NotificationManager.IMPORTANCE_HIGH);
         NotificationChannel mac = new NotificationChannel(CHANNEL_MAC, "Mac notifications", NotificationManager.IMPORTANCE_DEFAULT);
         NotificationChannel alarm = new NotificationChannel(CHANNEL_ALARM, "Find this device", NotificationManager.IMPORTANCE_HIGH);
+        NotificationChannel permission = new NotificationChannel(CHANNEL_PERMISSION, "Permission requests", NotificationManager.IMPORTANCE_HIGH);
+        permission.setDescription("Prompts to allow contacts sync with your Mac");
         manager.createNotificationChannel(ping);
         manager.createNotificationChannel(mac);
         manager.createNotificationChannel(alarm);
+        manager.createNotificationChannel(permission);
     }
 
     private void postAlertNotification(String channel, int id, String title, String text) {
@@ -2622,14 +2629,16 @@ public final class SethuCore {
 
     private void handleContactsRequestAll(Connection connection) {
         try {
-            boolean allowed = contacts.hasPermission();
-            if (!allowed) log("Contacts permission required for contact sync");
+            if (!contacts.hasPermission()) {
+                requestContactsPermissionPrompt(connection == null ? "your Mac" : connection.name);
+                return;
+            }
             JSONObject body = contacts.responseUIDsTimestamps();
             if (sendToPaired(connection,
                     packet(NetworkPacket.TYPE_CONTACTS_RESPONSE_UIDS_TIMESTAMPS, body), true)) {
                 JSONArray uids = body.optJSONArray("uids");
                 int count = uids == null ? 0 : uids.length();
-                if (allowed) log("Contact UID list sent (" + count + ")");
+                log("Contact UID list sent (" + count + ")");
             }
         } catch (Exception e) {
             log("Contacts request failed: " + friendlyMessage(e));
@@ -2638,19 +2647,101 @@ public final class SethuCore {
 
     private void handleContactsRequestVCards(Connection connection, JSONObject body) {
         try {
-            boolean allowed = contacts.hasPermission();
-            if (!allowed) log("Contacts permission required for contact sync");
+            if (!contacts.hasPermission()) {
+                requestContactsPermissionPrompt(connection == null ? "your Mac" : connection.name);
+                return;
+            }
             JSONArray requested = body.optJSONArray("uids");
             JSONObject response = contacts.responseVCards(requested);
             if (sendToPaired(connection,
                     packet(NetworkPacket.TYPE_CONTACTS_RESPONSE_VCARDS, response), true)) {
                 JSONArray uids = response.optJSONArray("uids");
                 int count = uids == null ? 0 : uids.length();
-                if (allowed) log("Contact cards sent (" + count + ")");
+                log("Contact cards sent (" + count + ")");
             }
         } catch (Exception e) {
             log("Contact cards failed: " + friendlyMessage(e));
         }
+    }
+
+    /** Ask the user for Contacts access from the foreground or via a notification. */
+    private void requestContactsPermissionPrompt(String deviceName) {
+        long now = System.currentTimeMillis();
+        boolean shouldNotify;
+        synchronized (lock) {
+            contactsPermissionRequested = true;
+            shouldNotify = now - lastContactsPermissionPromptMs > 15_000L;
+            if (shouldNotify) lastContactsPermissionPromptMs = now;
+        }
+        log("Contacts access needed to sync with " + deviceName);
+        notifyChanged();
+        if (shouldNotify) postContactsPermissionNotification(deviceName);
+    }
+
+    private void postContactsPermissionNotification(String deviceName) {
+        try {
+            NotificationManager manager = (NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (manager == null) return;
+            Intent open = new Intent(app, MainActivity.class);
+            open.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            open.putExtra(MainActivity.EXTRA_REQUEST_CONTACTS_PERMISSION, true);
+            PendingIntent pending = PendingIntent.getActivity(app, 4101, open,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            String text = "Tap to allow Sethu to sync your contacts with " + deviceName + ".";
+            Notification.Builder builder = Build.VERSION.SDK_INT >= 26
+                    ? new Notification.Builder(app, CHANNEL_PERMISSION) : new Notification.Builder(app);
+            builder.setSmallIcon(R.drawable.ic_stat_sethu)
+                    .setContentTitle("Allow contacts sync")
+                    .setContentText(text)
+                    .setStyle(new Notification.BigTextStyle().bigText(text))
+                    .setAutoCancel(true)
+                    .setContentIntent(pending)
+                    .setPriority(Notification.PRIORITY_HIGH)
+                    .setCategory(Notification.CATEGORY_REMINDER);
+            manager.notify(NOTIFICATION_ID_CONTACTS_PERMISSION, builder.build());
+        } catch (Exception ignored) {}
+    }
+
+    /** True once after a contacts sync request arrived without Contacts permission. */
+    public boolean consumeContactsPermissionRequest() {
+        synchronized (lock) {
+            boolean pending = contactsPermissionRequested;
+            contactsPermissionRequested = false;
+            return pending;
+        }
+    }
+
+    /** Called after the user grants READ_CONTACTS; refreshes contacts for connected Macs. */
+    public void onContactsPermissionGranted() {
+        try {
+            NotificationManager manager = (NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (manager != null) manager.cancel(NOTIFICATION_ID_CONTACTS_PERMISSION);
+        } catch (Exception ignored) {}
+        synchronized (lock) {
+            contactsPermissionRequested = false;
+        }
+        if (!contacts.hasPermission()) return;
+        for (Connection connection : pairedConnectionsSnapshot()) {
+            try {
+                JSONObject body = contacts.responseUIDsTimestamps();
+                if (sendToPaired(connection,
+                        packet(NetworkPacket.TYPE_CONTACTS_RESPONSE_UIDS_TIMESTAMPS, body), true)) {
+                    JSONArray uids = body.optJSONArray("uids");
+                    int count = uids == null ? 0 : uids.length();
+                    log("Contact UID list sent (" + count + ")");
+                }
+            } catch (Exception e) {
+                log("Contacts sync failed: " + friendlyMessage(e));
+            }
+        }
+        notifyChanged();
+    }
+
+    /** Refreshes discovery/connection state for the header Refresh action. */
+    public void refreshNow() {
+        log("Refreshing discovery…");
+        workers.execute(this::broadcastIdentity);
+        notifyChanged();
     }
 
     // MARK: - SMS
@@ -3124,6 +3215,10 @@ public final class SethuCore {
             closeQuietly(accepted);
             closeQuietly(payloadServer);
         }
+    }
+
+    public String getShareDownloadDirectoryPath() {
+        return shareDownloadDirectory().getAbsolutePath();
     }
 
     private File shareDownloadDirectory() {
@@ -3712,6 +3807,7 @@ public final class SethuCore {
             snapshot.smsPermission = hasSmsPermissions();
             snapshot.lockDeviceEnabled = hasDeviceAdmin();
             snapshot.fullStorageAccess = hasFullStorageAccess();
+            snapshot.contactsPermissionRequested = contactsPermissionRequested;
             snapshot.localClipboard = lastLocalClipboard;
             snapshot.manualHosts.addAll(manualHosts);
             snapshot.events.addAll(events);

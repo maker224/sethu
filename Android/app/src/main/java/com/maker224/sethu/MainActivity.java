@@ -2,15 +2,24 @@ package com.maker224.sethu;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.app.admin.DevicePolicyManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
@@ -26,6 +35,7 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -55,16 +65,43 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_SHARE_FILE = 201;
     private static final int REQUEST_FULL_STORAGE = 103;
     private static final int REQUEST_INSTALL_UNKNOWN_SOURCES = 104;
-    private static final int COLOR_BG = 0xFFF3F5FA;
-    private static final int COLOR_CARD = 0xFFFFFFFF;
-    private static final int COLOR_BORDER = 0xFFDCE2EE;
-    private static final int COLOR_TEXT = 0xFF111827;
-    private static final int COLOR_MUTED = 0xFF6B7280;
-    private static final int COLOR_BLUE = 0xFF2F6BFF;
-    private static final int COLOR_BLUE_SOFT = 0xFFEAF0FF;
-    private static final int COLOR_GREEN = 0xFF15803D;
-    private static final int COLOR_RED = 0xFFB91C1C;
-    private static final int COLOR_RED_SOFT = 0xFFFFF1F2;
+    private static final int REQUEST_CONTACTS_SYNC = 105;
+    static final String EXTRA_REQUEST_CONTACTS_PERMISSION = "request_contacts_permission";
+    private int COLOR_BG = 0xFFF4F7FB;
+    private int COLOR_CARD = 0xFFFFFFFF;
+    private int COLOR_BORDER = 0xFFDDE6F2;
+    private int COLOR_TEXT = 0xFF0F172A;
+    private int COLOR_MUTED = 0xFF64748B;
+    private int COLOR_BLUE = 0xFF2563EB;
+    private int COLOR_BLUE_SOFT = 0xFFEAF2FF;
+    private int COLOR_GREEN = 0xFF15803D;
+    private int COLOR_RED = 0xFFDC2626;
+    private int COLOR_RED_SOFT = 0xFFFEF2F2;
+    private int COLOR_HEADER_GLASS = 0x99FFFFFF;
+    private int COLOR_HEADER_BORDER = 0x80FFFFFF;
+    private int[] COLOR_HEADER_GRADIENT = new int[] {0xFF93C5FD, 0xFFA5B4FC, 0xFF67E8F9};
+    private String currentTheme = "light";
+    private int activeTab = 0;
+
+    private LinearLayout pageHost;
+    private ScrollView pageDevices;
+    private ScrollView pageTransfer;
+    private ScrollView pageSettings;
+    private ScrollView pageHelp;
+    private LinearLayout bottomNav;
+    private final List<Button> navButtons = new ArrayList<>();
+    private boolean contactsPermissionPromptPending = false;
+    private TextView headerConnectionText;
+    private TextView headerStatusDot;
+    private TextView transferTargetText;
+    private TextView transferHistoryText;
+    private TextView transferReceivedText;
+    private EditText transferInput;
+    private Button transferSendBtn;
+    private Button transferFileBtn;
+    private Button transferClipboardBtn;
+    private Button contactsPermissionButton;
+    private final List<TextView> themeOptionViews = new ArrayList<>();
 
     private SethuCore core;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -131,8 +168,10 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        applyTheme();
+        activeTab = getSharedPreferences("sethu_ui", MODE_PRIVATE).getInt("tab", 0);
         try {
-            getWindow().setStatusBarColor(COLOR_BLUE);
+            getWindow().setStatusBarColor(COLOR_BG);
         } catch (Exception ignored) {}
         core = SethuCore.get(this);
         currentVersionName = resolveVersionName();
@@ -146,7 +185,23 @@ public final class MainActivity extends Activity {
             startForegroundService(new Intent(this, SethuForegroundService.class));
         } catch (Exception ignored) {}
         refresh();
+        handleContactsPermissionIntent(getIntent());
         requestNotificationPermissionIfNeeded();
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleContactsPermissionIntent(intent);
+    }
+
+    private void handleContactsPermissionIntent(Intent intent) {
+        if (intent == null) return;
+        if (intent.getBooleanExtra(EXTRA_REQUEST_CONTACTS_PERMISSION, false)) {
+            intent.removeExtra(EXTRA_REQUEST_CONTACTS_PERMISSION);
+            requestContactsPermissionNow();
+        }
     }
 
     @Override
@@ -157,6 +212,9 @@ public final class MainActivity extends Activity {
         handler.removeCallbacks(clipboardTick);
         handler.postDelayed(clipboardTick, 600);
         refresh();
+        if (core.consumeContactsPermissionRequest() && !core.hasContactsPermission()) {
+            requestContactsPermissionNow();
+        }
         if (awaitingInstallPermission) {
             awaitingInstallPermission = false;
             if (canInstallPackages()) {
@@ -228,6 +286,17 @@ public final class MainActivity extends Activity {
                 Toast.makeText(this, "Phone permission is required for call sync",
                         Toast.LENGTH_SHORT).show();
             }
+            if (core.hasContactsPermission()) core.onContactsPermissionGranted();
+        } else if (requestCode == REQUEST_CONTACTS_SYNC) {
+            contactsPermissionPromptPending = false;
+            refresh();
+            if (core.hasContactsPermission()) {
+                core.onContactsPermissionGranted();
+                Toast.makeText(this, "Contacts sync allowed — syncing with Mac", Toast.LENGTH_SHORT).show();
+            } else {
+                Toast.makeText(this, "Contacts permission denied — tap Allow contacts sync to try again",
+                        Toast.LENGTH_LONG).show();
+            }
         } else if (requestCode == 102) {
             refresh();
             if (core.hasSmsPermissions()) {
@@ -288,6 +357,73 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private static final String[] THEME_KEYS = new String[] {"light", "dark", "ocean", "sunset", "forest"};
+    private static final String[] THEME_NAMES = new String[] {"Light", "Dark", "Ocean", "Sunset", "Forest"};
+    private static final int[] THEME_SWATCHES = new int[] {0xFF2563EB, 0xFF60A5FA, 0xFF22D3EE, 0xFFFB7185, 0xFF34D399};
+
+    private void applyTheme() {
+        SharedPreferences prefs = getSharedPreferences("sethu_ui", MODE_PRIVATE);
+        currentTheme = prefs.getString("theme", "light");
+        switch (currentTheme) {
+            case "dark":
+                COLOR_BG = 0xFF0B1220; COLOR_CARD = 0xFF131C2E; COLOR_BORDER = 0xFF263349;
+                COLOR_TEXT = 0xFFF8FAFC; COLOR_MUTED = 0xFF94A3B8;
+                COLOR_BLUE = 0xFF60A5FA; COLOR_BLUE_SOFT = 0xFF172554;
+                COLOR_GREEN = 0xFF4ADE80; COLOR_RED = 0xFFF87171; COLOR_RED_SOFT = 0xFF3B1D24;
+                COLOR_HEADER_GLASS = 0x99111A2B; COLOR_HEADER_BORDER = 0x40FFFFFF;
+                COLOR_HEADER_GRADIENT = new int[] {0xFF1D4ED8, 0xFF4338CA, 0xFF0E7490};
+                break;
+            case "ocean":
+                COLOR_BG = 0xFF062235; COLOR_CARD = 0xFF0B3147; COLOR_BORDER = 0xFF155E75;
+                COLOR_TEXT = 0xFFECFEFF; COLOR_MUTED = 0xFF7DD3FC;
+                COLOR_BLUE = 0xFF22D3EE; COLOR_BLUE_SOFT = 0xFF164E63;
+                COLOR_GREEN = 0xFF34D399; COLOR_RED = 0xFFFB7185; COLOR_RED_SOFT = 0xFF4C1D24;
+                COLOR_HEADER_GLASS = 0x9910334A; COLOR_HEADER_BORDER = 0x40FFFFFF;
+                COLOR_HEADER_GRADIENT = new int[] {0xFF0E7490, 0xFF1D4ED8, 0xFF2DD4BF};
+                break;
+            case "sunset":
+                COLOR_BG = 0xFF24111C; COLOR_CARD = 0xFF351B29; COLOR_BORDER = 0xFF6B3A4A;
+                COLOR_TEXT = 0xFFFFF1F2; COLOR_MUTED = 0xFFFBCFE8;
+                COLOR_BLUE = 0xFFFB7185; COLOR_BLUE_SOFT = 0xFF5B2435;
+                COLOR_GREEN = 0xFF86EFAC; COLOR_RED = 0xFFFCA5A5; COLOR_RED_SOFT = 0xFF5B1B26;
+                COLOR_HEADER_GLASS = 0x99351B29; COLOR_HEADER_BORDER = 0x40FFFFFF;
+                COLOR_HEADER_GRADIENT = new int[] {0xFFF97316, 0xFFDB2777, 0xFF7C3AED};
+                break;
+            case "forest":
+                COLOR_BG = 0xFF071C14; COLOR_CARD = 0xFF0D2A20; COLOR_BORDER = 0xFF1E4D3A;
+                COLOR_TEXT = 0xFFECFDF5; COLOR_MUTED = 0xFF86EFAC;
+                COLOR_BLUE = 0xFF34D399; COLOR_BLUE_SOFT = 0xFF123B2A;
+                COLOR_GREEN = 0xFF4ADE80; COLOR_RED = 0xFFFB7185; COLOR_RED_SOFT = 0xFF4C1D24;
+                COLOR_HEADER_GLASS = 0x99112A20; COLOR_HEADER_BORDER = 0x40FFFFFF;
+                COLOR_HEADER_GRADIENT = new int[] {0xFF059669, 0xFF0F766E, 0xFF65A30D};
+                break;
+            case "light":
+            default:
+                currentTheme = "light";
+                COLOR_BG = 0xFFF4F7FB; COLOR_CARD = 0xFFFFFFFF; COLOR_BORDER = 0xFFDDE6F2;
+                COLOR_TEXT = 0xFF0F172A; COLOR_MUTED = 0xFF64748B;
+                COLOR_BLUE = 0xFF2563EB; COLOR_BLUE_SOFT = 0xFFEAF2FF;
+                COLOR_GREEN = 0xFF15803D; COLOR_RED = 0xFFDC2626; COLOR_RED_SOFT = 0xFFFEF2F2;
+                COLOR_HEADER_GLASS = 0x99FFFFFF; COLOR_HEADER_BORDER = 0x80FFFFFF;
+                COLOR_HEADER_GRADIENT = new int[] {0xFF93C5FD, 0xFFA5B4FC, 0xFF67E8F9};
+                break;
+        }
+    }
+
+    private void selectTheme(String theme) {
+        getSharedPreferences("sethu_ui", MODE_PRIVATE).edit().putString("theme", theme).apply();
+        currentTheme = theme;
+        Toast.makeText(this, "Theme changed to " + themeDisplayName(theme), Toast.LENGTH_SHORT).show();
+        recreate();
+    }
+
+    private static String themeDisplayName(String key) {
+        for (int i = 0; i < THEME_KEYS.length; i++) {
+            if (THEME_KEYS[i].equals(key)) return THEME_NAMES[i];
+        }
+        return "Light";
+    }
+
     private int dp(int value) {
         return Math.round(getResources().getDisplayMetrics().density * value);
     }
@@ -304,12 +440,40 @@ public final class MainActivity extends Activity {
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
         layout.setPadding(dp(16), dp(16), dp(16), dp(16));
-        layout.setBackground(rounded(COLOR_CARD, COLOR_BORDER, 16));
+        layout.setBackground(rounded(COLOR_CARD, COLOR_BORDER, 22));
+        layout.setElevation(dp(2));
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         params.bottomMargin = dp(12);
         layout.setLayoutParams(params);
         return layout;
+    }
+
+    private final class FrostedBackdropView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        FrostedBackdropView() {
+            super(MainActivity.this);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float w = Math.max(1f, getWidth());
+            float h = Math.max(1f, getHeight());
+            paint.setShader(new LinearGradient(0f, 0f, w, h,
+                    COLOR_HEADER_GRADIENT, null, Shader.TileMode.CLAMP));
+            canvas.drawRect(0f, 0f, w, h, paint);
+            paint.setShader(null);
+            paint.setColor(blendColor(COLOR_HEADER_GRADIENT[0], 0xFFFFFFFF, 0.45f));
+            paint.setAlpha(150);
+            canvas.drawCircle(w * 0.14f, h * 0.18f, w * 0.30f, paint);
+            paint.setColor(blendColor(COLOR_HEADER_GRADIENT[1], 0xFFFFFFFF, 0.35f));
+            paint.setAlpha(140);
+            canvas.drawCircle(w * 0.84f, h * 0.16f, w * 0.28f, paint);
+            paint.setColor(blendColor(COLOR_HEADER_GRADIENT[2], 0xFFFFFFFF, 0.30f));
+            paint.setAlpha(130);
+            canvas.drawCircle(w * 0.56f, h * 0.98f, w * 0.26f, paint);
+        }
     }
 
     private TextView textView(String text, float sp, int color, boolean bold) {
@@ -327,22 +491,48 @@ public final class MainActivity extends Activity {
         button.setText(label);
         button.setTextSize(13f);
         button.setAllCaps(false);
+        button.setTypeface(Typeface.DEFAULT, primary ? Typeface.BOLD : Typeface.NORMAL);
         button.setMinHeight(0);
         button.setMinimumHeight(0);
-        button.setPadding(dp(10), dp(8), dp(10), dp(8));
-        button.setElevation(0);
+        button.setPadding(dp(16), dp(10), dp(16), dp(10));
         button.setStateListAnimator(null);
+        button.setElevation(primary ? dp(2) : 0);
         if (primary) {
             button.setTextColor(0xFFFFFFFF);
-            button.setBackground(rounded(COLOR_BLUE, 0, 10));
         } else if (danger) {
             button.setTextColor(COLOR_RED);
-            button.setBackground(rounded(COLOR_RED_SOFT, 0xFFFCA5A5, 10));
         } else {
             button.setTextColor(COLOR_BLUE);
-            button.setBackground(rounded(COLOR_BLUE_SOFT, 0xFFC7D7FE, 10));
         }
+        button.setBackground(smoothButtonBackground(primary, danger));
         return button;
+    }
+
+    private RippleDrawable smoothButtonBackground(boolean primary, boolean danger) {
+        GradientDrawable content = new GradientDrawable();
+        content.setCornerRadius(dp(20));
+        content.setPadding(dp(10), dp(6), dp(10), dp(6));
+        if (primary) {
+            content.setOrientation(GradientDrawable.Orientation.TL_BR);
+            content.setColors(new int[] {COLOR_BLUE, blendColor(COLOR_BLUE, 0xFF000000, 0.18f)});
+            content.setStroke(dp(1), 0x33FFFFFF);
+        } else if (danger) {
+            content.setColor(COLOR_RED_SOFT);
+            content.setStroke(dp(1), blendColor(COLOR_RED, 0xFFFFFFFF, 0.35f));
+        } else {
+            content.setColor(COLOR_BLUE_SOFT);
+            content.setStroke(dp(1), blendColor(COLOR_BLUE, COLOR_BLUE_SOFT, 0.55f));
+        }
+        int rippleColor = primary ? 0x44FFFFFF : blendColor(COLOR_BLUE, 0xFFFFFFFF, 0.7f) & 0x66FFFFFF;
+        return new RippleDrawable(ColorStateList.valueOf(rippleColor), content, null);
+    }
+
+    private int blendColor(int colorA, int colorB, float amountB) {
+        float a = Math.max(0f, Math.min(1f, amountB));
+        int r = Math.round(Color.red(colorA) * (1f - a) + Color.red(colorB) * a);
+        int g = Math.round(Color.green(colorA) * (1f - a) + Color.green(colorB) * a);
+        int b = Math.round(Color.blue(colorA) * (1f - a) + Color.blue(colorB) * a);
+        return Color.rgb(r, g, b);
     }
 
     private LinearLayout row() {
@@ -362,25 +552,186 @@ public final class MainActivity extends Activity {
         return params;
     }
 
-    private View buildRoot() {
+    private ScrollView wrapPage(LinearLayout content) {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setBackgroundColor(COLOR_BG);
+        scroll.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
+        scroll.setVerticalScrollBarEnabled(false);
+        scroll.addView(content);
+        return scroll;
+    }
+
+    private LinearLayout pageContent() {
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(16), dp(16), dp(16), dp(24));
+        content.setLayoutParams(new ScrollView.LayoutParams(
+                ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
+        return content;
+    }
+
+    private TextView sectionTitle(String text) {
+        TextView title = textView(text, 12f, COLOR_MUTED, true);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.topMargin = dp(6);
+        params.bottomMargin = dp(8);
+        params.leftMargin = dp(4);
+        title.setLayoutParams(params);
+        return title;
+    }
+
+    private void styleInput(EditText input) {
+        input.setTextColor(COLOR_TEXT);
+        input.setHintTextColor(COLOR_MUTED);
+        input.setBackground(rounded(COLOR_CARD, COLOR_BORDER, 14));
+        input.setPadding(dp(14), dp(10), dp(14), dp(10));
+    }
+
+    private View buildRoot() {
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(COLOR_BG);
+
+        LinearLayout shell = new LinearLayout(this);
+        shell.setOrientation(LinearLayout.VERTICAL);
+        shell.setBackgroundColor(COLOR_BG);
+        shell.setLayoutParams(new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        root.addView(shell);
+
+        shell.addView(buildFrostedHeader(), new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(136)));
+
+        pageHost = new LinearLayout(this);
+        pageHost.setOrientation(LinearLayout.VERTICAL);
+        pageHost.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        pageDevices = buildDevicesPage();
+        pageTransfer = buildTransferPage();
+        pageSettings = buildSettingsPage();
+        pageHelp = buildHelpPage();
+        pageHost.addView(pageDevices);
+        pageHost.addView(pageTransfer);
+        pageHost.addView(pageSettings);
+        pageHost.addView(pageHelp);
+        shell.addView(pageHost);
+
+        bottomNav = buildBottomNav();
+        shell.addView(bottomNav, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        showPage(activeTab);
+        return root;
+    }
+
+    private FrameLayout buildFrostedHeader() {
+        FrameLayout header = new FrameLayout(this);
+        header.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(136)));
+        header.setClipToOutline(true);
+        header.setBackground(headerCornerDrawable(Color.TRANSPARENT, 0));
+        header.setElevation(dp(8));
+
+        View backdrop = new FrostedBackdropView();
+        if (Build.VERSION.SDK_INT >= 31) {
+            try {
+                backdrop.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(
+                        34f, 34f, android.graphics.Shader.TileMode.CLAMP));
+            } catch (Exception ignored) {}
+        }
+        header.addView(backdrop, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        View glass = new View(this);
+        GradientDrawable glassDrawable = new GradientDrawable();
+        glassDrawable.setColor(COLOR_HEADER_GLASS);
+        float radius = dp(28);
+        glassDrawable.setCornerRadii(new float[] {0, 0, 0, 0, radius, radius, radius, radius});
+        glassDrawable.setStroke(dp(1), COLOR_HEADER_BORDER);
+        glass.setBackground(glassDrawable);
+        header.addView(glass, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(16), dp(20), dp(16), dp(28));
-        scroll.addView(content);
+        content.setPadding(dp(18), dp(28), dp(18), dp(16));
 
-        TextView title = textView("Sethu", 30f, COLOR_TEXT, true);
-        content.addView(title);
-        TextView subtitle = textView("Android ↔ MacBook • Sethu protocol v8", 13f, COLOR_MUTED, false);
-        LinearLayout.LayoutParams subtitleParams = new LinearLayout.LayoutParams(
+        LinearLayout topRow = new LinearLayout(this);
+        topRow.setOrientation(LinearLayout.HORIZONTAL);
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout titleColumn = new LinearLayout(this);
+        titleColumn.setOrientation(LinearLayout.VERTICAL);
+        TextView title = textView("Sethu", 27f, COLOR_TEXT, true);
+        titleColumn.addView(title);
+        LinearLayout statusRow = new LinearLayout(this);
+        statusRow.setOrientation(LinearLayout.HORIZONTAL);
+        statusRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams statusRowParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        subtitleParams.bottomMargin = dp(14);
-        content.addView(subtitle, subtitleParams);
+        statusRowParams.topMargin = dp(2);
+        headerStatusDot = textView("●", 11f, COLOR_GREEN, false);
+        statusRow.addView(headerStatusDot);
+        headerConnectionText = textView("Connection: Waiting for Mac…", 12f, COLOR_TEXT, false);
+        LinearLayout.LayoutParams connParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        connParams.leftMargin = dp(6);
+        statusRow.addView(headerConnectionText, connParams);
+        titleColumn.addView(statusRow, statusRowParams);
+        topRow.addView(titleColumn, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        // Status / identity card
+        Button historyButton = headerActionButton("History");
+        historyButton.setOnClickListener(v -> showHistoryDialog());
+        topRow.addView(historyButton);
+        Button refreshButton = headerActionButton("Refresh");
+        LinearLayout.LayoutParams refreshParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        refreshParams.leftMargin = dp(8);
+        refreshButton.setOnClickListener(v -> {
+            core.refreshNow();
+            Toast.makeText(this, "Refreshing connection…", Toast.LENGTH_SHORT).show();
+        });
+        topRow.addView(refreshButton, refreshParams);
+        content.addView(topRow);
+        header.addView(content, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+        return header;
+    }
+
+    private GradientDrawable headerCornerDrawable(int fill, int stroke) {
+        GradientDrawable drawable = new GradientDrawable();
+        drawable.setColor(fill);
+        float radius = dp(28);
+        drawable.setCornerRadii(new float[] {0, 0, 0, 0, radius, radius, radius, radius});
+        if (stroke != 0) drawable.setStroke(dp(1), stroke);
+        return drawable;
+    }
+
+    private Button headerActionButton(String label) {
+        Button button = new Button(this);
+        button.setText(label);
+        button.setTextSize(12f);
+        button.setAllCaps(false);
+        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        button.setTextColor(0xFFFFFFFF);
+        button.setMinHeight(0);
+        button.setMinimumHeight(0);
+        button.setPadding(dp(14), dp(8), dp(14), dp(8));
+        button.setStateListAnimator(null);
+        GradientDrawable content = new GradientDrawable();
+        content.setCornerRadius(dp(18));
+        content.setColor(0x70000000);
+        content.setStroke(dp(1), 0x66FFFFFF);
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44FFFFFF), content, null));
+        return button;
+    }
+
+    private ScrollView buildDevicesPage() {
+        LinearLayout content = pageContent();
+
         LinearLayout statusCard = cardContainer();
         statusCard.addView(textView("THIS PHONE", 11f, COLOR_MUTED, true));
         statusText = textView("Starting Sethu…", 16f, COLOR_TEXT, true);
@@ -388,197 +739,29 @@ public final class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         statusParams.topMargin = dp(6);
         statusCard.addView(statusText, statusParams);
-        deviceIdText = textView("Device ID: …", 11f, COLOR_MUTED, false);
-        statusCard.addView(deviceIdText);
         listenText = textView("", 12f, COLOR_MUTED, false);
         LinearLayout.LayoutParams listenParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        listenParams.topMargin = dp(4);
+        listenParams.topMargin = dp(6);
         statusCard.addView(listenText, listenParams);
         clipboardText = textView("", 12f, COLOR_MUTED, false);
         LinearLayout.LayoutParams clipboardParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         clipboardParams.topMargin = dp(4);
-        clipboardParams.bottomMargin = dp(8);
         statusCard.addView(clipboardText, clipboardParams);
-
-        LinearLayout nameRow = row();
-        nameInput = new EditText(this);
-        nameInput.setHint("Device name");
-        nameInput.setSingleLine(true);
-        nameInput.setTextSize(14f);
-        nameInput.setTextColor(COLOR_TEXT);
-        nameInput.setHintTextColor(COLOR_MUTED);
-        nameInput.setBackground(rounded(0xFFFFFFFF, COLOR_BORDER, 10));
-        nameInput.setPadding(dp(12), dp(8), dp(12), dp(8));
-        nameRow.addView(nameInput, weighted());
-        Button saveName = button("Save name", false, false);
-        saveName.setOnClickListener(v -> {
-            String requested = nameInput.getText().toString();
-            core.setDeviceName(requested);
-            nameInput.clearFocus();
-            hideKeyboard(nameInput);
-            SethuState.UiSnapshot snap = core.getSnapshot();
-            String saved = snap.deviceName == null ? "" : snap.deviceName;
-            if (!saved.isEmpty()) {
-                nameInput.setText(saved);
-                lastSyncedDeviceName = saved;
-                String trimmedRequest = requested.trim();
-                if (!saved.equals(trimmedRequest)) {
-                    Toast.makeText(this, "Device name updated to \"" + saved + "\"", Toast.LENGTH_LONG).show();
-                } else {
-                    Toast.makeText(this, "Device name updated", Toast.LENGTH_SHORT).show();
-                }
-            } else {
-                Toast.makeText(this, "Enter a valid device name", Toast.LENGTH_SHORT).show();
-            }
-        });
-        nameRow.addView(saveName, weighted());
-        statusCard.addView(nameRow);
-
-        notificationButton = button("Enable notification access", false, false);
-        LinearLayout.LayoutParams notifParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        notifParams.topMargin = dp(8);
-        notificationButton.setOnClickListener(v -> {
-            try {
-                startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
-            } catch (Exception e) {
-                Toast.makeText(this, "Open Settings › Notification access to enable Sethu",
-                        Toast.LENGTH_LONG).show();
-            }
-        });
-        statusCard.addView(notificationButton, notifParams);
-
-        callSyncButton = button("Enable call sync", false, false);
-        LinearLayout.LayoutParams callParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        callParams.topMargin = dp(8);
-        callSyncButton.setOnClickListener(v -> {
-            if (!core.hasCallStatePermission() || !core.hasCallLogPermission()
-                    || !core.hasContactsPermission()) {
-                requestPermissions(new String[] {
-                        Manifest.permission.READ_PHONE_STATE,
-                        Manifest.permission.READ_CALL_LOG,
-                        Manifest.permission.READ_CONTACTS
-                }, 101);
-            } else {
-                try {
-                    startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            Uri.parse("package:" + getPackageName())));
-                } catch (Exception e) {
-                    Toast.makeText(this, "Call sync is enabled", Toast.LENGTH_SHORT).show();
-                }
-            }
-        });
-        statusCard.addView(callSyncButton, callParams);
-
-        smsButton = button("Enable SMS sync (read & send messages)", false, false);
-        LinearLayout.LayoutParams smsParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        smsParams.topMargin = dp(8);
-        smsButton.setOnClickListener(v -> {
-            if (!core.hasSmsPermissions()) {
-                requestPermissions(new String[] {
-                        Manifest.permission.READ_SMS,
-                        Manifest.permission.SEND_SMS
-                }, 102);
-            } else {
-                try {
-                    startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                            Uri.parse("package:" + getPackageName())));
-                } catch (Exception e) {
-                    Toast.makeText(this, "SMS sync is enabled", Toast.LENGTH_SHORT).show();
-                }
-            }
-        });
-        statusCard.addView(smsButton, smsParams);
-
-        lockDeviceButton = button("Enable lock device", false, false);
-        LinearLayout.LayoutParams lockParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lockParams.topMargin = dp(8);
-        lockDeviceButton.setOnClickListener(v -> {
-            if (!core.hasDeviceAdmin()) {
-                try {
-                    Intent adminIntent = new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN);
-                    ComponentName admin = new ComponentName(this, SethuDeviceAdminReceiver.class);
-                    adminIntent.putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin);
-                    adminIntent.putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                            "Allow Sethu to lock this phone screen when requested from your paired Mac.");
-                    startActivity(adminIntent);
-                } catch (Exception e) {
-                    Toast.makeText(this, "Enable Sethu in Device admin apps to allow remote lock",
-                            Toast.LENGTH_LONG).show();
-                }
-            } else {
-                try {
-                    startActivity(new Intent(Settings.ACTION_SECURITY_SETTINGS));
-                } catch (Exception e) {
-                    Toast.makeText(this, "Lock device is enabled", Toast.LENGTH_SHORT).show();
-                }
-            }
-        });
-        statusCard.addView(lockDeviceButton, lockParams);
-
-        fullStorageButton = button("Enable full storage access for SFTP (whole storage)", false, false);
-        LinearLayout.LayoutParams fullStorageParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        fullStorageParams.topMargin = dp(8);
-        fullStorageButton.setOnClickListener(v -> openFullStorageAccessSettings());
-        statusCard.addView(fullStorageButton, fullStorageParams);
-        sftpRootText = textView("SFTP shares: Sethu Downloads (app storage)", 12f, COLOR_MUTED, false);
-        LinearLayout.LayoutParams sftpRootParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        sftpRootParams.topMargin = dp(4);
-        statusCard.addView(sftpRootText, sftpRootParams);
-
-        versionText = textView("Current version: " + currentVersionDisplay(), 12f, COLOR_MUTED, true);
-        LinearLayout.LayoutParams versionParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        versionParams.topMargin = dp(12);
-        statusCard.addView(versionText, versionParams);
-        checkUpdatesButton = button("Check for Updates", false, false);
-        LinearLayout.LayoutParams updateParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        updateParams.topMargin = dp(6);
-        checkUpdatesButton.setOnClickListener(v -> checkForUpdates());
-        statusCard.addView(checkUpdatesButton, updateParams);
-        updateStatusText = textView("", 12f, COLOR_MUTED, false);
-        updateStatusText.setVisibility(View.GONE);
-        LinearLayout.LayoutParams updateStatusParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        updateStatusParams.topMargin = dp(6);
-        statusCard.addView(updateStatusText, updateStatusParams);
-        downloadUpdateButton = button("Update Now", true, false);
-        downloadUpdateButton.setVisibility(View.GONE);
-        LinearLayout.LayoutParams downloadParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        downloadParams.topMargin = dp(6);
-        downloadUpdateButton.setOnClickListener(v -> startPendingUpdate());
-        statusCard.addView(downloadUpdateButton, downloadParams);
-        updateNotesText = textView("", 11f, COLOR_MUTED, false);
-        updateNotesText.setVisibility(View.GONE);
-        LinearLayout.LayoutParams notesParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        notesParams.topMargin = dp(6);
-        statusCard.addView(updateNotesText, notesParams);
-
         stopRingingButton = button("Stop ringing", true, true);
         LinearLayout.LayoutParams stopParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        stopParams.topMargin = dp(8);
+        stopParams.topMargin = dp(10);
         stopRingingButton.setVisibility(View.GONE);
         stopRingingButton.setOnClickListener(v -> core.stopRinging());
         statusCard.addView(stopRingingButton, stopParams);
         content.addView(statusCard);
 
-        // Manual host card
         LinearLayout manualCard = cardContainer();
         manualCard.addView(textView("CONNECT BY IP", 11f, COLOR_MUTED, true));
         TextView manualHint = textView(
-                "If automatic Wi-Fi discovery is blocked, add your Mac's IP address. Sethu also keeps broadcasting "
-                        + "so the Mac app can discover this phone.",
+                "If Wi-Fi discovery is blocked, add your Mac's IP address. Sethu also broadcasts so the Mac app can discover this phone.",
                 12f, COLOR_MUTED, false);
         LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -591,10 +774,7 @@ public final class MainActivity extends Activity {
         manualInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         manualInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
         manualInput.setTextSize(14f);
-        manualInput.setTextColor(COLOR_TEXT);
-        manualInput.setHintTextColor(COLOR_MUTED);
-        manualInput.setBackground(rounded(0xFFFFFFFF, COLOR_BORDER, 10));
-        manualInput.setPadding(dp(12), dp(8), dp(12), dp(8));
+        styleInput(manualInput);
         manualRow.addView(manualInput, weighted());
         Button addManual = button("Add host", true, false);
         addManual.setOnClickListener(v -> {
@@ -631,55 +811,475 @@ public final class MainActivity extends Activity {
         manualCard.addView(manualHostsContainer);
         content.addView(manualCard);
 
-        // Devices section
-        TextView devicesTitle = textView("DEVICES", 12f, COLOR_MUTED, true);
-        LinearLayout.LayoutParams devicesTitleParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        devicesTitleParams.topMargin = dp(4);
-        devicesTitleParams.bottomMargin = dp(6);
-        content.addView(devicesTitle, devicesTitleParams);
+        content.addView(sectionTitle("DEVICES"));
         cardsContainer = new LinearLayout(this);
         cardsContainer.setOrientation(LinearLayout.VERTICAL);
         cardsContainer.setLayoutParams(new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         content.addView(cardsContainer);
         emptyDevicesText = textView(
-                "Looking for your Mac on Wi-Fi…\nMake sure Sethu is open on the MacBook and both devices are on the same network.",
+                "Looking for your Mac on Wi-Fi…\nKeep Sethu open on the MacBook and connect both devices to the same network.",
                 13f, COLOR_MUTED, false);
         emptyDevicesText.setGravity(Gravity.CENTER);
-        emptyDevicesText.setPadding(dp(12), dp(18), dp(12), dp(18));
-        emptyDevicesText.setBackground(rounded(COLOR_CARD, COLOR_BORDER, 14));
+        emptyDevicesText.setPadding(dp(14), dp(20), dp(14), dp(20));
+        emptyDevicesText.setBackground(rounded(COLOR_CARD, COLOR_BORDER, 20));
         LinearLayout.LayoutParams emptyParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         emptyParams.bottomMargin = dp(12);
         content.addView(emptyDevicesText, emptyParams);
 
-        // Activity card
-        LinearLayout activityCard = cardContainer();
-        LinearLayout activityHeader = new LinearLayout(this);
-        activityHeader.setOrientation(LinearLayout.HORIZONTAL);
-        activityHeader.setGravity(Gravity.CENTER_VERTICAL);
-        TextView activityTitle = textView("ACTIVITY", 11f, COLOR_MUTED, true);
-        activityHeader.addView(activityTitle, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        Button clear = button("Clear", false, false);
-        clear.setOnClickListener(v -> core.clearEvents());
-        activityHeader.addView(clear);
-        activityCard.addView(activityHeader);
-        eventsText = textView("No activity yet", 12f, COLOR_MUTED, false);
-        LinearLayout.LayoutParams eventsParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        eventsParams.topMargin = dp(8);
-        activityCard.addView(eventsText, eventsParams);
-        content.addView(activityCard);
+        return wrapPage(content);
+    }
 
-        TextView footer = textView(
-                "Sethu syncs over TLS using protocol v8. Pairing requires confirming the same code on both devices.",
-                11f, COLOR_MUTED, false);
-        footer.setGravity(Gravity.CENTER);
-        footer.setPadding(dp(6), dp(4), dp(6), dp(4));
-        content.addView(footer);
-        return scroll;
+    private ScrollView buildTransferPage() {
+        LinearLayout content = pageContent();
+        content.addView(sectionTitle("TRANSFER FROM PHONE TO MAC"));
+
+        LinearLayout transferCard = cardContainer();
+        transferCard.addView(textView("SEND TO MAC", 11f, COLOR_MUTED, true));
+        transferTargetText = textView("No paired Mac connected", 16f, COLOR_TEXT, true);
+        LinearLayout.LayoutParams targetParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        targetParams.topMargin = dp(4);
+        transferCard.addView(transferTargetText, targetParams);
+        TextView hint = textView(
+                "Send text, links or any file from this phone directly to your paired Mac.",
+                12f, COLOR_MUTED, false);
+        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        hintParams.topMargin = dp(4);
+        transferCard.addView(hint, hintParams);
+        transferInput = new EditText(this);
+        transferInput.setHint("Message or https:// link to send");
+        transferInput.setSingleLine(true);
+        transferInput.setTextSize(14f);
+        styleInput(transferInput);
+        LinearLayout.LayoutParams inputParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        inputParams.topMargin = dp(12);
+        transferCard.addView(transferInput, inputParams);
+        LinearLayout transferActions = row();
+        transferSendBtn = button("Send text / link", true, false);
+        transferSendBtn.setOnClickListener(v -> sendTransferText());
+        transferFileBtn = button("Choose file…", false, false);
+        transferFileBtn.setOnClickListener(v -> {
+            String peerId = currentTransferPeerId();
+            if (peerId.isEmpty()) {
+                Toast.makeText(this, "Connect and pair a Mac first", Toast.LENGTH_SHORT).show();
+            } else {
+                pickShareFile(peerId);
+            }
+        });
+        transferClipboardBtn = button("Send clipboard", false, false);
+        transferClipboardBtn.setOnClickListener(v -> sendClipboardNow());
+        transferActions.addView(transferSendBtn, weighted());
+        transferActions.addView(transferFileBtn, weighted());
+        transferActions.addView(transferClipboardBtn, weighted());
+        transferCard.addView(transferActions);
+        content.addView(transferCard);
+
+        LinearLayout receivedCard = cardContainer();
+        receivedCard.addView(textView("RECEIVED FROM MAC", 11f, COLOR_MUTED, true));
+        transferReceivedText = textView("Incoming files are saved to Sethu Downloads.", 12f, COLOR_MUTED, false);
+        LinearLayout.LayoutParams recvParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        recvParams.topMargin = dp(4);
+        receivedCard.addView(transferReceivedText, recvParams);
+        content.addView(receivedCard);
+
+        LinearLayout historyCard = cardContainer();
+        historyCard.addView(textView("RECENT TRANSFER ACTIVITY", 11f, COLOR_MUTED, true));
+        transferHistoryText = textView("No transfer activity yet.", 12f, COLOR_MUTED, false);
+        LinearLayout.LayoutParams histParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        histParams.topMargin = dp(4);
+        historyCard.addView(transferHistoryText, histParams);
+        content.addView(historyCard);
+
+        return wrapPage(content);
+    }
+
+    private ScrollView buildSettingsPage() {
+        LinearLayout content = pageContent();
+        content.addView(sectionTitle("SETTINGS"));
+
+        LinearLayout identityCard = cardContainer();
+        identityCard.addView(textView("THIS PHONE", 11f, COLOR_MUTED, true));
+        deviceIdText = textView("Device ID: …", 11f, COLOR_MUTED, false);
+        LinearLayout.LayoutParams idParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        idParams.topMargin = dp(4);
+        identityCard.addView(deviceIdText, idParams);
+        LinearLayout nameRow = row();
+        nameInput = new EditText(this);
+        nameInput.setHint("Device name");
+        nameInput.setSingleLine(true);
+        nameInput.setTextSize(14f);
+        styleInput(nameInput);
+        nameRow.addView(nameInput, weighted());
+        Button saveName = button("Save name", true, false);
+        saveName.setOnClickListener(v -> {
+            String requested = nameInput.getText().toString();
+            core.setDeviceName(requested);
+            nameInput.clearFocus();
+            hideKeyboard(nameInput);
+            SethuState.UiSnapshot snap = core.getSnapshot();
+            String saved = snap.deviceName == null ? "" : snap.deviceName;
+            if (!saved.isEmpty()) {
+                nameInput.setText(saved);
+                lastSyncedDeviceName = saved;
+                String trimmedRequest = requested.trim();
+                if (!saved.equals(trimmedRequest)) {
+                    Toast.makeText(this, "Device name updated to \"" + saved + "\"", Toast.LENGTH_LONG).show();
+                } else {
+                    Toast.makeText(this, "Device name updated", Toast.LENGTH_SHORT).show();
+                }
+            } else {
+                Toast.makeText(this, "Enter a valid device name", Toast.LENGTH_SHORT).show();
+            }
+        });
+        nameRow.addView(saveName, weighted());
+        identityCard.addView(nameRow);
+        content.addView(identityCard);
+
+        LinearLayout themeCard = cardContainer();
+        themeCard.addView(textView("APPEARANCE", 11f, COLOR_MUTED, true));
+        TextView themeHint = textView("Choose the look you like best for Sethu on this phone.", 12f, COLOR_MUTED, false);
+        LinearLayout.LayoutParams themeHintParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        themeHintParams.topMargin = dp(4);
+        themeCard.addView(themeHint, themeHintParams);
+        for (int i = 0; i < THEME_KEYS.length; i++) {
+            final String themeKey = THEME_KEYS[i];
+            boolean selected = themeKey.equals(currentTheme);
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(12), dp(10), dp(12), dp(10));
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rowParams.topMargin = dp(8);
+            row.setLayoutParams(rowParams);
+            row.setBackground(rounded(selected ? COLOR_BLUE_SOFT : COLOR_CARD,
+                    selected ? COLOR_BLUE : COLOR_BORDER, 16));
+            View swatch = new View(this);
+            swatch.setBackground(rounded(THEME_SWATCHES[i], 0, 20));
+            row.addView(swatch, new LinearLayout.LayoutParams(dp(26), dp(26)));
+            TextView name = textView(THEME_NAMES[i], 14f, COLOR_TEXT, true);
+            LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            nameParams.leftMargin = dp(12);
+            row.addView(name, nameParams);
+            TextView check = textView(selected ? "✓ Selected" : "Tap to use", 12f,
+                    selected ? COLOR_BLUE : COLOR_MUTED, selected);
+            row.addView(check);
+            row.setOnClickListener(v -> selectTheme(themeKey));
+            themeCard.addView(row);
+        }
+        content.addView(themeCard);
+
+        LinearLayout permissionsCard = cardContainer();
+        permissionsCard.addView(textView("PERMISSIONS & SYNC", 11f, COLOR_MUTED, true));
+        notificationButton = button("Enable notification access", false, false);
+        LinearLayout.LayoutParams notifParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        notifParams.topMargin = dp(8);
+        notificationButton.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+            } catch (Exception e) {
+                Toast.makeText(this, "Open Settings › Notification access to enable Sethu",
+                        Toast.LENGTH_LONG).show();
+            }
+        });
+        permissionsCard.addView(notificationButton, notifParams);
+
+        callSyncButton = button("Enable call sync", false, false);
+        LinearLayout.LayoutParams callParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        callParams.topMargin = dp(8);
+        callSyncButton.setOnClickListener(v -> {
+            if (!core.hasCallStatePermission() || !core.hasCallLogPermission()
+                    || !core.hasContactsPermission()) {
+                requestPermissions(new String[] {
+                        Manifest.permission.READ_PHONE_STATE,
+                        Manifest.permission.READ_CALL_LOG,
+                        Manifest.permission.READ_CONTACTS
+                }, 101);
+            } else {
+                try {
+                    startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:" + getPackageName())));
+                } catch (Exception e) {
+                    Toast.makeText(this, "Call sync is enabled", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+        permissionsCard.addView(callSyncButton, callParams);
+
+        smsButton = button("Enable SMS sync (read & send messages)", false, false);
+        LinearLayout.LayoutParams smsParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        smsParams.topMargin = dp(8);
+        smsButton.setOnClickListener(v -> {
+            if (!core.hasSmsPermissions()) {
+                requestPermissions(new String[] {
+                        Manifest.permission.READ_SMS,
+                        Manifest.permission.SEND_SMS
+                }, 102);
+            } else {
+                try {
+                    startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                            Uri.parse("package:" + getPackageName())));
+                } catch (Exception e) {
+                    Toast.makeText(this, "SMS sync is enabled", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+        permissionsCard.addView(smsButton, smsParams);
+
+        contactsPermissionButton = button("Allow contacts sync", false, false);
+        LinearLayout.LayoutParams contactsParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        contactsParams.topMargin = dp(8);
+        contactsPermissionButton.setOnClickListener(v -> {
+            if (!core.hasContactsPermission()) {
+                requestContactsPermissionNow();
+            } else {
+                Toast.makeText(this, "Contacts sync is allowed", Toast.LENGTH_SHORT).show();
+            }
+        });
+        permissionsCard.addView(contactsPermissionButton, contactsParams);
+
+        lockDeviceButton = button("Enable lock device", false, false);
+        LinearLayout.LayoutParams lockParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lockParams.topMargin = dp(8);
+        lockDeviceButton.setOnClickListener(v -> {
+            if (!core.hasDeviceAdmin()) {
+                try {
+                    Intent adminIntent = new Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN);
+                    ComponentName admin = new ComponentName(this, SethuDeviceAdminReceiver.class);
+                    adminIntent.putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin);
+                    adminIntent.putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                            "Allow Sethu to lock this phone screen when requested from your paired Mac.");
+                    startActivity(adminIntent);
+                } catch (Exception e) {
+                    Toast.makeText(this, "Enable Sethu in Device admin apps to allow remote lock",
+                            Toast.LENGTH_LONG).show();
+                }
+            } else {
+                try {
+                    startActivity(new Intent(Settings.ACTION_SECURITY_SETTINGS));
+                } catch (Exception e) {
+                    Toast.makeText(this, "Lock device is enabled", Toast.LENGTH_SHORT).show();
+                }
+            }
+        });
+        permissionsCard.addView(lockDeviceButton, lockParams);
+
+        fullStorageButton = button("Enable full storage access for SFTP", false, false);
+        LinearLayout.LayoutParams fullStorageParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        fullStorageParams.topMargin = dp(8);
+        fullStorageButton.setOnClickListener(v -> openFullStorageAccessSettings());
+        permissionsCard.addView(fullStorageButton, fullStorageParams);
+        sftpRootText = textView("SFTP shares: Sethu Downloads (app storage)", 12f, COLOR_MUTED, false);
+        LinearLayout.LayoutParams sftpRootParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        sftpRootParams.topMargin = dp(6);
+        permissionsCard.addView(sftpRootText, sftpRootParams);
+        content.addView(permissionsCard);
+
+        LinearLayout updateCard = cardContainer();
+        updateCard.addView(textView("APP UPDATES", 11f, COLOR_MUTED, true));
+        versionText = textView("Current version: " + currentVersionDisplay(), 13f, COLOR_TEXT, true);
+        LinearLayout.LayoutParams versionParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        versionParams.topMargin = dp(4);
+        updateCard.addView(versionText, versionParams);
+        checkUpdatesButton = button("Check for Updates", false, false);
+        LinearLayout.LayoutParams updateParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        updateParams.topMargin = dp(8);
+        checkUpdatesButton.setOnClickListener(v -> checkForUpdates());
+        updateCard.addView(checkUpdatesButton, updateParams);
+        updateStatusText = textView("", 12f, COLOR_MUTED, false);
+        updateStatusText.setVisibility(View.GONE);
+        LinearLayout.LayoutParams updateStatusParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        updateStatusParams.topMargin = dp(6);
+        updateCard.addView(updateStatusText, updateStatusParams);
+        downloadUpdateButton = button("Update Now", true, false);
+        downloadUpdateButton.setVisibility(View.GONE);
+        LinearLayout.LayoutParams downloadParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        downloadParams.topMargin = dp(6);
+        downloadUpdateButton.setOnClickListener(v -> startPendingUpdate());
+        updateCard.addView(downloadUpdateButton, downloadParams);
+        updateNotesText = textView("", 11f, COLOR_MUTED, false);
+        updateNotesText.setVisibility(View.GONE);
+        LinearLayout.LayoutParams notesParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        notesParams.topMargin = dp(6);
+        updateCard.addView(updateNotesText, notesParams);
+        content.addView(updateCard);
+
+        return wrapPage(content);
+    }
+
+    private ScrollView buildHelpPage() {
+        LinearLayout content = pageContent();
+        content.addView(sectionTitle("HELP & ABOUT"));
+
+        LinearLayout startCard = cardContainer();
+        startCard.addView(textView("GETTING STARTED", 11f, COLOR_MUTED, true));
+        startCard.addView(helpText("• Keep Sethu open on both the Mac and this phone on the same Wi-Fi network."));
+        startCard.addView(helpText("• Open Devices to connect and pair using the matching verification code."));
+        startCard.addView(helpText("• If discovery is blocked, add your Mac's IP address under Connect by IP."));
+        content.addView(startCard);
+
+        LinearLayout transferCard = cardContainer();
+        transferCard.addView(textView("TRANSFER FROM PHONE TO MAC", 11f, COLOR_MUTED, true));
+        transferCard.addView(helpText("• Open Transfer in the bottom bar while your Mac is connected and paired."));
+        transferCard.addView(helpText("• Send text, links, your clipboard or any file directly to the Mac."));
+        transferCard.addView(helpText("• Files received from the Mac are saved in Sethu Downloads."));
+        content.addView(transferCard);
+
+        LinearLayout contactsCard = cardContainer();
+        contactsCard.addView(textView("CONTACTS PERMISSION", 11f, COLOR_MUTED, true));
+        contactsCard.addView(helpText("• When the Mac asks for contacts, Sethu shows a permission prompt or a notification."));
+        contactsCard.addView(helpText("• Tap Allow (or open Settings → Permissions → Allow contacts sync) so contacts can sync."));
+        content.addView(contactsCard);
+
+        LinearLayout lookCard = cardContainer();
+        lookCard.addView(textView("THEMES & PERSONALIZATION", 11f, COLOR_MUTED, true));
+        lookCard.addView(helpText("• Open Settings → Appearance to choose Light, Dark, Ocean, Sunset or Forest."));
+        lookCard.addView(helpText("• The whole app updates immediately with smooth glass headers and buttons."));
+        content.addView(lookCard);
+
+        LinearLayout aboutCard = cardContainer();
+        aboutCard.addView(textView("ABOUT SETHU", 11f, COLOR_MUTED, true));
+        aboutCard.addView(helpText("Sethu syncs notifications, files, clipboard, media and more between Android and Mac using protocol v8 over TLS."));
+        aboutCard.addView(helpText("Version " + currentVersionDisplay()));
+        content.addView(aboutCard);
+
+        return wrapPage(content);
+    }
+
+    private TextView helpText(String text) {
+        TextView view = textView(text, 13f, COLOR_TEXT, false);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.topMargin = dp(6);
+        view.setLayoutParams(params);
+        view.setLineSpacing(dp(2), 1.15f);
+        return view;
+    }
+
+    private LinearLayout buildBottomNav() {
+        LinearLayout nav = new LinearLayout(this);
+        nav.setOrientation(LinearLayout.HORIZONTAL);
+        nav.setGravity(Gravity.CENTER_VERTICAL);
+        nav.setPadding(dp(10), dp(8), dp(10), dp(12));
+        nav.setBackground(rounded(COLOR_CARD, COLOR_BORDER, 24));
+        nav.setElevation(dp(10));
+        navButtons.clear();
+        String[] labels = new String[] {"Devices", "Transfer", "Settings", "Help"};
+        for (int i = 0; i < labels.length; i++) {
+            final int index = i;
+            Button tab = button(labels[i], false, false);
+            tab.setTextSize(12f);
+            tab.setPadding(dp(8), dp(9), dp(8), dp(9));
+            tab.setOnClickListener(v -> showPage(index));
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0,
+                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            params.setMargins(dp(3), 0, dp(3), 0);
+            nav.addView(tab, params);
+            navButtons.add(tab);
+        }
+        return nav;
+    }
+
+    private void showPage(int index) {
+        if (pageDevices == null) return;
+        activeTab = Math.max(0, Math.min(3, index));
+        getSharedPreferences("sethu_ui", MODE_PRIVATE).edit().putInt("tab", activeTab).apply();
+        pageDevices.setVisibility(activeTab == 0 ? View.VISIBLE : View.GONE);
+        pageTransfer.setVisibility(activeTab == 1 ? View.VISIBLE : View.GONE);
+        pageSettings.setVisibility(activeTab == 2 ? View.VISIBLE : View.GONE);
+        pageHelp.setVisibility(activeTab == 3 ? View.VISIBLE : View.GONE);
+        for (int i = 0; i < navButtons.size(); i++) {
+            Button tab = navButtons.get(i);
+            boolean selected = i == activeTab;
+            tab.setBackground(smoothButtonBackground(selected, false));
+            tab.setTextColor(selected ? 0xFFFFFFFF : COLOR_BLUE);
+            tab.setTypeface(Typeface.DEFAULT, selected ? Typeface.BOLD : Typeface.NORMAL);
+        }
+        if (core != null) refresh();
+    }
+
+    private void showHistoryDialog() {
+        SethuState.UiSnapshot snapshot = core.getSnapshot();
+        StringBuilder builder = new StringBuilder();
+        int count = Math.min(40, snapshot.events.size());
+        for (int i = 0; i < count; i++) {
+            SethuState.EventItem event = snapshot.events.get(i);
+            if (i > 0) builder.append('\n');
+            builder.append(timeFormat.format(new Date(event.timestampMs)))
+                    .append("  ").append(event.message);
+        }
+        String message = builder.length() == 0 ? "No activity history yet." : builder.toString();
+        new AlertDialog.Builder(this)
+                .setTitle("History")
+                .setMessage(message)
+                .setPositiveButton("Close", null)
+                .setNeutralButton("Clear", (dialog, which) -> {
+                    core.clearEvents();
+                    refresh();
+                })
+                .show();
+    }
+
+    private String currentTransferPeerId() {
+        SethuState.UiSnapshot snapshot = core.getSnapshot();
+        String fallback = "";
+        for (SethuState.DeviceUi device : snapshot.devices) {
+            if (!device.connectedPaired) continue;
+            if (device.peerSupportsShare) return device.deviceId;
+            if (fallback.isEmpty()) fallback = device.deviceId;
+        }
+        return fallback;
+    }
+
+    private void sendTransferText() {
+        String value = transferInput == null ? "" : transferInput.getText().toString().trim();
+        if (value.isEmpty()) {
+            Toast.makeText(this, "Enter text or a link to send", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String peerId = currentTransferPeerId();
+        if (peerId.isEmpty()) {
+            Toast.makeText(this, "Connect and pair a Mac first", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String lower = value.toLowerCase(Locale.US);
+        if (lower.startsWith("http://") || lower.startsWith("https://")) {
+            core.sendShareUrl(peerId, value);
+        } else {
+            core.sendShareText(peerId, value);
+        }
+        transferInput.setText("");
+        transferInput.clearFocus();
+        hideKeyboard(transferInput);
+        Toast.makeText(this, "Sent to Mac", Toast.LENGTH_SHORT).show();
+    }
+
+    private void requestContactsPermissionNow() {
+        if (core.hasContactsPermission()) return;
+        if (contactsPermissionPromptPending) return;
+        contactsPermissionPromptPending = true;
+        requestPermissions(new String[] { Manifest.permission.READ_CONTACTS }, REQUEST_CONTACTS_SYNC);
     }
 
     private void hideKeyboard(View view) {
@@ -792,6 +1392,18 @@ public final class MainActivity extends Activity {
         }
         versionText.setText("Current version: " + currentVersionDisplay());
         stopRingingButton.setVisibility(snapshot.ringing ? View.VISIBLE : View.GONE);
+        if (contactsPermissionButton != null) {
+            contactsPermissionButton.setText(snapshot.contactsPermission
+                    ? "Contacts sync allowed ✓"
+                    : "Allow contacts sync (needed for Mac contacts)");
+        }
+        updateHeaderAndTransfer(snapshot);
+        if (snapshot.contactsPermissionRequested && !snapshot.contactsPermission
+                && !contactsPermissionPromptPending && hasWindowFocus()) {
+            if (core.consumeContactsPermissionRequest()) {
+                requestContactsPermissionNow();
+            }
+        }
 
         rebuildManualHostsList(snapshot.manualHosts);
 
@@ -824,19 +1436,82 @@ public final class MainActivity extends Activity {
         }
         emptyDevicesText.setVisibility(snapshot.devices.isEmpty() ? View.VISIBLE : View.GONE);
 
-        if (snapshot.events.isEmpty()) {
-            eventsText.setText("No activity yet");
-        } else {
-            StringBuilder builder = new StringBuilder();
-            int count = Math.min(18, snapshot.events.size());
-            for (int i = 0; i < count; i++) {
-                SethuState.EventItem event = snapshot.events.get(i);
-                if (i > 0) builder.append('\n');
-                builder.append(timeFormat.format(new Date(event.timestampMs)))
-                        .append("  ").append(event.message);
+        updateTransferHistory(snapshot.events);
+    }
+
+    private void updateHeaderAndTransfer(SethuState.UiSnapshot snapshot) {
+        SethuState.DeviceUi connectedPaired = null;
+        SethuState.DeviceUi connectedAny = null;
+        SethuState.DeviceUi offlinePaired = null;
+        for (SethuState.DeviceUi device : snapshot.devices) {
+            if (device.connectedPaired) {
+                if (connectedPaired == null || (device.peerSupportsShare && !connectedPaired.peerSupportsShare)) {
+                    connectedPaired = device;
+                }
+            } else if (device.connected) {
+                if (connectedAny == null) connectedAny = device;
+            } else if (device.paired && offlinePaired == null) {
+                offlinePaired = device;
             }
-            eventsText.setText(builder.toString());
         }
+        if (headerConnectionText != null && headerStatusDot != null) {
+            if (connectedPaired != null) {
+                headerStatusDot.setTextColor(COLOR_GREEN);
+                headerConnectionText.setText("Connection: Connected to " + connectedPaired.name);
+            } else if (connectedAny != null) {
+                headerStatusDot.setTextColor(COLOR_BLUE);
+                headerConnectionText.setText("Connection: Connected to " + connectedAny.name);
+            } else if (offlinePaired != null) {
+                headerStatusDot.setTextColor(COLOR_MUTED);
+                headerConnectionText.setText("Connection: " + offlinePaired.name + " offline — waiting");
+            } else {
+                headerStatusDot.setTextColor(COLOR_MUTED);
+                headerConnectionText.setText("Connection: Waiting for Mac…");
+            }
+        }
+        if (transferTargetText != null) {
+            boolean canShare = connectedPaired != null && connectedPaired.peerSupportsShare;
+            if (canShare) {
+                transferTargetText.setText("Ready to send to " + connectedPaired.name);
+                transferTargetText.setTextColor(COLOR_GREEN);
+            } else if (connectedPaired != null) {
+                transferTargetText.setText(connectedPaired.name + " is connected but doesn't advertise Share");
+                transferTargetText.setTextColor(COLOR_RED);
+            } else if (offlinePaired != null) {
+                transferTargetText.setText(offlinePaired.name + " is offline — reconnect on Devices");
+                transferTargetText.setTextColor(COLOR_MUTED);
+            } else {
+                transferTargetText.setText("No paired Mac connected");
+                transferTargetText.setTextColor(COLOR_MUTED);
+            }
+            boolean enabled = canShare;
+            if (transferSendBtn != null) transferSendBtn.setEnabled(enabled);
+            if (transferFileBtn != null) transferFileBtn.setEnabled(enabled);
+            if (transferClipboardBtn != null) transferClipboardBtn.setEnabled(enabled);
+            if (transferSendBtn != null) transferSendBtn.setAlpha(enabled ? 1f : 0.55f);
+            if (transferFileBtn != null) transferFileBtn.setAlpha(enabled ? 1f : 0.55f);
+            if (transferClipboardBtn != null) transferClipboardBtn.setAlpha(enabled ? 1f : 0.55f);
+        }
+        if (transferReceivedText != null) {
+            transferReceivedText.setText("Incoming files are saved to Sethu Downloads:\n"
+                    + core.getShareDownloadDirectoryPath());
+        }
+    }
+
+    private void updateTransferHistory(List<SethuState.EventItem> events) {
+        if (transferHistoryText == null) return;
+        StringBuilder builder = new StringBuilder();
+        int lines = 0;
+        for (SethuState.EventItem event : events) {
+            String message = event.message == null ? "" : event.message;
+            String lower = message.toLowerCase(Locale.US);
+            if (!lower.contains("share") && !lower.contains("transfer") && !lower.contains("received")) continue;
+            if (lines > 0) builder.append('\n');
+            builder.append(timeFormat.format(new Date(event.timestampMs))).append("  ").append(message);
+            lines++;
+            if (lines >= 10) break;
+        }
+        transferHistoryText.setText(lines == 0 ? "No transfer activity yet." : builder.toString());
     }
 
     private void pollClipboardIfFocused() {
@@ -1194,7 +1869,8 @@ public final class MainActivity extends Activity {
             super(MainActivity.this);
             setOrientation(VERTICAL);
             setPadding(dp(16), dp(14), dp(16), dp(14));
-            setBackground(rounded(COLOR_CARD, COLOR_BORDER, 16));
+            setBackground(rounded(COLOR_CARD, COLOR_BORDER, 22));
+            setElevation(dp(2));
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             params.bottomMargin = dp(10);
@@ -1552,8 +2228,8 @@ public final class MainActivity extends Activity {
             notifyBtn.setVisibility(d.connectedPaired && d.peerSupportsNotifications ? VISIBLE : GONE);
             actionsRow3.setVisibility(notifyBtn.getVisibility() == VISIBLE ? VISIBLE : GONE);
 
-            boolean showShare = d.connectedPaired && d.peerSupportsShare;
-            shareBox.setVisibility(showShare ? VISIBLE : GONE);
+            // Transfer now lives in its own dedicated tab; keep the legacy inline share box hidden.
+            shareBox.setVisibility(GONE);
 
             boolean showMousepad = d.connectedPaired && d.peerSupportsMousepad;
             boolean showPresenter = d.connectedPaired && d.peerSupportsPresenter;

@@ -2,6 +2,49 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.1.7] - 2026-12-24
+
+### Added
+
+- **Android redesign:** frosted-glass top header (blurred gradient backdrop,
+  60% glass tint, light border, soft shadow, opaque Sethu/Connection text +
+  History/Refresh pill buttons), smooth gradient ripple buttons, elevated
+  rounded cards, bottom navigation with Devices / Transfer / Settings / Help
+  tabs, dedicated Transfer-from-phone-to-Mac page (text, link, clipboard, file,
+  target status, received folder, recent transfer activity), selectable app
+  themes (Light, Dark, Ocean, Sunset, Forest) persisted and applied app-wide,
+  History dialog, and Help page.
+- **Android contacts permission UX:** foreground Contacts permission popup or
+  high-priority notification (`Allow contacts sync`) when the Mac requests
+  contacts; tap notification deep-links to prompt; granting permission
+  proactively sends UID/timestamp list to connected paired Macs; Settings
+  includes Allow contacts sync control.
+- **macOS:** smooth rounded button border shape + upgraded Glass button style
+  (gradient translucent fill, light outline, soft shadow, press scale), full
+  width/leading alignment for connected-device detail sections/cards.
+
+### Fixed
+
+- **macOS Keychain prompts eliminated:** default CertificateStore uses only
+  0600 files in Application Support; process-wide Keychain prompt guard
+  disables UI at startup; temporary TLS identity keychain explicitly unlocked
+  and configured never to lock on sleep/time interval; prepareForTLS runs before
+  every handshake including offline reconnects.
+- Android Contacts sync no longer requires keeping the app open in the
+  foreground before access can be granted.
+
+### Tests
+
+- macOS **173/173**, Android **53/53** tests pass; emulator screenshots verified
+  redesigned Devices/Transfer/Settings/Help tabs, live Light→Dark theme switch,
+  frosted header, smooth pill buttons and Contacts permission dialog/deep link.
+- Release `v1.1.7` artifacts: `Sethu-1.1.7-unsigned.dmg` (2,572,836 bytes,
+  SHA-256 `c093a98c4e169142a95ec1fb73e7a76b0aab50029afc0426fbc91dd4b99d61d2`)
+  and `Sethu-1.1.7-android.apk` (946,755 bytes, SHA-256
+  `713afb4125e7aa35156551a9021255898b011c3c0118205a7dca935045937c72`); both
+  carry fingerprint `7344c4d016577a5a3c94` (macOS 1.1.7 build 9, Android
+  versionName 1.1.7 versionCode 9).
+
 ## [1.1.6] - 2026-12-23
 
 ### Fixed

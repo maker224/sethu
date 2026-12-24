@@ -28,6 +28,7 @@ public final class TLSIdentity: @unchecked Sendable {
     private let lock = NSLock()
     private var keychain: SecKeychain?
     private let directoryURL: URL
+    private let passphrase: String
     private var cleaned = false
 
     public init(generated: GeneratedCertificate) throws {
@@ -41,6 +42,7 @@ public final class TLSIdentity: @unchecked Sendable {
         let path = directory.appendingPathComponent("identity.keychain-db").path
         var createdKeychain: SecKeychain?
         let password = UUID().uuidString
+        self.passphrase = password
         let createStatus = SecKeychainCreate(
             path,
             UInt32(password.utf8.count),
@@ -52,6 +54,19 @@ public final class TLSIdentity: @unchecked Sendable {
         guard createStatus == errSecSuccess, let createdKeychain else {
             try? FileManager.default.removeItem(at: directory)
             throw TLSIdentityError.keychainCreationFailed(createStatus)
+        }
+        // Temporary identity keychain must never lock on sleep or after a time
+        // interval; a locked keychain during an offline reconnect could invoke
+        // SecureTransport's private-key access prompt.
+        var settings = SecKeychainSettings(
+            version: 0,
+            lockOnSleep: false,
+            useLockInterval: false,
+            lockInterval: 0
+        )
+        _ = SecKeychainSetSettings(createdKeychain, &settings)
+        password.withCString { pointer in
+            _ = SecKeychainUnlock(createdKeychain, UInt32(strlen(pointer)), pointer, true)
         }
 
         do {
@@ -117,6 +132,20 @@ public final class TLSIdentity: @unchecked Sendable {
 
     deinit {
         cleanup()
+    }
+
+    /// Ensures the temporary identity keychain is unlocked and interactive
+    /// prompts are disabled before SecureTransport accesses the private key
+    /// during a TLS handshake (including offline reconnect attempts).
+    public func prepareForTLS() {
+        SecKeychainSetUserInteractionAllowed(false)
+        lock.lock()
+        let current = keychain
+        lock.unlock()
+        guard let current else { return }
+        passphrase.withCString { pointer in
+            _ = SecKeychainUnlock(current, UInt32(strlen(pointer)), pointer, true)
+        }
     }
 
     public func cleanup() {

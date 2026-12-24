@@ -75,6 +75,7 @@ final class AppModel {
     }
 
     func start() {
+        KeychainPromptGuard.disableForProcess()
         guard manager == nil else { return }
         let defaultDownloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Downloads", isDirectory: true)

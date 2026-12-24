@@ -299,7 +299,7 @@ struct SettingsView: View {
                 GroupBox("Storage") {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("• Device identity and pairing data are stored in ~/Library/Application Support/Sethu.")
-                        Text("• TLS private key and certificate live in the Keychain with a 0600 file fallback.")
+                        Text("• TLS private key and certificate are stored in a 0600 file in Application Support (no Keychain prompts).")
                         Text("• Paired device certificates are pinned; plugin settings, contacts and commands persist across launches.")
                         Text("• Incoming files go to the folder above with collision-safe names and path traversal protection.")
                     }

@@ -47,6 +47,7 @@ struct DeviceDetailView: View {
                                 RemoteInputPanel(model: model, device: device)
                             }
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     } else {
                         offlineNotice(device)
                     }
@@ -56,6 +57,7 @@ struct DeviceDetailView: View {
                                 .foregroundStyle(.orange)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
                 .padding(20)
@@ -129,6 +131,7 @@ struct DeviceDetailView: View {
             .font(.caption)
             .foregroundStyle(.secondary)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func connectionSection(_ device: ManagedDevice) -> some View {
@@ -184,6 +187,7 @@ struct DeviceDetailView: View {
             }
             .padding(4)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func quickActions(_ device: ManagedDevice) -> some View {
@@ -237,6 +241,7 @@ struct DeviceDetailView: View {
                 .padding(4)
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func sendPing(_ device: ManagedDevice) {
@@ -277,6 +282,7 @@ struct DeviceDetailView: View {
             }
             .padding(4)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     @ViewBuilder
@@ -289,6 +295,7 @@ struct DeviceDetailView: View {
         let available = pluginIds.contains { model.isPluginSupported(pluginId: $0, device: device) }
         if available {
             content()
+                .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             GroupBox(name) {
                 Label(
@@ -300,6 +307,7 @@ struct DeviceDetailView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(6)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -332,6 +340,7 @@ struct DeviceDetailView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(6)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func callSummary(_ event: TelephonyEvent) -> String {

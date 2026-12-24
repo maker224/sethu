@@ -137,6 +137,7 @@ struct ContentView: View {
                 .background(ThemeBackground(theme: model.preferences.appearance))
                 .tint(model.effectiveAccentColor)
                 .groupBoxStyle(ThemedGroupBoxStyle(theme: model.preferences.appearance, accent: model.effectiveAccentColor))
+                .buttonBorderShape(.roundedRectangle(radius: 10))
                 .glassCompatibleDefaultButtons(for: model.preferences.appearance)
         }
         .onAppear {

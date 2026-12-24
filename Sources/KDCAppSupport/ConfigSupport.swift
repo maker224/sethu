@@ -15,6 +15,16 @@ public protocol SecretStoring: Sendable {
     func delete(account: String) throws
 }
 
+/// Process-wide Keychain safety: Sethu must never show a Keychain password or
+/// access prompt (especially from background reconnect attempts). Disabling
+/// user interaction once for the process guarantees operations fail fast and
+/// callers fall back to 0600 files instead of blocking on UI.
+public enum KeychainPromptGuard {
+    public static func disableForProcess() {
+        SecKeychainSetUserInteractionAllowed(false)
+    }
+}
+
 /// Generic-password Keychain storage for device certificates/private keys and
 /// pinned trust material. Keychain access is always non-interactive: if the
 /// login keychain would prompt (e.g. an ad-hoc/dev build whose signature changed,

@@ -618,3 +618,27 @@ project. Re-read it at the start of every session and after any context compacti
   01MAGNF32ZN5YNPMZ56SN8W3GS completed; all 11 Flowlist Sethu/Bugs tasks
   completed with resolution notes. GitHub release v1.1.6 published and
   tag-triggered duplicate release workflow canceled.
+
+- v1.1.7 release (2026-12-24): Android redesign (Android MainActivity) with
+  frosted-glass header (blurred gradient blobs, 60% glass tint, light border,
+  shadow, opaque title/connection/History/Refresh pill buttons), smooth gradient
+  ripple pill buttons/elevated cards, bottom nav Devices/Transfer/Settings/Help,
+  dedicated Transfer page (text/link/file/clipboard + target status + received
+  folder + recent transfer activity), selectable Light/Dark/Ocean/Sunset/Forest
+  themes persisted in sethu_ui, History dialog, Help page. Android contacts
+  permission flow in SethuCore: foreground prompt or high-priority notification,
+  notification deep-link extra request_contacts_permission, auto-resend UID
+  list on grant, Settings Allow contacts sync button. macOS: Glass button style
+  upgraded smooth rounded gradient/outline/shadow/press scale, root
+  buttonBorderShape rounded 10, DeviceDetailView sections full-width aligned;
+  Keychain prompts eliminated (CertificateStore.defaultStore file-only 0600,
+  KeychainPromptGuard disableForSession in AppModel.start, TLSIdentity temp
+  keychain non-locking/unlocked + prepareForTLS before every handshake).
+  Bumped 1.1.6 build 8 -> 1.1.7 build 9 / Android versionName 1.1.7 versionCode
+  9; dist fingerprint 7344c4d016577a5a3c94: DMG 2,572,836 bytes SHA-256
+  c093a98c4e169142a95ec1fb73e7a76b0aab50029afc0426fbc91dd4b99d61d2, APK 946,755
+  bytes SHA-256
+  713afb4125e7aa35156551a9021255898b011c3c0118205a7dca935045937c72.
+  macOS 173/173, Android 53/53 tests; emulator screenshots verified redesign,
+  live Dark theme switch and Contacts permission popup/deep-link. docs/release-
+  notes.md/README/CHANGELOG/test-matrix updated.

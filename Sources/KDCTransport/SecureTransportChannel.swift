@@ -124,6 +124,7 @@ public final class TLSChannel: @unchecked Sendable {
     /// socket receive timeout as `errSSLWouldBlock`, so without an explicit
     /// deadline a silent peer would keep the handshake loop alive forever.
     public func handshake(policy: PeerTrustPolicy, timeout: TimeInterval? = nil) throws -> PeerCertificate {
+        identity.prepareForTLS()
         let effectiveTimeout: TimeInterval
         if let timeout, timeout > 0 {
             effectiveTimeout = timeout

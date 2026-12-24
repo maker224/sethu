@@ -1,106 +1,99 @@
-# Sethu 1.1.6 — Release Notes
+# Sethu 1.1.7 — Release Notes
 
-**Release date:** 2026-12-23
+**Release date:** 2026-12-24
 **Requires:** macOS 14 or newer (Apple silicon or Intel); Android 8.0+ (API 26+) for the Android companion
-**Version:** macOS 1.1.6 (build 8) · Android 1.1.6 (versionCode 8)
+**Version:** macOS 1.1.7 (build 9) · Android 1.1.7 (versionCode 9)
 
-This release fixes all 11 open bugs reported in the Flowlist Sethu/Bugs round
-(Add device by IP, Glass theme button contrast, stale plugin errors, outgoing
-Reveal, Android device-name sync, Help pairing-code copy, Ping shortcuts,
-connectivity label noise, SFTP panel refresh, offline Connect/Pair actions and
-Android manual-host management) while keeping in-app updates from 1.1.4+.
+This release redesigns the Android app with a frosted-glass header, smooth
+buttons, dedicated Devices / Transfer / Settings / Help tabs and selectable app
+themes; polishes macOS button shapes and aligns device-detail cards; removes
+macOS Keychain prompts during offline reconnects; and adds foreground/notification
+Contacts-permission prompts on Android.
 
 ## Downloadables
 
-- `Sethu-1.1.6-unsigned.dmg` — macOS app, ad-hoc signed, not Developer ID
-  notarized. 2,565,636 bytes. SHA-256
-  `ecc72923ffaccd0de84480ba72bafa788d63fd4b1696c72da25623cc5fa6cadc`
-- `Sethu-1.1.6-android.apk` — Android companion, debug-signed for sideloading
-  (APK Signature Scheme v2, same signing key as previous releases). 938,295 bytes.
+- `Sethu-1.1.7-unsigned.dmg` — macOS app, ad-hoc signed, not Developer ID
+  notarized. 2,572,836 bytes. SHA-256
+  `c093a98c4e169142a95ec1fb73e7a76b0aab50029afc0426fbc91dd4b99d61d2`
+- `Sethu-1.1.7-android.apk` — Android companion, debug-signed for sideloading
+  (APK Signature Scheme v2, same signing key as previous releases). 946,755 bytes.
   SHA-256
-  `a8429906b9566f5c599acb81ca2fdc7beff6395112793de36f8294c5ef35cfad`
+  `713afb4125e7aa35156551a9021255898b011c3c0118205a7dca935045937c72`
 - `SHA256SUMS.txt` — combined checksums for both files.
 
 Verify with `shasum -a 256 -c SHA256SUMS.txt`.
 
-## Bug fixes since 1.1.5
+## Highlights since 1.1.6
 
-### HIGH
+### Android redesign
 
-- **Add device by IP no longer creates an invalid synthetic device:** manual
-  endpoints are stored/displayed separately with a Remove control; Sethu sends
-  the unicast discovery trigger and only adds a device when the real peer's
-  identity arrives (real protocol device ID). No `manual:host:port` rows and no
-  `invalidDeviceId` errors; duplicate endpoints are avoided and remove cleans up
-  legacy rows.
+- **Frosted-glass top header:** Sethu title, live Connection status dot/text,
+  and fully opaque **History** and **Refresh** pill buttons over a blurred,
+  layered blue/indigo/cyan backdrop with 60% glass tint, subtle light border and
+  soft elevation shadow.
+- **Bottom navigation with dedicated tabs:**
+  - **Devices** — local connection card, Connect by IP with validated manual
+    hosts, discovered/pairing device cards and actions.
+  - **Transfer** — dedicated **Transfer from phone to Mac** page: send text,
+    links, clipboard or files to the connected paired Mac, shows the target Mac,
+    received-files folder and recent transfer activity.
+  - **Settings** — device name/ID, **Appearance** theme picker, permissions &
+    sync controls (notifications, call sync, SMS, contacts, lock device,
+    full-storage SFTP), and in-app updates.
+  - **Help** — getting started, transfer guide, contacts permission notes,
+    themes and About.
+- **Theme picker:** Light, Dark, Ocean, Sunset and Forest palettes persist in
+  app preferences and apply app-wide immediately (cards, inputs, buttons,
+  frosted header, nav bar).
+- **Smooth buttons and controls:** rounded gradient pill buttons with ripple
+  press states, rounded elevated cards/inputs, and pill bottom-nav tabs.
 
-### MEDIUM
+### macOS polish
 
-- **Glass theme button contrast:** Glass controls use a readable dark
-  translucent fill with light labels, and picker/control labels render with the
-  light control look so standard bordered buttons, Save/Choose/Check for
-  Updates/Unpair All/Reset All Data/Open Notification Settings stay readable on
-  frosted panels. Selected theme cards/accents keep the white highlight.
-- **Stale plugin error banner:** plugin errors are now scoped to the device that
-  produced them, cleared on connection/pairing/disconnection/selection changes,
-  and SMS panels only auto-request conversations when the device is connected,
-  paired and SMS-capable (and retry when pairing/connection completes).
+- **Smoother buttons:** rounded 10pt native button border shape across standard
+  controls and an upgraded Glass theme button style with dark translucent
+  gradient fill, subtle light outline, soft shadow and press scale animation.
+- **Aligned device-detail sections:** header, Connection, Quick Actions, plugin
+  toggles, plugin panels, error banner and offline notice now share full-width
+  leading alignment inside the connected-device view.
+- **No more Keychain prompts:** device certificate/private key now use 0600
+  files in Application Support only; a process-wide Keychain prompt guard is
+  installed at launch; the temporary TLS identity keychain is explicitly
+  unlocked and configured never to lock on sleep or time interval, and is
+  prepared non-interactively before every TLS handshake (including offline
+  reconnects).
 
-### LOW
+### Android contacts permission
 
-- **Outgoing transfer Reveal works:** outgoing `ShareTransfer` records its local
-  `sourceURL`; Reveal selects the original source file in Finder.
-- **Android device name field syncs sanitized value:** Save name writes the
-  normalized/saved name back to the field immediately and refreshes when the
-  name changes externally; a longer toast reports the sanitized result.
-- **Help copy corrected:** says 8-character pairing code.
-- **Ping shortcut unified:** Device → **Ping Selected Device** uses ⇧⌘P and pings
-  the selected connected device only; duplicate detail shortcut removed; Help
-  matches the behavior. Menu-bar Pair is disabled while a device is disconnected.
-- **Connectivity label cleanup:** `ConnectivitySummaryFormatter` hides
-  UNKNOWN/IWLAN/zero-strength noise, avoids duplicated “UNKNOWN UNKNOWN 0/4” and
-  formats entries like `Vodafone LTE 3/4` (or hides the row when no usable
-  cellular signal exists).
-- **SFTP panel always refreshes:** connection info is published in
-  `sftpConnectionUpdated` events and stored in `DevicePluginState`, and the panel
-  renders directly from plugin state so restarted sessions update credentials,
-  ports and paths immediately.
-- **Offline Connect/Pair actions gated:** Connect/Connect Now only appear when a
-  peer address/port is known (otherwise clear Wi-Fi waiting guidance is shown);
-  `DeviceManager.connect` throws `missingEndpoint` with a friendly message
-  instead of silently doing nothing; disconnected unpaired devices no longer
-  expose Pair in context/menu-bar menus.
-- **Android manual hosts manageable:** Add host validates IP/hostname and
-  optional port (IPv4, hostname, bracketed/unbracketed IPv6), returns a
-  user-facing error and keeps the input with an inline red message + Toast on
-  invalid input, adds successfully, and renders each persisted host with a
-  Remove button.
-
-## In-app updates (from 1.1.4+)
-
-- **Update Now** downloads the published DMG/APK inside Sethu, verifies GitHub
-  asset SHA-256 digest and release metadata, and on macOS stages/validates/swaps
-  Sethu.app and relaunches automatically; on Android it opens the system package
-  installer through the read-only `ApkFileProvider`.
-- Update checks compare version → build/versionCode → embedded source
-  fingerprint and parse the `sethu-release` metadata marker (skipping example
-  markers in prose). Current v1.1.5 app can click **Update Now** to install
-  v1.1.6 in-app.
+- **Foreground prompt:** when the Mac requests contacts and READ_CONTACTS is
+  missing while Sethu is in the foreground, Sethu opens the Android contacts
+  permission dialog immediately.
+- **Notification prompt:** if Sethu is in the background, a high-priority
+  "Allow contacts sync" notification is posted; tapping it opens Sethu and
+  triggers the permission dialog. The prompt is rate-limited to avoid spam.
+- **Auto-resync:** after permission is granted, Sethu proactively sends the
+  contact UID/timestamp list to connected paired Macs so sync continues without
+  requiring the app to stay in the foreground.
+- **Settings control:** Settings → Permissions & Sync includes an **Allow
+  contacts sync** button and reflects granted state.
 
 ## Tests
 
-- macOS: **173/173** unit tests pass (new tests for manual endpoints without
-  synthetic devices, outgoing Reveal, connectivity summary, SFTP session info
-  update, offline connect guidance, plugin error scoping, selected-device ping
-  targeting and version display).
-- Android: **53/53** JVM unit tests pass (new manual-host validation tests).
-- Release artifacts verified: DMG mounted Info.plist 1.1.6 build 8, fingerprint
-  `dccd66d6c75d78d4d9ad`, codesign verify OK, checksum OK; APK versionName 1.1.6,
-  versionCode 8, BuildConfig fingerprint `dccd66d6c75d78d4d9ad`, checksum OK.
+- macOS: **173/173** unit tests pass.
+- Android: **53/53** JVM unit tests pass; release APK builds/signs/verifies.
+- Emulator UI verification: launched installed v1.1.7 APK on Medium_Phone,
+  captured Devices / Transfer / Settings / Help pages, switched Light → Dark
+  theme live, verified frosted header and smooth buttons, and verified
+  Allow contacts sync opens the system Contacts permission dialog and updates
+  status; intent deep-link (`request_contacts_permission`) also opens the
+  permission dialog for the notification path.
+- Artifacts verified: DMG mounted Info.plist 1.1.7 build 9, fingerprint
+  `7344c4d016577a5a3c94`, codesign OK, checksums OK; APK versionName 1.1.7,
+  versionCode 9, BuildConfig fingerprint `7344c4d016577a5a3c94`, checksum OK.
 
 ## Install macOS
 
-1. Open `Sethu-1.1.6-unsigned.dmg`, drag **Sethu** to **Applications**.
+1. Open `Sethu-1.1.7-unsigned.dmg`, drag **Sethu** to **Applications**.
 2. Unsigned build: right-click Sethu → Open → Open, or run
    `xattr -dr com.apple.quarantine "/Applications/Sethu.app"`.
 3. Grant Local Network, Notifications and Accessibility as needed.
@@ -111,22 +104,26 @@ signs and notarizes automatically.
 
 ## Install Android
 
-1. Allow installs from your browser/files app and open `Sethu-1.1.6-android.apk`.
-2. Open Sethu, allow notifications; enable Notification access for notification
-   sync, Enable call sync & caller ID, Enable SMS sync, Lock device (Device
-   admin), and optionally Enable full storage access for SFTP.
-3. Keep both devices on the same Wi-Fi; add the Mac by IP if discovery is blocked.
+1. Allow installs from your browser/files app and open `Sethu-1.1.7-android.apk`.
+2. Open Sethu, allow notifications; enable Notification access, call sync,
+   SMS sync, lock device and any permissions you want to use.
+3. Pick a theme in **Settings → Appearance** and keep both devices on the same
+   Wi-Fi network.
 
 ## Upgrading from an older version
 
-- macOS: **Settings → Check for Updates** reports Sethu 1.1.6 is available on
-  older versions; click **Update Now** to download, verify, swap and relaunch
-  in-app. Builds older than 1.1.4 use the previous Download Update button once.
-- Android: **Check for Updates** reports v1.1.6 on older versions; tap **Update
-  Now** to download and open the system installer in-app.
+- macOS: **Settings → Check for Updates** reports Sethu 1.1.7 on older versions;
+  click **Update Now** to download, verify, swap and relaunch in-app. Builds
+  older than 1.1.4 use the previous Download Update button once.
+- Android: **Check for Updates** reports v1.1.7; tap **Update Now** to download
+  and open the system installer in-app.
 
 ## Known limitations
 
+- Android app themes apply to Sethu's own interface; system dialogs (permission
+  prompts, package installer) follow the Android system theme.
+- Android Contacts sync asks for READ_CONTACTS and uses the system permission
+  dialog; Android cannot grant contacts access silently.
 - MPRIS shuffle/loop control depends on media-app custom actions/extras;
   album-art payload is sent Android → Mac when the app exposes local artwork.
 - SFTP defaults to app-scoped Downloads; optional All-files access switches the
@@ -138,4 +135,4 @@ signs and notarizes automatically.
   providers may vary. No support for share-input-devices, virtual monitor, or
   ModemManager telephony.
 
-<!-- sethu-release: {"android":{"build":8,"fingerprint":"dccd66d6c75d78d4d9ad","version":"1.1.6"},"macos":{"build":8,"fingerprint":"dccd66d6c75d78d4d9ad","version":"1.1.6"}} -->
+<!-- sethu-release: {"android":{"build":9,"fingerprint":"7344c4d016577a5a3c94","version":"1.1.7"},"macos":{"build":9,"fingerprint":"7344c4d016577a5a3c94","version":"1.1.7"}} -->

@@ -908,3 +908,43 @@ error response (no bundled SFTP server).
 | Live UI copy/menu | temp v1.1.6 app: Help + Device menu | **PASS** — Help shows “8-character pairing code” and “Ping: ⇧⌘P (when a connected device is selected)”; Device menu shows Ping Selected Device |
 | Live Glass screenshot | temp v1.1.6 app Glass theme screenshot | **PASS** — Save control dark translucent fill with light label (luminance min 103 / p50 105 / max 188) instead of white-on-light |
 | Release notes marker | docs/release-notes.md + dist metadata JSON | **PASS** — v1.1.6 build 8 marker matches both platforms |
+
+## v1.1.7 release — Android redesign, macOS polish, zero Keychain prompts (2026-12-24)
+
+- Android `MainActivity`: frosted-glass top header (blurred gradient/blobs via
+  RenderEffect on API 31+, 60% glass tint, light border, elevation shadow,
+  opaque Sethu/Connection + History/Refresh pill buttons); bottom navigation
+  with Devices / Transfer / Settings / Help tabs; smooth gradient ripple pill
+  buttons and elevated rounded cards; dedicated Transfer page (send text/link,
+  choose file, clipboard, target Mac status, received folder, recent transfer
+  activity); Settings theme picker (Light/Dark/Ocean/Sunset/Forest persisted in
+  `sethu_ui`); History dialog; Help page.
+- Android Contacts permission: SethuCore prompts via foreground or
+  `Allow contacts sync` high-priority notification when contacts requested
+  without READ_CONTACTS; `consumeContactsPermissionRequest`,
+  `onContactsPermissionGranted` auto-resends UID/timestamp list; Settings
+  `Allow contacts sync` button; intent extra `request_contacts_permission` opens
+  the prompt from notification.
+- macOS: Glass button style upgraded (continuous 12pt rounded gradient fill,
+  light border, shadow, press scale); root buttonBorderShape rounded 10pt;
+  DeviceDetailView header/sections/plugin panels/error/offline notice full-width
+  aligned; CertificateStore.defaultStore uses 0600 files only (never login
+  Keychain); `KeychainPromptGuard.disableForProcess()` called in AppModel.start;
+  TLSIdentity temp keychain never locks on sleep/interval, unlocked on init and
+  `prepareForTLS()` before every handshake.
+- Bumped 1.1.6 build 8 → **1.1.7 build 9** / Android versionName 1.1.7
+  versionCode 9; dist fingerprint `7344c4d016577a5a3c94`:
+  - `dist/Sethu-1.1.7-unsigned.dmg` — 2,572,836 bytes, SHA-256
+    `c093a98c4e169142a95ec1fb73e7a76b0aab50029afc0426fbc91dd4b99d61d2`
+  - `dist/Sethu-1.1.7-android.apk` — 946,755 bytes, SHA-256
+    `713afb4125e7aa35156551a9021255898b011c3c0118205a7dca935045937c72`
+
+| Check | Command / fixture | Result |
+|---|---|---|
+| macOS unit suite | `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` | **PASS** — 173/173 tests |
+| Android unit suite | via `./scripts/build-android.sh 1.1.7` | **PASS** — 53/53 tests |
+| Android emulator UI | installed release APK on Medium_Phone; screenshots | **PASS** — frosted header, smooth pill buttons/cards, Devices/Transfer/Settings/Help tabs, Light→Dark live theme switch |
+| Contacts permission UI | Settings Allow contacts sync + intent deep link `request_contacts_permission` | **PASS** — system Contacts permission dialog opens; status updates to “Contacts sync allowed ✓” after Allow |
+| DMG verification | mount read-only; PlistBuddy; codesign; checksum | **PASS** — version 1.1.7 build 9 fingerprint `7344c4d016577a5a3c94`, codesign OK |
+| APK verification | aapt2 badging; BuildConfig; checksum | **PASS** — versionName 1.1.7 versionCode 9 fingerprint `7344c4d016577a5a3c94` |
+| Release notes marker | docs/release-notes.md + dist metadata JSON | **PASS** — v1.1.7 build 9 marker matches both platforms |

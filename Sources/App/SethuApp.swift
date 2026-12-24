@@ -12,6 +12,7 @@ struct SethuApp: App {
                 .environment(\.appTheme, model.preferences.appearance)
                 .environment(\.appAccent, model.effectiveAccentColor)
                 .groupBoxStyle(ThemedGroupBoxStyle(theme: model.preferences.appearance, accent: model.effectiveAccentColor))
+                .buttonBorderShape(.roundedRectangle(radius: 10))
                 .glassCompatibleDefaultButtons(for: model.preferences.appearance)
                 .task {
                     model.start()

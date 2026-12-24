@@ -239,19 +239,45 @@ struct GlassReadableButtonStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.callout.weight(.medium))
-            .foregroundStyle(Color.white.opacity(isEnabled ? 0.96 : 0.55))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
+            .font(.callout.weight(.semibold))
+            .foregroundStyle(Color.white.opacity(isEnabled ? 0.98 : 0.58))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 7)
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(Color.black.opacity(configuration.isPressed ? 0.34 : (isEnabled ? 0.20 : 0.10)))
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [
+                                Color.black.opacity(configuration.isPressed ? 0.36 : (isEnabled ? 0.24 : 0.12)),
+                                Color.black.opacity(configuration.isPressed ? 0.44 : (isEnabled ? 0.30 : 0.16))
+                            ],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    )
+                    .shadow(
+                        color: Color.black.opacity(isEnabled ? (configuration.isPressed ? 0.10 : 0.22) : 0.08),
+                        radius: configuration.isPressed ? 1.5 : 5,
+                        x: 0,
+                        y: configuration.isPressed ? 1 : 2.5
+                    )
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .strokeBorder(Color.white.opacity(isEnabled ? 0.40 : 0.18), lineWidth: 1)
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(
+                        LinearGradient(
+                            colors: [
+                                Color.white.opacity(isEnabled ? 0.58 : 0.22),
+                                Color.white.opacity(isEnabled ? 0.20 : 0.10)
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        ),
+                        lineWidth: 1
+                    )
             )
-            .opacity(configuration.isPressed ? 0.9 : 1)
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
     }
 }
 
