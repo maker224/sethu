@@ -357,28 +357,62 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private static final String[] THEME_KEYS = new String[] {"light", "dark", "ocean", "sunset", "forest"};
-    private static final String[] THEME_NAMES = new String[] {"Light", "Dark", "Ocean", "Sunset", "Forest"};
-    private static final int[] THEME_SWATCHES = new int[] {0xFF2563EB, 0xFF60A5FA, 0xFF22D3EE, 0xFFFB7185, 0xFF34D399};
+    private static final String[] THEME_KEYS = new String[] {
+            "system", "light", "dark", "glass", "midnight", "ocean", "sunset", "forest", "aurora", "rose"
+    };
+    private static final String[] THEME_NAMES = new String[] {
+            "System", "Light", "Dark", "Glass", "Midnight", "Ocean", "Sunset", "Forest", "Aurora", "Rose"
+    };
+    private static final int[] THEME_SWATCHES = new int[] {
+            0xFF64748B, 0xFF2563EB, 0xFF60A5FA, 0xFF818CF8, 0xFF6366F1,
+            0xFF22D3EE, 0xFFFB7185, 0xFF34D399, 0xFF2DD4BF, 0xFFF472B6
+    };
 
     private void applyTheme() {
         SharedPreferences prefs = getSharedPreferences("sethu_ui", MODE_PRIVATE);
         currentTheme = prefs.getString("theme", "light");
-        switch (currentTheme) {
+        if ("system".equals(currentTheme)) {
+            boolean night = (getResources().getConfiguration().uiMode
+                    & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                    == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+            applyPalette(night ? "dark" : "light");
+        } else {
+            applyPalette(currentTheme);
+        }
+    }
+
+    private void applyPalette(String palette) {
+        switch (palette) {
             case "dark":
                 COLOR_BG = 0xFF0B1220; COLOR_CARD = 0xFF131C2E; COLOR_BORDER = 0xFF263349;
                 COLOR_TEXT = 0xFFF8FAFC; COLOR_MUTED = 0xFF94A3B8;
                 COLOR_BLUE = 0xFF60A5FA; COLOR_BLUE_SOFT = 0xFF172554;
                 COLOR_GREEN = 0xFF4ADE80; COLOR_RED = 0xFFF87171; COLOR_RED_SOFT = 0xFF3B1D24;
-                COLOR_HEADER_GLASS = 0x99111A2B; COLOR_HEADER_BORDER = 0x40FFFFFF;
+                COLOR_HEADER_GLASS = 0x66111A2B; COLOR_HEADER_BORDER = 0x66FFFFFF;
                 COLOR_HEADER_GRADIENT = new int[] {0xFF1D4ED8, 0xFF4338CA, 0xFF0E7490};
+                break;
+            case "glass":
+                COLOR_BG = 0xFFEEF4FF; COLOR_CARD = 0xFFF8FAFF; COLOR_BORDER = 0xFFC7D7FE;
+                COLOR_TEXT = 0xFF0F172A; COLOR_MUTED = 0xFF5B6B8C;
+                COLOR_BLUE = 0xFF4F46E5; COLOR_BLUE_SOFT = 0xFFE0E7FF;
+                COLOR_GREEN = 0xFF15803D; COLOR_RED = 0xFFDC2626; COLOR_RED_SOFT = 0xFFFEF2F2;
+                COLOR_HEADER_GLASS = 0x73FFFFFF; COLOR_HEADER_BORDER = 0xA6FFFFFF;
+                COLOR_HEADER_GRADIENT = new int[] {0xFFA5B4FC, 0xFFC4B5FD, 0xFF67E8F9};
+                break;
+            case "midnight":
+                COLOR_BG = 0xFF090B1F; COLOR_CARD = 0xFF141633; COLOR_BORDER = 0xFF2D3166;
+                COLOR_TEXT = 0xFFEEF2FF; COLOR_MUTED = 0xFFA5B4FC;
+                COLOR_BLUE = 0xFF818CF8; COLOR_BLUE_SOFT = 0xFF1E1B4B;
+                COLOR_GREEN = 0xFF5EEAD4; COLOR_RED = 0xFFFDA4AF; COLOR_RED_SOFT = 0xFF4C1D24;
+                COLOR_HEADER_GLASS = 0x66090B1F; COLOR_HEADER_BORDER = 0x66A5B4FC;
+                COLOR_HEADER_GRADIENT = new int[] {0xFF312E81, 0xFF1E1B4B, 0xFF4C1D95};
                 break;
             case "ocean":
                 COLOR_BG = 0xFF062235; COLOR_CARD = 0xFF0B3147; COLOR_BORDER = 0xFF155E75;
                 COLOR_TEXT = 0xFFECFEFF; COLOR_MUTED = 0xFF7DD3FC;
                 COLOR_BLUE = 0xFF22D3EE; COLOR_BLUE_SOFT = 0xFF164E63;
                 COLOR_GREEN = 0xFF34D399; COLOR_RED = 0xFFFB7185; COLOR_RED_SOFT = 0xFF4C1D24;
-                COLOR_HEADER_GLASS = 0x9910334A; COLOR_HEADER_BORDER = 0x40FFFFFF;
+                COLOR_HEADER_GLASS = 0x6610334A; COLOR_HEADER_BORDER = 0x66FFFFFF;
                 COLOR_HEADER_GRADIENT = new int[] {0xFF0E7490, 0xFF1D4ED8, 0xFF2DD4BF};
                 break;
             case "sunset":
@@ -386,7 +420,7 @@ public final class MainActivity extends Activity {
                 COLOR_TEXT = 0xFFFFF1F2; COLOR_MUTED = 0xFFFBCFE8;
                 COLOR_BLUE = 0xFFFB7185; COLOR_BLUE_SOFT = 0xFF5B2435;
                 COLOR_GREEN = 0xFF86EFAC; COLOR_RED = 0xFFFCA5A5; COLOR_RED_SOFT = 0xFF5B1B26;
-                COLOR_HEADER_GLASS = 0x99351B29; COLOR_HEADER_BORDER = 0x40FFFFFF;
+                COLOR_HEADER_GLASS = 0x66351B29; COLOR_HEADER_BORDER = 0x66FFFFFF;
                 COLOR_HEADER_GRADIENT = new int[] {0xFFF97316, 0xFFDB2777, 0xFF7C3AED};
                 break;
             case "forest":
@@ -394,17 +428,32 @@ public final class MainActivity extends Activity {
                 COLOR_TEXT = 0xFFECFDF5; COLOR_MUTED = 0xFF86EFAC;
                 COLOR_BLUE = 0xFF34D399; COLOR_BLUE_SOFT = 0xFF123B2A;
                 COLOR_GREEN = 0xFF4ADE80; COLOR_RED = 0xFFFB7185; COLOR_RED_SOFT = 0xFF4C1D24;
-                COLOR_HEADER_GLASS = 0x99112A20; COLOR_HEADER_BORDER = 0x40FFFFFF;
+                COLOR_HEADER_GLASS = 0x660D2A20; COLOR_HEADER_BORDER = 0x66FFFFFF;
                 COLOR_HEADER_GRADIENT = new int[] {0xFF059669, 0xFF0F766E, 0xFF65A30D};
+                break;
+            case "aurora":
+                COLOR_BG = 0xFF051C22; COLOR_CARD = 0xFF0A2D32; COLOR_BORDER = 0xFF1B5E5A;
+                COLOR_TEXT = 0xFFECFEFF; COLOR_MUTED = 0xFF7DD3FC;
+                COLOR_BLUE = 0xFF2DD4BF; COLOR_BLUE_SOFT = 0xFF134E4A;
+                COLOR_GREEN = 0xFF6EE7B7; COLOR_RED = 0xFFFDA4AF; COLOR_RED_SOFT = 0xFF4C1D24;
+                COLOR_HEADER_GLASS = 0x660A2D32; COLOR_HEADER_BORDER = 0x66CFFAFE;
+                COLOR_HEADER_GRADIENT = new int[] {0xFF14B8A6, 0xFF22C55E, 0xFF8B5CF6};
+                break;
+            case "rose":
+                COLOR_BG = 0xFFFFF5F7; COLOR_CARD = 0xFFFFFFFF; COLOR_BORDER = 0xFFFBCFE8;
+                COLOR_TEXT = 0xFF4C0519; COLOR_MUTED = 0xFF9D174D;
+                COLOR_BLUE = 0xFFE11D48; COLOR_BLUE_SOFT = 0xFFFFE4E6;
+                COLOR_GREEN = 0xFF15803D; COLOR_RED = 0xFFBE123C; COLOR_RED_SOFT = 0xFFFFF1F2;
+                COLOR_HEADER_GLASS = 0x66FFFFFF; COLOR_HEADER_BORDER = 0x99FFFFFF;
+                COLOR_HEADER_GRADIENT = new int[] {0xFFFDA4AF, 0xFFF9A8D4, 0xFFC4B5FD};
                 break;
             case "light":
             default:
-                currentTheme = "light";
                 COLOR_BG = 0xFFF4F7FB; COLOR_CARD = 0xFFFFFFFF; COLOR_BORDER = 0xFFDDE6F2;
                 COLOR_TEXT = 0xFF0F172A; COLOR_MUTED = 0xFF64748B;
                 COLOR_BLUE = 0xFF2563EB; COLOR_BLUE_SOFT = 0xFFEAF2FF;
                 COLOR_GREEN = 0xFF15803D; COLOR_RED = 0xFFDC2626; COLOR_RED_SOFT = 0xFFFEF2F2;
-                COLOR_HEADER_GLASS = 0x99FFFFFF; COLOR_HEADER_BORDER = 0x80FFFFFF;
+                COLOR_HEADER_GLASS = 0x66FFFFFF; COLOR_HEADER_BORDER = 0x99FFFFFF;
                 COLOR_HEADER_GRADIENT = new int[] {0xFF93C5FD, 0xFFA5B4FC, 0xFF67E8F9};
                 break;
         }
@@ -949,32 +998,32 @@ public final class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         themeHintParams.topMargin = dp(4);
         themeCard.addView(themeHint, themeHintParams);
-        for (int i = 0; i < THEME_KEYS.length; i++) {
-            final String themeKey = THEME_KEYS[i];
-            boolean selected = themeKey.equals(currentTheme);
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(12), dp(10), dp(12), dp(10));
-            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+        for (int i = 0; i < THEME_KEYS.length; i += 2) {
+            LinearLayout pair = new LinearLayout(this);
+            pair.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams pairParams = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            rowParams.topMargin = dp(8);
-            row.setLayoutParams(rowParams);
-            row.setBackground(rounded(selected ? COLOR_BLUE_SOFT : COLOR_CARD,
-                    selected ? COLOR_BLUE : COLOR_BORDER, 16));
-            View swatch = new View(this);
-            swatch.setBackground(rounded(THEME_SWATCHES[i], 0, 20));
-            row.addView(swatch, new LinearLayout.LayoutParams(dp(26), dp(26)));
-            TextView name = textView(THEME_NAMES[i], 14f, COLOR_TEXT, true);
-            LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(0,
+            pairParams.topMargin = dp(8);
+            pair.setLayoutParams(pairParams);
+            LinearLayout left = buildThemeOption(i);
+            LinearLayout.LayoutParams leftParams = new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            nameParams.leftMargin = dp(12);
-            row.addView(name, nameParams);
-            TextView check = textView(selected ? "✓ Selected" : "Tap to use", 12f,
-                    selected ? COLOR_BLUE : COLOR_MUTED, selected);
-            row.addView(check);
-            row.setOnClickListener(v -> selectTheme(themeKey));
-            themeCard.addView(row);
+            leftParams.rightMargin = dp(5);
+            pair.addView(left, leftParams);
+            if (i + 1 < THEME_KEYS.length) {
+                LinearLayout right = buildThemeOption(i + 1);
+                LinearLayout.LayoutParams rightParams = new LinearLayout.LayoutParams(0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                rightParams.leftMargin = dp(5);
+                pair.addView(right, rightParams);
+            } else {
+                View spacer = new View(this);
+                LinearLayout.LayoutParams spacerParams = new LinearLayout.LayoutParams(0,
+                        LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                spacerParams.leftMargin = dp(5);
+                pair.addView(spacer, spacerParams);
+            }
+            themeCard.addView(pair);
         }
         content.addView(themeCard);
 
@@ -1128,6 +1177,35 @@ public final class MainActivity extends Activity {
         return wrapPage(content);
     }
 
+    private LinearLayout buildThemeOption(int index) {
+        final String key = THEME_KEYS[index];
+        boolean selected = key.equals(currentTheme);
+        LinearLayout cell = new LinearLayout(this);
+        cell.setOrientation(LinearLayout.VERTICAL);
+        cell.setPadding(dp(12), dp(10), dp(12), dp(10));
+        cell.setBackground(rounded(selected ? COLOR_BLUE_SOFT : COLOR_CARD,
+                selected ? COLOR_BLUE : COLOR_BORDER, 18));
+        cell.setElevation(selected ? dp(1) : 0);
+        LinearLayout top = new LinearLayout(this);
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        View swatch = new View(this);
+        swatch.setBackground(rounded(THEME_SWATCHES[index], 0, 20));
+        top.addView(swatch, new LinearLayout.LayoutParams(dp(28), dp(28)));
+        View spacer = new View(this);
+        top.addView(spacer, new LinearLayout.LayoutParams(0, dp(1), 1f));
+        TextView check = textView(selected ? "✓" : "", 15f, COLOR_BLUE, true);
+        top.addView(check);
+        cell.addView(top);
+        TextView name = textView(THEME_NAMES[index], 14f, COLOR_TEXT, true);
+        LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        nameParams.topMargin = dp(8);
+        cell.addView(name, nameParams);
+        cell.setOnClickListener(v -> selectTheme(key));
+        return cell;
+    }
+
     private ScrollView buildHelpPage() {
         LinearLayout content = pageContent();
         content.addView(sectionTitle("HELP & ABOUT"));
@@ -1154,7 +1232,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout lookCard = cardContainer();
         lookCard.addView(textView("THEMES & PERSONALIZATION", 11f, COLOR_MUTED, true));
-        lookCard.addView(helpText("• Open Settings → Appearance to choose Light, Dark, Ocean, Sunset or Forest."));
+        lookCard.addView(helpText("• Open Settings → Appearance to choose System, Light, Dark, Glass, Midnight, Ocean, Sunset, Forest, Aurora or Rose."));
         lookCard.addView(helpText("• The whole app updates immediately with smooth glass headers and buttons."));
         content.addView(lookCard);
 

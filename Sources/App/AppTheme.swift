@@ -7,8 +7,8 @@ extension AppearanceMode {
     var colorScheme: ColorScheme? {
         switch self {
         case .system: return nil
-        case .light, .sunset: return .light
-        case .dark, .glass, .midnight, .ocean, .forest: return .dark
+        case .light, .sunset, .rose: return .light
+        case .dark, .glass, .midnight, .ocean, .forest, .aurora: return .dark
         }
     }
 
@@ -30,6 +30,10 @@ extension AppearanceMode {
             return [Color(red: 1.0, green: 0.74, blue: 0.52), Color(red: 0.90, green: 0.42, blue: 0.50), Color(red: 0.45, green: 0.26, blue: 0.58)]
         case .forest:
             return [Color(red: 0.10, green: 0.32, blue: 0.20), Color(red: 0.03, green: 0.14, blue: 0.10)]
+        case .aurora:
+            return [Color(red: 0.06, green: 0.42, blue: 0.40), Color(red: 0.12, green: 0.62, blue: 0.48), Color(red: 0.42, green: 0.20, blue: 0.62)]
+        case .rose:
+            return [Color(red: 1.00, green: 0.94, blue: 0.95), Color(red: 0.98, green: 0.80, blue: 0.86), Color(red: 0.93, green: 0.86, blue: 0.98)]
         }
     }
 
@@ -58,6 +62,10 @@ extension AppearanceMode {
             return Color(red: 1.0, green: 0.96, blue: 0.92).opacity(0.86)
         case .forest:
             return Color(red: 0.05, green: 0.14, blue: 0.10).opacity(0.90)
+        case .aurora:
+            return Color(red: 0.04, green: 0.18, blue: 0.20).opacity(0.90)
+        case .rose:
+            return Color(red: 1.00, green: 0.97, blue: 0.98).opacity(0.88)
         }
     }
 
@@ -69,6 +77,8 @@ extension AppearanceMode {
         case .ocean: return Color(red: 0.30, green: 0.85, blue: 0.95).opacity(0.35)
         case .sunset: return Color(red: 0.80, green: 0.35, blue: 0.20).opacity(0.30)
         case .forest: return Color(red: 0.35, green: 0.85, blue: 0.55).opacity(0.32)
+        case .aurora: return Color(red: 0.30, green: 0.95, blue: 0.80).opacity(0.40)
+        case .rose: return Color(red: 0.85, green: 0.40, blue: 0.55).opacity(0.30)
         }
     }
 }

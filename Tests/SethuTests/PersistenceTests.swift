@@ -84,7 +84,7 @@ final class PersistenceTests: XCTestCase {
         try store.save(glass)
         XCTAssertEqual(store.load(), glass)
         XCTAssertEqual(store.load().appearance, .glass)
-        XCTAssertEqual(AppearanceMode.allCases.count, 8)
+        XCTAssertEqual(AppearanceMode.allCases.count, 10)
         XCTAssertEqual(AppAccentColor.allCases.count, 8)
 
         // Migration from pre-versioned JSON (schemaVersion omitted).

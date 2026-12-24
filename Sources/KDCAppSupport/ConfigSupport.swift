@@ -253,6 +253,8 @@ public enum AppearanceMode: String, Codable, Sendable, CaseIterable {
     case ocean
     case sunset
     case forest
+    case aurora
+    case rose
 
     public var displayName: String {
         switch self {
@@ -264,6 +266,8 @@ public enum AppearanceMode: String, Codable, Sendable, CaseIterable {
         case .ocean: return "Ocean"
         case .sunset: return "Sunset"
         case .forest: return "Forest"
+        case .aurora: return "Aurora"
+        case .rose: return "Rose"
         }
     }
 
@@ -277,14 +281,15 @@ public enum AppearanceMode: String, Codable, Sendable, CaseIterable {
         case .ocean: return "Blue teal depths"
         case .sunset: return "Warm sunset tones"
         case .forest: return "Deep forest greens"
+        case .aurora: return "Northern lights glow"
+        case .rose: return "Soft rose daylight"
         }
     }
 
     public var isDarkLike: Bool {
         switch self {
-        case .system, .light: return false
-        case .dark, .glass, .midnight, .ocean, .forest: return true
-        case .sunset: return false
+        case .system, .light, .sunset, .rose: return false
+        case .dark, .glass, .midnight, .ocean, .forest, .aurora: return true
         }
     }
 }

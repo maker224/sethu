@@ -948,3 +948,32 @@ error response (no bundled SFTP server).
 | DMG verification | mount read-only; PlistBuddy; codesign; checksum | **PASS** — version 1.1.7 build 9 fingerprint `7344c4d016577a5a3c94`, codesign OK |
 | APK verification | aapt2 badging; BuildConfig; checksum | **PASS** — versionName 1.1.7 versionCode 9 fingerprint `7344c4d016577a5a3c94` |
 | Release notes marker | docs/release-notes.md + dist metadata JSON | **PASS** — v1.1.7 build 9 marker matches both platforms |
+
+## v1.1.8 release — 10 themes both platforms + transparent headers (2026-12-24)
+
+- macOS AppearanceMode adds Aurora (northern lights) and Rose (soft rose
+  daylight) -> 10 themes (System, Light, Dark, Glass, Midnight, Ocean, Sunset,
+  Forest, Aurora, Rose); AppTheme palettes updated; Settings Appearance grid
+  shows all 10; PersistenceTests expected count updated 8 -> 10.
+- macOS WindowChromeConfigurator + `.toolbarBackground(.hidden, for:
+  .windowToolbar)` makes titlebar/toolbar transparent with fullSizeContentView,
+  hidden title, themed window background and movable window.
+- Android THEME_KEYS expanded to 10 including System (follows system dark mode),
+  Glass, Midnight, Aurora, Rose with palettes; Settings Appearance uses compact
+  2-column theme cards; header glass tint reduced to ~40% (`0x66` alpha) with
+  stronger blur/border/shadow.
+- Bumped 1.1.7 build 9 -> **1.1.8 build 10** / Android versionName 1.1.8
+  versionCode 10; dist fingerprint `22648fdb325dc3cd2422`:
+  - `dist/Sethu-1.1.8-unsigned.dmg` — 2,577,792 bytes, SHA-256
+    `4497c4ee84dba6bbc1cd1696dd2c1fa54606e3290918e6a682b9614cc3723cfa`
+  - `dist/Sethu-1.1.8-android.apk` — 947,423 bytes, SHA-256
+    `71e20edd9493322c944ba006a77628299c6ce9e8fae80eedc2600a47468e9d80`
+
+| Check | Command / fixture | Result |
+|---|---|---|
+| macOS unit suite | `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` | **PASS** — 173/173 tests |
+| Android unit suite | via `./scripts/build-android.sh 1.1.8` | **PASS** — 53/53 tests |
+| macOS UI screenshot | temp v1.1.8 Release app | **PASS** — transparent full-size titlebar/toolbar; Settings Appearance grid shows 10 themes (Aurora + Rose included) |
+| Android emulator UI | installed v1.1.8 APK on Medium_Phone | **PASS** — frosted transparent header (~40% tint), Settings two-column grid shows Midnight/Ocean/Sunset/Forest/Aurora/Rose (plus System/Light/Dark/Glass above), no layout issues |
+| Artifacts | checksum/DMG mount/Info.plist/codesign/aapt2 | **PASS** — v1.1.8 build 10/code 10, fingerprint `22648fdb325dc3cd2422` |
+| Release notes marker | docs/release-notes.md + dist metadata JSON | **PASS** — v1.1.8 marker matches both platforms |

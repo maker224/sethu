@@ -2,6 +2,34 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.1.8] - 2026-12-24
+
+### Added
+
+- **Expanded themes on macOS + Android:** System, Light, Dark, Glass, Midnight,
+  Ocean, Sunset, Forest, Aurora and Rose. macOS Settings → Appearance shows all
+  10 theme cards (Aurora northern-lights teal/green/violet, Rose soft rose
+  daylight added); Android Settings → Appearance shows all 10 in a compact
+  two-column swatch grid with persistence and live app-wide re-theme.
+- **Transparent immersive headers:** macOS window now uses transparent titlebar/
+  toolbar + full-size content view with hidden title text and themed window
+  background so content runs edge-to-edge behind traffic lights/toolbar. Android
+  header glass tint reduced to ~40% with stronger backdrop blur, brighter light
+  border and shadow; title/Connection/History/Refresh remain opaque.
+
+### Tests
+
+- macOS **173/173** tests pass (theme count updated to 10); temp Release app
+  screenshot verified transparent titlebar/toolbar and 10 theme cards.
+- Android **53/53** JVM tests pass; emulator screenshot verified 10-theme
+  two-column Settings grid and more transparent frosted header.
+- Release `v1.1.8` artifacts: `Sethu-1.1.8-unsigned.dmg` (2,577,792 bytes,
+  SHA-256 `4497c4ee84dba6bbc1cd1696dd2c1fa54606e3290918e6a682b9614cc3723cfa`)
+  and `Sethu-1.1.8-android.apk` (947,423 bytes, SHA-256
+  `71e20edd9493322c944ba006a77628299c6ce9e8fae80eedc2600a47468e9d80`); both
+  carry fingerprint `22648fdb325dc3cd2422` (macOS 1.1.8 build 10, Android
+  versionName 1.1.8 versionCode 10).
+
 ## [1.1.7] - 2026-12-24
 
 ### Added

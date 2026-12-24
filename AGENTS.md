@@ -647,3 +647,20 @@ project. Re-read it at the start of every session and after any context compacti
   01MAJT8Q9M7DQXM3QQA5C7960F (contacts permission) completed; testing
   01MAJT8YZD2JSPSADCWWABCZY9 completed. GitHub release v1.1.7 published;
   duplicate tag release workflow canceled.
+
+- v1.1.8 themes + transparent headers (2026-12-24): added Aurora + Rose to
+  macOS AppearanceMode (10 themes total) with palettes/preview cards, and added
+  System/Glass/Midnight/Aurora/Rose (plus existing Light/Dark/Ocean/Sunset/
+  Forest) to Android palettes with compact 2-column Settings theme grid; header
+  glass alpha reduced to 0x66 (~40%) with stronger blur/border/shadow. macOS
+  window uses transparent full-size titlebar/toolbar (WindowChromeConfigurator,
+  hidden title, themed background, toolbarBackground hidden) so content runs
+  edge-to-edge behind traffic lights. Bumped 1.1.7 build 9 -> 1.1.8 build 10 /
+  Android versionName 1.1.8 versionCode 10; dist fingerprint
+  22648fdb325dc3cd2422: DMG 2,577,792 bytes SHA-256
+  4497c4ee84dba6bbc1cd1696dd2c1fa54606e3290918e6a682b9614cc3723cfa, APK 947,423
+  bytes SHA-256
+  71e20edd9493322c944ba006a77628299c6ce9e8fae80eedc2600a47468e9d80.
+  macOS 173/173 (theme count test updated), Android 53/53; temp macOS Release
+  screenshot verified transparent header + 10 theme cards; emulator screenshot
+  verified Android transparent header + 2-column theme grid.
