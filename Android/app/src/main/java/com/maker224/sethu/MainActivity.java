@@ -704,6 +704,25 @@ public final class MainActivity extends Activity {
         header.addView(glass, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
+        // Frosted glass scrim: subtle top highlight + hairline divider so
+        // content scrolling beneath the translucent header never mixes with
+        // the fixed Sethu/Connection title, History and Refresh controls.
+        View headerHighlight = new View(this);
+        GradientDrawable highlightDrawable = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[] {0x2EFFFFFF, 0x05FFFFFF});
+        highlightDrawable.setCornerRadii(new float[] {0, 0, 0, 0, radius, radius, radius, radius});
+        headerHighlight.setBackground(highlightDrawable);
+        header.addView(headerHighlight, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+
+        View headerDivider = new View(this);
+        headerDivider.setBackgroundColor(blendColor(COLOR_HEADER_BORDER, COLOR_HEADER_GLASS, 0.35f));
+        FrameLayout.LayoutParams dividerParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)));
+        dividerParams.gravity = Gravity.BOTTOM;
+        header.addView(headerDivider, dividerParams);
+
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setPadding(dp(18), dp(28), dp(18), dp(16));

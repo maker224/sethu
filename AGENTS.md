@@ -676,3 +676,15 @@ project. Re-read it at the start of every session and after any context compacti
   6f2fa46cd6b01376cdef1a574800f08a405af9cc0c37f5d50fa0834c96ea9cf6.
   macOS 173/173, Android 53/53 tests; temp v1.1.9 Glass app scrolled screenshot
   verified frosted header scrim readability. docs updated.
+
+- v1.1.10 Android header scrim (2026-12-24): applied macOS-style frosted header
+  scrim to Android (subtle top highlight gradient + hairline bottom divider +
+  ~40% glass tint/border/shadow over blurred backdrop, opaque title/Connection/
+  History/Refresh) so fixed header stays readable/separated from content.
+  Bumped 1.1.9 build 11 -> 1.1.10 build 12 / Android versionName 1.1.10
+  versionCode 12; dist fingerprint e25078670b57079f2900: DMG 2,585,761 bytes
+  SHA-256 47b2bfffbd7c04f9f0b4efab4a8a1966edb0092f19a93ce509b79ae68c303883,
+  APK 947,415 bytes SHA-256
+  51c590d568d864ecdb84564bbaf26a9c6f4d78c91e149bb72d93d0e00c909f2b.
+  macOS 173/173, Android 53/53; emulator screenshot verified Android header
+  scrim + 10 theme grid.

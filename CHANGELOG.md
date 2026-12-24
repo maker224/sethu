@@ -2,6 +2,27 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.1.10] - 2026-12-24
+
+### Fixed
+
+- **Android transparent header scrim:** applied the same frosted-glass scrim
+  treatment as macOS to the Android header — subtle top highlight gradient,
+  hairline bottom divider, theme-aware ~40% glass tint over the blurred backdrop,
+  light border and soft shadow — keeping fixed Sethu/Connection/History/Refresh
+  readable and visually separated from content.
+
+### Tests
+
+- macOS **173/173**, Android **53/53** tests; emulator v1.1.10 APK verified
+  frosted transparent header + 10-theme two-column Settings grid.
+- Release `v1.1.10` artifacts: `Sethu-1.1.10-unsigned.dmg` (2,585,761 bytes,
+  SHA-256 `47b2bfffbd7c04f9f0b4efab4a8a1966edb0092f19a93ce509b79ae68c303883`)
+  and `Sethu-1.1.10-android.apk` (947,415 bytes, SHA-256
+  `51c590d568d864ecdb84564bbaf26a9c6f4d78c91e149bb72d93d0e00c909f2b`); both
+  carry fingerprint `e25078670b57079f2900` (macOS 1.1.10 build 12, Android
+  versionName 1.1.10 versionCode 12).
+
 ## [1.1.9] - 2026-12-24
 
 ### Fixed

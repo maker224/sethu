@@ -1,86 +1,82 @@
-# Sethu 1.1.9 — Release Notes
+# Sethu 1.1.10 — Release Notes
 
 **Release date:** 2026-12-24
 **Requires:** macOS 14 or newer (Apple silicon or Intel); Android 8.0+ (API 26+) for the Android companion
-**Version:** macOS 1.1.9 (build 11) · Android 1.1.9 (versionCode 11)
+**Version:** macOS 1.1.10 (build 12) · Android 1.1.10 (versionCode 12)
 
-This release fixes the macOS transparent header readability issue while keeping
-the immersive edge-to-edge look, and carries forward the 10 themes and Android
-redesign from 1.1.8.
+This release applies the same frosted-glass header scrim readability treatment
+to the Android app that v1.1.9 added on macOS.
 
 ## Downloadables
 
-- `Sethu-1.1.9-unsigned.dmg` — macOS app, ad-hoc signed, not Developer ID
-  notarized. 2,585,745 bytes. SHA-256
-  `0a40481b74d24add9cc81fef0bdea0b3d529eb89fee4af69d6c7d2293569da95`
-- `Sethu-1.1.9-android.apk` — Android companion, debug-signed for sideloading
-  (APK Signature Scheme v2, same signing key as previous releases). 947,427 bytes.
+- `Sethu-1.1.10-unsigned.dmg` — macOS app, ad-hoc signed, not Developer ID
+  notarized. 2,585,761 bytes. SHA-256
+  `47b2bfffbd7c04f9f0b4efab4a8a1966edb0092f19a93ce509b79ae68c303883`
+- `Sethu-1.1.10-android.apk` — Android companion, debug-signed for sideloading
+  (APK Signature Scheme v2, same signing key as previous releases). 947,415 bytes.
   SHA-256
-  `6f2fa46cd6b01376cdef1a574800f08a405af9cc0c37f5d50fa0834c96ea9cf6`
+  `51c590d568d864ecdb84564bbaf26a9c6f4d78c91e149bb72d93d0e00c909f2b`
 - `SHA256SUMS.txt` — combined checksums for both files.
 
 Verify with `shasum -a 256 -c SHA256SUMS.txt`.
 
-## Highlights since 1.1.8
+## Highlights since 1.1.9
 
-### macOS header readability fix
+### Android frosted header scrim
 
-- The fixed window title (`Sethu`) and toolbar no longer collide visually with
-  scrolled content. Added `MacWindowHeaderBackdrop`: an `ultraThinMaterial`
-  frosted glass scrim with a subtle theme-aware tint and hairline divider behind
-  the transparent titlebar/toolbar. Content still extends edge-to-edge and
-  blurs beneath the header, but the title and Refresh control stay clearly
-  readable while scrolling Settings, devices or any detail page.
+- The Android top header now has the same layered frosted-glass scrim treatment
+  as macOS:
+  - ~40% theme-aware translucent glass tint over a softened/blurred gradient
+    glow backdrop
+  - subtle top highlight gradient
+  - hairline bottom divider
+  - soft elevation shadow and light border
+  - fully opaque, readable Sethu title, Connection status, History and Refresh
+    buttons
+- Fixed header controls stay fixed above the scrolling content area; the scrim
+  keeps the header visually distinct and prevents content from mixing with the
+  header text.
 
-### Included from 1.1.8
+### Included from 1.1.9 / 1.1.8
 
-- **10 themes on macOS + Android:** System, Light, Dark, Glass, Midnight, Ocean,
+- macOS transparent full-size titlebar/toolbar with frosted `ultraThinMaterial`
+  scrim + divider, keeping fixed Sethu title/Refresh readable while content
+  scrolls beneath.
+- 10 themes on both platforms: System, Light, Dark, Glass, Midnight, Ocean,
   Sunset, Forest, Aurora, Rose.
-  - macOS Settings → Appearance shows all 10 theme cards.
-  - Android Settings → Appearance shows all 10 in a compact two-column swatch
-    grid with live app-wide theme switching.
-- **Transparent immersive headers:** macOS transparent full-size
-  titlebar/toolbar with hidden title and themed background; Android ~40% glass
-  header with stronger blur, subtle border and soft shadow.
-- **Android redesign:** frosted header with History/Refresh, bottom navigation
-  Devices / Transfer / Settings / Help, dedicated Transfer-from-phone-to-Mac page,
-  smooth gradient pill buttons, elevated rounded cards.
-- **Android contacts permission UX:** foreground popup or high-priority
-  notification with tap-to-allow and automatic resync after grant.
-- **macOS robustness:** no Keychain prompts (0600 file secrets, prompt guard,
-  non-locking temp TLS keychain), aligned connected-device sections, smooth glass
-  buttons.
-- **In-app Update Now** on both platforms.
+- Android redesign: bottom navigation Devices / Transfer / Settings / Help,
+  dedicated Transfer page, smooth gradient pill buttons/cards, 10-theme
+  two-column Settings grid, Contacts permission popup/notification flow.
+- In-app Update Now on both platforms.
 
 ## Tests
 
-- macOS: **173/173** unit tests pass; temp Release app scrolled Settings and
-  verified the frosted header scrim keeps `Sethu` and the Refresh control
-  readable with no mixed text underneath.
-- Android: **53/53** JVM unit tests pass; release APK builds/signs and version
-  metadata verifies.
-- Artifacts verified: DMG mounted Info.plist 1.1.9 build 11, fingerprint
-  `41c1ec7392f8a373bc18`, codesign OK, checksums OK; APK versionName 1.1.9,
-  versionCode 11, BuildConfig fingerprint `41c1ec7392f8a373bc18`, checksum OK.
+- macOS: **173/173** unit tests pass.
+- Android: **53/53** JVM unit tests pass; release APK builds/signs/verifies.
+- Emulator Medium_Phone v1.1.10 APK: verified transparent frosted header with
+  highlight + hairline divider, 10-theme two-column grid and clean layout.
+- Artifacts verified: DMG mounted Info.plist 1.1.10 build 12, fingerprint
+  `e25078670b57079f2900`, codesign OK, checksums OK; APK versionName 1.1.10,
+  versionCode 12, BuildConfig fingerprint `e25078670b57079f2900`, checksum OK.
 
 ## Install macOS
 
-1. Open `Sethu-1.1.9-unsigned.dmg`, drag **Sethu** to **Applications**.
+1. Open `Sethu-1.1.10-unsigned.dmg`, drag **Sethu** to **Applications**.
 2. Unsigned build: right-click Sethu → Open → Open, or run
    `xattr -dr com.apple.quarantine "/Applications/Sethu.app"`.
 3. Grant Local Network, Notifications and Accessibility as needed.
 
 ## Install Android
 
-1. Allow installs from your browser/files app and open `Sethu-1.1.9-android.apk`.
+1. Allow installs from your browser/files app and open `Sethu-1.1.10-android.apk`.
 2. Open Sethu, allow notifications; enable permissions you want to use.
 3. Pick any of the 10 themes in **Settings → Appearance**.
 
 ## Upgrading from an older version
 
-- macOS: **Settings → Check for Updates** reports Sethu 1.1.9; click **Update
+- macOS: **Settings → Check for Updates** reports Sethu 1.1.10; click **Update
   Now** to download, verify, swap and relaunch in-app.
-- Android: **Check for Updates** reports v1.1.9; tap **Update Now** to download
+- Android: **Check for Updates** reports v1.1.10; tap **Update Now** to download
   and open the system installer in-app.
 
 ## Known limitations
@@ -100,4 +96,4 @@ Verify with `shasum -a 256 -c SHA256SUMS.txt`.
   providers may vary. No support for share-input-devices, virtual monitor, or
   ModemManager telephony.
 
-<!-- sethu-release: {"android":{"build":11,"fingerprint":"41c1ec7392f8a373bc18","version":"1.1.9"},"macos":{"build":11,"fingerprint":"41c1ec7392f8a373bc18","version":"1.1.9"}} -->
+<!-- sethu-release: {"android":{"build":12,"fingerprint":"e25078670b57079f2900","version":"1.1.10"},"macos":{"build":12,"fingerprint":"e25078670b57079f2900","version":"1.1.10"}} -->

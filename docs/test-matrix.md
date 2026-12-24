@@ -997,3 +997,23 @@ error response (no bundled SFTP server).
 | Android unit suite | via `./scripts/build-android.sh 1.1.9` | **PASS** — 53/53 tests |
 | macOS scrolled header screenshot | temp v1.1.9 Release app Glass theme + Settings scroll | **PASS** — frosted blur bar + divider separates scrolled content from fixed Sethu title/Refresh; no mixed text |
 | Artifacts | checksum/DMG mount/Info.plist/codesign/aapt2 | **PASS** — v1.1.9 build 11/code 11, fingerprint `41c1ec7392f8a373bc18` |
+
+## v1.1.10 release — Android frosted header scrim (2026-12-24)
+
+- Android header now matches macOS scrim treatment: added subtle top highlight
+  gradient + hairline bottom divider over the ~40% theme-aware glass tint and
+  blurred backdrop, keeping opaque title/Connection/History/Refresh readable and
+  visually separated from content.
+- Bumped 1.1.9 build 11 → **1.1.10 build 12** / Android versionName 1.1.10
+  versionCode 12; dist fingerprint `e25078670b57079f2900`:
+  - `dist/Sethu-1.1.10-unsigned.dmg` — 2,585,761 bytes, SHA-256
+    `47b2bfffbd7c04f9f0b4efab4a8a1966edb0092f19a93ce509b79ae68c303883`
+  - `dist/Sethu-1.1.10-android.apk` — 947,415 bytes, SHA-256
+    `51c590d568d864ecdb84564bbaf26a9c6f4d78c91e149bb72d93d0e00c909f2b`
+
+| Check | Command / fixture | Result |
+|---|---|---|
+| macOS unit suite | `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` | **PASS** — 173/173 tests |
+| Android unit suite | via `./scripts/build-android.sh 1.1.10` | **PASS** — 53/53 tests |
+| Android emulator UI | v1.1.10 release APK on Medium_Phone | **PASS** — frosted transparent header with highlight/divider, readable title/Connection/History/Refresh, 10-theme two-column Settings grid visible |
+| Artifacts | checksum/DMG mount/codesign/aapt2 | **PASS** — v1.1.10 build 12/code 12, fingerprint `e25078670b57079f2900` |
