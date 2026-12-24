@@ -42,6 +42,18 @@ public final class SethuState {
         public boolean peerSupportsDigitizer = false;
     }
 
+    public static final class TransferUi {
+        public String id = "";
+        public String filename = "";
+        public String direction = "incoming";
+        public String peerName = "";
+        public long bytes = 0;
+        public long timestampMs = 0;
+        public String state = "completed";
+        public String path = "";
+        public boolean fileExists = false;
+    }
+
     public static final class UiSnapshot {
         public boolean initialized = false;
         public String initError = "";
@@ -60,6 +72,7 @@ public final class SethuState {
         public String localClipboard = "";
         public List<DeviceUi> devices = new ArrayList<>();
         public List<EventItem> events = new ArrayList<>();
+        public List<TransferUi> transfers = new ArrayList<>();
         public List<String> manualHosts = new ArrayList<>();
     }
 

@@ -152,7 +152,7 @@ public struct PingRecord: Sendable, Equatable {
     }
 }
 
-public enum ShareDirection: String, Sendable, Equatable {
+public enum ShareDirection: String, Sendable, Equatable, Codable {
     case incoming
     case outgoing
 }
@@ -164,7 +164,50 @@ public enum ShareTransferState: Sendable, Equatable {
     case cancelled
 }
 
-public struct ShareTransfer: Sendable, Equatable, Identifiable {
+extension ShareTransferState: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case kind
+        case message
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let kind = try container.decode(String.self, forKey: .kind)
+        switch kind {
+        case "inProgress":
+            self = .inProgress
+        case "completed":
+            self = .completed
+        case "cancelled":
+            self = .cancelled
+        case "failed":
+            self = .failed(try container.decodeIfPresent(String.self, forKey: .message) ?? "Transfer failed")
+        default:
+            throw DecodingError.dataCorruptedError(
+                forKey: .kind,
+                in: container,
+                debugDescription: "Unknown share transfer state: \(kind)"
+            )
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .inProgress:
+            try container.encode("inProgress", forKey: .kind)
+        case .completed:
+            try container.encode("completed", forKey: .kind)
+        case .cancelled:
+            try container.encode("cancelled", forKey: .kind)
+        case .failed(let message):
+            try container.encode("failed", forKey: .kind)
+            try container.encode(message, forKey: .message)
+        }
+    }
+}
+
+public struct ShareTransfer: Sendable, Equatable, Identifiable, Codable {
     public let id: String
     public let deviceId: String
     public let filename: String

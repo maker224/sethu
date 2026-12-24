@@ -539,6 +539,90 @@ final class ShareTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: destination.appendingPathComponent("big.bin").path))
     }
 
+    // MARK: - Transfer history persistence
+
+    func testTransferHistoryPersistsAcrossRelaunch() async throws {
+        let destination = tempDirectory()
+        let sourceDir = tempDirectory()
+        let historyDir = tempDirectory()
+        defer {
+            try? FileManager.default.removeItem(at: destination)
+            try? FileManager.default.removeItem(at: sourceDir)
+            try? FileManager.default.removeItem(at: historyDir)
+        }
+        let historyURL = historyDir.appendingPathComponent("share-transfers.json")
+
+        // Outgoing transfer is persisted with its source URL for Open/Reveal.
+        let recorder = ShareTestRecorder()
+        let sourceURL = sourceDir.appendingPathComponent("report.pdf")
+        try Data("report bytes".utf8).write(to: sourceURL)
+        let first = SharePlugin(
+            destinationDirectory: destination,
+            clipboard: MockClipboard(),
+            urlOpener: MockShareURLOpener(),
+            historyURL: historyURL
+        )
+        await first.activate(context: recorder.context)
+        let outgoing = try await first.sendFile(at: sourceURL, to: deviceId)
+        XCTAssertEqual(outgoing.state, .completed)
+
+        let relaunched = SharePlugin(
+            destinationDirectory: destination,
+            clipboard: MockClipboard(),
+            urlOpener: MockShareURLOpener(),
+            historyURL: historyURL
+        )
+        let restoredOutgoing = try XCTUnwrap(relaunched.allTransfers.first { $0.id == outgoing.id })
+        XCTAssertEqual(restoredOutgoing.filename, "report.pdf")
+        XCTAssertEqual(restoredOutgoing.direction, .outgoing)
+        XCTAssertEqual(restoredOutgoing.sourceURL, sourceURL)
+        XCTAssertEqual(restoredOutgoing.state, .completed)
+        let attributes = try FileManager.default.attributesOfItem(atPath: historyURL.path)
+        XCTAssertEqual((attributes[.posixPermissions] as? NSNumber)?.intValue, 0o600)
+
+        // Incoming transfer is persisted with its saved URL for Open/Reveal.
+        let incomingRecorder = ShareTestRecorder()
+        let payload = Data("incoming bytes".utf8)
+        incomingRecorder.setResponseData(payload)
+        let second = SharePlugin(
+            destinationDirectory: destination,
+            clipboard: MockClipboard(),
+            urlOpener: MockShareURLOpener(),
+            historyURL: historyURL
+        )
+        await second.activate(context: incomingRecorder.context)
+        let packet = try NetworkPacket(
+            type: PacketTypes.shareRequest,
+            body: ["filename": .string("photo.jpg")],
+            payloadSize: Int64(payload.count),
+            payloadTransferInfo: ["port": .number(1739)]
+        )
+        await second.handlePacket(packet, from: deviceId)
+        let savedURL = destination.appendingPathComponent("photo.jpg")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: savedURL.path))
+
+        let relaunchedAgain = SharePlugin(
+            destinationDirectory: destination,
+            clipboard: MockClipboard(),
+            urlOpener: MockShareURLOpener(),
+            historyURL: historyURL
+        )
+        XCTAssertEqual(relaunchedAgain.allTransfers.count, 2)
+        let restoredIncoming = try XCTUnwrap(relaunchedAgain.allTransfers.first { $0.direction == .incoming })
+        XCTAssertEqual(restoredIncoming.filename, "photo.jpg")
+        XCTAssertEqual(restoredIncoming.savedURL, savedURL)
+        XCTAssertEqual(restoredIncoming.state, .completed)
+    }
+
+    func testTransferStateCodableRoundTrip() throws {
+        let states: [ShareTransferState] = [.inProgress, .completed, .failed("disk full"), .cancelled]
+        for state in states {
+            let data = try JSONEncoder().encode(state)
+            let decoded = try JSONDecoder().decode(ShareTransferState.self, from: data)
+            XCTAssertEqual(decoded, state)
+        }
+    }
+
     // MARK: - Cancellation
 
     func testCancelOutgoingTransfer() async throws {

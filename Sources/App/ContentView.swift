@@ -53,7 +53,7 @@ struct ContentView: View {
                         }
                     }
                     Section("Library") {
-                        let transferCount = model.devices.reduce(0) { $0 + $1.pluginState.shareTransfers.count }
+                        let transferCount = model.transferCount()
                         Label("Transfers", systemImage: "arrow.up.arrow.down")
                             .badge(transferCount)
                             .tag(SidebarSelection.transfers)

@@ -722,3 +722,17 @@ project. Re-read it at the start of every session and after any context compacti
   0ad529b1ac9713c6dbfcf309c07597928903f4aa3825ceb91965cce8061e054d, APK
   947,487 bytes SHA-256
   efb8b53df5afea57cef01944abce3ef1918a5742694ad9c0081ffe5c23ac2418.
+
+- v1.1.14 transfer visibility (2026-12-24): Android Transfer page lists
+  received files (name/size/time/sender) with Open via new read-only
+  SethuFileProvider (.files) and scans existing Sethu Downloads; persisted
+  transfer history in sethu_transfers prefs (latest 100); macOS SharePlugin
+  persists finished transfers to share-transfers.json (0600, latest 200),
+  AppModel merges live+history, TransferRow shows timestamp and Open+Reveal for
+  sent/received files. macOS 177/177 (2 new tests), Android 53/53; emulator
+  verified received file listed and Open resolver launch. Bumped 1.1.13 build
+  15 -> 1.1.14 build 16 / Android versionName 1.1.14 versionCode 16; fp
+  1e89347e5e7df8d85071: DMG 2,607,564 bytes SHA-256
+  cd1aca0f3ad51d629bb915d4a3340314e05ed1f98b12dbdd2c85609b53598691, APK
+  952,203 bytes SHA-256
+  eb317927d50d66a7b542cd1dd7977d811984014f83cf71f744ea0991e005dc5c.

@@ -27,6 +27,7 @@ import android.net.Uri;
 import android.os.Looper;
 import android.provider.Settings;
 import android.text.InputType;
+import android.text.TextUtils;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
@@ -96,6 +97,7 @@ public final class MainActivity extends Activity {
     private TextView transferTargetText;
     private TextView transferHistoryText;
     private TextView transferReceivedText;
+    private LinearLayout receivedFilesContainer;
     private EditText transferInput;
     private Button transferSendBtn;
     private Button transferFileBtn;
@@ -112,6 +114,7 @@ public final class MainActivity extends Activity {
     });
     private final Map<String, DeviceCard> cards = new LinkedHashMap<>();
     private final SimpleDateFormat timeFormat = new SimpleDateFormat("HH:mm:ss", Locale.US);
+    private final SimpleDateFormat transferDateFormat = new SimpleDateFormat("d MMM, HH:mm", Locale.US);
 
     private TextView statusText;
     private TextView deviceIdText;
@@ -969,6 +972,12 @@ public final class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         recvParams.topMargin = dp(4);
         receivedCard.addView(transferReceivedText, recvParams);
+        receivedFilesContainer = new LinearLayout(this);
+        receivedFilesContainer.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams recvFilesParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        recvFilesParams.topMargin = dp(8);
+        receivedCard.addView(receivedFilesContainer, recvFilesParams);
         content.addView(receivedCard);
 
         LinearLayout historyCard = cardContainer();
@@ -1549,7 +1558,8 @@ public final class MainActivity extends Activity {
         }
         emptyDevicesText.setVisibility(snapshot.devices.isEmpty() ? View.VISIBLE : View.GONE);
 
-        updateTransferHistory(snapshot.events);
+        updateReceivedFiles(snapshot.transfers);
+        updateTransferHistory(snapshot);
     }
 
     private void updateHeaderAndTransfer(SethuState.UiSnapshot snapshot) {
@@ -1611,8 +1621,131 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private void updateTransferHistory(List<SethuState.EventItem> events) {
+    private void updateReceivedFiles(List<SethuState.TransferUi> items) {
+        if (receivedFilesContainer == null) return;
+        receivedFilesContainer.removeAllViews();
+        int shown = 0;
+        if (items != null) {
+            for (SethuState.TransferUi item : items) {
+                if (!"incoming".equals(item.direction)
+                        || !"completed".equals(item.state)
+                        || !item.fileExists) {
+                    continue;
+                }
+                receivedFilesContainer.addView(buildReceivedFileRow(item));
+                shown++;
+                if (shown >= 12) break;
+            }
+        }
+        if (shown == 0) {
+            TextView empty = textView(
+                    "No received files yet. Files sent from your Mac will appear here with an Open button.",
+                    12f, COLOR_MUTED, false);
+            receivedFilesContainer.addView(empty);
+        }
+    }
+
+    private View buildReceivedFileRow(final SethuState.TransferUi item) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(10), dp(8), dp(10), dp(8));
+        row.setBackground(rounded(COLOR_BG, COLOR_BORDER, 14));
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rowParams.topMargin = dp(6);
+        row.setLayoutParams(rowParams);
+        row.setOnClickListener(v -> openReceivedTransfer(item));
+
+        LinearLayout textColumn = new LinearLayout(this);
+        textColumn.setOrientation(LinearLayout.VERTICAL);
+        row.addView(textColumn, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView name = textView(item.filename, 13f, COLOR_TEXT, true);
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        textColumn.addView(name);
+        String peer = item.peerName == null || item.peerName.isEmpty() ? "Mac" : item.peerName;
+        String details = formatByteCount(item.bytes) + " • " + transferDateFormat.format(new Date(item.timestampMs))
+                + " • from " + peer;
+        TextView meta = textView(details, 11f, COLOR_MUTED, false);
+        LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        metaParams.topMargin = dp(1);
+        textColumn.addView(meta, metaParams);
+
+        Button open = button("Open", true, false);
+        open.setTextSize(11f);
+        open.setPadding(dp(12), dp(5), dp(12), dp(5));
+        open.setContentDescription("Open " + item.filename);
+        open.setOnClickListener(v -> openReceivedTransfer(item));
+        LinearLayout.LayoutParams openParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        openParams.leftMargin = dp(8);
+        row.addView(open, openParams);
+        return row;
+    }
+
+    private void openReceivedTransfer(SethuState.TransferUi item) {
+        if (item == null || item.path == null || item.path.isEmpty()) {
+            Toast.makeText(this, "This file is no longer available", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        File file = new File(item.path);
+        if (!file.isFile()) {
+            Toast.makeText(this, "File is no longer in Sethu Downloads", Toast.LENGTH_SHORT).show();
+            refresh();
+            return;
+        }
+        try {
+            Uri uri = SethuFileProvider.uriFor(this, file.getName());
+            String mime = getContentResolver().getType(uri);
+            Intent intent = new Intent(Intent.ACTION_VIEW);
+            intent.setDataAndType(uri, mime == null || mime.isEmpty() ? "*/*" : mime);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+        } catch (Exception e) {
+            Toast.makeText(this, "No app can open " + item.filename, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private static String formatByteCount(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        double kb = bytes / 1024.0;
+        if (kb < 1024) return String.format(Locale.US, "%.1f KB", kb);
+        double mb = kb / 1024.0;
+        if (mb < 1024) return String.format(Locale.US, "%.1f MB", mb);
+        return String.format(Locale.US, "%.1f GB", mb / 1024.0);
+    }
+
+    private void updateTransferHistory(SethuState.UiSnapshot snapshot) {
         if (transferHistoryText == null) return;
+        List<SethuState.TransferUi> transfers = snapshot.transfers;
+        if (transfers != null && !transfers.isEmpty()) {
+            StringBuilder builder = new StringBuilder();
+            int lines = 0;
+            for (SethuState.TransferUi item : transfers) {
+                if (lines > 0) builder.append('\n');
+                boolean incoming = "incoming".equals(item.direction);
+                String peer = item.peerName == null || item.peerName.isEmpty()
+                        ? (incoming ? "Mac" : "device") : item.peerName;
+                builder.append(transferDateFormat.format(new Date(item.timestampMs)))
+                        .append("  ")
+                        .append(incoming ? "Received " : "Sent ")
+                        .append(item.filename)
+                        .append(incoming ? " from " : " to ")
+                        .append(peer)
+                        .append(" (").append(formatByteCount(item.bytes)).append(")");
+                if (!"completed".equals(item.state)) {
+                    builder.append(" — ").append(item.state);
+                }
+                lines++;
+                if (lines >= 12) break;
+            }
+            transferHistoryText.setText(builder.toString());
+            return;
+        }
+        List<SethuState.EventItem> events = snapshot.events;
         StringBuilder builder = new StringBuilder();
         int lines = 0;
         for (SethuState.EventItem event : events) {

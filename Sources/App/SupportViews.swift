@@ -5,9 +5,7 @@ struct TransfersView: View {
     @Bindable var model: AppModel
 
     private var transfers: [(transfer: ShareTransfer, deviceName: String)] {
-        model.devices.flatMap { device in
-            device.pluginState.shareTransfers.map { (transfer: $0, deviceName: device.name) }
-        }.sorted { $0.transfer.startedAt > $1.transfer.startedAt }
+        model.allTransfers()
     }
 
     var body: some View {

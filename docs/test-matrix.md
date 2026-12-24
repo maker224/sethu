@@ -1077,3 +1077,33 @@ error response (no bundled SFTP server).
 | macOS tests | `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` | **PASS** — 175/175 (2 new dedupe tests) |
 | Android tests | via `./scripts/build-android.sh 1.1.13` | **PASS** — 53/53 |
 | Artifacts | checksum/DMG mount/codesign/aapt2 | **PASS** — v1.1.13 build 15/code 15, fp `4b849ce8080f0bef87bb` |
+
+## v1.1.14 release — view received/transfer history on Android + macOS (2026-12-24)
+
+- Android Transfer page: RECEIVED FROM MAC card lists received files (filename,
+  size, time, sender) with Open button/row tap; new read-only
+  `SethuFileProvider` (authority `.files`) serves files from Sethu Downloads;
+  files already present in Sethu Downloads are scanned and shown even without a
+  stored record; transfer history persisted in `sethu_transfers` prefs (latest
+  100) with direction/peer/size/time/state; RECENT TRANSFER ACTIVITY shows
+  them across restarts (event-log fallback kept).
+- macOS: ShareTransfer/Direction/State Codable; SharePlugin persists finished
+  transfers to `share-transfers.json` (0600, latest 200) and loads at launch;
+  AppModel merges live + persisted history for Transfers page, badge and Share
+  panel; TransferRow shows timestamp and Open + Reveal for sent and received
+  files when the local file exists.
+- Added ShareTests `testTransferHistoryPersistsAcrossRelaunch` and
+  `testTransferStateCodableRoundTrip`.
+- Bumped 1.1.13 build 15 → **1.1.14 build 16** / Android versionName 1.1.14
+  versionCode 16; fp `1e89347e5e7df8d85071`:
+  - `dist/Sethu-1.1.14-unsigned.dmg` — 2,607,564 bytes, SHA-256
+    `cd1aca0f3ad51d629bb915d4a3340314e05ed1f98b12dbdd2c85609b53598691`
+  - `dist/Sethu-1.1.14-android.apk` — 952,203 bytes, SHA-256
+    `eb317927d50d66a7b542cd1dd7977d811984014f83cf71f744ea0991e005dc5c`
+
+| Check | Fixture | Result |
+|---|---|---|
+| macOS tests | `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` | **PASS** — 177/177 (2 new transfer persistence tests) |
+| Android tests | via `./scripts/build-android.sh 1.1.14` | **PASS** — 53/53 |
+| Android emulator UI | v1.1.14 APK on Medium_Phone with sample file in Sethu Downloads | **PASS** — Transfer page lists `received-from-mac.txt` with size/time + Open; history line `Received received-from-mac.txt from Mac (33 B)`; tapping Open launches Android resolver `android/com.android.internal.app.ResolverActivity` |
+| Artifacts | checksum/DMG/aapt2 | **PASS** — v1.1.14 build 16/code 16, fp `1e89347e5e7df8d85071` |

@@ -2,6 +2,38 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.1.14] - 2026-12-24
+
+### Added / Fixed
+
+- **Transfer visibility on Android:** Transfer page RECEIVED FROM MAC card now
+  lists received files with filename, size, timestamp, sender and an **Open**
+  button (row tap also opens); new read-only `SethuFileProvider` serves files
+  from Sethu Downloads via content URI; existing files in Sethu Downloads are
+  scanned/listed even if received before this update.
+- **Persisted transfer history on Android:** incoming/outgoing transfers saved
+  in app preferences (latest 100) with filename, direction, peer, size, time
+  and state; RECENT TRANSFER ACTIVITY displays them across restarts (activity
+  log fallback kept).
+- **Persisted transfer history on macOS:** SharePlugin stores finished
+  transfers (latest 200) in `share-transfers.json` (0600) and reloads them at
+  launch; Transfers sidebar/panel merge live + persisted history; every row
+  shows a timestamp and **Open** + **Reveal** buttons for sent and received
+  files when the local file exists (including restored history).
+- Added ShareTransfer/State Codable support and persistence regression tests.
+
+### Tests
+
+- macOS **177/177** (2 new persistence/Codable tests), Android **53/53**;
+  emulator v1.1.14 APK verified received file listed with Open and resolver
+  launch. Release `v1.1.14` artifacts:
+  `Sethu-1.1.14-unsigned.dmg` (2,607,564 bytes, SHA-256
+  `cd1aca0f3ad51d629bb915d4a3340314e05ed1f98b12dbdd2c85609b53598691`) and
+  `Sethu-1.1.14-android.apk` (952,203 bytes, SHA-256
+  `eb317927d50d66a7b542cd1dd7977d811984014f83cf71f744ea0991e005dc5c`); both
+  carry fingerprint `1e89347e5e7df8d85071` (macOS 1.1.14 build 16, Android
+  versionName 1.1.14 versionCode 16).
+
 ## [1.1.13] - 2026-12-24
 
 ### Fixed

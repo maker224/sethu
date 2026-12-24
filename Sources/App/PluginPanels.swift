@@ -24,6 +24,9 @@ struct TransferRow: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
+                Text(startedAtText)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
                 Text(stateText)
                     .font(.caption)
                     .foregroundStyle(stateColor)
@@ -39,22 +42,32 @@ struct TransferRow: View {
                     Button("Cancel") { model.cancelTransfer(transfer.id) }
                         .controlSize(.small)
                 }
-                if let url = transfer.savedURL {
+                if hasLocalFile {
                     Button("Open") { model.openTransfer(transfer) }
                         .controlSize(.small)
-                    Button("Reveal") {
-                        NSWorkspace.shared.activateFileViewerSelecting([url])
-                    }
-                    .controlSize(.small)
-                } else if transfer.direction == .outgoing, case .completed = transfer.state {
+                        .accessibilityLabel("Open \(transfer.filename)")
                     Button("Reveal") { model.revealTransfer(transfer) }
                         .controlSize(.small)
+                        .accessibilityLabel("Reveal \(transfer.filename) in Finder")
                 }
             }
         }
         .padding(.vertical, 3)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(transfer.filename), \(transfer.direction.rawValue), \(stateText)")
+    }
+
+    private var localFileURL: URL? {
+        transfer.savedURL ?? transfer.sourceURL
+    }
+
+    private var hasLocalFile: Bool {
+        guard let url = localFileURL else { return false }
+        return FileManager.default.fileExists(atPath: url.path)
+    }
+
+    private var startedAtText: String {
+        transfer.startedAt.formatted(date: .abbreviated, time: .shortened)
     }
 
     private var progressFraction: Double {
@@ -95,7 +108,7 @@ struct SharePanel: View {
     @State private var shareURL = ""
 
     private var transfers: [ShareTransfer] {
-        device.pluginState.shareTransfers.sorted { $0.startedAt > $1.startedAt }
+        model.transfers(for: device.deviceId)
     }
 
     var body: some View {

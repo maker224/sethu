@@ -117,7 +117,10 @@ final class AppModel {
             Task { [weak self] in
                 guard let self else { return }
                 let downloadURL = URL(fileURLWithPath: self.downloadDirectoryPath, isDirectory: true)
-                let share = SharePlugin(destinationDirectory: downloadURL)
+                let share = SharePlugin(
+                    destinationDirectory: downloadURL,
+                    historyURL: IdentityStore.defaultDirectoryURL.appendingPathComponent("share-transfers.json", isDirectory: false)
+                )
                 self.sharePlugin = share
                 let inputInjector = SystemRemoteInputInjector()
                 await manager.registerPlugin(PingPlugin())
@@ -540,17 +543,59 @@ final class AppModel {
     }
 
     func revealTransfer(_ transfer: ShareTransfer) {
-        if let url = transfer.savedURL ?? transfer.sourceURL {
+        let url = transferURL(for: transfer)
+        if let url, FileManager.default.fileExists(atPath: url.path) {
             NSWorkspace.shared.activateFileViewerSelecting([url])
         } else {
-            sharePlugin?.revealInFinder(transferId: transfer.id)
+            manualMessage = "Transferred file is no longer available at \(transfer.savedURL?.path ?? transfer.sourceURL?.path ?? "its original location")"
         }
     }
 
     func openTransfer(_ transfer: ShareTransfer) {
-        if let url = transfer.savedURL {
-            NSWorkspace.shared.open(url)
+        guard let url = transferURL(for: transfer), FileManager.default.fileExists(atPath: url.path) else {
+            manualMessage = "Transferred file is no longer available at \(transfer.savedURL?.path ?? transfer.sourceURL?.path ?? "its original location")"
+            return
         }
+        NSWorkspace.shared.open(url)
+    }
+
+    /// Local file backing a transfer (saved incoming file or original outgoing
+    /// source). Shared by Open/Reveal so history entries still work after relaunch.
+    private func transferURL(for transfer: ShareTransfer) -> URL? {
+        transfer.savedURL ?? transfer.sourceURL
+    }
+
+    /// Live transfer state merged with persisted history, so transfers remain
+    /// viewable/revealable after relaunching the app.
+    func transfers(for deviceId: String) -> [ShareTransfer] {
+        var byId: [String: ShareTransfer] = [:]
+        for transfer in sharePlugin?.allTransfers ?? [] where transfer.deviceId == deviceId {
+            byId[transfer.id] = transfer
+        }
+        if let live = devices.first(where: { $0.deviceId == deviceId })?.pluginState.shareTransfers {
+            for transfer in live {
+                byId[transfer.id] = transfer
+            }
+        }
+        return byId.values.sorted { $0.startedAt > $1.startedAt }
+    }
+
+    func allTransfers() -> [(transfer: ShareTransfer, deviceName: String)] {
+        var rows: [(transfer: ShareTransfer, deviceName: String)] = []
+        var seenDeviceIds = Set<String>()
+        for device in devices {
+            seenDeviceIds.insert(device.deviceId)
+            rows.append(contentsOf: transfers(for: device.deviceId).map { ($0, device.name) })
+        }
+        // Keep history for devices that were removed/unpaired in this session.
+        for transfer in sharePlugin?.allTransfers ?? [] where !seenDeviceIds.contains(transfer.deviceId) {
+            rows.append((transfer, String(transfer.deviceId.prefix(8))))
+        }
+        return rows.sorted { $0.transfer.startedAt > $1.transfer.startedAt }
+    }
+
+    func transferCount() -> Int {
+        allTransfers().count
     }
 
     // MARK: - Notifications

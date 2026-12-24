@@ -68,6 +68,7 @@ import java.security.SecureRandom;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.Enumeration;
@@ -152,6 +153,7 @@ public final class SethuCore {
     private final LinkedHashSet<String> manualHosts = new LinkedHashSet<>();
     private final LinkedHashMap<String, Long> connectAttempts = new LinkedHashMap<>();
     private final ArrayList<SethuState.EventItem> events = new ArrayList<>();
+    private final ArrayList<SethuState.TransferUi> transfers = new ArrayList<>();
     private final Map<String, OutgoingNotificationRecord> outgoingNotifications = new HashMap<>();
     private final Map<String, MacNotifRecord> macNotifications = new HashMap<>();
     private final Object sftpLock = new Object();
@@ -348,6 +350,7 @@ public final class SethuCore {
 
             loadPaired();
             loadManualHosts();
+            loadTransfers();
 
             crypto = SethuCrypto.loadOrCreate(app, deviceId);
             running = true;
@@ -446,6 +449,81 @@ public final class SethuCore {
         for (String host : manualHosts) array.put(host);
         app.getSharedPreferences("sethu_manual", Context.MODE_PRIVATE)
                 .edit().putString("hosts", array.toString()).apply();
+    }
+
+    // MARK: - Transfer history
+
+    private void loadTransfers() {
+        String raw = app.getSharedPreferences("sethu_transfers", Context.MODE_PRIVATE)
+                .getString("items", "[]");
+        synchronized (lock) {
+            transfers.clear();
+            try {
+                JSONArray array = new JSONArray(raw);
+                for (int i = 0; i < array.length(); i++) {
+                    JSONObject object = array.optJSONObject(i);
+                    if (object == null) continue;
+                    SethuState.TransferUi item = new SethuState.TransferUi();
+                    item.id = object.optString("id", "");
+                    item.filename = ShareSupport.sanitizeFilename(object.optString("filename", ""));
+                    item.direction = "outgoing".equals(object.optString("direction", ""))
+                            ? "outgoing" : "incoming";
+                    item.peerName = DeviceIdentity.sanitizeName(object.optString("peerName", ""));
+                    if (item.peerName == null) item.peerName = "";
+                    item.bytes = Math.max(0L, object.optLong("bytes", 0L));
+                    item.timestampMs = object.optLong("timestampMs", 0L);
+                    item.state = object.optString("state", "completed");
+                    item.path = object.optString("path", "");
+                    if (item.id.isEmpty()) item.id = UUID.randomUUID().toString();
+                    if (item.filename.isEmpty()) continue;
+                    transfers.add(item);
+                }
+            } catch (Exception ignored) {
+                transfers.clear();
+            }
+            Collections.sort(transfers, (a, b) -> Long.compare(b.timestampMs, a.timestampMs));
+        }
+    }
+
+    private void saveTransfersLocked() {
+        JSONArray array = new JSONArray();
+        for (SethuState.TransferUi item : transfers) {
+            JSONObject object = new JSONObject();
+            try {
+                object.put("id", item.id);
+                object.put("filename", item.filename);
+                object.put("direction", item.direction);
+                object.put("peerName", item.peerName);
+                object.put("bytes", item.bytes);
+                object.put("timestampMs", item.timestampMs);
+                object.put("state", item.state);
+                object.put("path", item.path);
+                array.put(object);
+            } catch (Exception ignored) {}
+        }
+        app.getSharedPreferences("sethu_transfers", Context.MODE_PRIVATE)
+                .edit().putString("items", array.toString()).apply();
+    }
+
+    /** Records a finished incoming/outgoing transfer so it remains visible in
+     * the Transfer page across restarts and can be opened later. */
+    private void recordTransfer(String filename, String direction, String peerName,
+                                long bytes, String state, String path) {
+        synchronized (lock) {
+            SethuState.TransferUi item = new SethuState.TransferUi();
+            item.id = UUID.randomUUID().toString();
+            item.filename = ShareSupport.sanitizeFilename(filename);
+            item.direction = "outgoing".equals(direction) ? "outgoing" : "incoming";
+            item.peerName = peerName == null ? "" : DeviceIdentity.sanitizeName(peerName);
+            if (item.peerName == null) item.peerName = "";
+            item.bytes = Math.max(0L, bytes);
+            item.timestampMs = System.currentTimeMillis();
+            item.state = state == null || state.isEmpty() ? "completed" : state;
+            item.path = path == null ? "" : path;
+            transfers.add(0, item);
+            while (transfers.size() > 100) transfers.remove(transfers.size() - 1);
+            saveTransfersLocked();
+        }
     }
 
     // MARK: - Helpers / logging
@@ -3222,16 +3300,7 @@ public final class SethuCore {
     }
 
     private File shareDownloadDirectory() {
-        File dir = null;
-        try {
-            dir = app.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
-        } catch (Exception ignored) {
-        }
-        if (dir == null) dir = new File(app.getFilesDir(), "Downloads");
-        if (!dir.exists()) {
-            try { dir.mkdirs(); } catch (Exception ignored) {}
-        }
-        return dir;
+        return SethuStorage.shareDownloadDirectory(app);
     }
 
     private void receiveShareFile(Connection connection, NetworkPacket packet,
@@ -3255,14 +3324,19 @@ public final class SethuCore {
             try (OutputStream out = new BufferedOutputStream(new FileOutputStream(target))) {
                 payloadTls.readPayload(size, out);
             }
+            recordTransfer(target.getName(), "incoming", connection.name, size,
+                    "completed", target.getAbsolutePath());
             log("File received from " + connection.name + ": " + target.getName()
                     + " (" + size + " bytes) saved to " + target.getAbsolutePath());
             notifyChanged();
         } catch (Exception e) {
+            recordTransfer(filename, "incoming", connection == null ? "" : connection.name, size,
+                    "failed", "");
             if (target != null) {
                 try { target.delete(); } catch (Exception ignored) {}
             }
             log("File receive failed: " + friendlyMessage(e));
+            notifyChanged();
         } finally {
             if (payloadTls != null) payloadTls.close();
             closeQuietly(socket);
@@ -3468,8 +3542,15 @@ public final class SethuCore {
                         payload.size, payload.creationTimeMs, payload.lastModifiedMs);
                 sendFilePayload(connection, NetworkPacket.TYPE_SHARE_REQUEST,
                         body, payload.file, payload.size, "File shared to ");
+                recordTransfer(payload.displayName, "outgoing", connection.name,
+                        payload.size, "completed", "");
+                notifyChanged();
             } catch (Exception e) {
+                recordTransfer(payload == null ? "shared-file" : payload.displayName,
+                        "outgoing", connection.name,
+                        payload == null ? 0L : payload.size, "failed", "");
                 log("Share file failed: " + friendlyMessage(e));
+                notifyChanged();
             } finally {
                 if (payload != null && payload.file != null) {
                     try { payload.file.delete(); } catch (Exception ignored) {}
@@ -3811,6 +3892,74 @@ public final class SethuCore {
             snapshot.localClipboard = lastLocalClipboard;
             snapshot.manualHosts.addAll(manualHosts);
             snapshot.events.addAll(events);
+
+            // Merge persisted transfer history with actual files in Sethu
+            // Downloads so files received by older versions are still listed
+            // and can be opened from the Transfer page.
+            LinkedHashMap<String, SethuState.TransferUi> transferMap = new LinkedHashMap<>();
+            for (SethuState.TransferUi stored : transfers) {
+                SethuState.TransferUi copy = new SethuState.TransferUi();
+                copy.id = stored.id;
+                copy.filename = stored.filename;
+                copy.direction = stored.direction;
+                copy.peerName = stored.peerName;
+                copy.bytes = stored.bytes;
+                copy.timestampMs = stored.timestampMs;
+                copy.state = stored.state;
+                copy.path = stored.path;
+                if ("incoming".equals(copy.direction) && !copy.path.isEmpty()) {
+                    File file = new File(copy.path);
+                    copy.fileExists = file.isFile();
+                }
+                transferMap.put(copy.id, copy);
+            }
+            File downloads = shareDownloadDirectory();
+            File[] downloadedFiles = downloads == null ? null : downloads.listFiles();
+            if (downloadedFiles != null && downloadedFiles.length > 0) {
+                Collections.sort(Arrays.asList(downloadedFiles), (a, b) ->
+                        Long.compare(b.lastModified(), a.lastModified()));
+                int scanned = 0;
+                for (File file : downloadedFiles) {
+                    if (!file.isFile() || scanned >= 100) continue;
+                    scanned++;
+                    String path = file.getAbsolutePath();
+                    SethuState.TransferUi match = null;
+                    for (SethuState.TransferUi item : transferMap.values()) {
+                        if (path.equals(item.path)) {
+                            match = item;
+                            item.fileExists = true;
+                            break;
+                        }
+                        if (match == null && "incoming".equals(item.direction)
+                                && !item.fileExists && file.getName().equals(item.filename)) {
+                            match = item;
+                        }
+                    }
+                    if (match != null) {
+                        if (!path.equals(match.path)) {
+                            match.path = path;
+                            match.fileExists = true;
+                        }
+                        continue;
+                    }
+                    SethuState.TransferUi item = new SethuState.TransferUi();
+                    item.id = "file:" + file.getName();
+                    item.filename = file.getName();
+                    item.direction = "incoming";
+                    item.peerName = "Mac";
+                    item.bytes = file.length();
+                    item.timestampMs = file.lastModified();
+                    item.state = "completed";
+                    item.path = path;
+                    item.fileExists = true;
+                    transferMap.put(item.id, item);
+                }
+            }
+            ArrayList<SethuState.TransferUi> mergedTransfers = new ArrayList<>(transferMap.values());
+            Collections.sort(mergedTransfers, (a, b) -> Long.compare(b.timestampMs, a.timestampMs));
+            for (int i = 0; i < mergedTransfers.size() && i < 150; i++) {
+                snapshot.transfers.add(mergedTransfers.get(i));
+            }
 
             LinkedHashMap<String, SethuState.DeviceUi> map = new LinkedHashMap<>();
             for (PairedRecord record : paired.values()) {

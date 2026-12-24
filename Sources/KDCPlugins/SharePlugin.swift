@@ -133,6 +133,7 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
     private let autoOpenReceivedFiles: Bool
     private let fileManager: FileManager
     private let now: @Sendable () -> Date
+    private let historyURL: URL?
     private let lock = NSLock()
     private var context: PluginContext?
     private var pendingBatch: [String: (numberOfFiles: Int?, totalPayloadSize: Int64?)] = [:]
@@ -149,7 +150,8 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
         copyReceivedTextToClipboard: Bool = true,
         autoOpenReceivedFiles: Bool = false,
         fileManager: FileManager = .default,
-        now: @escaping @Sendable () -> Date = { Date() }
+        now: @escaping @Sendable () -> Date = { Date() },
+        historyURL: URL? = nil
     ) {
         if let destinationDirectory {
             self.destinationDirectory = destinationDirectory
@@ -165,6 +167,10 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
         self.autoOpenReceivedFiles = autoOpenReceivedFiles
         self.fileManager = fileManager
         self.now = now
+        self.historyURL = historyURL
+        if let historyURL {
+            transfers = Self.loadHistory(from: historyURL)
+        }
     }
 
     /// Updates the folder incoming files are saved into.
@@ -363,6 +369,7 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
                 current.bytesTransferred = size
                 current.state = .completed
                 transfers[transferId] = current
+                persistHistoryLocked()
                 return current
             }
             await publishTransfer(transfer, context: currentContext)
@@ -373,6 +380,7 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
                 var current = transfers[transferId] ?? transfer
                 current.state = isCancelled ? .cancelled : .failed(String(describing: error))
                 transfers[transferId] = current
+                persistHistoryLocked()
                 return current
             }
             await publishTransfer(transfer, context: currentContext)
@@ -476,6 +484,7 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
                 current.state = .completed
                 current.savedURL = savedURL
                 transfers[transferId] = current
+                persistHistoryLocked()
                 return current
             }
             await publishTransfer(transfer, context: currentContext)
@@ -488,6 +497,7 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
                 var current = transfers[transferId] ?? transfer
                 current.state = isCancelled ? .cancelled : .failed(String(describing: error))
                 transfers[transferId] = current
+                persistHistoryLocked()
                 return current
             }
             await publishTransfer(transfer, context: currentContext)
@@ -510,7 +520,50 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
     // MARK: - Transfer tracking
 
     private func storeTransfer(_ transfer: ShareTransfer) {
-        lock.withLock { transfers[transfer.id] = transfer }
+        lock.withLock {
+            transfers[transfer.id] = transfer
+            persistHistoryLocked()
+        }
+    }
+
+    /// Loads finished transfer history so previous sessions remain visible
+    /// after relaunch. Interrupted in-progress records are not resurrected.
+    private static func loadHistory(from url: URL) -> [String: ShareTransfer] {
+        guard let data = try? Data(contentsOf: url),
+              let decoded = try? JSONDecoder().decode([ShareTransfer].self, from: data) else {
+            return [:]
+        }
+        var result: [String: ShareTransfer] = [:]
+        for transfer in decoded {
+            if case .inProgress = transfer.state { continue }
+            result[transfer.id] = transfer
+        }
+        return result
+    }
+
+    /// Persists completed/failed/cancelled transfer records (latest 200) with
+    /// owner-only permissions, matching the app's other secret-free state files.
+    private func persistHistoryLocked() {
+        guard let historyURL else { return }
+        let finished = transfers.values
+            .filter { transfer in
+                if case .inProgress = transfer.state { return false }
+                return true
+            }
+            .sorted { $0.startedAt > $1.startedAt }
+            .prefix(200)
+        do {
+            try fileManager.createDirectory(
+                at: historyURL.deletingLastPathComponent(),
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700]
+            )
+            let data = try JSONEncoder().encode(Array(finished))
+            try data.write(to: historyURL, options: [.atomic])
+            try? fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: historyURL.path)
+        } catch {
+            // History persistence is best-effort and must never break transfers.
+        }
     }
 
     /// Serializes share transfer event publishing so progress updates always
