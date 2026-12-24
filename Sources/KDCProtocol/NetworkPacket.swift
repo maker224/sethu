@@ -51,9 +51,11 @@ public struct NetworkPacket: Sendable, Equatable {
         self.extraFields = extraFields.filter { !NetworkPacket.knownKeys.contains($0.key) }
     }
 
-    /// Packet type pattern from the protocol reference: `kdeconnect.<plugin>[.<action>]`.
+    /// Standard KDE Connect packets use `kdeconnect.<plugin>[.<action>]`.
+    /// Sethu continuity extensions use `sethu.<surface>.<action>` (with
+    /// camelCase action segments such as `sethu.context.activeApp`).
     public static func isValidType(_ type: String) -> Bool {
-        let pattern = /^kdeconnect(\.[a-z_]+)+$/
+        let pattern = /^(kdeconnect(\.[a-z][a-z0-9_]*)+|sethu(\.[A-Za-z][A-Za-z0-9_]*)+)$/
         return type.wholeMatch(of: pattern) != nil
     }
 

@@ -72,11 +72,13 @@ command traffic remains operational as fallback.
    on macOS + Android, macOS frosted Clipboard Timeline view + transient OTP
    HUD pill with 60s clipboard auto-clear, Android Clipboard Timeline card +
    OTP dialog/HUD. Keeps standard clipboard sync.
-2. **Adaptive Studio Remote foundation** (started in this slice):
+2. **Adaptive Studio Remote** (implemented in Slice 2):
    `sethu.context.activeApp` from macOS active application classification
-   (`media` / `presentation` / `code` / `desktop`) to Android; foreground
-   context state exposed for the Remote surface. Next slice morphs the full
-   Android remote surface and adds Action Deck streaming sheets.
+   (`media` / `presentation` / `code` / `desktop`) with 300ms debounce;
+   Android Remote tab with Auto/Trackpad/Media/Presenter/Actions segmented
+   override, animated mode morphing, glass trackpad + quick keys, media deck,
+   presenter timer/laser pad, Action Deck 2-column tiles, and live streaming
+   output bottom sheet (Copy / Re-run / Cancel via `sethu.runcommand.cancel`).
 3. **Live Drop & Vault**: Drop Shelf drag target, chunked resumable vault
    transfer, previews, speed graph, Drop Folder sync (`sethu.vault.sync`).
 4. **Bridge & Context Rules**: Spatial Bridge Card metrics/animation, DND,

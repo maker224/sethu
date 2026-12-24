@@ -1,6 +1,13 @@
 import XCTest
 @testable import Sethu
 
+private final class ContinuityPacketBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var packets: [NetworkPacket] = []
+    func append(_ packet: NetworkPacket) { lock.withLock { packets.append(packet) } }
+    var all: [NetworkPacket] { lock.withLock { packets } }
+}
+
 final class ContinuityTests: XCTestCase {
     func testOTPDetectorExtractsCodesFromNotificationText() {
         XCTAssertEqual(OTPDetector.detect(in: "Your verification code is 482910"), "482910")
@@ -38,4 +45,32 @@ final class ContinuityTests: XCTestCase {
         XCTAssertEqual(ContextBridgePlugin.classify(bundleId: "com.apple.dt.Xcode", appName: "Xcode"), "code")
         XCTAssertEqual(ContextBridgePlugin.classify(bundleId: "com.apple.Safari", appName: "Safari"), "desktop")
     }
+    func testContextBridgeDebouncesRapidActiveAppChanges() async throws {
+        let box = ContinuityPacketBox()
+        let context = PluginContext(
+            localDeviceId: "local-device-id-0000000000000000",
+            localDeviceName: "Local Mac",
+            localDeviceType: .desktop,
+            sendPacket: { packet, _ in box.append(packet) },
+            publish: { _ in }
+        )
+        let plugin = ContextBridgePlugin(debounceSeconds: 0.08)
+        await plugin.activate(context: context)
+        await plugin.deviceConnected(
+            deviceId: "remote-device-id-0000000000000000",
+            peerCapabilities: Capabilities(incoming: [PacketTypes.sethuContextActiveApp], outgoing: [])
+        )
+        await plugin.broadcast(appName: "Safari", bundleId: "com.apple.Safari")
+        try await Task.sleep(nanoseconds: 20_000_000)
+        await plugin.broadcast(appName: "Spotify", bundleId: "com.spotify.client")
+        try await Task.sleep(nanoseconds: 20_000_000)
+        await plugin.broadcast(appName: "Xcode", bundleId: "com.apple.dt.Xcode")
+        try await Task.sleep(nanoseconds: 250_000_000)
+        let packets = box.all
+        XCTAssertEqual(packets.count, 1)
+        XCTAssertEqual(packets.first?.type, PacketTypes.sethuContextActiveApp)
+        XCTAssertEqual(packets.first?.body["appName"], .string("Xcode"))
+        XCTAssertEqual(packets.first?.body["context"], .string("code"))
+    }
+
 }

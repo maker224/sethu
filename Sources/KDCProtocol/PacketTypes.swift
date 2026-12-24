@@ -57,4 +57,5 @@ public enum PacketTypes {
     public static let sethuVaultSync = "sethu.vault.sync"
     public static let sethuAutomationEvent = "sethu.automation.event"
     public static let sethuBridgeMetrics = "sethu.bridge.metrics"
+    public static let sethuRunCommandCancel = "sethu.runcommand.cancel"
 }

@@ -61,6 +61,7 @@ public final class NetworkPacket {
     public static final String TYPE_SETHU_VAULT_SYNC = "sethu.vault.sync";
     public static final String TYPE_SETHU_AUTOMATION_EVENT = "sethu.automation.event";
     public static final String TYPE_SETHU_BRIDGE_METRICS = "sethu.bridge.metrics";
+    public static final String TYPE_SETHU_RUN_COMMAND_CANCEL = "sethu.runcommand.cancel";
 
     public long id;
     public String type;
@@ -81,7 +82,7 @@ public final class NetworkPacket {
     public static NetworkPacket parse(String line) throws JSONException {
         JSONObject root = new JSONObject(line);
         String type = root.getString("type");
-        if (!type.matches("kdeconnect(\\.[a-z_]+)+")) {
+        if (!type.matches("(kdeconnect(\\.[a-z][a-z0-9_]*)+|sethu(\\.[A-Za-z][A-Za-z0-9_]*)+)")) {
             throw new JSONException("invalid packet type: " + type);
         }
         long id = root.optLong("id", 0L);

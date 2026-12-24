@@ -163,6 +163,20 @@ public final class SethuCore {
     private volatile long otpTimestampMs = 0L;
     private volatile String activeMacApp = "";
     private volatile String activeMacContext = "desktop";
+    private final ArrayList<SethuState.RemoteCommandUi> remoteCommands = new ArrayList<>();
+    private final LinkedHashMap<Long, ContinuitySupport.ActionOutputState> actionOutputs = new LinkedHashMap<>();
+    private final ArrayList<String> pendingCommandKeys = new ArrayList<>();
+    private volatile String remoteMediaPlayer = "Current Player";
+    private volatile String remoteMediaTitle = "";
+    private volatile String remoteMediaArtist = "";
+    private volatile boolean remoteMediaPlaying = false;
+    private volatile long remoteMediaPositionMs = 0L;
+    private volatile long remoteMediaLengthMs = 0L;
+    private volatile int remoteMediaVolume = -1;
+    private volatile String remoteVolumeSinkName = "";
+    private volatile int remoteVolume = -1;
+    private volatile int remoteVolumeMax = 100;
+    private volatile boolean remoteVolumeMuted = false;
     private final Map<String, OutgoingNotificationRecord> outgoingNotifications = new HashMap<>();
     private final Map<String, MacNotifRecord> macNotifications = new HashMap<>();
     private final Object sftpLock = new Object();
@@ -1522,6 +1536,7 @@ public final class SethuCore {
             sendLockState(connection, null);
             sendSystemVolumeSinkList(connection);
             sendMprisPlayerList(connection);
+            requestRemoteMprisState(connection);
             sendRunCommandList(connection);
             sendMousepadKeyboardState(connection);
         });
@@ -1601,6 +1616,9 @@ public final class SethuCore {
             case NetworkPacket.TYPE_SMS_REQUEST_ATTACHMENT:
                 handleSmsRequestAttachment(connection, packet.body);
                 break;
+            case NetworkPacket.TYPE_MPRIS:
+                handleRemoteMprisPacket(connection, packet.body);
+                break;
             case NetworkPacket.TYPE_MPRIS_REQUEST:
                 handleMprisRequest(connection, packet.body);
                 break;
@@ -1609,6 +1627,9 @@ public final class SethuCore {
                 break;
             case NetworkPacket.TYPE_RUN_COMMAND_REQUEST:
                 handleRunCommandRequest(connection, packet.body);
+                break;
+            case NetworkPacket.TYPE_RUN_COMMAND_OUTPUT:
+                handleRunCommandOutput(connection, packet.body);
                 break;
             case NetworkPacket.TYPE_MOUSEPAD_KEYBOARD_STATE:
                 handleMousepadKeyboardState(connection, packet.body);
@@ -2887,7 +2908,33 @@ public final class SethuCore {
 
     private void handleRemoteSystemVolume(Connection connection, JSONObject body) {
         if (body.has("sinkList")) {
-            // Remote sink list; Android does not mirror remote output controls.
+            JSONArray sinks = body.optJSONArray("sinkList");
+            if (sinks != null) {
+                String chosenName = "";
+                int chosenVol = 0, chosenMax = 100;
+                boolean chosenMuted = false;
+                for (int i = 0; i < sinks.length(); i++) {
+                    JSONObject sink = sinks.optJSONObject(i);
+                    if (sink == null) continue;
+                    String name = sink.optString("name", "");
+                    if (name.isEmpty()) continue;
+                    boolean enabled = sink.optBoolean("enabled", false);
+                    if (chosenName.isEmpty() || enabled) {
+                        chosenName = name;
+                        chosenVol = sink.optInt("volume", 0);
+                        chosenMax = Math.max(1, sink.optInt("maxVolume", 100));
+                        chosenMuted = sink.optBoolean("muted", false);
+                        if (enabled) break;
+                    }
+                }
+                if (!chosenName.isEmpty()) {
+                    remoteVolumeSinkName = chosenName;
+                    remoteVolume = chosenVol;
+                    remoteVolumeMax = chosenMax;
+                    remoteVolumeMuted = chosenMuted;
+                    notifyChanged();
+                }
+            }
             return;
         }
         if (body.has("name") && systemVolume.applyRequest(body)) {
@@ -3107,6 +3154,117 @@ public final class SethuCore {
         });
     }
 
+    // MARK: - Remote Mac media deck / system volume
+
+    public void requestRemoteMprisState(String peerId) {
+        workers.execute(() -> {
+            Connection connection = activeConnection(peerId);
+            if (connection != null) requestRemoteMprisState(connection);
+        });
+    }
+
+    private void requestRemoteMprisState(Connection connection) {
+        if (connection == null || connection.closed || !connection.isPaired) return;
+        if (!peerCanReceive(connection, NetworkPacket.TYPE_MPRIS_REQUEST)) return;
+        try {
+            JSONObject body = new JSONObject();
+            body.put("player", remoteMediaPlayer == null || remoteMediaPlayer.isEmpty() ? "Current Player" : remoteMediaPlayer);
+            body.put("requestPlayerList", true);
+            body.put("requestNowPlaying", true);
+            body.put("requestVolume", true);
+            sendToPaired(connection, packet(NetworkPacket.TYPE_MPRIS_REQUEST, body), false);
+        } catch (Exception ignored) {}
+    }
+
+    private void handleRemoteMprisPacket(Connection connection, JSONObject body) {
+        if (body == null) return;
+        JSONArray players = body.optJSONArray("playerList");
+        if (players != null) {
+            String fallback = body.optString("fallbackPlayer", "");
+            if (!fallback.isEmpty()) remoteMediaPlayer = fallback;
+            else if (players.length() > 0) {
+                String first = players.optString(0, "");
+                if (!first.isEmpty()) remoteMediaPlayer = first;
+            }
+        }
+        String player = body.optString("player", "");
+        if (!player.isEmpty()) remoteMediaPlayer = player;
+        boolean changed = false;
+        if (body.has("title")) { remoteMediaTitle = body.optString("title", ""); changed = true; }
+        if (body.has("artist")) { remoteMediaArtist = body.optString("artist", ""); changed = true; }
+        if (body.has("nowPlaying") && remoteMediaTitle.isEmpty()) {
+            remoteMediaTitle = body.optString("nowPlaying", "");
+            changed = true;
+        }
+        if (body.has("isPlaying")) { remoteMediaPlaying = body.optBoolean("isPlaying", false); changed = true; }
+        if (body.has("pos")) { remoteMediaPositionMs = Math.max(0L, body.optLong("pos", 0L)); changed = true; }
+        if (body.has("length")) { remoteMediaLengthMs = Math.max(0L, body.optLong("length", 0L)); changed = true; }
+        if (body.has("volume") && !body.isNull("volume")) {
+            remoteMediaVolume = body.optInt("volume", -1);
+            changed = true;
+        }
+        if (changed) notifyChanged();
+    }
+
+    private void sendRemoteMprisRequest(String peerId, JSONObject body) {
+        if (peerId == null || body == null) return;
+        workers.execute(() -> {
+            Connection connection = activeConnection(peerId);
+            if (connection == null || !connection.isPaired) return;
+            if (!peerCanReceive(connection, NetworkPacket.TYPE_MPRIS_REQUEST)) return;
+            try {
+                if (!body.has("player")) body.put("player",
+                        remoteMediaPlayer == null || remoteMediaPlayer.isEmpty() ? "Current Player" : remoteMediaPlayer);
+                body.put("requestNowPlaying", true);
+                body.put("requestVolume", true);
+                sendToPaired(connection, packet(NetworkPacket.TYPE_MPRIS_REQUEST, body), false);
+            } catch (Exception ignored) {}
+        });
+    }
+
+    public void sendRemoteMprisAction(String peerId, String action) {
+        if (action == null || action.isEmpty()) return;
+        try { sendRemoteMprisRequest(peerId, new JSONObject().put("action", action)); } catch (Exception ignored) {}
+    }
+
+    public void seekRemoteMpris(String peerId, long positionMs) {
+        try { sendRemoteMprisRequest(peerId, new JSONObject().put("SetPosition", Math.max(0L, positionMs))); } catch (Exception ignored) {}
+    }
+
+    public void setRemoteMprisVolume(String peerId, int volume) {
+        try { sendRemoteMprisRequest(peerId, new JSONObject().put("setVolume", Math.max(0, Math.min(100, volume)))); } catch (Exception ignored) {}
+    }
+
+    private void sendRemoteMacVolume(String peerId, JSONObject body) {
+        if (peerId == null || body == null) return;
+        workers.execute(() -> {
+            Connection connection = activeConnection(peerId);
+            if (connection == null || !connection.isPaired) return;
+            if (!peerCanReceive(connection, NetworkPacket.TYPE_SYSTEM_VOLUME_REQUEST)) return;
+            try { sendToPaired(connection, packet(NetworkPacket.TYPE_SYSTEM_VOLUME_REQUEST, body), false); } catch (Exception ignored) {}
+        });
+    }
+
+    public void setRemoteMacVolume(String peerId, int volume) {
+        if (remoteVolumeSinkName == null || remoteVolumeSinkName.isEmpty()) return;
+        try {
+            JSONObject body = new JSONObject();
+            body.put("name", remoteVolumeSinkName);
+            body.put("volume", Math.max(0, Math.min(remoteVolumeMax, volume)));
+            sendRemoteMacVolume(peerId, body);
+        } catch (Exception ignored) {}
+    }
+
+    public void setRemoteMacMuted(String peerId, boolean muted) {
+        if (remoteVolumeSinkName == null || remoteVolumeSinkName.isEmpty()) return;
+        try {
+            JSONObject body = new JSONObject();
+            body.put("name", remoteVolumeSinkName);
+            body.put("muted", muted);
+            sendRemoteMacVolume(peerId, body);
+        } catch (Exception ignored) {}
+    }
+
     // MARK: - MPRIS
 
     private void sendMprisPlayerList(Connection connection) {
@@ -3191,14 +3349,114 @@ public final class SethuCore {
 
     private void handleRemoteRunCommandList(Connection connection, JSONObject body) {
         String json = body.optString("commandList", "");
-        List<String> names = RunCommandSupport.parseCommandNames(json);
-        if (names.isEmpty()) return;
-        StringBuilder builder = new StringBuilder();
-        for (String name : names) {
-            if (builder.length() > 0) builder.append(", ");
-            builder.append(name);
+        if (json.trim().isEmpty()) return;
+        try {
+            JSONObject commands = new JSONObject(json);
+            ArrayList<SethuState.RemoteCommandUi> parsed = new ArrayList<>();
+            java.util.Iterator<String> keys = commands.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                JSONObject entry = commands.optJSONObject(key);
+                if (entry == null) continue;
+                SethuState.RemoteCommandUi item = new SethuState.RemoteCommandUi();
+                item.id = key;
+                item.name = entry.optString("name", key);
+                item.command = entry.optString("command", "");
+                parsed.add(item);
+            }
+            parsed.sort((a, b) -> a.name.compareToIgnoreCase(b.name));
+            synchronized (lock) {
+                remoteCommands.clear();
+                remoteCommands.addAll(parsed);
+            }
+            notifyChanged();
+        } catch (Exception ignored) {
         }
-        log("Remote commands from " + connection.name + ": " + builder);
+    }
+
+    public void runRemoteCommand(String peerId, String key) {
+        if (peerId == null || key == null || key.isEmpty()) return;
+        synchronized (pendingCommandKeys) { pendingCommandKeys.add(key); }
+        workers.execute(() -> {
+            Connection connection = activeConnection(peerId);
+            if (connection == null || !connection.isPaired) return;
+            if (!peerCanReceive(connection, NetworkPacket.TYPE_RUN_COMMAND_REQUEST)) {
+                log("Mac does not advertise run commands");
+                return;
+            }
+            try {
+                JSONObject body = new JSONObject().put("key", key);
+                sendToPaired(connection, packet(NetworkPacket.TYPE_RUN_COMMAND_REQUEST, body), false);
+                log("Action Deck command requested: " + key);
+            } catch (Exception e) {
+                log("Action Deck command failed: " + friendlyMessage(e));
+            }
+        });
+    }
+
+    public void cancelRemoteMacCommand(String peerId) {
+        if (peerId == null || peerId.isEmpty()) return;
+        workers.execute(() -> {
+            Connection connection = activeConnection(peerId);
+            if (connection == null || !connection.isPaired) return;
+            if (!peerCanReceive(connection, NetworkPacket.TYPE_SETHU_RUN_COMMAND_CANCEL)) return;
+            try {
+                sendToPaired(connection, packet(NetworkPacket.TYPE_SETHU_RUN_COMMAND_CANCEL, new JSONObject()), false);
+                log("Action Deck cancel requested");
+            } catch (Exception ignored) {}
+        });
+    }
+
+    private void handleRunCommandOutput(Connection connection, JSONObject body) {
+        long id = body.optLong("id", -1L);
+        if (id < 0) return;
+        long now = System.currentTimeMillis();
+        synchronized (lock) {
+            ContinuitySupport.ActionOutputState state = actionOutputs.get(id);
+            if (body.optBoolean("commandStarted", false)) {
+                String key = "";
+                synchronized (pendingCommandKeys) {
+                    if (!pendingCommandKeys.isEmpty()) key = pendingCommandKeys.remove(0);
+                }
+                String name = key;
+                String command = body.optString("command", "");
+                for (SethuState.RemoteCommandUi cmd : remoteCommands) {
+                    if (cmd.id.equals(key)) { name = cmd.name; if (command.isEmpty()) command = cmd.command; break; }
+                }
+                state = new ContinuitySupport.ActionOutputState();
+                state.start(id, key, name == null || name.isEmpty() ? "Command" : name, command, now);
+                actionOutputs.put(id, state);
+            } else if (state == null) {
+                state = new ContinuitySupport.ActionOutputState();
+                state.start(id, "", "Command", body.optString("command", ""), now);
+                actionOutputs.put(id, state);
+            }
+            if (body.optBoolean("commandOutput", false)) {
+                List<String> out = jsonStringList(body.optJSONArray("stdout"));
+                List<String> err = jsonStringList(body.optJSONArray("stderr"));
+                state.append(out, err);
+            }
+            if (body.optBoolean("commandFinished", false)) {
+                boolean ok = body.optBoolean("success", body.optInt("exitCode", -1) == 0);
+                int exit = body.optInt("exitCode", ok ? 0 : -1);
+                state.finish(ok, exit, now);
+            }
+            while (actionOutputs.size() > 20) {
+                Long oldest = actionOutputs.keySet().iterator().next();
+                actionOutputs.remove(oldest);
+            }
+        }
+        notifyChanged();
+    }
+
+    private static List<String> jsonStringList(JSONArray array) {
+        List<String> result = new ArrayList<>();
+        if (array == null) return result;
+        for (int i = 0; i < array.length(); i++) {
+            String value = array.optString(i, null);
+            if (value != null) result.add(value);
+        }
+        return result;
     }
 
     private void handleRunCommandRequest(Connection connection, JSONObject body) {
@@ -3295,6 +3553,20 @@ public final class SethuCore {
         try {
             JSONObject body = new JSONObject();
             body.put("specialKey", specialKey);
+            enqueueMousepad(peerId, body);
+        } catch (Exception ignored) {}
+    }
+
+    public void sendMousepadShortcut(String peerId, String key, int specialKey,
+                                     boolean superKey, boolean ctrl, boolean alt, boolean shift) {
+        try {
+            JSONObject body = new JSONObject();
+            if (key != null && !key.isEmpty()) body.put("key", key);
+            if (specialKey > 0) body.put("specialKey", specialKey);
+            if (superKey) body.put("super", true);
+            if (ctrl) body.put("ctrl", true);
+            if (alt) body.put("alt", true);
+            if (shift) body.put("shift", true);
             enqueueMousepad(peerId, body);
         } catch (Exception ignored) {}
     }
@@ -4181,6 +4453,42 @@ public final class SethuCore {
             snapshot.otpTimestampMs = otpTimestampMs;
             snapshot.activeMacApp = activeMacApp;
             snapshot.activeMacContext = activeMacContext;
+            snapshot.remoteMediaPlayer = remoteMediaPlayer;
+            snapshot.remoteMediaTitle = remoteMediaTitle;
+            snapshot.remoteMediaArtist = remoteMediaArtist;
+            snapshot.remoteMediaPlaying = remoteMediaPlaying;
+            snapshot.remoteMediaPositionMs = remoteMediaPositionMs;
+            snapshot.remoteMediaLengthMs = remoteMediaLengthMs;
+            snapshot.remoteMediaVolume = remoteMediaVolume;
+            snapshot.remoteVolumeSinkName = remoteVolumeSinkName;
+            snapshot.remoteVolume = remoteVolume;
+            snapshot.remoteVolumeMax = remoteVolumeMax;
+            snapshot.remoteVolumeMuted = remoteVolumeMuted;
+            for (SethuState.RemoteCommandUi cmd : remoteCommands) {
+                SethuState.RemoteCommandUi copy = new SethuState.RemoteCommandUi();
+                copy.id = cmd.id;
+                copy.name = cmd.name;
+                copy.command = cmd.command;
+                snapshot.remoteCommands.add(copy);
+            }
+            ArrayList<ContinuitySupport.ActionOutputState> outputs = new ArrayList<>(actionOutputs.values());
+            outputs.sort((a, b) -> Long.compare(b.startMs, a.startMs));
+            for (ContinuitySupport.ActionOutputState run : outputs) {
+                SethuState.ActionOutputUi copy = new SethuState.ActionOutputUi();
+                copy.commandId = run.commandId;
+                copy.commandKey = run.commandKey;
+                copy.name = run.name;
+                copy.command = run.command;
+                copy.running = run.running;
+                copy.finished = run.finished;
+                copy.success = run.success;
+                copy.exitCode = run.exitCode;
+                copy.stdout = run.stdout.toString();
+                copy.stderr = run.stderr.toString();
+                copy.startMs = run.startMs;
+                copy.elapsedMs = run.elapsedMs;
+                snapshot.actionOutputs.add(copy);
+            }
             for (SethuState.PasteboardItemUi item : pasteboardHistory) {
                 SethuState.PasteboardItemUi copy = new SethuState.PasteboardItemUi();
                 copy.id = item.id;

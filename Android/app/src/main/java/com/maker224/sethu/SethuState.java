@@ -63,6 +63,27 @@ public final class SethuState {
         public boolean fileExists = false;
     }
 
+    public static final class RemoteCommandUi {
+        public String id = "";
+        public String name = "";
+        public String command = "";
+    }
+
+    public static final class ActionOutputUi {
+        public long commandId = 0L;
+        public String commandKey = "";
+        public String name = "";
+        public String command = "";
+        public boolean running = false;
+        public boolean finished = false;
+        public boolean success = false;
+        public int exitCode = Integer.MIN_VALUE;
+        public String stdout = "";
+        public String stderr = "";
+        public long startMs = 0L;
+        public long elapsedMs = 0L;
+    }
+
     public static final class UiSnapshot {
         public boolean initialized = false;
         public String initError = "";
@@ -88,6 +109,19 @@ public final class SethuState {
         public long otpTimestampMs = 0;
         public String activeMacApp = "";
         public String activeMacContext = "desktop";
+        public List<RemoteCommandUi> remoteCommands = new ArrayList<>();
+        public List<ActionOutputUi> actionOutputs = new ArrayList<>();
+        public String remoteMediaPlayer = "Current Player";
+        public String remoteMediaTitle = "";
+        public String remoteMediaArtist = "";
+        public boolean remoteMediaPlaying = false;
+        public long remoteMediaPositionMs = 0L;
+        public long remoteMediaLengthMs = 0L;
+        public int remoteMediaVolume = -1;
+        public String remoteVolumeSinkName = "";
+        public int remoteVolume = -1;
+        public int remoteVolumeMax = 100;
+        public boolean remoteVolumeMuted = false;
         public List<String> manualHosts = new ArrayList<>();
     }
 

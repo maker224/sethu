@@ -42,4 +42,110 @@ final class ContinuitySupport {
         }
         return "text";
     }
+
+    static String effectiveRemoteMode(String manualMode, String macContext) {
+        String manual = manualMode == null ? "auto" : manualMode.trim().toLowerCase();
+        if (manual.equals("trackpad") || manual.equals("media")
+                || manual.equals("presenter") || manual.equals("actions")) {
+            return manual;
+        }
+        String ctx = macContext == null ? "desktop" : macContext.trim().toLowerCase();
+        switch (ctx) {
+            case "media": return "media";
+            case "presentation": return "presenter";
+            case "code": return "actions";
+            default: return "trackpad";
+        }
+    }
+
+    static String remoteModeLabel(String mode) {
+        if (mode == null) return "Trackpad";
+        switch (mode) {
+            case "media": return "Media";
+            case "presenter": return "Presenter";
+            case "actions": return "Actions";
+            default: return "Trackpad";
+        }
+    }
+
+    static String remoteModeEmoji(String mode) {
+        if (mode == null) return "🖱";
+        switch (mode) {
+            case "media": return "🎵";
+            case "presenter": return "📽";
+            case "actions": return "⚡";
+            default: return "🖱";
+        }
+    }
+
+    static String remoteHeaderTitle(String activeMacApp, String macContext, String effectiveMode) {
+        String app = activeMacApp == null || activeMacApp.trim().isEmpty()
+                ? "Mac" : activeMacApp.trim();
+        return app + " • " + remoteModeLabel(effectiveMode) + " Mode";
+    }
+
+    /** Pure output/session state for an Action Deck run (streamed chunks + exit). */
+    static final class ActionOutputState {
+        long commandId = 0L;
+        String commandKey = "";
+        String name = "";
+        String command = "";
+        boolean running = false;
+        boolean finished = false;
+        boolean success = false;
+        int exitCode = Integer.MIN_VALUE;
+        final StringBuilder stdout = new StringBuilder();
+        final StringBuilder stderr = new StringBuilder();
+        long startMs = 0L;
+        long elapsedMs = 0L;
+
+        void start(long commandId, String key, String name, String command, long nowMs) {
+            this.commandId = commandId;
+            this.commandKey = key == null ? "" : key;
+            this.name = name == null ? "" : name;
+            this.command = command == null ? "" : command;
+            this.running = true;
+            this.finished = false;
+            this.success = false;
+            this.exitCode = Integer.MIN_VALUE;
+            this.stdout.setLength(0);
+            this.stderr.setLength(0);
+            this.startMs = nowMs > 0 ? nowMs : System.currentTimeMillis();
+            this.elapsedMs = 0L;
+        }
+
+        void append(java.util.List<String> outLines, java.util.List<String> errLines) {
+            if (outLines != null) {
+                for (String line : outLines) {
+                    if (line == null) continue;
+                    if (stdout.length() > 0) stdout.append('\n');
+                    stdout.append(line);
+                }
+            }
+            if (errLines != null) {
+                for (String line : errLines) {
+                    if (line == null) continue;
+                    if (stderr.length() > 0) stderr.append('\n');
+                    stderr.append(line);
+                }
+            }
+        }
+
+        void finish(boolean success, int exitCode, long nowMs) {
+            this.running = false;
+            this.finished = true;
+            this.success = success;
+            this.exitCode = exitCode;
+            long end = nowMs > 0 ? nowMs : System.currentTimeMillis();
+            this.elapsedMs = startMs > 0 ? Math.max(0L, end - startMs) : 0L;
+        }
+
+        String outputText() {
+            String out = stdout.toString();
+            String err = stderr.toString();
+            if (out.isEmpty()) return err;
+            if (err.isEmpty()) return out;
+            return out + "\n" + err;
+        }
+    }
 }
