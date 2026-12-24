@@ -21,39 +21,40 @@ import java.io.FileNotFoundException;
 public final class SethuFileProvider extends ContentProvider {
     static final String AUTHORITY_SUFFIX = ".files";
 
-    static Uri uriFor(Context context, String filename) {
+    static Uri uriFor(Context context, File file) {
         return new Uri.Builder()
                 .scheme("content")
                 .authority(context.getPackageName() + AUTHORITY_SUFFIX)
-                .appendPath("downloads")
-                .appendPath(filename)
+                .appendPath("download")
+                .appendQueryParameter("path", file.getAbsolutePath())
                 .build();
     }
 
     private File resolve(Uri uri) throws FileNotFoundException {
         Context context = getContext();
         if (context == null) throw new FileNotFoundException("No context");
-        if (uri == null || uri.getPathSegments() == null || uri.getPathSegments().size() != 2
-                || !"downloads".equals(uri.getPathSegments().get(0))) {
+        if (uri == null || uri.getPathSegments() == null || uri.getPathSegments().size() != 1
+                || !"download".equals(uri.getPathSegments().get(0))) {
             throw new FileNotFoundException("Unsupported file URI");
         }
-        String name = uri.getPathSegments().get(1);
-        if (name == null || name.isEmpty() || name.contains("/") || name.contains("\\")
-                || name.equals(".") || name.equals("..")) {
-            throw new FileNotFoundException("Invalid filename");
-        }
+        String rawPath = uri.getQueryParameter("path");
+        if (rawPath == null || rawPath.isEmpty()) throw new FileNotFoundException("Missing file path");
         try {
-            File directory = SethuStorage.shareDownloadDirectory(context).getCanonicalFile();
-            File file = new File(directory, name).getCanonicalFile();
-            if (!directory.equals(file.getParentFile()) || !file.isFile()) {
-                throw new FileNotFoundException("Received file not found");
+            File requested = new File(rawPath).getCanonicalFile();
+            File parent = requested.getParentFile();
+            if (parent == null || !requested.isFile()) throw new FileNotFoundException("Received file not found");
+            for (File candidateDir : SethuStorage.receiveDirectories(context)) {
+                try {
+                    File directory = candidateDir.getCanonicalFile();
+                    if (directory.equals(parent)) return requested;
+                } catch (Exception ignored) {
+                }
             }
-            return file;
         } catch (FileNotFoundException e) {
             throw e;
-        } catch (Exception e) {
-            throw new FileNotFoundException("Received file not found");
+        } catch (Exception ignored) {
         }
+        throw new FileNotFoundException("Received file not found");
     }
 
     @Override
@@ -63,7 +64,14 @@ public final class SethuFileProvider extends ContentProvider {
 
     @Override
     public String getType(Uri uri) {
-        String name = uri == null || uri.getLastPathSegment() == null ? "" : uri.getLastPathSegment();
+        String name = "";
+        if (uri != null) {
+            String path = uri.getQueryParameter("path");
+            if (path != null) {
+                int slash = path.lastIndexOf('/');
+                name = slash >= 0 ? path.substring(slash + 1) : path;
+            }
+        }
         int dot = name.lastIndexOf('.');
         if (dot > 0 && dot < name.length() - 1) {
             String mime = MimeTypeMap.getSingleton()

@@ -1107,3 +1107,32 @@ error response (no bundled SFTP server).
 | Android tests | via `./scripts/build-android.sh 1.1.14` | **PASS** — 53/53 |
 | Android emulator UI | v1.1.14 APK on Medium_Phone with sample file in Sethu Downloads | **PASS** — Transfer page lists `received-from-mac.txt` with size/time + Open; history line `Received received-from-mac.txt from Mac (33 B)`; tapping Open launches Android resolver `android/com.android.internal.app.ResolverActivity` |
 | Artifacts | checksum/DMG/aapt2 | **PASS** — v1.1.14 build 16/code 16, fp `1e89347e5e7df8d85071` |
+
+## v1.1.15 release — Android incoming receive hardening + failure reason (2026-12-24)
+
+- Android receiver: ordered destination fallback (external app Downloads →
+  internal app Downloads → cache Received); payload connect retries up to 3
+  times with 3s connect timeout; payload read timeout 60s; success save is
+  decoupled from history recording so bookkeeping cannot delete a received
+  file; failure reason stored in `TransferUi.error` and displayed in RECENT
+  TRANSFER ACTIVITY (`— failed: <reason>`).
+- `SethuFileProvider` URI now carries the exact file path query parameter and
+  resolves canonical paths only inside receive directories, supporting all
+  fallback dirs.
+- Verified end-to-end on emulator with a Swift KDC `TransportLink` sender to the
+  actual Android app: 370,244-byte file over TLS payload → saved in Sethu
+  Downloads and recorded `completed` in `sethu_transfers` prefs.
+- Bumped 1.1.14 build 16 → **1.1.15 build 17** / Android versionName 1.1.15
+  versionCode 17; fp `c25171bb581a3895356b`:
+  - `dist/Sethu-1.1.15-unsigned.dmg` — 2,607,574 bytes, SHA-256
+    `8aae106d990aea8edbf64adc0d36e694ddc423e450ae83ec11dd3f68c2e113e2`
+  - `dist/Sethu-1.1.15-android.apk` — 953,143 bytes, SHA-256
+    `c66d10e12cf6ca1fbba2cd386b93387d11065861ec2636998ebe5c0c9c7e5be9`
+
+| Check | Fixture | Result |
+|---|---|---|
+| macOS tests | `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` | **PASS** — 177/177 |
+| Android tests | via `./scripts/build-android.sh 1.1.15` | **PASS** — 53/53 |
+| Android receive E2E | Swift KDC sender → Android app on Medium_Phone | **PASS** — 370,244 bytes received, saved, history `completed` |
+| Android emulator UI | v1.1.14 UI retained; provider Open verified earlier | **PASS** |
+| Artifacts | checksum/DMG/aapt2 | **PASS** — v1.1.15 build 17/code 17, fp `c25171bb581a3895356b` |

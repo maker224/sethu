@@ -1616,7 +1616,7 @@ public final class MainActivity extends Activity {
             if (transferClipboardBtn != null) transferClipboardBtn.setAlpha(enabled ? 1f : 0.55f);
         }
         if (transferReceivedText != null) {
-            transferReceivedText.setText("Incoming files are saved to Sethu Downloads:\n"
+            transferReceivedText.setText("Incoming files are saved to Sethu Downloads (internal app storage is used as fallback):\n"
                     + core.getShareDownloadDirectoryPath());
         }
     }
@@ -1698,7 +1698,7 @@ public final class MainActivity extends Activity {
             return;
         }
         try {
-            Uri uri = SethuFileProvider.uriFor(this, file.getName());
+            Uri uri = SethuFileProvider.uriFor(this, file);
             String mime = getContentResolver().getType(uri);
             Intent intent = new Intent(Intent.ACTION_VIEW);
             intent.setDataAndType(uri, mime == null || mime.isEmpty() ? "*/*" : mime);
@@ -1738,6 +1738,9 @@ public final class MainActivity extends Activity {
                         .append(" (").append(formatByteCount(item.bytes)).append(")");
                 if (!"completed".equals(item.state)) {
                     builder.append(" — ").append(item.state);
+                    if (item.error != null && !item.error.isEmpty()) {
+                        builder.append(": ").append(item.error);
+                    }
                 }
                 lines++;
                 if (lines >= 12) break;

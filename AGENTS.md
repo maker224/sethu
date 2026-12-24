@@ -736,3 +736,16 @@ project. Re-read it at the start of every session and after any context compacti
   cd1aca0f3ad51d629bb915d4a3340314e05ed1f98b12dbdd2c85609b53598691, APK
   952,203 bytes SHA-256
   eb317927d50d66a7b542cd1dd7977d811984014f83cf71f744ea0991e005dc5c.
+
+- v1.1.15 Android incoming receive hardening (2026-12-24): receiver falls back
+  across external Downloads → internal Downloads → cache Received; retries
+  payload connect 3x (3s timeout), payload read timeout 60s; success recording
+  decoupled from file receive; failure reason stored/displayed in history;
+  SethuFileProvider resolves exact path query inside receive dirs. macOS
+  177/177, Android 53/53; emulator end-to-end Swift KDC sender transferred
+  370,244 bytes to Android app and saved/recorded completed. Bumped 1.1.14
+  build 16 -> 1.1.15 build 17 / Android versionName 1.1.15 versionCode 17; fp
+  c25171bb581a3895356b: DMG 2,607,574 bytes SHA-256
+  8aae106d990aea8edbf64adc0d36e694ddc423e450ae83ec11dd3f68c2e113e2, APK
+  953,143 bytes SHA-256
+  c66d10e12cf6ca1fbba2cd386b93387d11065861ec2636998ebe5c0c9c7e5be9.

@@ -50,6 +50,7 @@ public final class SethuState {
         public long bytes = 0;
         public long timestampMs = 0;
         public String state = "completed";
+        public String error = "";
         public String path = "";
         public boolean fileExists = false;
     }

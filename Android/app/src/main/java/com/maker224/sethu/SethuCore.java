@@ -106,8 +106,8 @@ public final class SethuCore {
     private static final long PAIR_MAX_SKEW_SECONDS = 1_800;
     private static final int PAYLOAD_PORT_START = 1739;
     private static final int PAYLOAD_PORT_END = 1764;
-    private static final int PAYLOAD_CONNECT_TIMEOUT_MS = 10_000;
-    private static final int PAYLOAD_SOCKET_TIMEOUT_MS = 30_000;
+    private static final int PAYLOAD_CONNECT_TIMEOUT_MS = 3_000;
+    private static final int PAYLOAD_SOCKET_TIMEOUT_MS = 60_000;
 
     private static final String CHANNEL_PING = "sethu_ping";
     private static final String CHANNEL_MAC = "sethu_mac";
@@ -473,6 +473,7 @@ public final class SethuCore {
                     item.bytes = Math.max(0L, object.optLong("bytes", 0L));
                     item.timestampMs = object.optLong("timestampMs", 0L);
                     item.state = object.optString("state", "completed");
+                    item.error = object.optString("error", "");
                     item.path = object.optString("path", "");
                     if (item.id.isEmpty()) item.id = UUID.randomUUID().toString();
                     if (item.filename.isEmpty()) continue;
@@ -497,6 +498,7 @@ public final class SethuCore {
                 object.put("bytes", item.bytes);
                 object.put("timestampMs", item.timestampMs);
                 object.put("state", item.state);
+                object.put("error", item.error == null ? "" : item.error);
                 object.put("path", item.path);
                 array.put(object);
             } catch (Exception ignored) {}
@@ -508,7 +510,7 @@ public final class SethuCore {
     /** Records a finished incoming/outgoing transfer so it remains visible in
      * the Transfer page across restarts and can be opened later. */
     private void recordTransfer(String filename, String direction, String peerName,
-                                long bytes, String state, String path) {
+                                long bytes, String state, String path, String error) {
         synchronized (lock) {
             SethuState.TransferUi item = new SethuState.TransferUi();
             item.id = UUID.randomUUID().toString();
@@ -519,6 +521,7 @@ public final class SethuCore {
             item.bytes = Math.max(0L, bytes);
             item.timestampMs = System.currentTimeMillis();
             item.state = state == null || state.isEmpty() ? "completed" : state;
+            item.error = error == null ? "" : error;
             item.path = path == null ? "" : path;
             transfers.add(0, item);
             while (transfers.size() > 100) transfers.remove(transfers.size() - 1);
@@ -3303,6 +3306,32 @@ public final class SethuCore {
         return SethuStorage.shareDownloadDirectory(app);
     }
 
+    private Socket connectPayloadSocket(Connection connection, int port) throws IOException {
+        IOException last = null;
+        java.net.InetAddress address = connection.socket.getInetAddress();
+        for (int attempt = 0; attempt < 3; attempt++) {
+            Socket candidate = new Socket();
+            try {
+                candidate.connect(new InetSocketAddress(address, port), PAYLOAD_CONNECT_TIMEOUT_MS);
+                candidate.setTcpNoDelay(true);
+                candidate.setSoTimeout(PAYLOAD_SOCKET_TIMEOUT_MS);
+                return candidate;
+            } catch (IOException e) {
+                last = e;
+                closeQuietly(candidate);
+                if (attempt < 2) {
+                    try {
+                        Thread.sleep(250);
+                    } catch (InterruptedException interrupted) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+            }
+        }
+        throw last != null ? last : new IOException("Could not connect to sender");
+    }
+
     private void receiveShareFile(Connection connection, NetworkPacket packet,
                                   String rawFilename) {
         long size = packet.payloadSize;
@@ -3311,36 +3340,67 @@ public final class SethuCore {
         Socket socket = null;
         TlsConnection payloadTls = null;
         File target = null;
+        String failure = null;
+        boolean received = false;
         try {
-            socket = new Socket();
-            socket.connect(new InetSocketAddress(
-                    connection.socket.getInetAddress(), port), PAYLOAD_CONNECT_TIMEOUT_MS);
-            socket.setTcpNoDelay(true);
-            socket.setSoTimeout(PAYLOAD_SOCKET_TIMEOUT_MS);
+            socket = connectPayloadSocket(connection, port);
             payloadTls = new TlsConnection(socket, crypto.sslContext, true);
             verifyPayloadPeer(payloadTls, connection);
-            File directory = shareDownloadDirectory();
-            target = ShareSupport.createUniqueFile(directory, filename);
-            try (OutputStream out = new BufferedOutputStream(new FileOutputStream(target))) {
+            OutputStream output = null;
+            String destinationError = null;
+            for (File directory : SethuStorage.receiveDirectories(app)) {
+                File candidate = null;
+                try {
+                    if (!directory.exists() && !directory.mkdirs()) {
+                        destinationError = "Could not create " + directory.getAbsolutePath();
+                        continue;
+                    }
+                    candidate = ShareSupport.createUniqueFile(directory, filename);
+                    output = new BufferedOutputStream(new FileOutputStream(candidate));
+                    target = candidate;
+                    break;
+                } catch (Exception e) {
+                    destinationError = friendlyMessage(e);
+                    if (candidate != null) {
+                        try { candidate.delete(); } catch (Exception ignored) {}
+                    }
+                }
+            }
+            if (output == null) {
+                throw new IOException(destinationError == null
+                        ? "Could not create destination file" : destinationError);
+            }
+            try (OutputStream out = output) {
                 payloadTls.readPayload(size, out);
             }
-            recordTransfer(target.getName(), "incoming", connection.name, size,
-                    "completed", target.getAbsolutePath());
-            log("File received from " + connection.name + ": " + target.getName()
-                    + " (" + size + " bytes) saved to " + target.getAbsolutePath());
-            notifyChanged();
+            received = true;
         } catch (Exception e) {
-            recordTransfer(filename, "incoming", connection == null ? "" : connection.name, size,
-                    "failed", "");
-            if (target != null) {
-                try { target.delete(); } catch (Exception ignored) {}
-            }
-            log("File receive failed: " + friendlyMessage(e));
-            notifyChanged();
+            failure = friendlyMessage(e);
         } finally {
             if (payloadTls != null) payloadTls.close();
             closeQuietly(socket);
         }
+        if (received && target != null) {
+            try {
+                recordTransfer(target.getName(), "incoming", connection.name, size,
+                        "completed", target.getAbsolutePath(), "");
+                log("File received from " + connection.name + ": " + target.getName()
+                        + " (" + size + " bytes) saved to " + target.getAbsolutePath());
+            } catch (Exception e) {
+                log("File received from " + connection.name + ": " + target.getName()
+                        + " but history could not be saved: " + friendlyMessage(e));
+            }
+            notifyChanged();
+            return;
+        }
+        if (target != null) {
+            try { target.delete(); } catch (Exception ignored) {}
+        }
+        String reason = failure == null || failure.isEmpty() ? "Unknown error" : failure;
+        recordTransfer(filename, "incoming", connection == null ? "" : connection.name, size,
+                "failed", "", reason);
+        log("File receive failed: " + reason);
+        notifyChanged();
     }
 
     // MARK: - Share
@@ -3543,12 +3603,12 @@ public final class SethuCore {
                 sendFilePayload(connection, NetworkPacket.TYPE_SHARE_REQUEST,
                         body, payload.file, payload.size, "File shared to ");
                 recordTransfer(payload.displayName, "outgoing", connection.name,
-                        payload.size, "completed", "");
+                        payload.size, "completed", "", "");
                 notifyChanged();
             } catch (Exception e) {
                 recordTransfer(payload == null ? "shared-file" : payload.displayName,
                         "outgoing", connection.name,
-                        payload == null ? 0L : payload.size, "failed", "");
+                        payload == null ? 0L : payload.size, "failed", "", friendlyMessage(e));
                 log("Share file failed: " + friendlyMessage(e));
                 notifyChanged();
             } finally {
@@ -3906,6 +3966,7 @@ public final class SethuCore {
                 copy.bytes = stored.bytes;
                 copy.timestampMs = stored.timestampMs;
                 copy.state = stored.state;
+                copy.error = stored.error;
                 copy.path = stored.path;
                 if ("incoming".equals(copy.direction) && !copy.path.isEmpty()) {
                     File file = new File(copy.path);
@@ -3913,12 +3974,12 @@ public final class SethuCore {
                 }
                 transferMap.put(copy.id, copy);
             }
-            File downloads = shareDownloadDirectory();
-            File[] downloadedFiles = downloads == null ? null : downloads.listFiles();
-            if (downloadedFiles != null && downloadedFiles.length > 0) {
+            int scanned = 0;
+            for (File downloads : SethuStorage.receiveDirectories(app)) {
+                File[] downloadedFiles = downloads == null ? null : downloads.listFiles();
+                if (downloadedFiles == null || downloadedFiles.length == 0) continue;
                 Collections.sort(Arrays.asList(downloadedFiles), (a, b) ->
                         Long.compare(b.lastModified(), a.lastModified()));
-                int scanned = 0;
                 for (File file : downloadedFiles) {
                     if (!file.isFile() || scanned >= 100) continue;
                     scanned++;
@@ -3943,13 +4004,14 @@ public final class SethuCore {
                         continue;
                     }
                     SethuState.TransferUi item = new SethuState.TransferUi();
-                    item.id = "file:" + file.getName();
+                    item.id = "file:" + path;
                     item.filename = file.getName();
                     item.direction = "incoming";
                     item.peerName = "Mac";
                     item.bytes = file.length();
                     item.timestampMs = file.lastModified();
                     item.state = "completed";
+                    item.error = "";
                     item.path = path;
                     item.fileExists = true;
                     transferMap.put(item.id, item);

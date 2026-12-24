@@ -2,6 +2,31 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.1.15] - 2026-12-24
+
+### Fixed
+
+- **Android incoming transfers:** receive destination now falls back from Sethu
+  Downloads (external app storage) to internal app Downloads/cache when a
+  directory cannot be created or opened; payload connect retries up to 3 times
+  (3s connect timeout) and read timeout increased to 60s; successful files are
+  recorded outside the receive catch so bookkeeping errors cannot delete a
+  received file; failure reasons are stored and shown in RECENT TRANSFER
+  ACTIVITY as `— failed: <reason>`.
+- `SethuFileProvider` resolves by exact path query across all receive
+  directories so Open works with fallback directories.
+
+### Tests
+
+- macOS **177/177**, Android **53/53**; emulator end-to-end Swift KDC sender to
+  Android app received a 370,244-byte file, saved it and recorded `completed`.
+- Release `v1.1.15` artifacts: `Sethu-1.1.15-unsigned.dmg` (2,607,574 bytes,
+  SHA-256 `8aae106d990aea8edbf64adc0d36e694ddc423e450ae83ec11dd3f68c2e113e2`)
+  and `Sethu-1.1.15-android.apk` (953,143 bytes, SHA-256
+  `c66d10e12cf6ca1fbba2cd386b93387d11065861ec2636998ebe5c0c9c7e5be9`); both
+  carry fingerprint `c25171bb581a3895356b` (macOS 1.1.15 build 17, Android
+  versionName 1.1.15 versionCode 17).
+
 ## [1.1.14] - 2026-12-24
 
 ### Added / Fixed
