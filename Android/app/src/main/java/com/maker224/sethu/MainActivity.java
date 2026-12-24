@@ -488,7 +488,7 @@ public final class MainActivity extends Activity {
     }
 
     private int frostedHeaderHeight() {
-        return statusBarHeightPx() + dp(66);
+        return statusBarHeightPx() + dp(56);
     }
 
     private GradientDrawable rounded(int color, int strokeColor, int radiusDp) {
@@ -664,8 +664,10 @@ public final class MainActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         root.addView(shell);
 
-        shell.addView(buildFrostedHeader(), new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, frostedHeaderHeight()));
+        LinearLayout.LayoutParams headerParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, frostedHeaderHeight());
+        headerParams.setMargins(dp(10), dp(2), dp(10), dp(4));
+        shell.addView(buildFrostedHeader(), headerParams);
 
         pageHost = new LinearLayout(this);
         pageHost.setOrientation(LinearLayout.VERTICAL);
@@ -711,8 +713,8 @@ public final class MainActivity extends Activity {
         View glass = new View(this);
         GradientDrawable glassDrawable = new GradientDrawable();
         glassDrawable.setColor(COLOR_HEADER_GLASS);
-        float radius = dp(22);
-        glassDrawable.setCornerRadii(new float[] {0, 0, 0, 0, radius, radius, radius, radius});
+        float radius = dp(24);
+        glassDrawable.setCornerRadius(radius);
         glassDrawable.setStroke(dp(1), COLOR_HEADER_BORDER);
         glass.setBackground(glassDrawable);
         header.addView(glass, new FrameLayout.LayoutParams(
@@ -725,7 +727,7 @@ public final class MainActivity extends Activity {
         GradientDrawable highlightDrawable = new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[] {0x38FFFFFF, 0x06FFFFFF});
-        highlightDrawable.setCornerRadii(new float[] {0, 0, 0, 0, radius, radius, radius, radius});
+        highlightDrawable.setCornerRadius(radius);
         headerHighlight.setBackground(highlightDrawable);
         header.addView(headerHighlight, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
@@ -739,7 +741,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(16), statusBarHeightPx() + dp(6), dp(16), dp(8));
+        content.setPadding(dp(14), statusBarHeightPx() + dp(4), dp(14), dp(6));
 
         LinearLayout topRow = new LinearLayout(this);
         topRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -747,7 +749,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout titleColumn = new LinearLayout(this);
         titleColumn.setOrientation(LinearLayout.VERTICAL);
-        TextView title = textView("Sethu", 24f, COLOR_TEXT, true);
+        TextView title = textView("Sethu", 21f, COLOR_TEXT, true);
         titleColumn.addView(title);
         LinearLayout statusRow = new LinearLayout(this);
         statusRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -755,12 +757,12 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams statusRowParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         statusRowParams.topMargin = 0;
-        headerStatusDot = textView("●", 10f, COLOR_GREEN, false);
+        headerStatusDot = textView("●", 9f, COLOR_GREEN, false);
         statusRow.addView(headerStatusDot);
-        headerConnectionText = textView("Connection: Waiting for Mac…", 12f, COLOR_TEXT, false);
+        headerConnectionText = textView("Connection: Waiting for Mac…", 11f, COLOR_TEXT, false);
         LinearLayout.LayoutParams connParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        connParams.leftMargin = dp(6);
+        connParams.leftMargin = dp(5);
         statusRow.addView(headerConnectionText, connParams);
         titleColumn.addView(statusRow, statusRowParams);
         topRow.addView(titleColumn, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -786,8 +788,8 @@ public final class MainActivity extends Activity {
     private GradientDrawable headerCornerDrawable(int fill, int stroke) {
         GradientDrawable drawable = new GradientDrawable();
         drawable.setColor(fill);
-        float radius = dp(22);
-        drawable.setCornerRadii(new float[] {0, 0, 0, 0, radius, radius, radius, radius});
+        float radius = dp(24);
+        drawable.setCornerRadius(radius);
         if (stroke != 0) drawable.setStroke(dp(1), stroke);
         return drawable;
     }
@@ -795,16 +797,16 @@ public final class MainActivity extends Activity {
     private Button headerActionButton(String label) {
         Button button = new Button(this);
         button.setText(label);
-        button.setTextSize(12f);
+        button.setTextSize(11f);
         button.setAllCaps(false);
         button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         button.setTextColor(0xFFFFFFFF);
         button.setMinHeight(0);
         button.setMinimumHeight(0);
-        button.setPadding(dp(12), dp(6), dp(12), dp(6));
+        button.setPadding(dp(10), dp(5), dp(10), dp(5));
         button.setStateListAnimator(null);
         GradientDrawable content = new GradientDrawable();
-        content.setCornerRadius(dp(16));
+        content.setCornerRadius(dp(14));
         content.setColor(0x70000000);
         content.setStroke(dp(1), 0x66FFFFFF);
         button.setBackground(new RippleDrawable(ColorStateList.valueOf(0x44FFFFFF), content, null));

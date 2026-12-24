@@ -699,3 +699,14 @@ project. Re-read it at the start of every session and after any context compacti
   947,439 bytes SHA-256
   5deb4c321b59e219d5452bbaa73c83eac41b83032061bbf17f74501389fec6d5.
   macOS 173/173, Android 53/53; emulator screenshot verified compact header.
+
+- v1.1.12 Android floating compact glass header (2026-12-24): header now a
+  floating rounded frosted card (10dp side margins, 2/4dp vertical margins, 24dp
+  corners, statusBarHeight+56dp (~80dp), 21sp title, 11sp status, compact 11sp
+  History/Refresh pills, highlight/divider/tint/border/shadow retained). Bumped
+  1.1.11 build 13 -> 1.1.12 build 14 / Android versionName 1.1.12 versionCode
+  14; fp 2a7365fb40c888ed3ab5: DMG 2,585,794 bytes SHA-256
+  65accdd976f31f153d3a23d10ab37e59f55bd4f280b715513b16817d9edfde36, APK
+  947,483 bytes SHA-256
+  dca9d2ffc1898128a99af745c0ccfa79f47901e4c293bf9eead3453744124c7f.
+  macOS 173/173, Android 53/53; emulator screenshot verified floating header.

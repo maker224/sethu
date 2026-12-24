@@ -1035,3 +1035,23 @@ error response (no bundled SFTP server).
 | macOS tests | `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` | **PASS** — 173/173 |
 | Android tests | via `./scripts/build-android.sh 1.1.11` | **PASS** — 53/53 |
 | Android emulator UI | v1.1.11 APK on Medium_Phone | **PASS** — compact frosted header (Sethu y79-164, status y164-207, content starts y400; previously y441), visible highlight/divider, 10-theme grid |
+
+## v1.1.12 release — Android floating compact frosted header (2026-12-24)
+
+- Android header restyled as floating rounded frosted glass card: 10dp side
+  margins, 2dp top / 4dp bottom margins, 24dp all-corner radius, dynamic height
+  statusBarHeight + 56dp (~80dp), 21sp title, 11sp Connection status, compact
+  11sp History/Refresh pills; ~40% glass tint/blur/highlight/divider/border/
+  shadow retained.
+- Bumped 1.1.11 build 13 → **1.1.12 build 14** / Android versionName 1.1.12
+  versionCode 14; dist fingerprint `2a7365fb40c888ed3ab5`:
+  - `dist/Sethu-1.1.12-unsigned.dmg` — 2,585,794 bytes, SHA-256
+    `65accdd976f31f153d3a23d10ab37e59f55bd4f280b715513b16817d9edfde36`
+  - `dist/Sethu-1.1.12-android.apk` — 947,483 bytes, SHA-256
+    `dca9d2ffc1898128a99af745c0ccfa79f47901e4c293bf9eead3453744124c7f`
+
+| Check | Fixture | Result |
+|---|---|---|
+| macOS tests | `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` | **PASS** — 173/173 |
+| Android tests | via `./scripts/build-android.sh 1.1.12` | **PASS** — 53/53 |
+| Android emulator UI | v1.1.12 APK on Medium_Phone | **PASS** — floating rounded translucent glass header card with side margins, compact title/status/buttons, visible highlight/divider and 10-theme grid |

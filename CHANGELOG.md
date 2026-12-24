@@ -2,6 +2,27 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.1.12] - 2026-12-24
+
+### Changed
+
+- **Android floating compact glass header:** header is now a floating rounded
+  frosted card with 10dp side margins, 2dp top / 4dp bottom margins, 24dp corners,
+  light border and elevation shadow; dynamic height `statusBarHeight + 56dp`
+  (~80dp total), 21sp title, 11sp Connection status and compact 11sp
+  History/Refresh pills; highlight/divider/tint retained.
+
+### Tests
+
+- macOS **173/173**, Android **53/53**; emulator v1.1.12 APK verified floating
+  compact frosted header card + 10-theme grid.
+- Release `v1.1.12` artifacts: `Sethu-1.1.12-unsigned.dmg` (2,585,794 bytes,
+  SHA-256 `65accdd976f31f153d3a23d10ab37e59f55bd4f280b715513b16817d9edfde36`)
+  and `Sethu-1.1.12-android.apk` (947,483 bytes, SHA-256
+  `dca9d2ffc1898128a99af745c0ccfa79f47901e4c293bf9eead3453744124c7f`); both
+  carry fingerprint `2a7365fb40c888ed3ab5` (macOS 1.1.12 build 14, Android
+  versionName 1.1.12 versionCode 14).
+
 ## [1.1.11] - 2026-12-24
 
 ### Fixed
