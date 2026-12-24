@@ -108,6 +108,9 @@ public final class SethuCore {
     private static final int PAYLOAD_PORT_END = 1764;
     private static final int PAYLOAD_CONNECT_TIMEOUT_MS = 3_000;
     private static final int PAYLOAD_SOCKET_TIMEOUT_MS = 60_000;
+    private static final String SETHU_PAYLOAD_CAPABILITY = "kdeconnect.sethu.payload.inverted";
+    private static final String SETHU_PAYLOAD_ROLE_KEY = "sethuPayloadRole";
+    private static final String SETHU_PAYLOAD_ROLE_MAC_SERVER = "macServer";
 
     private static final String CHANNEL_PING = "sethu_ping";
     private static final String CHANNEL_MAC = "sethu_mac";
@@ -3210,45 +3213,52 @@ public final class SethuCore {
 
     /**
      * Sends {@code packetType} with root payload metadata and streams a local
-     * file over the KDE Connect payload TLS side channel (sender = TLS server,
-     * receiver = TLS client). Runs on a worker thread; callers must not hold
-     * locks.
+     * file over the KDE Connect payload TLS side channel. Returns null on
+     * success or a user-readable failure reason.
+     *
+     * The standard KDE Connect role is sender = TLS server / receiver = TLS
+     * client. When the paired Mac advertises Sethu's inverted-payload
+     * capability, the TCP direction stays the same but the TLS roles flip
+     * (Mac = TLS server, Android = TLS client). That matches the role pairing
+     * already proven by the main KDE Connect link on older Android TLS stacks.
      */
-    private boolean sendFilePayload(Connection connection, String packetType,
-                                    JSONObject body, File file, long size,
-                                    String successLog) {
+    private String sendFilePayloadResult(Connection connection, String packetType,
+                                         JSONObject body, File file, long size,
+                                         String successLog) {
         if (connection == null || connection.closed || !connection.isPaired) {
-            log("Pair and connect first");
-            return false;
+            return "Pair and connect first";
         }
         if (!peerCanReceive(connection, packetType)) {
-            log(connection.name + " does not advertise " + packetType);
-            return false;
+            return connection.name + " does not advertise " + packetType;
         }
         if (file == null || !file.exists() || size < 0) {
-            log("Payload file unavailable");
-            return false;
+            return "Payload file unavailable";
         }
         ServerSocket payloadServer = null;
         Socket accepted = null;
         TlsConnection payloadTls = null;
         try {
+            boolean inverted = NetworkPacket.TYPE_SHARE_REQUEST.equals(packetType)
+                    && connection.peerIncoming != null
+                    && connection.peerIncoming.contains(SETHU_PAYLOAD_CAPABILITY);
+            if (inverted) {
+                body.put(SETHU_PAYLOAD_ROLE_KEY, SETHU_PAYLOAD_ROLE_MAC_SERVER);
+            }
             payloadServer = bindPayloadServer();
             payloadServer.setSoTimeout(PAYLOAD_CONNECT_TIMEOUT_MS);
             NetworkPacket packet = ShareSupport.buildPayloadPacket(
                     packetType, body, size, payloadServer.getLocalPort());
             if (!sendToPaired(connection, packet, false)) {
-                log("Send failed to " + connection.name);
-                return false;
+                return "Send failed to " + connection.name;
             }
             accepted = payloadServer.accept();
             accepted.setTcpNoDelay(true);
             accepted.setSoTimeout(PAYLOAD_SOCKET_TIMEOUT_MS);
-            payloadTls = new TlsConnection(accepted, crypto.sslContext, false);
+            payloadTls = new TlsConnection(accepted, crypto.sslContext, inverted);
             verifyPayloadPeer(payloadTls, connection);
             long total = 0;
             try (InputStream in = new FileInputStream(file)) {
-                byte[] buffer = new byte[64 * 1024];
+                byte[] buffer = new byte[16 * 1024];
                 int value;
                 while ((value = in.read(buffer)) > 0) {
                     payloadTls.writeBytes(buffer, 0, value);
@@ -3260,15 +3270,22 @@ public final class SethuCore {
                         + size + ", sent " + total + ")");
             }
             log(successLog + connection.name + " (" + size + " bytes)");
-            return true;
+            return null;
         } catch (Exception e) {
-            log("Payload send failed: " + friendlyMessage(e));
-            return false;
+            String reason = friendlyMessage(e);
+            log("Payload send failed: " + reason);
+            return reason;
         } finally {
             if (payloadTls != null) payloadTls.close();
             closeQuietly(accepted);
             closeQuietly(payloadServer);
         }
+    }
+
+    private boolean sendFilePayload(Connection connection, String packetType,
+                                    JSONObject body, File file, long size,
+                                    String successLog) {
+        return sendFilePayloadResult(connection, packetType, body, file, size, successLog) == null;
     }
 
     /**
@@ -3606,11 +3623,18 @@ public final class SethuCore {
         workers.execute(() -> {
             Connection connection = activeConnection(peerId);
             if (connection == null || !connection.isPaired) {
-                log("Pair and connect first");
+                recordTransfer("shared-file", "outgoing", connection == null ? "" : connection.name,
+                        0L, "failed", "", "Pair and connect first");
+                log("Share file failed: Pair and connect first");
+                notifyChanged();
                 return;
             }
             if (!peerCanReceive(connection, NetworkPacket.TYPE_SHARE_REQUEST)) {
-                log(connection.name + " does not advertise share");
+                String reason = connection.name + " does not advertise share";
+                recordTransfer("shared-file", "outgoing", connection.name,
+                        0L, "failed", "", reason);
+                log("Share file failed: " + reason);
+                notifyChanged();
                 return;
             }
             UriPayload payload = null;
@@ -3618,10 +3642,17 @@ public final class SethuCore {
                 payload = prepareUriPayload(uri, ShareSupport.MAX_SHARE_FILE_SIZE);
                 JSONObject body = ShareSupport.buildFileShareBody(payload.displayName,
                         payload.size, payload.creationTimeMs, payload.lastModifiedMs);
-                sendFilePayload(connection, NetworkPacket.TYPE_SHARE_REQUEST,
-                        body, payload.file, payload.size, "File shared to ");
-                recordTransfer(payload.displayName, "outgoing", connection.name,
-                        payload.size, "completed", "", "");
+                String sendError = sendFilePayloadResult(connection,
+                        NetworkPacket.TYPE_SHARE_REQUEST, body, payload.file, payload.size,
+                        "File shared to ");
+                if (sendError == null) {
+                    recordTransfer(payload.displayName, "outgoing", connection.name,
+                            payload.size, "completed", "", "");
+                } else {
+                    recordTransfer(payload.displayName, "outgoing", connection.name,
+                            payload.size, "failed", "", sendError);
+                    log("Share file failed: " + sendError);
+                }
                 notifyChanged();
             } catch (Exception e) {
                 recordTransfer(payload == null ? "shared-file" : payload.displayName,

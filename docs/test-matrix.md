@@ -1157,3 +1157,34 @@ error response (no bundled SFTP server).
 | Android tests | via `./scripts/build-android.sh 1.1.16` | **PASS** — 53/53 |
 | Android receive E2E | retained from v1.1.15 emulator harness | **PASS** — 370,244 bytes received/recorded |
 | Artifacts | checksum/DMG/aapt2 | **PASS** — v1.1.16 build 18/code 18, fp `d8b0951c752f9765a1ca` |
+
+## v1.1.17 release — bidirectional payload fix (Android→Mac) + sequential Mac→Android verification (2026-12-24)
+
+- Added Sethu custom capability `kdeconnect.sethu.payload.inverted` (Mac
+  SharePlugin descriptor; Android DeviceIdentity incoming/outgoing). Android
+  sender sets body `sethuPayloadRole: macServer`; it then acts as TLS client
+  while Mac `PayloadTransfer.receivePayloadSync` acts as TLS server. Standard
+  KDE Connect peers keep normal roles. Fixes Mac `tlsReadFailed(-50)`.
+- Android `sendShareFile` now uses `sendFilePayloadResult` error string,
+  records `completed` only on success, records early failures and reasons;
+  payload read buffer 16KB.
+- Verified emulator:
+  - Android app file picker → Swift Mac receiver: 216,243-byte image received
+    216,243 bytes with `role=macServer`.
+  - Swift Mac sender → Android app sequential: `893662_893662.pdf` 58,843 B
+    then `N.SKYHandMadeDoors2024_page-0048_…webp` 381,912 B both saved,
+    recorded completed, and visible in Transfer UI.
+- Bumped 1.1.16 build 18 → **1.1.17 build 19** / Android versionName 1.1.17
+  versionCode 19; fp `63689acca38803571315`:
+  - `dist/Sethu-1.1.17-unsigned.dmg` — 2,608,053 bytes, SHA-256
+    `599332820be175ebac983e887061c0bfd64c494dd4da22ce992efe1822938083`
+  - `dist/Sethu-1.1.17-android.apk` — 953,755 bytes, SHA-256
+    `7721f95adda0aae33b84acf0fbf2d9c274351687b78f2eddfcd96597fa93595f`
+
+| Check | Fixture | Result |
+|---|---|---|
+| macOS tests | `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` | **PASS** — 177/177 |
+| Android tests | via `./scripts/build-android.sh 1.1.17` | **PASS** — 53/53 |
+| Android→Mac E2E | Android app picker → Swift Mac receiver | **PASS** — 216,243 bytes, role=macServer |
+| Mac→Android sequential | two files exact names 58,843 + 381,912 B | **PASS** — both files/prefs/UI |
+| Artifacts | checksum/DMG/aapt2 | **PASS** — v1.1.17 build 19/code 19, fp `63689acca38803571315` |

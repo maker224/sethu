@@ -759,3 +759,18 @@ project. Re-read it at the start of every session and after any context compacti
   ff152dc1b936276b043fe010b1546208e74d3091874d8cab72e931da06998e4e, APK
   953,251 bytes SHA-256
   959b7a45be485363c512b8c9b872ed4f870a755330d779c631759291c56a5f12.
+
+- v1.1.17 bidirectional payload roles (2026-12-24): custom capability
+  kdeconnect.sethu.payload.inverted; Android share sender body
+  sethuPayloadRole=macServer and TlsConnection client side, Mac
+  receivePayloadSync TLSChannel .server; standard peers unchanged. Fixes Mac
+  tlsReadFailed(-50) on Android→Mac. Android sendShareFile now records actual
+  payload result/error (was always completed), early failures recorded, 16KB
+  chunks. Emulator verified Android→Mac 216,243 B via picker with role=macServer
+  and sequential Mac→Android exact filenames 58,843 + 381,912 B both saved/UI.
+  macOS 177/177, Android 53/53. Bumped 1.1.16 build 18 -> 1.1.17 build 19 /
+  Android versionName 1.1.17 versionCode 19; fp 63689acca38803571315: DMG
+  2,608,053 bytes SHA-256
+  599332820be175ebac983e887061c0bfd64c494dd4da22ce992efe1822938083, APK
+  953,755 bytes SHA-256
+  7721f95adda0aae33b84acf0fbf2d9c274351687b78f2eddfcd96597fa93595f.

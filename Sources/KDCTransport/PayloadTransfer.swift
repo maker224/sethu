@@ -262,7 +262,16 @@ extension TransportLink {
         }
         let socket = try TransportSocket.connect(host: remoteAddress, port: port, timeout: 10)
         socket.setReceiveTimeout(seconds: 30)
-        let payloadChannel = TLSChannel(socket: socket, identity: tlsIdentity, role: .client)
+        // Sethu Android advertises the inverted-payload capability and sends
+        // this role marker. Acting as TLS server here keeps Mac = TLS server /
+        // Android = TLS client in both transfer directions, avoiding
+        // SecureTransport-client/older-Conscrypt-server read failures (-50).
+        let invertedRole = packet.body["sethuPayloadRole"]?.stringValue == "macServer"
+        let payloadChannel = TLSChannel(
+            socket: socket,
+            identity: tlsIdentity,
+            role: invertedRole ? .server : .client
+        )
         defer { payloadChannel.close() }
 
         _ = try payloadChannel.handshake(policy: PeerTrustPolicy(

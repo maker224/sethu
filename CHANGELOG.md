@@ -2,6 +2,36 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.1.17] - 2026-12-24
+
+### Fixed
+
+- **Android → Mac file sending:** added Sethu inverted-payload capability
+  (`kdeconnect.sethu.payload.inverted`); when both ends support it Android acts
+  as TLS client and Mac as TLS server (same role pairing as the working main
+  connection), avoiding macOS SecureTransport client `tlsReadFailed(-50)` with
+  older Android TLS stacks. Standard KDE Connect peers keep normal roles.
+- **Android send status:** `sendShareFile` now uses the returned payload error
+  and records `completed` only on success; early/no-connection errors and
+  failure reasons are persisted and shown. Android payload sender uses 16KB TLS
+  chunks.
+- Verified two sequential Mac → Android sends with exact reported filenames
+  and sizes: both saved, recorded completed and visible in Transfer UI. Keeps
+  1.1.15/1.1.16 destination fallback, retries, 60s read timeout, legacy failed
+  row cleanup and exact failure reasons.
+
+### Tests
+
+- macOS **177/177**, Android **53/53**; emulator Android→Mac 216,243-byte file
+  received with inverted `macServer` role; Mac→Android 58,843 B + 381,912 B
+  sequential saved and shown.
+- Release `v1.1.17` artifacts: `Sethu-1.1.17-unsigned.dmg` (2,608,053 bytes,
+  SHA-256 `599332820be175ebac983e887061c0bfd64c494dd4da22ce992efe1822938083`)
+  and `Sethu-1.1.17-android.apk` (953,755 bytes, SHA-256
+  `7721f95adda0aae33b84acf0fbf2d9c274351687b78f2eddfcd96597fa93595f`); both
+  carry fingerprint `63689acca38803571315` (macOS 1.1.17 build 19, Android
+  versionName 1.1.17 versionCode 19).
+
 ## [1.1.16] - 2026-12-24
 
 ### Fixed

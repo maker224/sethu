@@ -120,9 +120,16 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
     public let descriptor = PluginDescriptor(
         id: "share",
         name: "Share and receive",
-        incomingPacketTypes: [PacketTypes.shareRequest, PacketTypes.shareRequestUpdate],
-        outgoingPacketTypes: [PacketTypes.shareRequest, PacketTypes.shareRequestUpdate]
+        // The custom capability advertises that this Mac can accept Sethu's
+        // inverted payload role (Mac = TLS server, Android = TLS client), which
+        // matches the role pairing that works across older Android TLS stacks.
+        incomingPacketTypes: [PacketTypes.shareRequest, PacketTypes.shareRequestUpdate, SharePlugin.invertedPayloadCapability],
+        outgoingPacketTypes: [PacketTypes.shareRequest, PacketTypes.shareRequestUpdate, SharePlugin.invertedPayloadCapability]
     )
+
+    public static let invertedPayloadCapability = "kdeconnect.sethu.payload.inverted"
+    public static let payloadRoleKey = "sethuPayloadRole"
+    public static let payloadRoleMacServer = "macServer"
 
     private var destinationDirectory: URL
     private let clipboard: any ClipboardAccess
