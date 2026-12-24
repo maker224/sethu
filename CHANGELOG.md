@@ -2,6 +2,33 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.1.18] - 2026-12-24
+
+### Fixed
+
+- **Android in-app updater cache reuse:** downloaded APK is stored with
+  version/URL/SHA-256 metadata; valid cached update changes the button to
+  **Install Update** and launches the system installer without downloading
+  again. Up-to-date check removes stale cached APK/metadata.
+- **No phantom update for local builds:** an empty local fingerprint now defers
+  to version/versionCode comparison instead of always differing from the
+  release fingerprint.
+- Permission-return path reuses cache-aware update handling; cached APK SHA-256
+  is re-verified before install.
+
+### Tests
+
+- macOS **177/177**, Android **53/53** (updated empty-fingerprint test).
+- Emulator: empty-fingerprint 1.1.17 debug build reports up to date; 1.1.16
+  build downloads 1.1.17 once, then shows "already downloaded — ready to
+  install" + Install Update and opens installer with cache mtime unchanged.
+- Release `v1.1.18` artifacts: `Sethu-1.1.18-unsigned.dmg` (2,608,044 bytes,
+  SHA-256 `0b2e385005938e4d3b4f272c879e270207d771d651b269e2632b15e1592851ca`)
+  and `Sethu-1.1.18-android.apk` (954,371 bytes, SHA-256
+  `bf80058324eec8f95aa76da9ebc4ca58bbac8694f0f6e5e3e3b50605a7d0c157`); both
+  carry fingerprint `ea3c7de38a16ad0fbec0` (macOS 1.1.18 build 20, Android
+  versionName 1.1.18 versionCode 20).
+
 ## [1.1.17] - 2026-12-24
 
 ### Fixed

@@ -1,108 +1,100 @@
-# Sethu 1.1.17 — Release Notes
+# Sethu 1.1.18 — Release Notes
 
 **Release date:** 2026-12-24
 **Requires:** macOS 14 or newer (Apple silicon or Intel); Android 8.0+ (API 26+) for the Android companion
-**Version:** macOS 1.1.17 (build 19) · Android 1.1.17 (versionCode 19)
+**Version:** macOS 1.1.18 (build 20) · Android 1.1.18 (versionCode 20)
 
-This release fixes Android → Mac file sending (Mac previously reported
-`tlsReadFailed(-50)`), makes Android report the real send result instead of a
-false “completed”, and verifies back-to-back Mac → Android file transfers.
+This release fixes the Android in-app updater so it no longer downloads the
+update again on every click or offers a re-download of the version already
+installed.
 
 ## Downloadables
 
-- `Sethu-1.1.17-unsigned.dmg` — macOS app, ad-hoc signed, not Developer ID
-  notarized. 2,608,053 bytes. SHA-256
-  `599332820be175ebac983e887061c0bfd64c494dd4da22ce992efe1822938083`
-- `Sethu-1.1.17-android.apk` — Android companion, debug-signed for sideloading
-  (APK Signature Scheme v2, same signing key as previous releases). 953,755 bytes.
+- `Sethu-1.1.18-unsigned.dmg` — macOS app, ad-hoc signed, not Developer ID
+  notarized. 2,608,044 bytes. SHA-256
+  `0b2e385005938e4d3b4f272c879e270207d771d651b269e2632b15e1592851ca`
+- `Sethu-1.1.18-android.apk` — Android companion, debug-signed for sideloading
+  (APK Signature Scheme v2, same signing key as previous releases). 954,371 bytes.
   SHA-256
-  `7721f95adda0aae33b84acf0fbf2d9c274351687b78f2eddfcd96597fa93595f`
+  `bf80058324eec8f95aa76da9ebc4ca58bbac8694f0f6e5e3e3b50605a7d0c157`
 - `SHA256SUMS.txt` — combined checksums for both files.
 
 Verify with `shasum -a 256 -c SHA256SUMS.txt`.
 
-## Highlights since 1.1.16
+## Highlights since 1.1.17
 
-### Android → Mac file send fixed (inverted payload role)
+### Android in-app updater fixes
 
-- The standard payload roles are sender = TLS server / receiver = TLS client.
-  Older Android TLS stacks emit data that macOS SecureTransport's **client**
-  read rejects with `errSecParam (-50)` (`tlsReadFailed(-50)`), which is why
-  Android → Mac transfers failed while Mac → Android worked.
-- Sethu now advertises a custom capability (`kdeconnect.sethu.payload.inverted`).
-  When both ends support it, Android keeps listening on the advertised TCP port
-  but takes the **TLS client** role while the Mac takes the **TLS server** role
-  — the same role pairing already proven by the main connection on the phone.
-  Both transfer directions now use Mac = TLS server / Android = TLS client.
-- Third-party/older peers that do not advertise the capability still use the
-  standard KDE Connect payload roles.
-- Android sender now reads the file in 16KB chunks for standard TLS record
-  sizes.
-
-### Honest Android send status
-
-- `sendFilePayload` now returns the actual failure reason; `sendShareFile` was
-  ignoring it and recording every attempt as `completed`. It now records
-  `completed` only on success and shows `failed: <reason>` for handshake,
-  connect, payload or file errors.
-- No-connection / share-not-advertised failures are recorded too.
-
-### Back-to-back Mac → Android transfers verified
-
-- Emulator end-to-end with the exact filenames and sizes from the report
-  (`893662_893662.pdf`, 58,843 bytes, then
-  `N.SKYHandMadeDoors2024_page-0048_…webp`, 381,912 bytes): both were saved to
-  Sethu Downloads, recorded `completed`, and both appeared in the Transfer UI.
-- Retains 1.1.15/1.1.16 improvements: destination fallback chain, connect
-  retries, 60s read timeout, decoupled history save, legacy failed-row cleanup
-  and exact failure reasons.
+- **No repeated downloads:** the downloaded APK is now cached with its version,
+  URL and SHA-256 metadata. If the cached APK is still valid for the pending
+  release, **Update Now** becomes **Install Update** and opens the Android
+  system installer directly — no network request or new file download.
+- **No stale cache after updating:** when **Check for Updates** reports you are
+  up to date, any previously downloaded update APK/cache metadata is cleaned up
+  automatically.
+- **Local/debug builds no longer see phantom updates:** an app build without an
+  embedded source fingerprint (for example a local Android Studio run) now
+  relies on the version/build number instead of treating an empty fingerprint
+  as different from the release fingerprint. The same version and versionCode
+  reports `You're up to date` instead of repeatedly offering the release APK.
+- Returning from the “install unknown apps” permission screen re-enters the
+  same cache-aware update path.
+- Validation of a cached APK recomputes and verifies its SHA-256 before
+  launching the installer.
 
 ### Included from earlier releases
 
-- Android Transfer page lists received files with filename, size, timestamp,
-  sender and **Open**; transfer history persists across restarts.
-- macOS persists finished transfers in `share-transfers.json` (0600), shows
-  timestamps and **Open** + **Reveal** for sent and received files.
-- 10 themes on both platforms: System, Light, Dark, Glass, Midnight, Ocean,
-  Sunset, Forest, Aurora, Rose.
-- macOS frosted transparent titlebar scrim; Android floating compact frosted
-  header card; macOS stale-session deduplication; Android redesign with bottom
-  navigation, Contacts permission flow, and in-app Update Now on both platforms.
+- Android → Mac file sending uses Sethu’s inverted payload capability (Mac =
+  TLS server / Android = TLS client) to avoid macOS
+  `tlsReadFailed(-50)`; Android reports real success/failure reasons.
+- Sequential Mac → Android files verified saved and visible; destination
+  fallback, connect retries, 60s read timeout, stale failed-row cleanup and
+  exact failure reasons retained.
+- Android Transfer page received-files Open button, persisted transfer history;
+  macOS persisted transfer history with Open/Reveal.
+- 10 themes on both platforms, frosted headers, macOS stale-session cleanup,
+  Android bottom-nav redesign and Contacts permission flow.
 
 ## Tests
 
 - macOS: **177/177** unit tests pass.
-- Android: **53/53** JVM unit tests pass; release APK builds/signs/verifies.
-- Emulator Android app → Swift Mac receiver: 216,243-byte image sent through the
-  real Android file picker, received with the new `macServer` role and recorded
-  `completed`.
-- Emulator Mac → Android sequential test: two files (58,843 B + 381,912 B)
-  saved, recorded and visible in UI.
-- Artifacts verified: DMG Info.plist 1.1.17 build 19, fingerprint
-  `63689acca38803571315`, codesign OK, checksums OK; APK versionName 1.1.17,
-  versionCode 19, BuildConfig fingerprint `63689acca38803571315`, checksum OK.
+- Android: **53/53** JVM unit tests pass (updated empty-fingerprint update
+  rule); release APK builds/signs/verifies.
+- Emulator updater verification:
+  - Debug 1.1.17 build with empty fingerprint → **Check for Updates** shows
+    `You're up to date (v1.1.17).`
+  - Debug 1.1.16 build → Update available v1.1.17 → **Update Now** downloads
+    once (cache `Sethu-update.apk` 953,755 bytes + version/url/SHA-256 metadata)
+    and opens the package installer.
+  - Relaunch → **Check for Updates** shows
+    `Update v1.1.17 is already downloaded — ready to install.` and the button
+    becomes **Install Update**; tapping it opens the system installer with the
+    cached APK’s mtime unchanged (no re-download).
+- Artifacts verified: DMG Info.plist 1.1.18 build 20, fingerprint
+  `ea3c7de38a16ad0fbec0`, codesign OK, checksums OK; APK versionName 1.1.18,
+  versionCode 20, BuildConfig fingerprint `ea3c7de38a16ad0fbec0`, checksum OK.
 
 ## Install both sides
 
-**Important:** the Android → Mac role fix needs **both** sides on 1.1.17.
-
-1. macOS: **Settings → Check for Updates → Update Now** (or open
-   `Sethu-1.1.17-unsigned.dmg`, drag Sethu to Applications).
-2. Android: **Check for Updates → Update Now** (or open
-   `Sethu-1.1.17-android.apk`).
-3. Reconnect once if the status still shows the previous connection, then send
-   files in either direction.
+1. macOS: **Settings → Check for Updates → Update Now** (or install
+   `Sethu-1.1.18-unsigned.dmg`).
+2. Android: **Settings → Check for Updates → Update Now** (or install
+   `Sethu-1.1.18-android.apk`).
+3. Once downloaded, subsequent clicks show **Install Update** and open the
+   installer without downloading again.
 
 ## Known limitations
 
 - If an Android failure reason reads `No space left on device`, free storage
   on the phone and resend.
-- Opening a received file on Android depends on an installed viewer app for that
-  file type; unknown types show the system chooser.
+- Android system installer still displays its own install confirmation; Sethu
+  cannot install the APK silently.
+- Opening a received file on Android depends on an installed viewer app for
+  that file type.
 - Android app themes apply to Sethu's own interface; system dialogs follow the
   Android system theme.
 - Android Contacts sync asks for READ_CONTACTS and uses the system permission
-  dialog; Android cannot grant contacts access silently.
+  dialog.
 - MPRIS shuffle/loop control depends on media-app custom actions/extras;
   album-art payload is sent Android → Mac when the app exposes local artwork.
 - SFTP defaults to app-scoped Downloads; optional All-files access switches the
@@ -114,4 +106,4 @@ Verify with `shasum -a 256 -c SHA256SUMS.txt`.
   providers may vary. No support for share-input-devices, virtual monitor, or
   ModemManager telephony.
 
-<!-- sethu-release: {"android":{"build":19,"fingerprint":"63689acca38803571315","version":"1.1.17"},"macos":{"build":19,"fingerprint":"63689acca38803571315","version":"1.1.17"}} -->
+<!-- sethu-release: {"android":{"build":20,"fingerprint":"ea3c7de38a16ad0fbec0","version":"1.1.18"},"macos":{"build":20,"fingerprint":"ea3c7de38a16ad0fbec0","version":"1.1.18"}} -->

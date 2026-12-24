@@ -132,10 +132,15 @@ public final class UpdateCheckerTest {
                 UpdateChecker.evaluate("1.1.1", 3L, "newfp", refreshed).status);
         assertEquals(UpdateChecker.Status.UP_TO_DATE,
                 UpdateChecker.evaluate("1.1.1", 5L, "oldfp", refreshed).status);
-        // A build without an embedded fingerprint still gets offered the
-        // fingerprinted refresh of the same version/build.
-        assertEquals(UpdateChecker.Status.UPDATE_AVAILABLE,
+        // A local/debug build without an embedded fingerprint relies on the
+        // version/build numbers and must not be offered a re-download of the
+        // same release forever.
+        assertEquals(UpdateChecker.Status.UP_TO_DATE,
                 UpdateChecker.evaluate("1.1.1", 3L, "", refreshed).status);
+        // A different embedded fingerprint for the same version/build still
+        // indicates a refreshed build and is offered as an update.
+        assertEquals(UpdateChecker.Status.UPDATE_AVAILABLE,
+                UpdateChecker.evaluate("1.1.1", 3L, "oldfp", refreshed).status);
     }
 
     @Test

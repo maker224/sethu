@@ -1188,3 +1188,32 @@ error response (no bundled SFTP server).
 | Android→Mac E2E | Android app picker → Swift Mac receiver | **PASS** — 216,243 bytes, role=macServer |
 | Mac→Android sequential | two files exact names 58,843 + 381,912 B | **PASS** — both files/prefs/UI |
 | Artifacts | checksum/DMG/aapt2 | **PASS** — v1.1.17 build 19/code 19, fp `63689acca38803571315` |
+
+## v1.1.18 release — Android in-app updater cache/no phantom update (2026-12-24)
+
+- Android updater: caches `Sethu-update.apk` with version/url/SHA-256 prefs;
+  valid cache changes button to "Install Update" and launches installer without
+  download; up-to-date checks remove stale cache; permission-return path calls
+  cache-aware startPendingUpdate. UpdateChecker ignores empty local
+  fingerprint (local/debug build relies on version/versionCode).
+- Updated UpdateCheckerTest empty-fingerprint expectation to UP_TO_DATE.
+- Emulator update-flow checks:
+  - debug 1.1.17 empty fingerprint → Check for Updates: "You're up to date (v1.1.17)."
+  - debug 1.1.16 build 18 oldfp → Update Now downloads 1.1.17 once (953755 bytes,
+    cache metadata version/url/sha256), opens package installer.
+  - relaunch → Check shows "Update v1.1.17 is already downloaded — ready to install."
+    + Install Update; tapping opens installer with cache mtime unchanged.
+- Bumped 1.1.17 build 19 → **1.1.18 build 20** / Android versionName 1.1.18
+  versionCode 20; fp `ea3c7de38a16ad0fbec0`:
+  - `dist/Sethu-1.1.18-unsigned.dmg` — 2,608,044 bytes, SHA-256
+    `0b2e385005938e4d3b4f272c879e270207d771d651b269e2632b15e1592851ca`
+  - `dist/Sethu-1.1.18-android.apk` — 954,371 bytes, SHA-256
+    `bf80058324eec8f95aa76da9ebc4ca58bbac8694f0f6e5e3e3b50605a7d0c157`
+
+| Check | Fixture | Result |
+|---|---|---|
+| macOS tests | `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` | **PASS** — 177/177 |
+| Android tests | via `./scripts/build-android.sh 1.1.18` | **PASS** — 53/53 |
+| Android updater cache | emulator debug old→new then relaunch | **PASS** — one download, cached Install Update, installer opened |
+| Android empty fingerprint | emulator debug 1.1.17 | **PASS** — up to date, no update offered |
+| Artifacts | checksum/DMG/aapt2 | **PASS** — v1.1.18 build 20/code 20, fp `ea3c7de38a16ad0fbec0` |

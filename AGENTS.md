@@ -774,3 +774,16 @@ project. Re-read it at the start of every session and after any context compacti
   599332820be175ebac983e887061c0bfd64c494dd4da22ce992efe1822938083, APK
   953,755 bytes SHA-256
   7721f95adda0aae33b84acf0fbf2d9c274351687b78f2eddfcd96597fa93595f.
+
+- v1.1.18 Android updater cache/no phantom update (2026-12-24): downloaded
+  update APK cached with version/url/SHA-256 prefs; valid cache shows Install
+  Update and launches installer without re-download; up-to-date clears cache;
+  permission return calls cache-aware startPendingUpdate. UpdateChecker ignores
+  empty local fingerprint so same version/build local builds show up to date.
+  Emulator verified empty-fingerprint 1.1.17 up to date; 1.1.16 downloads once
+  then cache reuse Install Update opens installer with unchanged mtime. macOS
+  177/177, Android 53/53. Bumped 1.1.17 build 19 -> 1.1.18 build 20 / Android
+  versionName 1.1.18 versionCode 20; fp ea3c7de38a16ad0fbec0: DMG 2,608,044 bytes
+  SHA-256 0b2e385005938e4d3b4f272c879e270207d771d651b269e2632b15e1592851ca,
+  APK 954,371 bytes SHA-256
+  bf80058324eec8f95aa76da9ebc4ca58bbac8694f0f6e5e3e3b50605a7d0c157.

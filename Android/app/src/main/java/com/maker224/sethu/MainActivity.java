@@ -221,7 +221,7 @@ public final class MainActivity extends Activity {
         if (awaitingInstallPermission) {
             awaitingInstallPermission = false;
             if (canInstallPackages()) {
-                startApkDownload();
+                startPendingUpdate();
             } else {
                 updateStatusText.setTextColor(COLOR_RED);
                 updateStatusText.setText("Allow Sethu to install unknown apps to update in the app.");
@@ -1864,6 +1864,51 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private static final String UPDATE_CACHE_PREFS = "sethu_update_cache";
+    private static final String UPDATE_CACHE_KEY_VERSION = "version";
+    private static final String UPDATE_CACHE_KEY_URL = "url";
+    private static final String UPDATE_CACHE_KEY_SHA256 = "sha256";
+
+    private boolean hasCachedUpdate(String version, String apkUrl, String expectedDigest) {
+        File apk = ApkFileProvider.apkFile(this);
+        if (!apk.isFile() || apk.length() <= 0L) return false;
+        SharedPreferences prefs = getSharedPreferences(UPDATE_CACHE_PREFS, MODE_PRIVATE);
+        String cachedVersion = prefs.getString(UPDATE_CACHE_KEY_VERSION, "");
+        String cachedUrl = prefs.getString(UPDATE_CACHE_KEY_URL, "");
+        String cachedSha = prefs.getString(UPDATE_CACHE_KEY_SHA256, "");
+        if (!version.equals(cachedVersion) || !apkUrl.equals(cachedUrl) || cachedSha.isEmpty()) {
+            return false;
+        }
+        try (InputStream input = new FileInputStream(apk)) {
+            String actual = UpdateChecker.computeSha256Hex(input);
+            if (!cachedSha.equalsIgnoreCase(actual)) return false;
+            return expectedDigest == null || expectedDigest.isEmpty()
+                    || UpdateChecker.matchesSha256Digest(expectedDigest, actual);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void rememberCachedUpdate(String version, String apkUrl, String sha256) {
+        getSharedPreferences(UPDATE_CACHE_PREFS, MODE_PRIVATE).edit()
+                .putString(UPDATE_CACHE_KEY_VERSION, version == null ? "" : version)
+                .putString(UPDATE_CACHE_KEY_URL, apkUrl == null ? "" : apkUrl)
+                .putString(UPDATE_CACHE_KEY_SHA256, sha256 == null ? "" : sha256)
+                .commit();
+    }
+
+    private void clearCachedUpdate() {
+        getSharedPreferences(UPDATE_CACHE_PREFS, MODE_PRIVATE).edit().clear().apply();
+        try {
+            File directory = new File(getCacheDir(), "updates");
+            File apk = ApkFileProvider.apkFile(this);
+            if (apk.exists()) apk.delete();
+            File part = new File(directory, ApkFileProvider.APK_FILE_NAME + ".part");
+            if (part.exists()) part.delete();
+        } catch (Exception ignored) {
+        }
+    }
+
     private void applyUpdateResult(UpdateChecker.CheckResult result) {
         if (result == null) {
             updateStatusText.setTextColor(COLOR_RED);
@@ -1882,10 +1927,17 @@ public final class MainActivity extends Activity {
             pendingApkDigest = release == null ? "" : release.apkDigest;
             pendingUpdateVersion = release == null ? "" : release.version;
             if (!pendingUpdateUrl.isEmpty() || !pendingApkUrl.isEmpty()) {
+                boolean cached = release != null && release.hasApk()
+                        && hasCachedUpdate(pendingUpdateVersion, pendingApkUrl, pendingApkDigest);
+                if (cached) {
+                    updateStatusText.setTextColor(COLOR_GREEN);
+                    updateStatusText.setText("Update " + release.displayVersion()
+                            + " is already downloaded — ready to install.");
+                }
                 downloadUpdateButton.setVisibility(View.VISIBLE);
                 downloadUpdateButton.setEnabled(true);
                 downloadUpdateButton.setText(release != null && release.hasApk()
-                        ? "Update Now" : "Open Release Page");
+                        ? (cached ? "Install Update" : "Update Now") : "Open Release Page");
             } else {
                 downloadUpdateButton.setVisibility(View.GONE);
             }
@@ -1901,6 +1953,7 @@ public final class MainActivity extends Activity {
             updateStatusText.setText(result.message);
             downloadUpdateButton.setVisibility(View.GONE);
             updateNotesText.setVisibility(View.GONE);
+            if (result.release != null) clearCachedUpdate();
         } else {
             updateStatusText.setTextColor(COLOR_RED);
             updateStatusText.setText(result.message.isEmpty()
@@ -1929,6 +1982,13 @@ public final class MainActivity extends Activity {
                 updateStatusText.setTextColor(COLOR_RED);
                 updateStatusText.setText("Couldn't open install permission settings: " + e.getMessage());
             }
+            return;
+        }
+        if (hasCachedUpdate(pendingUpdateVersion, pendingApkUrl, pendingApkDigest)) {
+            updateStatusText.setTextColor(COLOR_BLUE);
+            updateStatusText.setText("Opening installer for Sethu "
+                    + (pendingUpdateVersion.isEmpty() ? "update" : "v" + pendingUpdateVersion) + "…");
+            launchApkInstaller();
             return;
         }
         startApkDownload();
@@ -1974,6 +2034,7 @@ public final class MainActivity extends Activity {
                 if (!temp.renameTo(target)) {
                     throw new IOException("Couldn't store the downloaded update.");
                 }
+                rememberCachedUpdate(version, apkUrl, actualDigest);
                 handler.post(() -> {
                     if (isFinishing() || isDestroyed()) return;
                     updateDownloadRunning = false;

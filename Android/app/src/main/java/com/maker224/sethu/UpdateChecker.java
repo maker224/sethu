@@ -335,6 +335,10 @@ final class UpdateChecker {
         String right = remote.trim().toLowerCase(Locale.US);
         if (right.isEmpty()) return false;
         String left = local == null ? "" : local.trim().toLowerCase(Locale.US);
+        // An un-fingerprinted/local debug build has no reliable source identity;
+        // same marketing version and build number should count as up to date
+        // instead of repeatedly offering (and downloading) the release APK.
+        if (left.isEmpty()) return false;
         return !left.equals(right);
     }
 
