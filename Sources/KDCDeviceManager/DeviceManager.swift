@@ -503,6 +503,17 @@ public actor DeviceManager {
                 device.pluginState.sftpAvailable = available
                 device.pluginState.sftpErrorMessage = errorMessage
                 device.pluginState.sftpConnectionInfo = available ? info : nil
+            case .bridgeMetricsUpdated(_, let metrics):
+                device.pluginState.bridgeMetrics = metrics
+            case .automationEventReceived:
+                break
+            case .automationRuntimeUpdated(_, let runtime):
+                device.pluginState.automationRuntime = runtime
+            case .automationLog(_, let entry):
+                device.pluginState.automationLog.insert(entry, at: 0)
+                if device.pluginState.automationLog.count > 20 {
+                    device.pluginState.automationLog = Array(device.pluginState.automationLog.prefix(20))
+                }
             }
             devices[deviceId] = device
         }

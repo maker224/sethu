@@ -63,6 +63,33 @@ public final class SethuState {
         public boolean fileExists = false;
     }
 
+    public static final class BridgeUi {
+        public String peerId = "";
+        public String peerName = "";
+        public boolean connected = false;
+        public boolean paired = false;
+        public boolean metricsCapable = false;
+        public boolean automationCapable = false;
+        public int latencyMs = 0;
+        public double throughputMbps = 0.0;
+        public int macBattery = -1;
+        public boolean macCharging = false;
+        public int androidBattery = -1;
+        public boolean androidCharging = false;
+        public int signalLevel = -1;
+        public boolean localDnd = false;
+        public boolean remoteDnd = false;
+        public boolean callActive = false;
+        public boolean stepAwayActive = false;
+        public boolean notificationSuppressed = false;
+        public boolean ruleDndMirror = false;
+        public boolean ruleCallMute = false;
+        public boolean ruleStepAwayLock = false;
+        public boolean ruleLanAutoLock = false;
+        public int graceSeconds = 20;
+        public long lastHeartbeatMs = 0L;
+    }
+
     public static final class ActiveTransferUi {
         public String id = "";
         public String filename = "";
@@ -135,6 +162,7 @@ public final class SethuState {
         public int remoteVolumeMax = 100;
         public boolean remoteVolumeMuted = false;
         public List<String> manualHosts = new ArrayList<>();
+        public BridgeUi bridge = new BridgeUi();
     }
 
     private SethuState() {}

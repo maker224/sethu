@@ -591,6 +591,7 @@ public final class PauseMusicPlugin: PacketPlugin, @unchecked Sendable {
     private let mediaController: any MediaControlling
     private let pauseOnlyWhenTalking: Bool
     private let autoResume: Bool
+    private let isCallAutomationHandledBy: (@Sendable (String) -> Bool)?
     private let lock = NSLock()
     private var context: PluginContext?
     private var pausedByCall = false
@@ -598,11 +599,13 @@ public final class PauseMusicPlugin: PacketPlugin, @unchecked Sendable {
     public init(
         mediaController: any MediaControlling = SystemMediaController(),
         pauseOnlyWhenTalking: Bool = false,
-        autoResume: Bool = true
+        autoResume: Bool = true,
+        isCallAutomationHandledBy: (@Sendable (String) -> Bool)? = nil
     ) {
         self.mediaController = mediaController
         self.pauseOnlyWhenTalking = pauseOnlyWhenTalking
         self.autoResume = autoResume
+        self.isCallAutomationHandledBy = isCallAutomationHandledBy
     }
 
     public var isPausedByCall: Bool {
@@ -627,6 +630,9 @@ public final class PauseMusicPlugin: PacketPlugin, @unchecked Sendable {
 
     public func handlePacket(_ packet: NetworkPacket, from deviceId: String) async {
         guard packet.type == PacketTypes.telephony else { return }
+        // When the opt-in Context Rule "Auto-Mute on Incoming Call" owns this
+        // call, it restores the exact pre-call playback/audio state itself.
+        if isCallAutomationHandledBy?(deviceId) == true { return }
         let event = packet.body["event"]?.stringValue?.lowercased() ?? ""
         if pauseOnlyWhenTalking {
             guard event == "talking" else { return }

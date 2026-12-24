@@ -200,6 +200,21 @@ public final class SethuCore {
     private volatile int remoteVolume = -1;
     private volatile int remoteVolumeMax = 100;
     private volatile boolean remoteVolumeMuted = false;
+    // Spatial Bridge & Context Rules (Slice 4)
+    private final BridgeAutomationSupport.AutomationRules automationRules =
+            new BridgeAutomationSupport.AutomationRules();
+    private final BridgeAutomationSupport.MetricsThrottle bridgeThrottle =
+            new BridgeAutomationSupport.MetricsThrottle(BridgeAutomationSupport.METRICS_MIN_INTERVAL_MS);
+    private final Map<String, Long> bridgeLastSentMs = new HashMap<>();
+    private volatile BridgeAutomationSupport.Metrics remoteBridgeMetrics = null;
+    private volatile boolean localDndActive = false;
+    private volatile boolean remoteDndActive = false;
+    private volatile boolean remoteCallActive = false;
+    private volatile boolean stepAwayRequested = false;
+    private volatile boolean macStepAwayActive = false;
+    private volatile int lastMeasuredLatencyMs = 0;
+    private volatile long bridgeLastHeartbeatAtMs = 0L;
+
     private final Map<String, OutgoingNotificationRecord> outgoingNotifications = new HashMap<>();
     private final Map<String, MacNotifRecord> macNotifications = new HashMap<>();
     private final Object sftpLock = new Object();
@@ -398,6 +413,8 @@ public final class SethuCore {
             loadManualHosts();
             loadTransfers();
             loadPasteboardHistory();
+            loadAutomationRules();
+            localDndActive = readLocalDnd();
 
             crypto = SethuCrypto.loadOrCreate(app, deviceId);
             running = true;
@@ -1242,10 +1259,21 @@ public final class SethuCore {
         if (wasActive) {
             stopSftpForPeer(connection.deviceId, "SFTP session closed (disconnected)");
         }
-        if (wasActive && logIt) {
-            log("Disconnected from " + connection.name);
-        } else if (wasActive) {
-            notifyChanged();
+        if (wasActive) {
+            boolean clearedStepAway = false;
+            if (stepAwayRequested || macStepAwayActive) {
+                stepAwayRequested = false;
+                macStepAwayActive = false;
+                clearedStepAway = true;
+            }
+            if (logIt) {
+                log("Disconnected from " + connection.name);
+            } else {
+                notifyChanged();
+            }
+            if (clearedStepAway) {
+                log("Automation: Step Away cleared — device disconnected");
+            }
         }
     }
 
@@ -1562,6 +1590,8 @@ public final class SethuCore {
             requestRemoteMprisState(connection);
             sendRunCommandList(connection);
             sendMousepadKeyboardState(connection);
+            sendBridgeHeartbeat(connection, true, 0L);
+            sendCurrentAutomationConfig(connection);
         });
     }
 
@@ -1671,6 +1701,12 @@ public final class SethuCore {
                 break;
             case NetworkPacket.TYPE_SETHU_CONTEXT_ACTIVE_APP:
                 handleSethuActiveContext(connection, packet.body);
+                break;
+            case NetworkPacket.TYPE_SETHU_BRIDGE_METRICS:
+                handleSethuBridgeMetrics(connection, packet.body);
+                break;
+            case NetworkPacket.TYPE_SETHU_AUTOMATION_EVENT:
+                handleSethuAutomationEvent(connection, packet.body);
                 break;
             case NetworkPacket.TYPE_SFTP_REQUEST:
                 handleSftpRequest(connection, packet.body);
@@ -1906,6 +1942,365 @@ public final class SethuCore {
             job.paused = false;
         }
         notifyChanged();
+    }
+
+    // MARK: - Spatial Bridge & Context Rules (Slice 4)
+
+    private void loadAutomationRules() {
+        SharedPreferences prefs = app.getSharedPreferences("sethu_automation", Context.MODE_PRIVATE);
+        synchronized (lock) {
+            automationRules.dndMirror = prefs.getBoolean("rule_dnd", false);
+            automationRules.callMute = prefs.getBoolean("rule_callMute", false);
+            automationRules.stepAwayLock = prefs.getBoolean("rule_stepAway", false);
+            automationRules.lanAutoLock = prefs.getBoolean("rule_proximityLock", false);
+            automationRules.graceSeconds = BridgeAutomationSupport.AutomationRules.clampGrace(
+                    prefs.getInt("grace_seconds", 20));
+        }
+    }
+
+    private void saveAutomationRulesLocked() {
+        app.getSharedPreferences("sethu_automation", Context.MODE_PRIVATE).edit()
+                .putBoolean("rule_dnd", automationRules.dndMirror)
+                .putBoolean("rule_callMute", automationRules.callMute)
+                .putBoolean("rule_stepAway", automationRules.stepAwayLock)
+                .putBoolean("rule_proximityLock", automationRules.lanAutoLock)
+                .putInt("grace_seconds", automationRules.graceSeconds)
+                .apply();
+    }
+
+    /** Reads the current system DND/interruption filter without changing it. */
+    private boolean readLocalDnd() {
+        try {
+            NotificationManager manager = (NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (manager == null) return false;
+            return manager.getCurrentInterruptionFilter() != NotificationManager.INTERRUPTION_FILTER_ALL;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private int readBridgeSignalLevel() {
+        try {
+            if (!hasCallStatePermission()) return -1;
+            if (telephonyManager == null) {
+                telephonyManager = (TelephonyManager) app.getSystemService(Context.TELEPHONY_SERVICE);
+            }
+            if (telephonyManager == null) return -1;
+            android.telephony.SignalStrength strength = telephonyManager.getSignalStrength();
+            return strength == null ? -1 : Math.max(0, Math.min(4, strength.getLevel()));
+        } catch (Exception e) {
+            return -1;
+        }
+    }
+
+    private double currentTransferThroughputMbps() {
+        double total = 0.0;
+        synchronized (activeTransfers) {
+            for (ActiveTransferJob job : activeTransfers.values()) {
+                total += Math.max(0.0, job.bytesPerSecond);
+            }
+        }
+        return total / (1024.0 * 1024.0);
+    }
+
+    private boolean shouldSuppressMirroredNotifications() {
+        synchronized (lock) {
+            if (stepAwayRequested || macStepAwayActive) return true;
+            return automationRules.dndMirror && (remoteDndActive || localDndActive);
+        }
+    }
+
+    private boolean isStepAwayActiveLocked() {
+        return stepAwayRequested || macStepAwayActive;
+    }
+
+    private BridgeAutomationSupport.Metrics buildBridgeMetrics(Connection connection) {
+        BridgeAutomationSupport.Metrics m = new BridgeAutomationSupport.Metrics();
+        try {
+            JSONObject battery = readLocalBattery();
+            m.androidBattery = battery.optInt("currentCharge", -1);
+            m.androidCharging = battery.optBoolean("isCharging", false);
+        } catch (Exception ignored) {}
+        BridgeAutomationSupport.Metrics remote = remoteBridgeMetrics;
+        if (remote != null) {
+            m.macBattery = remote.macBattery;
+            m.macCharging = remote.macCharging;
+            m.signalLevel = remote.signalLevel;
+        }
+        if (connection != null && connection.remoteBatteryCharge != Integer.MIN_VALUE) {
+            m.macBattery = connection.remoteBatteryCharge;
+            m.macCharging = connection.remoteBatteryCharging;
+        }
+        int signal = readBridgeSignalLevel();
+        if (signal >= 0) m.signalLevel = signal;
+        m.dndActive = localDndActive;
+        m.latencyMs = lastMeasuredLatencyMs;
+        m.throughputMbps = currentTransferThroughputMbps();
+        m.timestampMs = System.currentTimeMillis();
+        return m;
+    }
+
+    private void sendBridgeHeartbeat(Connection connection, boolean force, long echoTimestampMs) {
+        if (connection == null || connection.closed || !connection.isPaired) return;
+        if (!peerCanReceive(connection, NetworkPacket.TYPE_SETHU_BRIDGE_METRICS)) return;
+        BridgeAutomationSupport.Metrics m = buildBridgeMetrics(connection);
+        m.echoTimestampMs = Math.max(0L, echoTimestampMs);
+        try {
+            bridgeLastSentMs.put(connection.deviceId, m.timestampMs);
+            sendToPaired(connection, packet(NetworkPacket.TYPE_SETHU_BRIDGE_METRICS, m.toJson()), true);
+        } catch (Exception ignored) {}
+    }
+
+    private void handleSethuBridgeMetrics(Connection connection, JSONObject body) {
+        final BridgeAutomationSupport.Metrics m = BridgeAutomationSupport.Metrics.fromJson(body);
+        final long now = System.currentTimeMillis();
+        if (m.echoTimestampMs > 0L && now >= m.echoTimestampMs) {
+            int rtt = (int) Math.min(9999L, now - m.echoTimestampMs);
+            lastMeasuredLatencyMs = rtt;
+            m.latencyMs = rtt;
+            remoteBridgeMetrics = m;
+            bridgeLastHeartbeatAtMs = now;
+            notifyChanged();
+        } else {
+            remoteBridgeMetrics = m;
+            bridgeLastHeartbeatAtMs = now;
+            notifyChanged();
+            final long echo = m.timestampMs;
+            workers.execute(() -> sendBridgeHeartbeat(connection, true, echo));
+        }
+    }
+
+    private boolean sendAutomationEventTo(Connection connection, String rule, boolean active,
+                                           Boolean enabled, Integer graceSeconds) {
+        if (connection == null || connection.closed || !connection.isPaired) return false;
+        if (!peerCanReceive(connection, NetworkPacket.TYPE_SETHU_AUTOMATION_EVENT)) return false;
+        try {
+            JSONObject body = BridgeAutomationSupport.automationEvent(rule, active, System.currentTimeMillis(), enabled);
+            if (graceSeconds != null) body.put("graceSeconds", graceSeconds);
+            return sendToPaired(connection, packet(NetworkPacket.TYPE_SETHU_AUTOMATION_EVENT, body), true);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private boolean broadcastAutomationEvent(String rule, boolean active, Boolean enabled, Integer graceSeconds) {
+        boolean sent = false;
+        for (Connection connection : pairedConnectionsSnapshot()) {
+            if (sendAutomationEventTo(connection, rule, active, enabled, graceSeconds)) sent = true;
+        }
+        return sent;
+    }
+
+    private void sendCurrentAutomationConfig(Connection connection) {
+        if (connection == null || connection.closed || !connection.isPaired) return;
+        if (!peerCanReceive(connection, NetworkPacket.TYPE_SETHU_AUTOMATION_EVENT)) return;
+        boolean dnd, call, step, lan;
+        int grace;
+        synchronized (lock) {
+            dnd = automationRules.dndMirror;
+            call = automationRules.callMute;
+            step = automationRules.stepAwayLock;
+            lan = automationRules.lanAutoLock;
+            grace = automationRules.graceSeconds;
+        }
+        sendAutomationEventTo(connection, "dnd", false, dnd, null);
+        sendAutomationEventTo(connection, "callMute", false, call, null);
+        sendAutomationEventTo(connection, "stepAway", false, step, null);
+        sendAutomationEventTo(connection, "proximityLock", false, lan, grace);
+        // Follow with the current DND state so the Mac knows whether Focus is on.
+        sendAutomationEventTo(connection, "dnd", readLocalDnd(), null, null);
+    }
+
+    private void handleSethuAutomationEvent(Connection connection, JSONObject body) {
+        String rule = body.optString("rule", "");
+        if (rule.isEmpty()) return;
+        boolean active = body.optBoolean("active", false);
+        if (body.has("enabled") && !body.isNull("enabled")) {
+            boolean enabled = body.optBoolean("enabled", false);
+            boolean changed = false;
+            synchronized (lock) {
+                changed = automationRules.setEnabled(rule, enabled);
+                if (body.has("graceSeconds") && !body.isNull("graceSeconds")) {
+                    int grace = BridgeAutomationSupport.AutomationRules.clampGrace(
+                            body.optInt("graceSeconds", automationRules.graceSeconds));
+                    if (grace != automationRules.graceSeconds) {
+                        automationRules.graceSeconds = grace;
+                        changed = true;
+                    }
+                }
+                if (changed) saveAutomationRulesLocked();
+            }
+            if (changed) {
+                log("Automation: Rule " + rule + " " + (enabled ? "enabled" : "disabled") + " from Mac");
+            }
+            notifyChanged();
+            return;
+        }
+        switch (rule) {
+            case "dnd": {
+                boolean changed;
+                synchronized (lock) { changed = remoteDndActive != active; remoteDndActive = active; }
+                if (changed) {
+                    boolean suppress;
+                    synchronized (lock) { suppress = automationRules.dndMirror && active; }
+                    log("Automation: Mac Focus/DND " + (active ? "on" : "off")
+                            + (active ? (suppress ? " — mirrored notifications paused" : " — DND mirror rule off")
+                            : " — mirrored notifications resume"));
+                }
+                notifyChanged();
+                break;
+            }
+            case "callMute": {
+                boolean changed;
+                synchronized (lock) { changed = remoteCallActive != active; remoteCallActive = active; }
+                if (changed) {
+                    log("Automation: Mac call auto-mute " + (active ? "started" : "ended"));
+                }
+                notifyChanged();
+                break;
+            }
+            case "stepAway": {
+                boolean had = macStepAwayActive || stepAwayRequested;
+                if (active) {
+                    if (!macStepAwayActive) {
+                        macStepAwayActive = true;
+                        log("Automation: Step Away active — Mac locking, pausing media and mirrored notifications");
+                    }
+                } else {
+                    macStepAwayActive = false;
+                    stepAwayRequested = false;
+                    if (had) {
+                        log("Automation: Mac unlocked — Step Away ended, mirrored notifications resume");
+                    }
+                }
+                notifyChanged();
+                break;
+            }
+            default:
+                break;
+        }
+    }
+
+    private void automationTick(long now) {
+        boolean dnd = readLocalDnd();
+        boolean changed = false;
+        boolean mirror = false;
+        synchronized (lock) {
+            if (dnd != localDndActive) {
+                localDndActive = dnd;
+                changed = true;
+                mirror = automationRules.dndMirror;
+            }
+        }
+        if (changed) {
+            broadcastAutomationEvent("dnd", dnd, null, null);
+            log("Automation: DND " + (dnd ? (mirror ? "active — mirrored notifications paused" : "active — DND mirror rule off")
+                    : "off — mirrored notifications resume"));
+            notifyChanged();
+        }
+        if (bridgeThrottle.shouldSend(now)) {
+            for (Connection connection : pairedConnectionsSnapshot()) {
+                if (connection != null && !connection.closed && connection.isPaired
+                        && peerCanReceive(connection, NetworkPacket.TYPE_SETHU_BRIDGE_METRICS)) {
+                    sendBridgeHeartbeat(connection, false, 0L);
+                }
+            }
+        }
+    }
+
+    public void setAutomationRule(String rule, boolean enabled) {
+        boolean changed;
+        int grace;
+        synchronized (lock) {
+            changed = automationRules.setEnabled(rule, enabled);
+            grace = automationRules.graceSeconds;
+            if (changed) saveAutomationRulesLocked();
+        }
+        if (!changed) return;
+        log("Automation: Rule " + rule + " " + (enabled ? "enabled" : "disabled"));
+        broadcastAutomationEvent(rule, false, enabled, "proximityLock".equals(rule) ? grace : null);
+        notifyChanged();
+    }
+
+    public void setLanDropGraceSeconds(int seconds) {
+        int clamped = BridgeAutomationSupport.AutomationRules.clampGrace(seconds);
+        boolean autoLock;
+        synchronized (lock) {
+            if (automationRules.graceSeconds == clamped) return;
+            automationRules.graceSeconds = clamped;
+            autoLock = automationRules.lanAutoLock;
+            saveAutomationRulesLocked();
+        }
+        log("Automation: LAN-drop grace period set to " + clamped + "s");
+        broadcastAutomationEvent("proximityLock", false, autoLock, clamped);
+        notifyChanged();
+    }
+
+    /** One-tap Step Away; returns false when the opt-in rule is off or unavailable. */
+    public boolean sendStepAway(String peerId) {
+        Connection connection = activeConnection(peerId);
+        if (connection == null || !connection.isPaired) return false;
+        boolean enabled;
+        synchronized (lock) { enabled = automationRules.stepAwayLock; }
+        if (!enabled) return false;
+        boolean sent = sendAutomationEventTo(connection, "stepAway", true, null, null);
+        if (sent) {
+            stepAwayRequested = true;
+            log("Automation: Step Away sent — locking Mac, pausing media and mirrored notifications");
+            notifyChanged();
+        }
+        return sent;
+    }
+
+    private void fillBridgeSnapshot(SethuState.BridgeUi bridge) {
+        Connection chosen = null;
+        synchronized (lock) {
+            for (Connection c : connections.values()) {
+                if (c == null || c.closed) continue;
+                if (c.isPaired) { chosen = c; break; }
+                if (chosen == null) chosen = c;
+            }
+            bridge.ruleDndMirror = automationRules.dndMirror;
+            bridge.ruleCallMute = automationRules.callMute;
+            bridge.ruleStepAwayLock = automationRules.stepAwayLock;
+            bridge.ruleLanAutoLock = automationRules.lanAutoLock;
+            bridge.graceSeconds = automationRules.graceSeconds;
+            bridge.localDnd = localDndActive;
+            bridge.remoteDnd = remoteDndActive;
+            bridge.callActive = remoteCallActive;
+            bridge.stepAwayActive = isStepAwayActiveLocked();
+        }
+        bridge.notificationSuppressed = shouldSuppressMirroredNotifications();
+        BridgeAutomationSupport.Metrics remote = remoteBridgeMetrics;
+        if (remote != null) {
+            bridge.macBattery = remote.macBattery;
+            bridge.macCharging = remote.macCharging;
+            bridge.signalLevel = remote.signalLevel;
+            bridge.throughputMbps = remote.throughputMbps;
+        }
+        try {
+            JSONObject battery = readLocalBattery();
+            bridge.androidBattery = battery.optInt("currentCharge", -1);
+            bridge.androidCharging = battery.optBoolean("isCharging", false);
+        } catch (Exception ignored) {}
+        int signal = readBridgeSignalLevel();
+        if (signal >= 0) bridge.signalLevel = signal;
+        double localThroughput = currentTransferThroughputMbps();
+        if (localThroughput > 0.0) bridge.throughputMbps = localThroughput;
+        bridge.latencyMs = lastMeasuredLatencyMs;
+        bridge.lastHeartbeatMs = bridgeLastHeartbeatAtMs;
+        if (chosen != null) {
+            bridge.peerId = chosen.deviceId;
+            bridge.peerName = chosen.name;
+            bridge.connected = !chosen.closed;
+            bridge.paired = chosen.isPaired;
+            bridge.metricsCapable = peerCanReceive(chosen, NetworkPacket.TYPE_SETHU_BRIDGE_METRICS);
+            bridge.automationCapable = peerCanReceive(chosen, NetworkPacket.TYPE_SETHU_AUTOMATION_EVENT);
+            if (remote == null && chosen.remoteBatteryCharge != Integer.MIN_VALUE) {
+                bridge.macBattery = chosen.remoteBatteryCharge;
+                bridge.macCharging = chosen.remoteBatteryCharging;
+            }
+        }
     }
 
     // MARK: - Smart Pasteboard, OTP HUD & active Mac context
@@ -2144,6 +2539,11 @@ public final class SethuCore {
             MacNotifRecord record = macNotifications.remove(connection.deviceId + "|" + id);
             if (record != null) cancelMacNotification(record);
             log("Notification cleared from " + connection.name);
+            notifyChanged();
+            return;
+        }
+        if (shouldSuppressMirroredNotifications()) {
+            log("Automation: Mirrored notification suppressed (DND/Step Away)");
             notifyChanged();
             return;
         }
@@ -2801,6 +3201,18 @@ public final class SethuCore {
             log("Call event failed: " + friendlyMessage(e));
             return;
         }
+        // Slice 4: Context Rules call auto-mute state event for Sethu peers.
+        // Standard kdeconnect.telephony above remains the non-Sethu fallback.
+        boolean callActive = callStateTracker.isInCall();
+        if (!isCancel && ("ringing".equals(event) || "talking".equals(event))) {
+            callActive = true;
+        } else if ("missedCall".equals(event)) {
+            callActive = callStateTracker.isInCall();
+        }
+        if (callActive || isCancel || "missedCall".equals(event)) {
+            broadcastAutomationEvent("callMute", callActive, null, null);
+        }
+
         if (!sent || isCancel) return;
         if ("ringing".equals(event)) {
             log(phoneNumber == null || phoneNumber.isEmpty()
@@ -4528,6 +4940,7 @@ public final class SethuCore {
             otpTimestampMs = 0L;
             notifyChanged();
         }
+        try { automationTick(now); } catch (Exception ignored) {}
         List<Discovered> targets = new ArrayList<>();
         synchronized (lock) {
             // Prune stale discovery entries (but keep paired devices visible).
@@ -4581,6 +4994,7 @@ public final class SethuCore {
             snapshot.otpTimestampMs = otpTimestampMs;
             snapshot.activeMacApp = activeMacApp;
             snapshot.activeMacContext = activeMacContext;
+            fillBridgeSnapshot(snapshot.bridge);
             synchronized (activeTransfers) {
                 ArrayList<ActiveTransferJob> jobs = new ArrayList<>(activeTransfers.values());
                 jobs.sort((a, b) -> Long.compare(b.startMs, a.startMs));

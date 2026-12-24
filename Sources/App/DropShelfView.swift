@@ -190,6 +190,18 @@ struct SethuMenuBarContent: View {
         if let notifications = model.devices.first(where: { $0.state == .connected })?.pluginState.notifications, !notifications.isEmpty {
             Text("\(notifications.count) active notification(s)")
         }
+        if let device = model.devices.first(where: { $0.state == .connected && $0.isPaired }),
+           let metrics = model.bridgeMetrics(for: device.deviceId) {
+            Text("Bridge · \(device.name) · \(metrics.latencyMs) ms · \(String(format: "%.1f MB/s", max(model.bridgeLocalThroughputMbps, metrics.throughputMbps)))")
+            if model.automationRules.stepAwayLock {
+                Button("Step Away (Lock Mac)") {
+                    model.triggerStepAway(deviceId: device.deviceId)
+                }
+            }
+            if model.automationRules.dndMirror || model.automationRules.callMute || model.automationRules.stepAwayLock || model.automationRules.lanAutoLock {
+                Text("Context Rules active · \(device.pluginState.automationRuntime.notificationSuppressed ? "notifications paused" : "notifications active")")
+            }
+        }
         Divider()
         Button("Quit \(AppInfo.appName)") {
             NSApplication.shared.terminate(nil)

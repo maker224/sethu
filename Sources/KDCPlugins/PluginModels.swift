@@ -1405,6 +1405,9 @@ public struct DevicePluginState: Sendable, Equatable {
     public var sftpAvailable: Bool
     public var sftpErrorMessage: String?
     public var sftpConnectionInfo: SFTPConnectionInfo?
+    public var bridgeMetrics: BridgeMetrics?
+    public var automationRuntime = AutomationRuntimeState()
+    public var automationLog: [AutomationActivityEntry] = []
 
     public init() {
         self.shareTransfers = []
@@ -1428,5 +1431,8 @@ public struct DevicePluginState: Sendable, Equatable {
         self.sftpAvailable = false
         self.sftpErrorMessage = nil
         self.sftpConnectionInfo = nil
+        self.bridgeMetrics = nil
+        self.automationRuntime = AutomationRuntimeState()
+        self.automationLog = []
     }
 }

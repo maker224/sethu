@@ -52,6 +52,7 @@ import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -100,6 +101,24 @@ public final class MainActivity extends Activity {
     private int activeTab = 0;
 
     private LinearLayout pageHost;
+    // Spatial Bridge & Context Rules (Slice 4)
+    private BridgeBeamView bridgeBeamView;
+    private TextView bridgeStatusText;
+    private TextView bridgeLinkText;
+    private TextView bridgeLatencyText;
+    private TextView bridgeThroughputText;
+    private TextView bridgeBatteryText;
+    private TextView bridgeActivityText;
+    private Button bridgeRingButton;
+    private Button bridgeStepAwayButton;
+    private Button bridgeClipboardButton;
+    private Button bridgeSendFileButton;
+    private Switch bridgeRuleDnd;
+    private Switch bridgeRuleCallMute;
+    private Switch bridgeRuleStepAway;
+    private Switch bridgeRuleLanLock;
+    private final List<Button> bridgeGraceButtons = new ArrayList<>();
+    private boolean updatingBridgeUi = false;
     private ScrollView pageDevices;
     private ScrollView pageTransfer;
     private ScrollView pageRemote;
@@ -896,8 +915,438 @@ public final class MainActivity extends Activity {
         return button;
     }
 
+    // MARK: - Spatial Bridge & Context Rules (Slice 4)
+
+    private Button bridgePill(String label, boolean primary, View.OnClickListener listener) {
+        Button button = button(label, primary, false);
+        button.setTextSize(11f);
+        button.setPadding(dp(12), dp(7), dp(12), dp(7));
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
+        button.setOnClickListener(listener);
+        return button;
+    }
+
+    private void addSpatialBridgeSurface(LinearLayout content) {
+        content.addView(sectionTitle("SPATIAL BRIDGE"));
+
+        LinearLayout bridgeCard = cardContainer();
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView bridgeTitle = textView("LIVE LINK", 11f, COLOR_MUTED, true);
+        header.addView(bridgeTitle, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        bridgeStatusText = textView("WAITING", 10f, COLOR_MUTED, true);
+        bridgeStatusText.setPadding(dp(8), dp(3), dp(8), dp(3));
+        bridgeStatusText.setBackground(rounded(blendColor(COLOR_BORDER, COLOR_CARD, 0.3f), 0, 12));
+        header.addView(bridgeStatusText);
+        bridgeCard.addView(header);
+
+        bridgeBeamView = new BridgeBeamView();
+        LinearLayout.LayoutParams beamParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(136));
+        beamParams.topMargin = dp(10);
+        bridgeCard.addView(bridgeBeamView, beamParams);
+
+        LinearLayout linkRow = new LinearLayout(this);
+        linkRow.setOrientation(LinearLayout.HORIZONTAL);
+        linkRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams linkParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        linkParams.topMargin = dp(10);
+        bridgeLinkText = textView("Waiting for Mac on Wi-Fi", 12f, COLOR_TEXT, true);
+        bridgeLinkText.setSingleLine(true);
+        bridgeLinkText.setEllipsize(TextUtils.TruncateAt.END);
+        linkRow.addView(bridgeLinkText, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        bridgeCard.addView(linkRow, linkParams);
+
+        LinearLayout metricsRow = new LinearLayout(this);
+        metricsRow.setOrientation(LinearLayout.HORIZONTAL);
+        metricsRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams metricParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        metricParams.topMargin = dp(6);
+        TextView latencyLabel = textView("RTT ", 11f, COLOR_MUTED, false);
+        latencyLabel.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
+        bridgeLatencyText = textView("— ms", 12f, COLOR_TEXT, true);
+        bridgeLatencyText.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        TextView sep1 = textView("  ·  ", 11f, COLOR_MUTED, false);
+        TextView tputLabel = textView("LIVE ", 11f, COLOR_MUTED, false);
+        tputLabel.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
+        bridgeThroughputText = textView("0.0 MB/s", 12f, COLOR_TEXT, true);
+        bridgeThroughputText.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        metricsRow.addView(latencyLabel);
+        metricsRow.addView(bridgeLatencyText);
+        metricsRow.addView(sep1);
+        metricsRow.addView(tputLabel);
+        metricsRow.addView(bridgeThroughputText);
+        bridgeCard.addView(metricsRow, metricParams);
+
+        bridgeBatteryText = textView("Mac — · Phone —", 11f, COLOR_MUTED, true);
+        bridgeBatteryText.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
+        LinearLayout.LayoutParams batteryParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        batteryParams.topMargin = dp(6);
+        bridgeCard.addView(bridgeBatteryText, batteryParams);
+
+        LinearLayout quickStrip = new LinearLayout(this);
+        quickStrip.setOrientation(LinearLayout.HORIZONTAL);
+        quickStrip.setPadding(0, 0, dp(4), 0);
+        bridgeRingButton = bridgePill("Ring Phone", false, v -> {
+            String peerId = core.getSnapshot().bridge.peerId;
+            if (!peerId.isEmpty()) core.sendFindMyPhone(peerId);
+            else Toast.makeText(this, "Connect and pair your Mac first", Toast.LENGTH_SHORT).show();
+        });
+        bridgeStepAwayButton = bridgePill("Step Away", true, v -> {
+            String peerId = core.getSnapshot().bridge.peerId;
+            if (peerId.isEmpty() || !core.sendStepAway(peerId)) {
+                Toast.makeText(this, "Enable Step Away Lock in Context Rules first", Toast.LENGTH_SHORT).show();
+            } else {
+                Toast.makeText(this, "Step Away sent — Mac locking and pausing notifications", Toast.LENGTH_SHORT).show();
+            }
+            refresh();
+        });
+        bridgeClipboardButton = bridgePill("Push Clipboard", false, v -> sendClipboardNow());
+        bridgeSendFileButton = bridgePill("Send File", false, v -> {
+            String peerId = core.getSnapshot().bridge.peerId;
+            if (peerId.isEmpty()) {
+                Toast.makeText(this, "Connect and pair your Mac first", Toast.LENGTH_SHORT).show();
+            } else {
+                pickShareFile(peerId);
+            }
+        });
+        Button openRemote = bridgePill("Open Remote", false, v -> showPage(2));
+        bridgeRingButton.setContentDescription("Ring Phone");
+        bridgeStepAwayButton.setContentDescription("Step Away — lock Mac");
+        bridgeClipboardButton.setContentDescription("Push Clipboard to Mac");
+        bridgeSendFileButton.setContentDescription("Send file to Mac");
+        openRemote.setContentDescription("Open Remote");
+        LinearLayout.LayoutParams pillParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        pillParams.rightMargin = dp(8);
+        quickStrip.addView(bridgeRingButton, pillParams);
+        LinearLayout.LayoutParams stepParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        stepParams.rightMargin = dp(8);
+        quickStrip.addView(bridgeStepAwayButton, stepParams);
+        LinearLayout.LayoutParams clipParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        clipParams.rightMargin = dp(8);
+        quickStrip.addView(bridgeClipboardButton, clipParams);
+        LinearLayout.LayoutParams fileParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        fileParams.rightMargin = dp(8);
+        quickStrip.addView(bridgeSendFileButton, fileParams);
+        quickStrip.addView(openRemote);
+        HorizontalScrollView quickScroll = new HorizontalScrollView(this);
+        quickScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout.LayoutParams quickParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        quickParams.topMargin = dp(12);
+        quickScroll.addView(quickStrip, new HorizontalScrollView.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        bridgeCard.addView(quickScroll, quickParams);
+        content.addView(bridgeCard);
+
+        LinearLayout rulesCard = cardContainer();
+        LinearLayout rulesHeader = new LinearLayout(this);
+        rulesHeader.setOrientation(LinearLayout.HORIZONTAL);
+        rulesHeader.setGravity(Gravity.CENTER_VERTICAL);
+        rulesHeader.addView(textView("CONTEXT RULES", 11f, COLOR_MUTED, true),
+                new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        rulesHeader.addView(textView("Opt-in · all off", 10f, COLOR_MUTED, false));
+        rulesCard.addView(rulesHeader);
+        rulesCard.addView(textView(
+                "Coordinate Mac and Android like one system. Every destructive or system-level action requires explicit opt-in and is logged below.",
+                11f, COLOR_MUTED, false));
+
+        bridgeRuleDnd = addRuleSwitch(rulesCard, "Focus / DND mirroring",
+                "Suppress mirrored notifications while either device is in DND", "dnd");
+        bridgeRuleCallMute = addRuleSwitch(rulesCard, "Auto-mute on incoming call",
+                "Pause Mac media and mute Mac audio during calls; restore prior state", "callMute");
+        bridgeRuleStepAway = addRuleSwitch(rulesCard, "Step Away Lock",
+                "Let one-tap Step Away lock the Mac, pause media and pause notification mirroring until unlock", "stepAway");
+        bridgeRuleLanLock = addRuleSwitch(rulesCard, "LAN-drop auto-lock",
+                "Lock the Mac if this phone drops off the local network for the grace period", "proximityLock");
+
+        LinearLayout graceRow = new LinearLayout(this);
+        graceRow.setOrientation(LinearLayout.HORIZONTAL);
+        graceRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams graceRowParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        graceRowParams.topMargin = dp(8);
+        graceRow.addView(textView("LAN-drop grace period", 12f, COLOR_TEXT, false),
+                new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        bridgeGraceButtons.clear();
+        final int[] graceValues = new int[] {15, 20, 30};
+        for (int seconds : graceValues) {
+            Button grace = bridgePill(seconds + "s", false, v -> {
+                core.setLanDropGraceSeconds(seconds);
+                refresh();
+            });
+            grace.setContentDescription("LAN-drop grace period " + seconds + " seconds");
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            params.leftMargin = dp(6);
+            graceRow.addView(grace, params);
+            bridgeGraceButtons.add(grace);
+        }
+        rulesCard.addView(graceRow, graceRowParams);
+
+        TextView activityTitle = textView("AUTOMATION ACTIVITY", 10f, COLOR_MUTED, true);
+        LinearLayout.LayoutParams activityTitleParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        activityTitleParams.topMargin = dp(12);
+        rulesCard.addView(activityTitle, activityTitleParams);
+        bridgeActivityText = textView("No automation triggers yet.", 10f, COLOR_MUTED, false);
+        bridgeActivityText.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
+        LinearLayout.LayoutParams activityParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        activityParams.topMargin = dp(4);
+        rulesCard.addView(bridgeActivityText, activityParams);
+        content.addView(rulesCard);
+    }
+
+    private Switch addRuleSwitch(LinearLayout parent, String title, String detail, String rule) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(8), 0, dp(8));
+        LinearLayout textCol = new LinearLayout(this);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        TextView titleView = textView(title, 13f, COLOR_TEXT, true);
+        textCol.addView(titleView);
+        TextView detailView = textView(detail, 11f, COLOR_MUTED, false);
+        textCol.addView(detailView);
+        row.addView(textCol, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Switch toggle = new Switch(this);
+        toggle.setContentDescription(title);
+        toggle.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (updatingBridgeUi) return;
+            core.setAutomationRule(rule, isChecked);
+            refresh();
+        });
+        LinearLayout.LayoutParams switchParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        switchParams.leftMargin = dp(8);
+        row.addView(toggle, switchParams);
+        parent.addView(row);
+        return toggle;
+    }
+
+    private void updateBridgeUi(SethuState.UiSnapshot snapshot) {
+        if (bridgeBeamView == null || snapshot == null) return;
+        SethuState.BridgeUi bridge = snapshot.bridge;
+        boolean linked = bridge.connected && bridge.paired;
+        boolean dnd = bridge.localDnd || bridge.remoteDnd;
+        bridgeBeamView.setState(linked, dnd, bridge.callActive, bridge.stepAwayActive);
+
+        String statusText;
+        int statusColor;
+        if (bridge.stepAwayActive) {
+            statusText = "STEP AWAY";
+            statusColor = 0xFFB45309;
+        } else if (bridge.callActive) {
+            statusText = "CALL AUTO-MUTE";
+            statusColor = COLOR_RED;
+        } else if (dnd) {
+            statusText = "FOCUS / DND";
+            statusColor = 0xFF4338CA;
+        } else if (linked) {
+            statusText = "LIVE";
+            statusColor = 0xFF15803D;
+        } else {
+            statusText = "WAITING";
+            statusColor = COLOR_MUTED;
+        }
+        if (bridgeStatusText != null) {
+            bridgeStatusText.setText(statusText);
+            bridgeStatusText.setTextColor(statusColor);
+        }
+        if (bridgeLinkText != null) {
+            String link;
+            if (!bridge.connected) link = "Waiting for Mac on Wi-Fi";
+            else if (!bridge.paired) link = "Connected — pairing required";
+            else if (!bridge.metricsCapable) link = "Connected • standard KDE Connect";
+            else link = "Direct LAN • TLS 1.2";
+            bridgeLinkText.setText(link);
+        }
+        if (bridgeLatencyText != null) {
+            bridgeLatencyText.setText(bridge.connected && bridge.paired && bridge.metricsCapable
+                    ? bridge.latencyMs + " ms" : "— ms");
+        }
+        if (bridgeThroughputText != null) {
+            bridgeThroughputText.setText(String.format(Locale.US, "%.1f MB/s", bridge.throughputMbps));
+        }
+        if (bridgeBatteryText != null) {
+            String mac = bridge.macBattery >= 0
+                    ? bridge.macBattery + "%" + (bridge.macCharging ? "⚡" : "") : "—";
+            String phone = bridge.androidBattery >= 0
+                    ? bridge.androidBattery + "%" + (bridge.androidCharging ? "⚡" : "") : "—";
+            String signal = bridge.signalLevel >= 0 ? " · Signal " + bridge.signalLevel + "/4" : "";
+            bridgeBatteryText.setText("Mac " + mac + " · Phone " + phone + signal);
+        }
+        if (bridgeStepAwayButton != null) {
+            bridgeStepAwayButton.setEnabled(linked && bridge.ruleStepAwayLock);
+            bridgeStepAwayButton.setAlpha(linked && bridge.ruleStepAwayLock ? 1f : 0.45f);
+        }
+        if (bridgeRingButton != null) bridgeRingButton.setEnabled(linked);
+        if (bridgeClipboardButton != null) bridgeClipboardButton.setEnabled(linked);
+        if (bridgeSendFileButton != null) bridgeSendFileButton.setEnabled(linked);
+        if (bridgeRuleDnd != null) {
+            updatingBridgeUi = true;
+            bridgeRuleDnd.setChecked(bridge.ruleDndMirror);
+            bridgeRuleCallMute.setChecked(bridge.ruleCallMute);
+            bridgeRuleStepAway.setChecked(bridge.ruleStepAwayLock);
+            bridgeRuleLanLock.setChecked(bridge.ruleLanAutoLock);
+            updatingBridgeUi = false;
+        }
+        if (bridgeGraceButtons.size() == 3) {
+            int[] graceValues = new int[] {15, 20, 30};
+            for (int i = 0; i < bridgeGraceButtons.size(); i++) {
+                Button grace = bridgeGraceButtons.get(i);
+                boolean selected = bridge.graceSeconds == graceValues[i];
+                grace.setTextColor(selected ? 0xFFFFFFFF : COLOR_BLUE);
+                grace.setBackground(smoothButtonBackground(selected, false));
+                grace.setAlpha(bridge.ruleLanAutoLock ? 1f : 0.65f);
+            }
+        }
+        if (bridgeActivityText != null) {
+            StringBuilder builder = new StringBuilder();
+            int count = 0;
+            for (SethuState.EventItem event : snapshot.events) {
+                if (event.message == null || !event.message.startsWith("Automation:")) continue;
+                if (count > 0) builder.append('\n');
+                builder.append(timeFormat.format(new Date(event.timestampMs))).append("  ")
+                        .append(event.message);
+                count++;
+                if (count >= 6) break;
+            }
+            bridgeActivityText.setText(count == 0 ? "No automation triggers yet." : builder.toString());
+        }
+    }
+
+    private final class BridgeBeamView extends View {
+        private final Paint beamPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint devicePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint deviceDarkPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private boolean connected = false;
+        private boolean dnd = false;
+        private boolean callActive = false;
+        private boolean stepAway = false;
+
+        BridgeBeamView() {
+            super(MainActivity.this);
+            beamPaint.setStyle(Paint.Style.STROKE);
+            beamPaint.setStrokeCap(Paint.Cap.ROUND);
+            glowPaint.setStyle(Paint.Style.FILL);
+            devicePaint.setStyle(Paint.Style.FILL);
+            deviceDarkPaint.setStyle(Paint.Style.FILL);
+        }
+
+        void setState(boolean connected, boolean dnd, boolean callActive, boolean stepAway) {
+            if (this.connected == connected && this.dnd == dnd
+                    && this.callActive == callActive && this.stepAway == stepAway) return;
+            this.connected = connected;
+            this.dnd = dnd;
+            this.callActive = callActive;
+            this.stepAway = stepAway;
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float w = Math.max(1f, getWidth());
+            float h = Math.max(1f, getHeight());
+            float cy = h * 0.44f;
+            float startX = w * 0.24f;
+            float endX = w * 0.76f;
+
+            // Soft glass panel background.
+            devicePaint.setColor(blendColor(COLOR_BLUE_SOFT, COLOR_CARD, 0.2f));
+            canvas.drawRoundRect(0, 0, w, h, dp(20), dp(20), devicePaint);
+
+            int accent = stepAway ? 0xFFB45309 : (callActive ? COLOR_RED : (dnd ? 0xFF4338CA : (connected ? COLOR_BLUE : 0xFF94A3B8)));
+            if (connected) {
+                glowPaint.setColor(Color.argb(34, Color.red(accent), Color.green(accent), Color.blue(accent)));
+                canvas.drawLine(startX, cy, endX, cy, new Paint(glowPaint) {{ setStrokeWidth(dp(14)); setStrokeCap(Paint.Cap.ROUND); setStyle(Paint.Style.STROKE); }});
+
+                android.graphics.LinearGradient gradient = new android.graphics.LinearGradient(
+                        startX, cy, endX, cy,
+                        new int[] {Color.argb(60, Color.red(accent), Color.green(accent), Color.blue(accent)),
+                                accent,
+                                Color.argb(60, Color.red(accent), Color.green(accent), Color.blue(accent))},
+                        new float[] {0f, 0.5f, 1f}, Shader.TileMode.CLAMP);
+                beamPaint.setShader(gradient);
+                beamPaint.setStrokeWidth(dp(3));
+                canvas.drawLine(startX, cy, endX, cy, beamPaint);
+                beamPaint.setShader(null);
+
+                long now = System.currentTimeMillis();
+                for (int i = 0; i < 3; i++) {
+                    float t = ((now % 1600L) / 1600f + i / 3f) % 1f;
+                    float x = startX + (endX - startX) * t;
+                    float y = cy + (float) Math.sin(t * Math.PI * 2) * dp(4);
+                    float radius = (float) Math.sin(t * Math.PI) * dp(3) + dp(2);
+                    glowPaint.setColor(accent);
+                    canvas.drawCircle(x, y, radius, glowPaint);
+                }
+            } else {
+                beamPaint.setShader(null);
+                beamPaint.setColor(0xFFCBD5E1);
+                beamPaint.setStrokeWidth(dp(2));
+                beamPaint.setPathEffect(new android.graphics.DashPathEffect(new float[] {dp(6), dp(6)}, 0));
+                canvas.drawLine(startX, cy, endX, cy, beamPaint);
+                beamPaint.setPathEffect(null);
+            }
+
+            // Laptop silhouette (Mac) on the left.
+            float laptopW = dp(68);
+            float laptopH = dp(42);
+            float laptopLeft = w * 0.15f - laptopW / 2f;
+            float laptopTop = cy - laptopH - dp(2);
+            devicePaint.setColor(accent);
+            canvas.drawRoundRect(laptopLeft, laptopTop, laptopLeft + laptopW, laptopTop + laptopH,
+                    dp(6), dp(6), devicePaint);
+            deviceDarkPaint.setColor(COLOR_CARD);
+            canvas.drawRoundRect(laptopLeft + dp(4), laptopTop + dp(4),
+                    laptopLeft + laptopW - dp(4), laptopTop + laptopH - dp(4),
+                    dp(3), dp(3), deviceDarkPaint);
+            devicePaint.setColor(accent);
+            canvas.drawRoundRect(laptopLeft - dp(7), laptopTop + laptopH + dp(1),
+                    laptopLeft + laptopW + dp(7), laptopTop + laptopH + dp(7),
+                    dp(3), dp(3), devicePaint);
+
+            // Phone silhouette (Android) on the right.
+            float phoneW = dp(30);
+            float phoneH = dp(56);
+            float phoneLeft = w * 0.85f - phoneW / 2f;
+            float phoneTop = cy - phoneH / 2f - dp(2);
+            devicePaint.setColor(accent);
+            canvas.drawRoundRect(phoneLeft, phoneTop, phoneLeft + phoneW, phoneTop + phoneH,
+                    dp(8), dp(8), devicePaint);
+            deviceDarkPaint.setColor(COLOR_CARD);
+            canvas.drawRoundRect(phoneLeft + dp(3), phoneTop + dp(6),
+                    phoneLeft + phoneW - dp(3), phoneTop + phoneH - dp(7),
+                    dp(5), dp(5), deviceDarkPaint);
+            devicePaint.setColor(accent);
+            canvas.drawCircle(phoneLeft + phoneW / 2f, phoneTop + phoneH - dp(4), dp(1), devicePaint);
+
+            if (connected) {
+                // Keep the beam moving while the Bridge page is visible.
+                postInvalidateOnAnimation();
+            }
+        }
+    }
+
     private ScrollView buildDevicesPage() {
         LinearLayout content = pageContent();
+        addSpatialBridgeSurface(content);
 
         LinearLayout statusCard = cardContainer();
         statusCard.addView(textView("THIS PHONE", 11f, COLOR_MUTED, true));
@@ -2412,6 +2861,7 @@ public final class MainActivity extends Activity {
         updateRemoteSurface(snapshot);
         updateOutputSheet(snapshot);
         updateActiveTransfers(snapshot.activeTransfers);
+        updateBridgeUi(snapshot);
         handleIncomingPreviewIntent();
     }
 

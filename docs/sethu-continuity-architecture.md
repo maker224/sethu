@@ -24,8 +24,8 @@ descriptors (Swift) and `DeviceIdentity` (Android).
 | `sethu.otp` | bidirectional | `{code, source, expiresInSec}` | Transient OTP HUD event from a detected SMS/notification code. Receiver shows `Copy & Paste <code>`; copied clipboard auto-clears after 60s. |
 | `sethu.context.activeApp` | macOS → Android | `{appName, bundleId?, context: "desktop"\|"media"\|"presentation"\|"code", timestamp}` | Drives the Adaptive Studio Remote surface morphing. Fallback: Desktop / Browser remote. |
 | `sethu.vault.sync` | bidirectional | `{folderId, path, filename, size, mtime, chunk?}` | Future Drop Folder / chunked resumable vault sync; payload side-channel still uses `kdeconnect.share.request` for files. |
-| `sethu.automation.event` | bidirectional | `{rule: "dnd"\|"callMute"\|"proximityLock"\|"stepAway", active, timestamp}` | Future Context Rules two-way automation state (DND sync, call mute, proximity/Step Away lock). |
-| `sethu.bridge.metrics` | bidirectional | `{latencyMs, throughputMbps, batteryMac, batteryAndroid, signal, timestamp}` | Future Spatial Bridge Card live telemetry (also read from existing battery/connectivity plus ping RTT first). |
+| `sethu.automation.event` | bidirectional | `{rule: "dnd"\|"callMute"\|"proximityLock"\|"stepAway", active, timestampMs, enabled?, graceSeconds?}` | Context Rules state and opt-in configuration: DND mirroring, call auto-mute, one-tap Step Away lock, LAN-drop grace auto-lock. `enabled`/`graceSeconds` appear only on rule-config events; state events omit them. Standard `kdeconnect.telephony` remains the non-Sethu call fallback. |
+| `sethu.bridge.metrics` | bidirectional | `{macBattery, macCharging, androidBattery, androidCharging, signalLevel, dndActive, latencyMs, throughputMbps, timestampMs, echoTimestampMs}` | Spatial Bridge heartbeat every 5s plus immediate RTT echo replies. Receiver merges both ends' battery, signal, DND, throughput and measured round-trip latency. |
 
 Compatibility rule: official KDE Connect peers never see required `sethu.*`
 packets; Sethu checks `peerCapabilities.incoming` before sending custom state.
@@ -87,9 +87,51 @@ command traffic remains operational as fallback.
    image/PDF/text/APK viewer + Share Sheet; `sethu.vault.sync` manifest/delta/
    delete/ack models, conflict naming, traversal/symlink validation and delta
    reconciliation. Folder watcher background loop is the next wiring slice.
-4. **Bridge & Context Rules**: Spatial Bridge Card metrics/animation, DND,
-   call mute, proximity/Step Away lock (`sethu.bridge.metrics`,
-   `sethu.automation.event`).
+4. **Bridge & Context Rules** (implemented in Slice 4):
+   - **Spatial Bridge live telemetry** (`sethu.bridge.metrics`): 5s
+     heartbeats with battery/charging, cellular signal, local DND, live
+     throughput and RTT measured via immediate echo replies; graceful
+     fallback to standard battery/connectivity packets for non-Sethu peers.
+   - **macOS Bridge home header** (`Sources/App/BridgeViews.swift`): animated
+     frosted signal beam between Mac/Android silhouettes, link health
+     (`Direct LAN • TLS 1.2`), RTT/throughput using `monospacedDigit`,
+     battery/signal readout, and quick-action pills (Ring Phone, Step Away,
+     Push Clipboard, Send File, Refresh). Menu bar also shows the link summary
+     and Step Away action when opted in.
+   - **Android Spatial Bridge surface** (Bridge tab): custom animated beam
+     canvas, link status/health pill, monospaced RTT/throughput/battery/signal,
+     quick-action strip (Ring Phone, Step Away, Push Clipboard, Send File, Open
+     Remote), followed by the existing connect/pair/device controls.
+   - **Context Rules card** on both platforms: individual opt-in toggles, all
+     off by default for DND mirroring, call auto-mute, Step Away lock and
+     LAN-drop auto-lock, plus a 15/20/30s LAN grace picker. Rule toggles sync
+     over `sethu.automation.event` (`enabled`/`graceSeconds`).
+   - **Focus / DND mirroring**: Android polls the system interruption filter
+     and reports changes; macOS polls its Focus assertion file
+     (`~/Library/DoNotDisturb/DB/Assertions.json`) and reports changes.
+     While either side is in DND and the opt-in rule is on, notification
+     mirroring is suppressed (banners already shown are withdrawn; the Feed
+     history still receives the item).
+   - **Auto-mute on incoming call**: Android sends `callMute` state from its
+     call-state tracker (plus standard `kdeconnect.telephony`). When opted in,
+     macOS pauses media only if it was playing and mutes the default audio
+     output only if it was unmuted. On call end it restores that exact prior
+     state — already-paused media stays paused and already-muted audio stays
+     muted. The legacy `PauseMusicPlugin` yields when the opt-in rule owns the
+     call journey.
+   - **Step Away**: one-tap button on Android or macOS (plus menu bar) locks
+     the Mac via the existing Accessibility-gated screen locker, pauses media
+     if playing, pauses notification mirroring and clears once the Mac is
+     unlocked. If the lock cannot engage (e.g. Accessibility not granted), the
+     attempt is logged and immediately rolled back.
+   - **LAN-drop auto-lock**: opt-in; when the paired Android link drops, a
+     configurable 15–30s grace timer is armed. Reconnect cancels it with an
+     activity log entry; expiry triggers the same Step Away lock path.
+   - **Diagnostics**: every rule change, suppression, call action, Step Away
+     transition and grace timer decision is published as
+     `automationLog`/`automationRuntimeUpdated`, stored in per-device plugin
+     state and shown in the Context Rules card activity list (macOS) or the
+     Bridge card automation activity feed (Android events log).
 5. **Grouped Focus Feed**: app-grouped notification cards, image previews,
    quick-reply threads, silence-app-on-Mac, OTP interception from SMS.
 6. **Platform polish**: macOS `NSStatusItem` popover, Android Quick Settings

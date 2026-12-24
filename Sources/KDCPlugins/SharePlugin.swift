@@ -143,6 +143,7 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
     private let historyURL: URL?
     private let progressStore: TransferProgressStore?
     private let lock = NSLock()
+    private var throughputMeter = ThroughputMeter(window: 4)
     private var pausedTransfers: Set<String> = []
     private var context: PluginContext?
     private var pendingBatch: [String: (numberOfFiles: Int?, totalPayloadSize: Int64?)] = [:]
@@ -213,6 +214,15 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
 
     public func deviceDisconnected(deviceId: String) async {
         lock.withLock { pendingBatch.removeValue(forKey: deviceId) }
+    }
+
+    /// Recent aggregate transfer throughput for the Spatial Bridge heartbeat.
+    public var currentThroughputMbps: Double {
+        lock.withLock { throughputMeter.megabytesPerSecond }
+    }
+
+    private func recordThroughput(_ bytes: Int64) {
+        lock.withLock { throughputMeter.record(totalBytes: bytes) }
     }
 
     public func cancelTransfer(_ id: String) {
@@ -418,6 +428,7 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
             guard let self else { return }
             progress?(done, total)
             self.waitWhilePaused(transferId)
+            self.recordThroughput(done)
             self.updateProgress(id: transferId, bytes: done, total: total)
         }
         let shouldCancel: @Sendable () -> Bool = { [weak self] in
@@ -546,6 +557,7 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
         }
 
         let progressClosure: @Sendable (Int64, Int64) -> Void = { [weak self] done, total in
+            self?.recordThroughput(done)
             self?.updateProgress(id: transferId, bytes: done, total: total)
         }
         let shouldCancel: @Sendable () -> Bool = { [weak self] in

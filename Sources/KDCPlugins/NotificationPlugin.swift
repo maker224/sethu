@@ -174,6 +174,7 @@ public final class NotificationPlugin: PacketPlugin, @unchecked Sendable {
     private let lock = NSLock()
     private var context: PluginContext?
     private var active: [String: [String: DeviceNotification]] = [:]
+    private var suppressionHandler: (@Sendable (String) -> Bool)?
 
     public init(
         presenter: any NotificationPresenting = SystemNotificationPresenter(),
@@ -193,6 +194,47 @@ public final class NotificationPlugin: PacketPlugin, @unchecked Sendable {
 
     public func notification(deviceId: String, id: String) -> DeviceNotification? {
         lock.withLock { active[deviceId]?[id] }
+    }
+
+    /// Optional Focus/DND/Step Away gate. While it returns true for a device,
+    /// mirrored notifications are still recorded in the feed but no system
+    /// banner/sound is presented, and already-presented banners are withdrawn.
+    public func setSuppressionHandler(_ handler: (@Sendable (String) -> Bool)?) {
+        let wasSuppressed: [String] = lock.withLock {
+            suppressionHandler = handler
+            guard let handler else { return [] }
+            return active.compactMap { deviceId, notifications in
+                handler(deviceId) && !notifications.isEmpty ? deviceId : nil
+            }
+        }
+        if !wasSuppressed.isEmpty {
+            let snapshot = lock.withLock { active }
+            for deviceId in wasSuppressed {
+                guard let notifications = snapshot[deviceId] else { continue }
+                for id in notifications.keys {
+                    Task { [presenter] in
+                        await presenter.dismiss(notificationId: id, deviceId: deviceId)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Withdraws already-presented mirrored banners for devices currently
+    /// suppressed by Focus/DND or Step Away. Called when suppression turns on.
+    public func withdrawSuppressedPresented() async {
+        let snapshot: (active: [String: [String: DeviceNotification]], suppressed: [String]) = lock.withLock {
+            let handler = suppressionHandler
+            let active = self.active
+            let ids = handler == nil ? [] : active.keys.filter { handler?($0) == true }
+            return (active, ids)
+        }
+        for deviceId in snapshot.suppressed {
+            guard let notifications = snapshot.active[deviceId] else { continue }
+            for id in notifications.keys {
+                await presenter.dismiss(notificationId: id, deviceId: deviceId)
+            }
+        }
     }
 
     public func activate(context: PluginContext) async {
@@ -298,6 +340,8 @@ public final class NotificationPlugin: PacketPlugin, @unchecked Sendable {
         }
 
         let notificationId = notification.id
+        let suppressed = lock.withLock { suppressionHandler?(deviceId) ?? false }
+        guard !suppressed else { return }
         await presenter.present(
             notification,
             deviceId: deviceId,

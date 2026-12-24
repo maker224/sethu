@@ -13,6 +13,8 @@ struct DeviceDetailView: View {
         if let device {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
+                    SpatialBridgeView(model: model, device: device)
+                    ContextRulesCard(model: model, device: device)
                     header(device)
                     connectionSection(device)
                     quickActions(device)

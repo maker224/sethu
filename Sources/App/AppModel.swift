@@ -56,6 +56,8 @@ final class AppModel {
     var otpBanner: OTPBanner?
     var activeMacAppName: String = ""
     var activeMacContext: String = "desktop"
+    var automationRules: AutomationRules = .allOff
+    var automationActivity: [AutomationActivityEntry] = []
 
     @ObservationIgnored private let updateChecker: any UpdateChecking
     @ObservationIgnored private let updateInstaller: any UpdateInstalling
@@ -64,6 +66,8 @@ final class AppModel {
     @ObservationIgnored private var sharePlugin: SharePlugin?
     @ObservationIgnored private var clipboardPlugin: ClipboardPlugin?
     @ObservationIgnored private var contextBridgePlugin: ContextBridgePlugin?
+    @ObservationIgnored private var notificationPlugin: NotificationPlugin?
+    @ObservationIgnored private var automationPlugin: AutomationPlugin?
     @ObservationIgnored private var eventTask: Task<Void, Never>?
     @ObservationIgnored private var wakeObserver: NSObjectProtocol?
     @ObservationIgnored private var contextObserver: NSObjectProtocol?
@@ -153,12 +157,27 @@ final class AppModel {
                 await manager.registerPlugin(contextBridge)
                 await manager.registerPlugin(ConnectivityReportPlugin())
                 await manager.registerPlugin(share)
-                await manager.registerPlugin(NotificationPlugin())
+                let notification = NotificationPlugin()
+                self.notificationPlugin = notification
+                let automation = AutomationPlugin(
+                    throughputProvider: { [weak share] in share?.currentThroughputMbps ?? 0 }
+                )
+                self.automationPlugin = automation
+                self.automationRules = automation.currentRules
+                notification.setSuppressionHandler { [weak automation] deviceId in
+                    automation?.shouldSuppressNotifications(deviceId: deviceId) ?? false
+                }
+                await manager.registerPlugin(notification)
+                await manager.registerPlugin(automation)
                 await manager.registerPlugin(FindMyPhonePlugin())
-                await manager.registerPlugin(LockDevicePlugin())
+                await manager.registerPlugin(LockDevicePlugin(screenLocker: SystemScreenLocker(allowLock: true)))
                 await manager.registerPlugin(RunCommandPlugin())
                 await manager.registerPlugin(MPRISPlugin())
-                await manager.registerPlugin(PauseMusicPlugin())
+                await manager.registerPlugin(PauseMusicPlugin(
+                    isCallAutomationHandledBy: { [weak automation] deviceId in
+                        automation?.isCallMuteRuleEnabled() ?? false
+                    }
+                ))
                 await manager.registerPlugin(SystemVolumePlugin())
                 await manager.registerPlugin(MousepadPlugin(injector: inputInjector))
                 await manager.registerPlugin(PresenterPlugin(injector: inputInjector))
@@ -217,6 +236,8 @@ final class AppModel {
         sharePlugin = nil
         clipboardPlugin = nil
         contextBridgePlugin = nil
+        notificationPlugin = nil
+        automationPlugin = nil
         Task {
             await currentManager?.stop()
         }
@@ -278,6 +299,20 @@ final class AppModel {
                 mergePasteboardItem(item)
             case .otpDetected(_, let code, let sourceApp):
                 showOTPBanner(code: code, sourceApp: sourceApp)
+            case .automationLog(_, let entry):
+                automationActivity.insert(entry, at: 0)
+                if automationActivity.count > 20 {
+                    automationActivity = Array(automationActivity.prefix(20))
+                }
+                log.info("Automation: \(entry.message, privacy: .public)")
+            case .automationEventReceived(_, let event):
+                if event.enabled != nil {
+                    automationRules = automationPlugin?.currentRules ?? automationRules
+                }
+            case .automationRuntimeUpdated:
+                Task { [weak self] in
+                    await self?.notificationPlugin?.withdrawSuppressedPresented()
+                }
             default:
                 break
             }
@@ -598,6 +633,54 @@ final class AppModel {
 
     func resumeTransfer(_ id: String) {
         sharePlugin?.resumeTransfer(id)
+    }
+
+    // MARK: - Spatial Bridge / Context Rules
+
+    func bridgeMetrics(for deviceId: String) -> BridgeMetrics? {
+        devices.first(where: { $0.deviceId == deviceId })?.pluginState.bridgeMetrics
+    }
+
+    var bridgeLocalThroughputMbps: Double {
+        sharePlugin?.currentThroughputMbps ?? 0
+    }
+
+    func setAutomationRule(_ rule: String, enabled: Bool) {
+        Task {
+            guard let automation = automationPlugin else { return }
+            let updated = await automation.setRule(rule, enabled: enabled)
+            automationRules = updated
+        }
+    }
+
+    func setLanDropGraceSeconds(_ seconds: TimeInterval) {
+        Task {
+            guard let automation = automationPlugin else { return }
+            automationRules = await automation.setLanDropGraceSeconds(seconds)
+        }
+    }
+
+    func triggerStepAway(deviceId: String) {
+        Task {
+            guard let automation = automationPlugin else { return }
+            let ok = await automation.triggerStepAway()
+            manualMessage = ok
+                ? "Step Away armed — Mac locked, media paused and mirrored notifications paused until unlock."
+                : "Step Away needs Step Away Lock opt-in (and Accessibility permission for macOS lock)."
+        }
+    }
+
+    func pushClipboardToDevice(_ deviceId: String) {
+        guard let text = NSPasteboard.general.string(forType: .string), !text.isEmpty else {
+            manualMessage = "Clipboard has no text to push."
+            return
+        }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        Task {
+            await clipboardPlugin?.pollClipboard()
+            manualMessage = "Clipboard pushed to \(devices.first(where: { $0.deviceId == deviceId })?.name ?? "device")."
+        }
     }
 
     /// Retries a failed or cancelled outgoing transfer from its original source.
