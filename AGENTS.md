@@ -710,3 +710,15 @@ project. Re-read it at the start of every session and after any context compacti
   947,483 bytes SHA-256
   dca9d2ffc1898128a99af745c0ccfa79f47901e4c293bf9eead3453744124c7f.
   macOS 173/173, Android 53/53; emulator screenshot verified floating header.
+
+- v1.1.13 stale-session dedupe (2026-12-24): macOS DeviceManager removes
+  unpaired devices on deviceLost, prunes superseded unpaired duplicates by
+  normalized name/type on discovery/adopt, removes old paired sessions same
+  name/type from devices/store/links on new pairing completion, and startup
+  dedupes stored paired sessions keeping latest pairedAt. DiscoveryService
+  removeDevice added. macOS 175/175 tests (2 new), Android 53/53. Bumped 1.1.12
+  build 14 -> 1.1.13 build 15 / Android versionName 1.1.13 versionCode 15; fp
+  4b849ce8080f0bef87bb: DMG 2,594,200 bytes SHA-256
+  0ad529b1ac9713c6dbfcf309c07597928903f4aa3825ceb91965cce8061e054d, APK
+  947,487 bytes SHA-256
+  efb8b53df5afea57cef01944abce3ef1918a5742694ad9c0081ffe5c23ac2418.

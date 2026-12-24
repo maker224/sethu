@@ -339,6 +339,86 @@ final class DeviceManagerTests: XCTestCase {
         XCTAssertFalse(after.isPaired)
     }
 
+    func testStaleUnpairedSessionRowsAreRemovedWhenReplacedOrLost() async throws {
+        let local = try makePeer(name: "Local Mac")
+        let storeDir = tempDirectory("stale-session-store")
+        let settingsDir = tempDirectory("stale-session-settings")
+        defer {
+            try? FileManager.default.removeItem(at: storeDir)
+            try? FileManager.default.removeItem(at: settingsDir)
+        }
+        let manager = DeviceManager(
+            localIdentity: local.identity,
+            tlsIdentity: local.tls,
+            store: PairedDeviceStore(directoryURL: storeDir),
+            pluginSettings: PluginSettingsStore(directoryURL: settingsDir),
+            discovery: nil,
+            configuration: DeviceManagerConfiguration(autoConnect: false, autoReconnect: false)
+        )
+        try await manager.start()
+        defer { Task { await manager.stop() } }
+
+        let oldId = String(repeating: "a", count: 32)
+        let newId = String(repeating: "b", count: 32)
+        await manager.recordDiscoveredDevice(DiscoveredDevice(
+            deviceId: oldId,
+            name: "CPH1933",
+            deviceType: .phone,
+            address: "192.168.0.10",
+            source: .udpBroadcast
+        ))
+        let first = await manager.snapshot()
+        XCTAssertEqual(first.devices.map(\.deviceId), [oldId])
+
+        // A new identity for the same phone name/type supersedes the stale unpaired row.
+        await manager.recordDiscoveredDevice(DiscoveredDevice(
+            deviceId: newId,
+            name: "CPH1933",
+            deviceType: .phone,
+            address: "192.168.0.11",
+            source: .udpBroadcast
+        ))
+        let second = await manager.snapshot()
+        XCTAssertEqual(second.devices.map(\.deviceId), [newId])
+    }
+
+    func testStartupKeepsOnlyLatestPairedSessionForSamePhoneName() async throws {
+        let local = try makePeer(name: "Local Mac")
+        let oldPhone = try makePeer(name: "CPH1933")
+        let newPhone = try makePeer(name: "CPH1933")
+        let storeDir = tempDirectory("paired-dedupe-store")
+        let settingsDir = tempDirectory("paired-dedupe-settings")
+        defer {
+            try? FileManager.default.removeItem(at: storeDir)
+            try? FileManager.default.removeItem(at: settingsDir)
+        }
+        let store = PairedDeviceStore(directoryURL: storeDir)
+        try store.save(PairedDevice(
+            peerIdentity: try oldPhone.deviceIdentity,
+            peerCertificate: oldPhone.peerCertificate,
+            pairedAt: Date(timeIntervalSince1970: 1_000)
+        ))
+        try store.save(PairedDevice(
+            peerIdentity: try newPhone.deviceIdentity,
+            peerCertificate: newPhone.peerCertificate,
+            pairedAt: Date(timeIntervalSince1970: 2_000)
+        ))
+        let manager = DeviceManager(
+            localIdentity: local.identity,
+            tlsIdentity: local.tls,
+            store: store,
+            pluginSettings: PluginSettingsStore(directoryURL: settingsDir),
+            discovery: nil,
+            configuration: DeviceManagerConfiguration(autoConnect: false, autoReconnect: false)
+        )
+        try await manager.start()
+        defer { Task { await manager.stop() } }
+
+        let snapshot = await manager.snapshot()
+        XCTAssertEqual(snapshot.devices.map(\.deviceId), [newPhone.identity.deviceId])
+        XCTAssertEqual(try store.loadAll().map(\.deviceId), [newPhone.identity.deviceId])
+    }
+
     func testConnectToOfflineDeviceWithoutEndpointThrowsGuidance() async throws {
         let local = try makePeer(name: "Local Mac")
         let remote = try makePeer(name: "Remote Phone")

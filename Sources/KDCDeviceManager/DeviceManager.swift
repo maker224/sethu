@@ -186,7 +186,18 @@ public actor DeviceManager {
         if running { return }
         running = true
 
-        for paired in try store.loadAll() {
+        var keptIdentityNames: Set<String> = []
+        let storedPaired = (try store.loadAll()).sorted { $0.pairedAt > $1.pairedAt }
+        for paired in storedPaired {
+            let identityKey = normalizedDeviceName(paired.name)
+                + "|" + paired.deviceType.rawValue
+            if keptIdentityNames.contains(identityKey) {
+                // Superseded session for the same phone identity (e.g. after
+                // an Android app reset) must not linger as a duplicate device.
+                try? store.remove(deviceId: paired.deviceId)
+                continue
+            }
+            keptIdentityNames.insert(identityKey)
             let capabilities = Capabilities(
                 incoming: paired.incomingCapabilities,
                 outgoing: paired.outgoingCapabilities
@@ -535,8 +546,86 @@ public actor DeviceManager {
         updateDiscoveredDevice(device)
     }
 
+    private func normalizedDeviceName(_ name: String?) -> String {
+        (name ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
+    private func sameIdentityNameAndType(name: String?, deviceType: DeviceType?, as device: ManagedDevice) -> Bool {
+        let left = normalizedDeviceName(name)
+        guard !left.isEmpty, left == normalizedDeviceName(device.name) else { return false }
+        if let leftType = deviceType, let rightType = device.deviceType, leftType != rightType {
+            return false
+        }
+        return true
+    }
+
+    private func removeDeviceEntry(_ otherId: String, removePairing: Bool) {
+        if let staleLink = links.removeValue(forKey: otherId) {
+            staleLink.close()
+        }
+        linkTasks.removeValue(forKey: otherId)?.cancel()
+        linkTasks[otherId] = nil
+        connectTasks.removeValue(forKey: otherId)?.cancel()
+        connectTasks[otherId] = nil
+        reconnectTasks.removeValue(forKey: otherId)?.cancel()
+        reconnectTasks[otherId] = nil
+        pairingEventTasks.removeValue(forKey: otherId)?.cancel()
+        pairingEventTasks[otherId] = nil
+        pairingSessions.removeValue(forKey: otherId)
+        devices.removeValue(forKey: otherId)
+        if removePairing {
+            try? store.remove(deviceId: otherId)
+        }
+        discovery?.removeDevice(otherId)
+    }
+
+    /// Drops stale unpaired rows from earlier sessions with the same visible
+    /// name/type as the identity that is currently being discovered/connected.
+    private func pruneStaleUnpairedDuplicates(keeping deviceId: String, name: String?, deviceType: DeviceType?) {
+        let staleIds = devices.filter { id, device in
+            id != deviceId
+                && !device.isPaired
+                && device.state != .connected
+                && device.state != .connecting
+                && sameIdentityNameAndType(name: name, deviceType: deviceType, as: device)
+        }.map(\.key)
+        for id in staleIds {
+            removeDeviceEntry(id, removePairing: false)
+        }
+    }
+
+    /// A newly completed pairing for the same phone replaces any older paired
+    /// session with the same visible name/type (e.g. after Android app data reset).
+    private func pruneSupersededPairedSessions(keeping deviceId: String, name: String?, deviceType: DeviceType?) {
+        let staleIds = devices.filter { id, device in
+            id != deviceId && sameIdentityNameAndType(name: name, deviceType: deviceType, as: device)
+        }.map(\.key)
+        for id in staleIds {
+            removeDeviceEntry(id, removePairing: true)
+        }
+    }
+
     private func updateDiscoveredDevice(_ discovered: DiscoveredDevice) {
         let paired = (try? store.isPaired(discovered.deviceId)) ?? false
+        if !paired {
+            // Ignore an old unpaired identity of a phone that already has a
+            // live paired session with the same name/type.
+            let staleShadow = devices.contains { id, device in
+                id != discovered.deviceId
+                    && device.isPaired
+                    && device.state == .connected
+                    && sameIdentityNameAndType(name: discovered.name, deviceType: discovered.deviceType, as: device)
+            }
+            if staleShadow {
+                discovery?.removeDevice(discovered.deviceId)
+                return
+            }
+            pruneStaleUnpairedDuplicates(
+                keeping: discovered.deviceId,
+                name: discovered.name,
+                deviceType: discovered.deviceType
+            )
+        }
         var managed = devices[discovered.deviceId] ?? ManagedDevice(
             deviceId: discovered.deviceId,
             name: discovered.name ?? discovered.deviceId,
@@ -678,6 +767,13 @@ public actor DeviceManager {
             updateDiscoveredDevice(device)
         case .deviceLost(let deviceId):
             guard var device = devices[deviceId] else { return }
+            if !device.isPaired && device.state != .connected && device.state != .connecting {
+                // Unpaired discovered sessions disappear completely when they
+                // leave the network instead of lingering as offline rows.
+                removeDeviceEntry(deviceId, removePairing: false)
+                emitSnapshot()
+                return
+            }
             device.lastSeen = nil
             device.discovered = nil
             if device.state == .discovered {
@@ -753,6 +849,11 @@ public actor DeviceManager {
             link.close()
             return
         }
+        pruneStaleUnpairedDuplicates(
+            keeping: deviceId,
+            name: link.peerIdentity.deviceName,
+            deviceType: link.peerIdentity.deviceType
+        )
         links[deviceId] = link
         reconnectTasks[deviceId]?.cancel()
         reconnectTasks[deviceId] = nil
@@ -956,6 +1057,7 @@ public actor DeviceManager {
                 )
                 devices[deviceId] = managed
             }
+            pruneSupersededPairedSessions(keeping: deviceId, name: device.name, deviceType: device.deviceType)
             emitSnapshot()
             continuation.yield(.pairingCompleted(device))
 

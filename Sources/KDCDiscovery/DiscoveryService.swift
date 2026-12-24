@@ -212,6 +212,17 @@ public final class DiscoveryService: @unchecked Sendable {
         lock.withLock { manualEndpoints }
     }
 
+    /// Removes a discovered device entry immediately (used when a stale
+    /// duplicate identity is superseded by the current paired session).
+    public func removeDevice(_ deviceId: String) {
+        lock.lock()
+        let removed = devices.removeValue(forKey: deviceId)
+        lock.unlock()
+        if removed != nil {
+            emit(.deviceLost(deviceId: deviceId))
+        }
+    }
+
     public func removeManualDevice(_ endpoint: ManualEndpoint) {
         lock.lock()
         manualEndpoints.removeAll { $0 == endpoint }

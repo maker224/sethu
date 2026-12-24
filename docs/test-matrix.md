@@ -1055,3 +1055,25 @@ error response (no bundled SFTP server).
 | macOS tests | `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` | **PASS** — 173/173 |
 | Android tests | via `./scripts/build-android.sh 1.1.12` | **PASS** — 53/53 |
 | Android emulator UI | v1.1.12 APK on Medium_Phone | **PASS** — floating rounded translucent glass header card with side margins, compact title/status/buttons, visible highlight/divider and 10-theme grid |
+
+## v1.1.13 release — macOS stale previous-session device dedupe (2026-12-24)
+
+- DeviceManager: unpaired devices removed on `deviceLost`; stale unpaired
+  duplicates with same normalized name/deviceType pruned on discover/adopt;
+  old paired sessions same name/type removed from devices/store/links when a new
+  pairing completes; startup keeps only latest pairedAt per name/type.
+- DiscoveryService.removeDevice added for stale duplicate cleanup.
+- Added DeviceManagerTests `testStaleUnpairedSessionRowsAreRemovedWhenReplacedOrLost`
+  and `testStartupKeepsOnlyLatestPairedSessionForSamePhoneName`.
+- Bumped 1.1.12 build 14 → **1.1.13 build 15** / Android versionName 1.1.13
+  versionCode 15; fp `4b849ce8080f0bef87bb`:
+  - `dist/Sethu-1.1.13-unsigned.dmg` — 2,594,200 bytes, SHA-256
+    `0ad529b1ac9713c6dbfcf309c07597928903f4aa3825ceb91965cce8061e054d`
+  - `dist/Sethu-1.1.13-android.apk` — 947,487 bytes, SHA-256
+    `efb8b53df5afea57cef01944abce3ef1918a5742694ad9c0081ffe5c23ac2418`
+
+| Check | Fixture | Result |
+|---|---|---|
+| macOS tests | `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` | **PASS** — 175/175 (2 new dedupe tests) |
+| Android tests | via `./scripts/build-android.sh 1.1.13` | **PASS** — 53/53 |
+| Artifacts | checksum/DMG mount/codesign/aapt2 | **PASS** — v1.1.13 build 15/code 15, fp `4b849ce8080f0bef87bb` |

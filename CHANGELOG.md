@@ -2,6 +2,28 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.1.13] - 2026-12-24
+
+### Fixed
+
+- **Stale previous device sessions on macOS:** unpaired discovered devices now
+  vanish on `deviceLost` instead of lingering offline; duplicate unpaired rows
+  for the same phone name/type are pruned on rediscovery/connection; old paired
+  sessions with the same name/type are removed from store/devices when a new
+  pairing completes; startup keeps only the most recently paired identity per
+  phone name/type. Added regression tests for duplicate discovery and startup
+  paired dedupe.
+
+### Tests
+
+- macOS **175/175**, Android **53/53** tests; release `v1.1.13` artifacts:
+  `Sethu-1.1.13-unsigned.dmg` (2,594,200 bytes, SHA-256
+  `0ad529b1ac9713c6dbfcf309c07597928903f4aa3825ceb91965cce8061e054d`) and
+  `Sethu-1.1.13-android.apk` (947,487 bytes, SHA-256
+  `efb8b53df5afea57cef01944abce3ef1918a5742694ad9c0081ffe5c23ac2418`); both
+  carry fingerprint `4b849ce8080f0bef87bb` (macOS 1.1.13 build 15, Android
+  versionName 1.1.13 versionCode 15).
+
 ## [1.1.12] - 2026-12-24
 
 ### Changed
