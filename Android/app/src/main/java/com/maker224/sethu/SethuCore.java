@@ -477,6 +477,11 @@ public final class SethuCore {
                     item.path = object.optString("path", "");
                     if (item.id.isEmpty()) item.id = UUID.randomUUID().toString();
                     if (item.filename.isEmpty()) continue;
+                    // Drop legacy v1.1.14 failed rows that carried no reason;
+                    // they only confuse the current transfer list after upgrade.
+                    if ("failed".equals(item.state) && (item.error == null || item.error.isEmpty())) {
+                        continue;
+                    }
                     transfers.add(item);
                 }
             } catch (Exception ignored) {
@@ -523,6 +528,19 @@ public final class SethuCore {
             item.state = state == null || state.isEmpty() ? "completed" : state;
             item.error = error == null ? "" : error;
             item.path = path == null ? "" : path;
+            // A successful receive supersedes earlier failed attempts for the
+            // same file from the same peer so the list doesn't keep showing a
+            // stale failure after a resend succeeds.
+            if ("completed".equals(item.state) && "incoming".equals(item.direction)) {
+                for (int i = transfers.size() - 1; i >= 0; i--) {
+                    SethuState.TransferUi previous = transfers.get(i);
+                    if ("failed".equals(previous.state)
+                            && "incoming".equals(previous.direction)
+                            && previous.filename.equals(item.filename)) {
+                        transfers.remove(i);
+                    }
+                }
+            }
             transfers.add(0, item);
             while (transfers.size() > 100) transfers.remove(transfers.size() - 1);
             saveTransfersLocked();

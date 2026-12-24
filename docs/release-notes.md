@@ -1,93 +1,84 @@
-# Sethu 1.1.15 — Release Notes
+# Sethu 1.1.16 — Release Notes
 
 **Release date:** 2026-12-24
 **Requires:** macOS 14 or newer (Apple silicon or Intel); Android 8.0+ (API 26+) for the Android companion
-**Version:** macOS 1.1.15 (build 17) · Android 1.1.15 (versionCode 17)
+**Version:** macOS 1.1.16 (build 18) · Android 1.1.16 (versionCode 18)
 
-This release hardens incoming file transfers on Android so receiving files from
-a Mac is more reliable and any failure now shows its exact reason.
+This release clears stale failed transfer rows left over from older Android
+builds, so a successful resend no longer leaves an old “failed” entry behind,
+and keeps the incoming-receive hardening from 1.1.15.
 
 ## Downloadables
 
-- `Sethu-1.1.15-unsigned.dmg` — macOS app, ad-hoc signed, not Developer ID
-  notarized. 2,607,574 bytes. SHA-256
-  `8aae106d990aea8edbf64adc0d36e694ddc423e450ae83ec11dd3f68c2e113e2`
-- `Sethu-1.1.15-android.apk` — Android companion, debug-signed for sideloading
-  (APK Signature Scheme v2, same signing key as previous releases). 953,143 bytes.
+- `Sethu-1.1.16-unsigned.dmg` — macOS app, ad-hoc signed, not Developer ID
+  notarized. 2,607,562 bytes. SHA-256
+  `ff152dc1b936276b043fe010b1546208e74d3091874d8cab72e931da06998e4e`
+- `Sethu-1.1.16-android.apk` — Android companion, debug-signed for sideloading
+  (APK Signature Scheme v2, same signing key as previous releases). 953,251 bytes.
   SHA-256
-  `c66d10e12cf6ca1fbba2cd386b93387d11065861ec2636998ebe5c0c9c7e5be9`
+  `959b7a45be485363c512b8c9b872ed4f870a755330d779c631759291c56a5f12`
 - `SHA256SUMS.txt` — combined checksums for both files.
 
 Verify with `shasum -a 256 -c SHA256SUMS.txt`.
 
-## Highlights since 1.1.14
+## Highlights since 1.1.15
 
-### Android incoming receive fixes
+### Android transfer history cleanup
 
-- **Destination fallback chain:** incoming files are written to Sethu Downloads
-  (external app storage) first; if that directory cannot be created or opened,
-  the receiver automatically falls back to internal app Downloads and then app
-  cache, so device-specific storage quirks no longer fail the transfer.
-- **Connection retry + longer read window:** payload connect is retried up to 3
-  times with a 3s connect timeout, and the payload read timeout is increased
-  from 30s to 60s for slower phones/Wi-Fi.
-- **Failure reasons are now visible:** failed transfers store the exact error
-  (for example `No space left on device`, timeout, TLS/certificate or socket
-  error) and **RECENT TRANSFER ACTIVITY** shows `— failed: <reason>` instead of
-  only `— failed`.
-- Successful files are saved and recorded separately from history bookkeeping,
-  so a history write problem can no longer delete an already-received file.
-- `SethuFileProvider` now resolves converted files by their exact path across
-  all receive directories (external, internal, cache fallback) so **Open** still
-  works whichever directory was used.
+- **Legacy failed rows are removed on load** when they have no stored failure
+  reason (the v1.1.14 format), so upgrading no longer shows a stale
+  unexplained “failed” status in RECENT TRANSFER ACTIVITY.
+- **A successful receive supersedes earlier failures** for the same filename,
+  removing old failed incoming rows automatically after a resend succeeds.
+- Failed rows created by 1.1.15+ still show the exact reason
+  (`— failed: <reason>`) so any remaining problem is diagnosable.
+- Retains 1.1.15 receive improvements: destination fallback chain (external
+  Downloads → internal Downloads → cache), payload connect retries, longer
+  60s payload read timeout, and decoupled history recording.
 
 ### Included from earlier releases
 
 - Android Transfer page lists received files with filename, size, timestamp,
-  sender and **Open**; persists transfer history (latest 100).
+  sender and **Open**; transfer history persists across restarts.
 - macOS persists finished transfers in `share-transfers.json` (0600), shows
-  timestamps and **Open** + **Reveal** for sent and received files, and keeps
-  history across launches.
+  timestamps and **Open** + **Reveal** for sent and received files.
 - 10 themes on both platforms: System, Light, Dark, Glass, Midnight, Ocean,
   Sunset, Forest, Aurora, Rose.
-- macOS transparent titlebar/toolbar with frosted `ultraThinMaterial` scrim +
-  divider; Android floating compact frosted-glass header card.
-- macOS stale previous-device-session deduplication; Android redesign with
-  bottom navigation, Contacts permission flow, and in-app Update Now on both
-  platforms.
+- macOS frosted transparent titlebar scrim; Android floating compact frosted
+  header card; macOS stale-session deduplication; Android redesign with bottom
+  navigation, Contacts permission flow, and in-app Update Now on both platforms.
 
 ## Tests
 
 - macOS: **177/177** unit tests pass.
 - Android: **53/53** JVM unit tests pass; release APK builds/signs/verifies.
-- Emulator Medium_Phone end-to-end receive test against the same Swift KDC
-  sender path used by the Mac app: a **370,244-byte** file transferred over TLS
-  payload, saved to Sethu Downloads, and recorded as `completed` in
-  `sethu_transfers` prefs.
-- Earlier v1.1.14 UI check on emulator: received files listed with **Open** and
-  tapping **Open** launches the Android viewer resolver.
-- Artifacts verified: DMG Info.plist 1.1.15 build 17, fingerprint
-  `c25171bb581a3895356b`, codesign OK, checksums OK; APK versionName 1.1.15,
-  versionCode 17, BuildConfig fingerprint `c25171bb581a3895356b`, checksum OK.
+- Earlier end-to-end emulator check (same receive path retained): a
+  370,244-byte file transferred from a Swift KDC sender to the Android app was
+  saved and recorded `completed`.
+- Artifacts verified: DMG Info.plist 1.1.16 build 18, fingerprint
+  `d8b0951c752f9765a1ca`, codesign OK, checksums OK; APK versionName 1.1.16,
+  versionCode 18, BuildConfig fingerprint `d8b0951c752f9765a1ca`, checksum OK.
 
 ## Install macOS
 
-1. Open `Sethu-1.1.15-unsigned.dmg`, drag **Sethu** to **Applications**.
+1. Open `Sethu-1.1.16-unsigned.dmg`, drag **Sethu** to **Applications**.
 2. Unsigned build: right-click Sethu → Open → Open, or run
    `xattr -dr com.apple.quarantine "/Applications/Sethu.app"`.
 3. Grant Local Network, Notifications and Accessibility as needed.
 
 ## Install Android
 
-1. Allow installs from your browser/files app and open `Sethu-1.1.15-android.apk`.
-2. Open Sethu, allow notifications; enable permissions you want to use.
-3. Pick any of the 10 themes in **Settings → Appearance**.
+1. Allow installs from your browser/files app and open `Sethu-1.1.16-android.apk`
+   (or use **Check for Updates → Update Now** in the app).
+2. Open Sethu, then resend the file from the Mac.
+3. The old unexplained failed row is gone; if a new receive fails, its exact
+   reason appears after `failed:`.
 
 ## Upgrading from an older version
 
-- macOS: **Settings → Check for Updates** reports Sethu 1.1.15; click **Update
+- macOS: **Settings → Check for Updates** reports Sethu 1.1.16; click **Update
   Now** to download, verify, swap and relaunch in-app.
-- Android: **Check for Updates** reports v1.1.15; tap **Update Now** to download
+- Android: **Check for Updates** reports v1.1.16; tap **Update Now** to download
   and open the system installer in-app.
 
 ## Known limitations
@@ -111,4 +102,4 @@ Verify with `shasum -a 256 -c SHA256SUMS.txt`.
   providers may vary. No support for share-input-devices, virtual monitor, or
   ModemManager telephony.
 
-<!-- sethu-release: {"android":{"build":17,"fingerprint":"c25171bb581a3895356b","version":"1.1.15"},"macos":{"build":17,"fingerprint":"c25171bb581a3895356b","version":"1.1.15"}} -->
+<!-- sethu-release: {"android":{"build":18,"fingerprint":"d8b0951c752f9765a1ca","version":"1.1.16"},"macos":{"build":18,"fingerprint":"d8b0951c752f9765a1ca","version":"1.1.16"}} -->

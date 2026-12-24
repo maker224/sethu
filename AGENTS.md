@@ -749,3 +749,13 @@ project. Re-read it at the start of every session and after any context compacti
   8aae106d990aea8edbf64adc0d36e694ddc423e450ae83ec11dd3f68c2e113e2, APK
   953,143 bytes SHA-256
   c66d10e12cf6ca1fbba2cd386b93387d11065861ec2636998ebe5c0c9c7e5be9.
+
+- v1.1.16 Android stale failed transfer cleanup (2026-12-24): loadTransfers
+  drops legacy failed rows with no reason (v1.1.14 format); completed incoming
+  transfer removes earlier failed incoming rows for same filename. macOS
+  177/177 (unchanged), Android 53/53. Bumped 1.1.15 build 17 -> 1.1.16 build
+  18 / Android versionName 1.1.16 versionCode 18; fp d8b0951c752f9765a1ca:
+  DMG 2,607,562 bytes SHA-256
+  ff152dc1b936276b043fe010b1546208e74d3091874d8cab72e931da06998e4e, APK
+  953,251 bytes SHA-256
+  959b7a45be485363c512b8c9b872ed4f870a755330d779c631759291c56a5f12.

@@ -2,6 +2,28 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.1.16] - 2026-12-24
+
+### Fixed
+
+- **Stale failed transfer rows on Android:** loadTransfers drops legacy failed
+  entries with no stored error (v1.1.14 format), and a completed incoming
+  transfer removes earlier failed incoming rows for the same filename so a
+  successful resend no longer leaves an old failed status behind. Keeps v1.1.15
+  destination fallback, connect retries, 60s read timeout and exact failure
+  reasons.
+
+### Tests
+
+- macOS **177/177**, Android **53/53**; earlier end-to-end emulator receive
+  path retained (370,244-byte Swift KDC sender transfer completed).
+- Release `v1.1.16` artifacts: `Sethu-1.1.16-unsigned.dmg` (2,607,562 bytes,
+  SHA-256 `ff152dc1b936276b043fe010b1546208e74d3091874d8cab72e931da06998e4e`)
+  and `Sethu-1.1.16-android.apk` (953,251 bytes, SHA-256
+  `959b7a45be485363c512b8c9b872ed4f870a755330d779c631759291c56a5f12`); both
+  carry fingerprint `d8b0951c752f9765a1ca` (macOS 1.1.16 build 18, Android
+  versionName 1.1.16 versionCode 18).
+
 ## [1.1.15] - 2026-12-24
 
 ### Fixed

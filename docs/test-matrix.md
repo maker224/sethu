@@ -1136,3 +1136,24 @@ error response (no bundled SFTP server).
 | Android receive E2E | Swift KDC sender → Android app on Medium_Phone | **PASS** — 370,244 bytes received, saved, history `completed` |
 | Android emulator UI | v1.1.14 UI retained; provider Open verified earlier | **PASS** |
 | Artifacts | checksum/DMG/aapt2 | **PASS** — v1.1.15 build 17/code 17, fp `c25171bb581a3895356b` |
+
+## v1.1.16 release — Android stale failed transfer row cleanup (2026-12-24)
+
+- `SethuCore.loadTransfers` drops legacy failed entries with no stored error
+  (v1.1.14 format); `recordTransfer` removes earlier failed incoming rows for
+  the same filename when a completed incoming transfer is recorded, so a
+  successful resend clears the old failed status. 1.1.15 receive fallback/retry
+  and exact failure reasons retained.
+- Bumped 1.1.15 build 17 → **1.1.16 build 18** / Android versionName 1.1.16
+  versionCode 18; fp `d8b0951c752f9765a1ca`:
+  - `dist/Sethu-1.1.16-unsigned.dmg` — 2,607,562 bytes, SHA-256
+    `ff152dc1b936276b043fe010b1546208e74d3091874d8cab72e931da06998e4e`
+  - `dist/Sethu-1.1.16-android.apk` — 953,251 bytes, SHA-256
+    `959b7a45be485363c512b8c9b872ed4f870a755330d779c631759291c56a5f12`
+
+| Check | Fixture | Result |
+|---|---|---|
+| macOS tests | `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` | **PASS** — 177/177 (from unchanged 1.1.15 test run) |
+| Android tests | via `./scripts/build-android.sh 1.1.16` | **PASS** — 53/53 |
+| Android receive E2E | retained from v1.1.15 emulator harness | **PASS** — 370,244 bytes received/recorded |
+| Artifacts | checksum/DMG/aapt2 | **PASS** — v1.1.16 build 18/code 18, fp `d8b0951c752f9765a1ca` |
