@@ -6,7 +6,7 @@ struct SethuApp: App {
     @State private var model = AppModel()
 
     var body: some Scene {
-        WindowGroup(AppInfo.appName) {
+        WindowGroup(AppInfo.appName, id: "sethu-main") {
             ContentView(model: model)
                 .frame(minWidth: 900, minHeight: 600)
                 .tint(model.effectiveAccentColor)
@@ -46,40 +46,17 @@ struct SethuApp: App {
         }
 
         MenuBarExtra(AppInfo.appName, systemImage: "antenna.radiowaves.left.and.right") {
-            if model.devices.isEmpty {
-                Text("No devices discovered")
-            } else {
-                ForEach(model.devices.prefix(6)) { device in
-                    Menu(device.name) {
-                        Text(menuStateLabel(device))
-                        Divider()
-                        Button("Ping") {
-                            model.sendPing(device.deviceId, message: "Ping from \(AppInfo.appName)")
-                        }
-                        .disabled(device.state != .connected)
-                        Button("Find Phone") {
-                            model.ringPhone(device.deviceId)
-                        }
-                        .disabled(device.state != .connected)
-                        if device.isPaired {
-                            Button("Unpair") { model.unpair(device.deviceId) }
-                        } else {
-                            Button("Pair") { model.requestPairing(device.deviceId) }
-                                .disabled(device.state != .connected)
-                        }
-                    }
-                }
-            }
-            Divider()
-            if let notifications = model.devices.first(where: { $0.state == .connected })?.pluginState.notifications, !notifications.isEmpty {
-                Text("\(notifications.count) active notification(s)")
-                Divider()
-            }
-            Button("Quit \(AppInfo.appName)") {
-                NSApplication.shared.terminate(nil)
-            }
-            .keyboardShortcut("q")
+            SethuMenuBarContent(model: model)
         }
+        .menuBarExtraStyle(.menu)
+
+        Window("Drop Shelf", id: "drop-shelf") {
+            DropShelfView(model: model)
+                .background(ThemeBackground(theme: model.preferences.appearance))
+                .tint(model.effectiveAccentColor)
+        }
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 400, height: 360)
     }
 
     private func menuStateLabel(_ device: ManagedDevice) -> String {

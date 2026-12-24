@@ -261,7 +261,8 @@ extension TransportLink {
             throw TransportError.payloadMissingInfo
         }
         let socket = try TransportSocket.connect(host: remoteAddress, port: port, timeout: 10)
-        socket.setReceiveTimeout(seconds: 30)
+        // Allow paused sender/receiver cards to keep the payload connection open.
+        socket.setReceiveTimeout(seconds: 600)
         // Sethu Android advertises the inverted-payload capability and sends
         // this role marker. Acting as TLS server here keeps Mac = TLS server /
         // Android = TLS client in both transfer directions, avoiding

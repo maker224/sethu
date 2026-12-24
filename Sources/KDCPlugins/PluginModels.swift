@@ -221,6 +221,8 @@ public struct ShareTransfer: Sendable, Equatable, Identifiable, Codable {
     public var startedAt: Date
     public var numberOfFiles: Int?
     public var totalPayloadSize: Int64?
+    /// Live pause state (documents are Codable; optional keeps old history readable).
+    public var isPaused: Bool?
 
     public init(
         id: String = UUID().uuidString,
@@ -234,7 +236,8 @@ public struct ShareTransfer: Sendable, Equatable, Identifiable, Codable {
         sourceURL: URL? = nil,
         startedAt: Date = Date(),
         numberOfFiles: Int? = nil,
-        totalPayloadSize: Int64? = nil
+        totalPayloadSize: Int64? = nil,
+        isPaused: Bool? = nil
     ) {
         self.id = id
         self.deviceId = deviceId
@@ -248,6 +251,7 @@ public struct ShareTransfer: Sendable, Equatable, Identifiable, Codable {
         self.startedAt = startedAt
         self.numberOfFiles = numberOfFiles
         self.totalPayloadSize = totalPayloadSize
+        self.isPaused = isPaused
     }
 }
 

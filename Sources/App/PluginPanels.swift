@@ -7,42 +7,84 @@ struct TransferRow: View {
     @Bindable var model: AppModel
     let transfer: ShareTransfer
     var deviceName: String? = nil
+    @State private var speedSamples: [Double] = []
+    @State private var lastBytes: Int64 = 0
+    @State private var lastSampleTime = Date()
+    @State private var currentSpeed: Double = 0
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                Image(systemName: transfer.direction == .incoming ? "arrow.down.circle" : "arrow.up.circle")
-                    .foregroundStyle(.tint)
-                Text(transfer.filename)
-                    .font(.callout.weight(.medium))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Text(transfer.direction == .incoming ? "from" : "to")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text(deviceName ?? String(transfer.deviceId.prefix(8)))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Text(startedAtText)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                Text(stateText)
-                    .font(.caption)
-                    .foregroundStyle(stateColor)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 10) {
+                if let url = localFileURL {
+                    VaultThumbnailView(url: url)
+                } else {
+                    Image(systemName: transfer.direction == .incoming ? "arrow.down.circle" : "arrow.up.circle")
+                        .foregroundStyle(.tint)
+                        .frame(width: 46, height: 46)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(transfer.filename)
+                            .font(.callout.weight(.medium))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Text(transfer.direction == .incoming ? "from" : "to")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Text(deviceName ?? String(transfer.deviceId.prefix(8)))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text(startedAtText)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Text(stateText)
+                            .font(.caption)
+                            .foregroundStyle(stateColor)
+                    }
+                    ProgressView(value: progressFraction)
+                        .progressViewStyle(.linear)
+                    HStack(spacing: 8) {
+                        TransferSpeedGraph(samples: speedSamples, tint: stateColor)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(TransferMetricFormatter.speedText(bytesPerSecond: currentSpeed))
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                            Text("ETA \(TransferMetricFormatter.etaText(remainingBytes: max(0, transfer.totalBytes - transfer.bytesTransferred), bytesPerSecond: currentSpeed))")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        Text("\(byteText(transfer.bytesTransferred)) / \(byteText(transfer.totalBytes))")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                    }
+                }
             }
-            ProgressView(value: progressFraction)
-                .progressViewStyle(.linear)
             HStack(spacing: 8) {
-                Text("\(byteText(transfer.bytesTransferred)) / \(byteText(transfer.totalBytes))")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
                 Spacer()
                 if case .inProgress = transfer.state {
+                    if transfer.isPaused == true {
+                        Button("Resume") { model.resumeTransfer(transfer.id) }
+                            .controlSize(.small)
+                    } else {
+                        Button("Pause") { model.pauseTransfer(transfer.id) }
+                            .controlSize(.small)
+                    }
                     Button("Cancel") { model.cancelTransfer(transfer.id) }
                         .controlSize(.small)
                 }
-                if hasLocalFile {
+                if canRetry {
+                    Button("Retry") { model.retryTransfer(transfer) }
+                        .controlSize(.small)
+                }
+                if let url = localFileURL, hasLocalFile {
+                    Button("Preview") {
+                        QuickLookPreviewController.shared.show(url: url, fileExists: true)
+                    }
+                    .controlSize(.small)
+                    .help("Quick Look preview (Space)")
                     Button("Open") { model.openTransfer(transfer) }
                         .controlSize(.small)
                         .accessibilityLabel("Open \(transfer.filename)")
@@ -53,8 +95,40 @@ struct TransferRow: View {
             }
         }
         .padding(.vertical, 3)
+        .onAppear {
+            lastBytes = transfer.bytesTransferred
+            lastSampleTime = Date()
+        }
+        .onChange(of: transfer.bytesTransferred) { _, newValue in
+            let now = Date()
+            let dt = now.timeIntervalSince(lastSampleTime)
+            let delta = Double(max(0, newValue - lastBytes))
+            if dt > 0.05 {
+                let instant = delta / dt
+                currentSpeed = currentSpeed == 0 ? instant : currentSpeed * 0.55 + instant * 0.45
+                speedSamples.append(currentSpeed / (1024 * 1024))
+                if speedSamples.count > 24 { speedSamples.removeFirst(speedSamples.count - 24) }
+                lastBytes = newValue
+                lastSampleTime = now
+            }
+        }
+        .onKeyPress(.space) {
+            if let url = localFileURL, FileManager.default.fileExists(atPath: url.path) {
+                QuickLookPreviewController.shared.show(url: url, fileExists: true)
+                return .handled
+            }
+            return .ignored
+        }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(transfer.filename), \(transfer.direction.rawValue), \(stateText)")
+    }
+
+    private var canRetry: Bool {
+        guard transfer.direction == .outgoing, transfer.sourceURL != nil else { return false }
+        switch transfer.state {
+        case .failed, .cancelled: return true
+        default: return false
+        }
     }
 
     private var localFileURL: URL? {
@@ -79,6 +153,7 @@ struct TransferRow: View {
     }
 
     private var stateText: String {
+        if transfer.isPaused == true, case .inProgress = transfer.state { return "Paused" }
         switch transfer.state {
         case .inProgress: return "In progress"
         case .completed: return "Completed"
@@ -88,6 +163,7 @@ struct TransferRow: View {
     }
 
     private var stateColor: Color {
+        if transfer.isPaused == true, case .inProgress = transfer.state { return .orange }
         switch transfer.state {
         case .inProgress: return .secondary
         case .completed: return .green

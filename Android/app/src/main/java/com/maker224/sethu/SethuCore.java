@@ -134,6 +134,28 @@ public final class SethuCore {
         return local;
     }
 
+    private static final class ActiveTransferJob {
+        final String id;
+        final String filename;
+        final String direction;
+        final long totalBytes;
+        final long startMs;
+        long bytes;
+        long lastNotifyMs;
+        double bytesPerSecond;
+        boolean paused;
+        boolean cancelled;
+
+        ActiveTransferJob(String id, String filename, String direction, long totalBytes) {
+            this.id = id;
+            this.filename = filename == null ? "file" : filename;
+            this.direction = direction == null ? "outgoing" : direction;
+            this.totalBytes = Math.max(0L, totalBytes);
+            this.startMs = System.currentTimeMillis();
+            this.lastNotifyMs = this.startMs;
+        }
+    }
+
     public interface Listener {
         void onSethuStateChanged();
     }
@@ -158,6 +180,7 @@ public final class SethuCore {
     private final ArrayList<SethuState.EventItem> events = new ArrayList<>();
     private final ArrayList<SethuState.TransferUi> transfers = new ArrayList<>();
     private final ArrayList<SethuState.PasteboardItemUi> pasteboardHistory = new ArrayList<>();
+    private final LinkedHashMap<String, ActiveTransferJob> activeTransfers = new LinkedHashMap<>();
     private volatile String otpCode = "";
     private volatile String otpSource = "";
     private volatile long otpTimestampMs = 0L;
@@ -1800,6 +1823,89 @@ public final class SethuCore {
             body.put("timestamp", timestamp);
             sendToPaired(connection, packet(NetworkPacket.TYPE_CLIPBOARD_CONNECT, body), false);
         } catch (Exception ignored) {}
+    }
+
+    // MARK: - Active transfer progress (pause / resume / cancel)
+
+    private ActiveTransferJob registerActiveTransfer(String filename, String direction, long totalBytes) {
+        ActiveTransferJob job = new ActiveTransferJob(UUID.randomUUID().toString(),
+                filename, direction, totalBytes);
+        synchronized (activeTransfers) {
+            activeTransfers.put(job.id, job);
+        }
+        notifyChanged();
+        return job;
+    }
+
+    private void updateActiveTransfer(ActiveTransferJob job, long done) {
+        if (job == null) return;
+        long now = System.currentTimeMillis();
+        boolean shouldNotify = false;
+        synchronized (activeTransfers) {
+            job.bytes = Math.max(0L, Math.min(job.totalBytes, done));
+            long elapsed = now - job.startMs;
+            job.bytesPerSecond = elapsed > 0L ? job.bytes * 1000.0 / elapsed : 0.0;
+            if (now - job.lastNotifyMs >= 150L || job.bytes >= job.totalBytes) {
+                job.lastNotifyMs = now;
+                shouldNotify = true;
+            }
+        }
+        if (shouldNotify) notifyChanged();
+    }
+
+    private void unregisterActiveTransfer(ActiveTransferJob job) {
+        if (job == null) return;
+        synchronized (activeTransfers) {
+            activeTransfers.remove(job.id);
+        }
+        notifyChanged();
+    }
+
+    private void waitIfPaused(ActiveTransferJob job) throws IOException {
+        if (job == null) return;
+        while (true) {
+            synchronized (activeTransfers) {
+                if (job.cancelled) throw new IOException("Transfer cancelled");
+                if (!job.paused) return;
+            }
+            try {
+                Thread.sleep(80L);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException("Transfer interrupted");
+            }
+        }
+    }
+
+    public void pauseActiveTransfer(String id) {
+        if (id == null) return;
+        synchronized (activeTransfers) {
+            ActiveTransferJob job = activeTransfers.get(id);
+            if (job == null) return;
+            job.paused = true;
+        }
+        notifyChanged();
+    }
+
+    public void resumeActiveTransfer(String id) {
+        if (id == null) return;
+        synchronized (activeTransfers) {
+            ActiveTransferJob job = activeTransfers.get(id);
+            if (job == null) return;
+            job.paused = false;
+        }
+        notifyChanged();
+    }
+
+    public void cancelActiveTransfer(String id) {
+        if (id == null) return;
+        synchronized (activeTransfers) {
+            ActiveTransferJob job = activeTransfers.get(id);
+            if (job == null) return;
+            job.cancelled = true;
+            job.paused = false;
+        }
+        notifyChanged();
     }
 
     // MARK: - Smart Pasteboard, OTP HUD & active Mac context
@@ -3666,6 +3772,12 @@ public final class SethuCore {
     private String sendFilePayloadResult(Connection connection, String packetType,
                                          JSONObject body, File file, long size,
                                          String successLog) {
+        return sendFilePayloadResult(connection, packetType, body, file, size, successLog, null);
+    }
+
+    private String sendFilePayloadResult(Connection connection, String packetType,
+                                         JSONObject body, File file, long size,
+                                         String successLog, ActiveTransferJob job) {
         if (connection == null || connection.closed || !connection.isPaired) {
             return "Pair and connect first";
         }
@@ -3702,8 +3814,11 @@ public final class SethuCore {
                 byte[] buffer = new byte[16 * 1024];
                 int value;
                 while ((value = in.read(buffer)) > 0) {
+                    waitIfPaused(job);
                     payloadTls.writeBytes(buffer, 0, value);
                     total += value;
+                    updateActiveTransfer(job, total);
+                    waitIfPaused(job);
                 }
             }
             if (total != size) {
@@ -3813,6 +3928,7 @@ public final class SethuCore {
         long size = packet.payloadSize;
         int port = ShareSupport.parsePayloadPort(packet);
         String filename = ShareSupport.sanitizeFilename(rawFilename);
+        ActiveTransferJob job = registerActiveTransfer(filename, "incoming", size);
         Socket socket = null;
         TlsConnection payloadTls = null;
         File target = null;
@@ -3847,7 +3963,13 @@ public final class SethuCore {
                         ? "Could not create destination file" : destinationError);
             }
             try (OutputStream out = output) {
-                payloadTls.readPayload(size, out);
+                payloadTls.readPayload(size, out, new TlsConnection.PayloadProgressListener() {
+                    @Override
+                    public void onProgress(long bytesDone, long totalBytes) throws IOException {
+                        updateActiveTransfer(job, bytesDone);
+                        waitIfPaused(job);
+                    }
+                });
             }
             received = true;
         } catch (Exception e) {
@@ -3856,6 +3978,7 @@ public final class SethuCore {
             if (payloadTls != null) payloadTls.close();
             closeQuietly(socket);
         }
+        unregisterActiveTransfer(job);
         if (received && target != null) {
             try {
                 recordTransfer(target.getName(), "incoming", connection.name, size,
@@ -3873,8 +3996,9 @@ public final class SethuCore {
             try { target.delete(); } catch (Exception ignored) {}
         }
         String reason = failure == null || failure.isEmpty() ? "Unknown error" : failure;
+        String state = reason.toLowerCase(Locale.US).contains("cancel") ? "cancelled" : "failed";
         recordTransfer(filename, "incoming", connection == null ? "" : connection.name, size,
-                "failed", "", reason);
+                state, "", reason);
         log("File receive failed: " + reason);
         notifyChanged();
     }
@@ -4079,19 +4203,22 @@ public final class SethuCore {
                 return;
             }
             UriPayload payload = null;
+            ActiveTransferJob job = null;
             try {
                 payload = prepareUriPayload(uri, ShareSupport.MAX_SHARE_FILE_SIZE);
                 JSONObject body = ShareSupport.buildFileShareBody(payload.displayName,
                         payload.size, payload.creationTimeMs, payload.lastModifiedMs);
+                job = registerActiveTransfer(payload.displayName, "outgoing", payload.size);
                 String sendError = sendFilePayloadResult(connection,
                         NetworkPacket.TYPE_SHARE_REQUEST, body, payload.file, payload.size,
-                        "File shared to ");
+                        "File shared to ", job);
                 if (sendError == null) {
                     recordTransfer(payload.displayName, "outgoing", connection.name,
                             payload.size, "completed", "", "");
                 } else {
+                    String state = sendError.toLowerCase(Locale.US).contains("cancel") ? "cancelled" : "failed";
                     recordTransfer(payload.displayName, "outgoing", connection.name,
-                            payload.size, "failed", "", sendError);
+                            payload.size, state, "", sendError);
                     log("Share file failed: " + sendError);
                 }
                 notifyChanged();
@@ -4102,6 +4229,7 @@ public final class SethuCore {
                 log("Share file failed: " + friendlyMessage(e));
                 notifyChanged();
             } finally {
+                unregisterActiveTransfer(job);
                 if (payload != null && payload.file != null) {
                     try { payload.file.delete(); } catch (Exception ignored) {}
                 }
@@ -4453,6 +4581,22 @@ public final class SethuCore {
             snapshot.otpTimestampMs = otpTimestampMs;
             snapshot.activeMacApp = activeMacApp;
             snapshot.activeMacContext = activeMacContext;
+            synchronized (activeTransfers) {
+                ArrayList<ActiveTransferJob> jobs = new ArrayList<>(activeTransfers.values());
+                jobs.sort((a, b) -> Long.compare(b.startMs, a.startMs));
+                for (ActiveTransferJob job : jobs) {
+                    SethuState.ActiveTransferUi copy = new SethuState.ActiveTransferUi();
+                    copy.id = job.id;
+                    copy.filename = job.filename;
+                    copy.direction = job.direction;
+                    copy.bytes = job.bytes;
+                    copy.totalBytes = job.totalBytes;
+                    copy.bytesPerSecond = job.bytesPerSecond;
+                    copy.state = job.cancelled ? "cancelled" : (job.paused ? "paused" : "running");
+                    copy.startMs = job.startMs;
+                    snapshot.activeTransfers.add(copy);
+                }
+            }
             snapshot.remoteMediaPlayer = remoteMediaPlayer;
             snapshot.remoteMediaTitle = remoteMediaTitle;
             snapshot.remoteMediaArtist = remoteMediaArtist;

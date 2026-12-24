@@ -135,7 +135,8 @@ final class AppModel {
                 let downloadURL = URL(fileURLWithPath: self.downloadDirectoryPath, isDirectory: true)
                 let share = SharePlugin(
                     destinationDirectory: downloadURL,
-                    historyURL: IdentityStore.defaultDirectoryURL.appendingPathComponent("share-transfers.json", isDirectory: false)
+                    historyURL: IdentityStore.defaultDirectoryURL.appendingPathComponent("share-transfers.json", isDirectory: false),
+                    progressStore: TransferProgressStore()
                 )
                 self.sharePlugin = share
                 let inputInjector = SystemRemoteInputInjector()
@@ -589,6 +590,25 @@ final class AppModel {
 
     func cancelTransfer(_ id: String) {
         sharePlugin?.cancelTransfer(id)
+    }
+
+    func pauseTransfer(_ id: String) {
+        sharePlugin?.pauseTransfer(id)
+    }
+
+    func resumeTransfer(_ id: String) {
+        sharePlugin?.resumeTransfer(id)
+    }
+
+    /// Retries a failed or cancelled outgoing transfer from its original source.
+    func retryTransfer(_ transfer: ShareTransfer) {
+        guard transfer.direction == .outgoing,
+              let url = transfer.sourceURL,
+              FileManager.default.fileExists(atPath: url.path) else {
+            manualMessage = "Source file is no longer available to retry."
+            return
+        }
+        sendFile(url, to: transfer.deviceId)
     }
 
     func revealTransfer(_ transfer: ShareTransfer) {

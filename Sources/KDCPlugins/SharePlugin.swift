@@ -141,7 +141,9 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
     private let fileManager: FileManager
     private let now: @Sendable () -> Date
     private let historyURL: URL?
+    private let progressStore: TransferProgressStore?
     private let lock = NSLock()
+    private var pausedTransfers: Set<String> = []
     private var context: PluginContext?
     private var pendingBatch: [String: (numberOfFiles: Int?, totalPayloadSize: Int64?)] = [:]
     private var cancelledTransfers: Set<String> = []
@@ -158,7 +160,8 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
         autoOpenReceivedFiles: Bool = false,
         fileManager: FileManager = .default,
         now: @escaping @Sendable () -> Date = { Date() },
-        historyURL: URL? = nil
+        historyURL: URL? = nil,
+        progressStore: TransferProgressStore? = nil
     ) {
         if let destinationDirectory {
             self.destinationDirectory = destinationDirectory
@@ -175,6 +178,7 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
         self.fileManager = fileManager
         self.now = now
         self.historyURL = historyURL
+        self.progressStore = progressStore
         if let historyURL {
             transfers = Self.loadHistory(from: historyURL)
         }
@@ -212,7 +216,63 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
     }
 
     public func cancelTransfer(_ id: String) {
-        lock.withLock { _ = cancelledTransfers.insert(id) }
+        lock.withLock {
+            _ = cancelledTransfers.insert(id)
+            pausedTransfers.remove(id)
+        }
+    }
+
+    public func pauseTransfer(_ id: String) {
+        let updated: ShareTransfer? = lock.withLock {
+            guard var current = transfers[id], case .inProgress = current.state else { return nil }
+            pausedTransfers.insert(id)
+            current.isPaused = true
+            transfers[id] = current
+            return current
+        }
+        if let updated { persistProgress(updated) }
+        if let updated { publishTransferUpdate(updated) }
+    }
+
+    public func resumeTransfer(_ id: String) {
+        let updated: ShareTransfer? = lock.withLock {
+            guard var current = transfers[id], case .inProgress = current.state else { return nil }
+            pausedTransfers.remove(id)
+            current.isPaused = false
+            transfers[id] = current
+            return current
+        }
+        if let updated { publishTransferUpdate(updated) }
+    }
+
+    public func isPaused(_ id: String) -> Bool {
+        lock.withLock { pausedTransfers.contains(id) }
+    }
+
+    private func waitWhilePaused(_ id: String) {
+        while lock.withLock({ pausedTransfers.contains(id) && !cancelledTransfers.contains(id) }) {
+            Thread.sleep(forTimeInterval: 0.08)
+        }
+    }
+
+    private func publishTransferUpdate(_ transfer: ShareTransfer) {
+        let currentContext = lock.withLock { context }
+        guard let currentContext else { return }
+        _ = enqueueTransferPublish(transfer, context: currentContext)
+    }
+
+    private func persistProgress(_ transfer: ShareTransfer) {
+        guard let progressStore, transfer.direction == .outgoing else { return }
+        let checksum = transfer.sourceURL.flatMap { TransferChunkPlanner.sha256Hex(ofFileAt: $0) } ?? ""
+        progressStore.save(TransferResumeRecord(
+            transferId: transfer.id,
+            filename: transfer.filename,
+            totalBytes: transfer.totalBytes,
+            completedBytes: transfer.bytesTransferred,
+            checksumSHA256: checksum,
+            direction: transfer.direction.rawValue,
+            updatedAt: now()
+        ))
     }
 
     public func revealInFinder(transferId: String) {
@@ -355,8 +415,10 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
 
         let transferId = transfer.id
         let progressClosure: @Sendable (Int64, Int64) -> Void = { [weak self] done, total in
+            guard let self else { return }
             progress?(done, total)
-            self?.updateProgress(id: transferId, bytes: done, total: total)
+            self.waitWhilePaused(transferId)
+            self.updateProgress(id: transferId, bytes: done, total: total)
         }
         let shouldCancel: @Sendable () -> Bool = { [weak self] in
             self?.isCancelled(transferId) ?? false
@@ -375,10 +437,14 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
                 var current = transfers[transferId] ?? transfer
                 current.bytesTransferred = size
                 current.state = .completed
+                current.isPaused = false
+                pausedTransfers.remove(transferId)
+                cancelledTransfers.remove(transferId)
                 transfers[transferId] = current
                 persistHistoryLocked()
                 return current
             }
+            progressStore?.remove(transferId: transferId)
             await publishTransfer(transfer, context: currentContext)
             return transfer
         } catch {
@@ -386,10 +452,14 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
             transfer = lock.withLock {
                 var current = transfers[transferId] ?? transfer
                 current.state = isCancelled ? .cancelled : .failed(String(describing: error))
+                current.isPaused = false
+                pausedTransfers.remove(transferId)
+                cancelledTransfers.remove(transferId)
                 transfers[transferId] = current
                 persistHistoryLocked()
                 return current
             }
+            progressStore?.remove(transferId: transferId)
             await publishTransfer(transfer, context: currentContext)
             throw error
         }
@@ -603,7 +673,9 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
             transfers[id] = current
             return (current, context)
         }
-        guard let (transfer, currentContext) = update, let currentContext else { return }
+        guard let (transfer, currentContext) = update else { return }
+        persistProgress(transfer)
+        guard let currentContext else { return }
         _ = enqueueTransferPublish(transfer, context: currentContext)
     }
 }

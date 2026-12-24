@@ -63,6 +63,17 @@ public final class SethuState {
         public boolean fileExists = false;
     }
 
+    public static final class ActiveTransferUi {
+        public String id = "";
+        public String filename = "";
+        public String direction = "outgoing";
+        public long bytes = 0L;
+        public long totalBytes = 0L;
+        public double bytesPerSecond = 0.0;
+        public String state = "running";
+        public long startMs = 0L;
+    }
+
     public static final class RemoteCommandUi {
         public String id = "";
         public String name = "";
@@ -109,6 +120,7 @@ public final class SethuState {
         public long otpTimestampMs = 0;
         public String activeMacApp = "";
         public String activeMacContext = "desktop";
+        public List<ActiveTransferUi> activeTransfers = new ArrayList<>();
         public List<RemoteCommandUi> remoteCommands = new ArrayList<>();
         public List<ActionOutputUi> actionOutputs = new ArrayList<>();
         public String remoteMediaPlayer = "Current Player";

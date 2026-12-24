@@ -13,10 +13,14 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.pdf.PdfRenderer;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
@@ -27,6 +31,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.net.Uri;
 import android.os.Looper;
+import android.os.ParcelFileDescriptor;
 import android.provider.Settings;
 import android.text.InputType;
 import android.text.TextUtils;
@@ -41,6 +46,7 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
@@ -51,9 +57,11 @@ import android.widget.Toast;
 
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.text.SimpleDateFormat;
@@ -106,6 +114,8 @@ public final class MainActivity extends Activity {
     private TextView transferHistoryText;
     private TextView transferReceivedText;
     private LinearLayout receivedFilesContainer;
+    private LinearLayout activeTransfersContainer;
+    private final Map<String, List<Float>> activeSpeedSamples = new LinkedHashMap<>();
     private LinearLayout pasteboardContainer;
     private TextView pasteboardCountText;
     private TextView macContextText;
@@ -990,7 +1000,17 @@ public final class MainActivity extends Activity {
 
     private ScrollView buildTransferPage() {
         LinearLayout content = pageContent();
-        content.addView(sectionTitle("TRANSFER FROM PHONE TO MAC"));
+        content.addView(sectionTitle("LIVE DROP & VAULT"));
+
+        LinearLayout activeCard = cardContainer();
+        activeCard.addView(textView("ACTIVE TRANSFERS", 11f, COLOR_MUTED, true));
+        activeTransfersContainer = new LinearLayout(this);
+        activeTransfersContainer.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams activeParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        activeParams.topMargin = dp(6);
+        activeCard.addView(activeTransfersContainer, activeParams);
+        content.addView(activeCard);
 
         LinearLayout transferCard = cardContainer();
         transferCard.addView(textView("SEND TO MAC", 11f, COLOR_MUTED, true));
@@ -2391,6 +2411,8 @@ public final class MainActivity extends Activity {
         handleOtpHud(snapshot);
         updateRemoteSurface(snapshot);
         updateOutputSheet(snapshot);
+        updateActiveTransfers(snapshot.activeTransfers);
+        handleIncomingPreviewIntent();
     }
 
     private void updateHeaderAndTransfer(SethuState.UiSnapshot snapshot) {
@@ -2582,6 +2604,298 @@ public final class MainActivity extends Activity {
                 .show();
     }
 
+    private void updateActiveTransfers(List<SethuState.ActiveTransferUi> items) {
+        if (activeTransfersContainer == null) return;
+        activeTransfersContainer.removeAllViews();
+        if (items == null || items.isEmpty()) {
+            activeSpeedSamples.clear();
+            activeTransfersContainer.addView(textView(
+                    "No active transfers. Choose a file above or drop files on Mac's Drop Shelf.",
+                    12f, COLOR_MUTED, false));
+            return;
+        }
+        Set<String> currentIds = new LinkedHashSet<>();
+        for (final SethuState.ActiveTransferUi job : items) {
+            currentIds.add(job.id);
+            List<Float> samples = activeSpeedSamples.get(job.id);
+            if (samples == null) {
+                samples = new ArrayList<>();
+                activeSpeedSamples.put(job.id, samples);
+            }
+            samples.add((float) (job.bytesPerSecond / (1024.0 * 1024.0)));
+            if (samples.size() > 24) samples.remove(0);
+            boolean paused = "paused".equals(job.state);
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(dp(12), dp(10), dp(12), dp(10));
+            card.setBackground(rounded(blendColor(COLOR_BLUE_SOFT, COLOR_CARD, 0.25f), COLOR_BORDER, 18));
+            LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            cardParams.topMargin = dp(6);
+            String dirLabel = "incoming".equals(job.direction) ? "↓" : "↑";
+            TextView title = textView(dirLabel + " " + job.filename + (paused ? "  · Paused" : ""),
+                    13f, COLOR_TEXT, true);
+            title.setSingleLine(true);
+            title.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+            card.addView(title);
+            int percent = job.totalBytes > 0 ? (int) Math.min(100L, job.bytes * 100L / job.totalBytes) : 0;
+            ProgressBarCompat progress = new ProgressBarCompat(percent);
+            card.addView(progress, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(8)));
+            LinearLayout metaRow = new LinearLayout(this);
+            metaRow.setOrientation(LinearLayout.HORIZONTAL);
+            metaRow.setGravity(Gravity.CENTER_VERTICAL);
+            String speed = job.bytesPerSecond >= 1024 * 1024
+                    ? String.format(Locale.US, "%.1f MB/s", job.bytesPerSecond / (1024 * 1024))
+                    : String.format(Locale.US, "%.0f KB/s", job.bytesPerSecond / 1024.0);
+            long remaining = Math.max(0L, job.totalBytes - job.bytes);
+            String eta = job.bytesPerSecond > 1
+                    ? String.format(Locale.US, "%ds ETA", Math.max(1L, (long) (remaining / job.bytesPerSecond))) : "—";
+            metaRow.addView(remoteSpeedGraph(samples));
+            TextView metrics = textView("  " + speed + " · " + eta + " · "
+                            + formatByteCount(job.bytes) + " / " + formatByteCount(job.totalBytes),
+                    11f, COLOR_MUTED, false);
+            metrics.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
+            metaRow.addView(metrics, new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            card.addView(metaRow);
+            LinearLayout actions = new LinearLayout(this);
+            actions.setOrientation(LinearLayout.HORIZONTAL);
+            actions.setGravity(Gravity.END);
+            Button toggle = button(paused ? "Resume" : "Pause", false, false);
+            toggle.setTextSize(11f);
+            toggle.setPadding(dp(12), dp(5), dp(12), dp(5));
+            toggle.setOnClickListener(v -> {
+                if (paused) core.resumeActiveTransfer(job.id);
+                else core.pauseActiveTransfer(job.id);
+                refresh();
+            });
+            actions.addView(toggle);
+            Button cancel = button("Cancel", true, false);
+            cancel.setTextSize(11f);
+            cancel.setPadding(dp(12), dp(5), dp(12), dp(5));
+            cancel.setOnClickListener(v -> {
+                core.cancelActiveTransfer(job.id);
+                refresh();
+            });
+            LinearLayout.LayoutParams cancelParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            cancelParams.leftMargin = dp(6);
+            actions.addView(cancel, cancelParams);
+            card.addView(actions);
+            activeTransfersContainer.addView(card, cardParams);
+        }
+        activeSpeedSamples.keySet().retainAll(currentIds);
+    }
+
+    private View remoteSpeedGraph(List<Float> samples) {
+        TransferSparklineView view = new TransferSparklineView(samples);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(64), dp(22));
+        view.setLayoutParams(params);
+        return view;
+    }
+
+    private final class TransferSparklineView extends View {
+        private final List<Float> values;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        TransferSparklineView(List<Float> values) {
+            super(MainActivity.this);
+            this.values = values == null ? new ArrayList<>() : new ArrayList<>(values);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(2));
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+            paint.setColor(COLOR_BLUE);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            if (values.isEmpty()) return;
+            float w = Math.max(1f, getWidth());
+            float h = Math.max(1f, getHeight());
+            float max = 0.01f;
+            for (Float v : values) if (v != null) max = Math.max(max, v);
+            Path path = new Path();
+            int count = values.size();
+            for (int i = 0; i < count; i++) {
+                float v = values.get(i) == null ? 0f : values.get(i);
+                float x = count <= 1 ? w : w * i / (float) (count - 1);
+                float y = h - (v / max) * (h - dp(2)) - dp(1);
+                if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
+            }
+            canvas.drawPath(path, paint);
+        }
+    }
+
+    private final class ProgressBarCompat extends View {
+        private final int percent;
+        private final Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fg = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        ProgressBarCompat(int percent) {
+            super(MainActivity.this);
+            this.percent = Math.max(0, Math.min(100, percent));
+            bg.setColor(blendColor(COLOR_BORDER, COLOR_CARD, 0.4f));
+            fg.setColor(COLOR_BLUE);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float h = getHeight();
+            float radius = h / 2f;
+            canvas.drawRoundRect(0, 0, getWidth(), h, radius, radius, bg);
+            canvas.drawRoundRect(0, 0, getWidth() * percent / 100f, h, radius, radius, fg);
+        }
+    }
+
+    private boolean isImageExtension(String ext) {
+        return ext.equals("png") || ext.equals("jpg") || ext.equals("jpeg") || ext.equals("webp")
+                || ext.equals("gif") || ext.equals("bmp");
+    }
+
+    private boolean isTextExtension(String ext) {
+        return ext.equals("txt") || ext.equals("md") || ext.equals("json") || ext.equals("xml")
+                || ext.equals("csv") || ext.equals("log") || ext.equals("java") || ext.equals("kt")
+                || ext.equals("swift") || ext.equals("js") || ext.equals("ts") || ext.equals("py")
+                || ext.equals("html") || ext.equals("css") || ext.equals("yml") || ext.equals("yaml");
+    }
+
+    private void shareReceivedFile(SethuState.TransferUi item) {
+        if (item == null || item.path == null || item.path.isEmpty()) return;
+        File file = new File(item.path);
+        if (!file.isFile()) {
+            Toast.makeText(this, "File is no longer in Sethu Downloads", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            Uri uri = SethuFileProvider.uriFor(this, file);
+            String mime = getContentResolver().getType(uri);
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType(mime == null || mime.isEmpty() ? "*/*" : mime);
+            send.putExtra(Intent.EXTRA_STREAM, uri);
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(send, "Share " + item.filename));
+        } catch (Exception e) {
+            Toast.makeText(this, "Could not open Share Sheet", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void showInAppFilePreview(final SethuState.TransferUi item) {
+        if (item == null || item.path == null || item.path.isEmpty()) return;
+        final File file = new File(item.path);
+        if (!file.isFile()) {
+            Toast.makeText(this, "File is no longer in Sethu Downloads", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String name = file.getName();
+        int dot = name.lastIndexOf('.');
+        String ext = dot >= 0 ? name.substring(dot + 1).toLowerCase(Locale.US) : "";
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(18), dp(12), dp(18), dp(8));
+        try {
+            if (isImageExtension(ext)) {
+                Bitmap bitmap = BitmapFactory.decodeFile(file.getAbsolutePath());
+                if (bitmap != null) {
+                    ImageView image = new ImageView(this);
+                    image.setAdjustViewBounds(true);
+                    image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                    image.setImageBitmap(bitmap);
+                    image.setContentDescription("Preview of " + name);
+                    content.addView(image, new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT, dp(280)));
+                } else {
+                    content.addView(textView("Could not decode image preview.", 13f, COLOR_MUTED, false));
+                }
+            } else if (ext.equals("pdf")) {
+                PdfRenderer renderer = new PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY));
+                try {
+                    if (renderer.getPageCount() > 0) {
+                        PdfRenderer.Page page = renderer.openPage(0);
+                        int width = Math.min(1000, Math.max(600, page.getWidth() * 2));
+                        int height = Math.max(1, (int) ((long) width * page.getHeight() / Math.max(1, page.getWidth())));
+                        Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+                        bitmap.eraseColor(Color.WHITE);
+                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                        page.close();
+                        ImageView image = new ImageView(this);
+                        image.setAdjustViewBounds(true);
+                        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                        image.setImageBitmap(bitmap);
+                        image.setContentDescription("PDF preview of " + name);
+                        content.addView(image, new LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT, dp(360)));
+                    }
+                } finally {
+                    renderer.close();
+                }
+            } else if (isTextExtension(ext)) {
+                FileInputStream input = new FileInputStream(file);
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buffer = new byte[8192];
+                int read;
+                int total = 0;
+                while ((read = input.read(buffer)) > 0 && total < 128 * 1024) {
+                    out.write(buffer, 0, Math.min(read, 128 * 1024 - total));
+                    total += read;
+                }
+                input.close();
+                TextView text = textView(out.toString(StandardCharsets.UTF_8.name()), 12f, COLOR_TEXT, false);
+                text.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
+                text.setTextIsSelectable(true);
+                ScrollView scroll = new ScrollView(this);
+                scroll.addView(text);
+                content.addView(scroll, new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, dp(320)));
+            } else if (ext.equals("apk")) {
+                android.content.pm.PackageManager pm = getPackageManager();
+                android.content.pm.PackageInfo info = pm.getPackageArchiveInfo(file.getAbsolutePath(), 0);
+                if (info != null) {
+                    info.applicationInfo.sourceDir = file.getAbsolutePath();
+                    info.applicationInfo.publicSourceDir = file.getAbsolutePath();
+                    CharSequence label = pm.getApplicationLabel(info.applicationInfo);
+                    String details = "App: " + label + "\nPackage: " + info.packageName
+                            + "\nVersion: " + info.versionName + " (" + info.versionCode + ")"
+                            + "\nSize: " + formatByteCount(file.length());
+                    content.addView(textView(details, 13f, COLOR_TEXT, false));
+                    try {
+                        android.graphics.drawable.Drawable icon = pm.getApplicationIcon(info.applicationInfo);
+                        ImageView iconView = new ImageView(this);
+                        iconView.setImageDrawable(icon);
+                        int dimen = dp(64);
+                        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dimen, dimen);
+                        iconParams.topMargin = dp(8);
+                        content.addView(iconView, iconParams);
+                    } catch (Exception ignored) {}
+                } else {
+                    content.addView(textView("APK package metadata unavailable. Size: "
+                            + formatByteCount(file.length()), 13f, COLOR_MUTED, false));
+                }
+            } else {
+                content.addView(textView("No inline preview for ." + ext + " files.\nSize: "
+                        + formatByteCount(file.length()) + "\nUse Open or Share to view it.", 13f, COLOR_MUTED, false));
+            }
+        } catch (Exception e) {
+            content.addView(textView("Preview unavailable: " + e.getClass().getSimpleName(),
+                    13f, COLOR_MUTED, false));
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(name)
+                .setView(content)
+                .setPositiveButton("Open", (dialog, which) -> openReceivedTransfer(item))
+                .setNeutralButton("Share", (dialog, which) -> shareReceivedFile(item))
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    private void handleIncomingPreviewIntent() {
+        // Reserved hook for future Open-with-Sethu intents; inline previews open
+        // from the received file row buttons directly.
+    }
+
     private void updateReceivedFiles(List<SethuState.TransferUi> items) {
         if (receivedFilesContainer == null) return;
         receivedFilesContainer.removeAllViews();
@@ -2635,15 +2949,36 @@ public final class MainActivity extends Activity {
         metaParams.topMargin = dp(1);
         textColumn.addView(meta, metaParams);
 
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams actionsParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        actionsParams.leftMargin = dp(8);
+        Button preview = button("Preview", false, false);
+        preview.setTextSize(11f);
+        preview.setPadding(dp(10), dp(5), dp(10), dp(5));
+        preview.setContentDescription("Preview " + item.filename);
+        preview.setOnClickListener(v -> showInAppFilePreview(item));
+        actions.addView(preview);
+        LinearLayout actionRow = new LinearLayout(this);
+        actionRow.setOrientation(LinearLayout.HORIZONTAL);
         Button open = button("Open", true, false);
         open.setTextSize(11f);
-        open.setPadding(dp(12), dp(5), dp(12), dp(5));
+        open.setPadding(dp(10), dp(5), dp(10), dp(5));
         open.setContentDescription("Open " + item.filename);
         open.setOnClickListener(v -> openReceivedTransfer(item));
-        LinearLayout.LayoutParams openParams = new LinearLayout.LayoutParams(
+        actionRow.addView(open);
+        Button share = button("Share", false, false);
+        share.setTextSize(11f);
+        share.setPadding(dp(10), dp(5), dp(10), dp(5));
+        share.setContentDescription("Share " + item.filename);
+        share.setOnClickListener(v -> shareReceivedFile(item));
+        LinearLayout.LayoutParams shareParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        openParams.leftMargin = dp(8);
-        row.addView(open, openParams);
+        shareParams.leftMargin = dp(4);
+        actionRow.addView(share, shareParams);
+        actions.addView(actionRow);
+        row.addView(actions, actionsParams);
         return row;
     }
 

@@ -79,8 +79,14 @@ command traffic remains operational as fallback.
    override, animated mode morphing, glass trackpad + quick keys, media deck,
    presenter timer/laser pad, Action Deck 2-column tiles, and live streaming
    output bottom sheet (Copy / Re-run / Cancel via `sethu.runcommand.cancel`).
-3. **Live Drop & Vault**: Drop Shelf drag target, chunked resumable vault
-   transfer, previews, speed graph, Drop Folder sync (`sethu.vault.sync`).
+3. **Live Drop & Vault** (implemented in Slice 3 core):
+   macOS Drop Shelf window + drag/drop, Vault Quick Look/thumbnails/retry;
+   live speed sparkline + MB/s/ETA; pause/resume/cancel transfer jobs kept on
+   the open payload socket; persisted resume metadata in `~/.sethu/progress`
+   (macOS) / app prefs (Android); Android Active Transfer cards + inline
+   image/PDF/text/APK viewer + Share Sheet; `sethu.vault.sync` manifest/delta/
+   delete/ack models, conflict naming, traversal/symlink validation and delta
+   reconciliation. Folder watcher background loop is the next wiring slice.
 4. **Bridge & Context Rules**: Spatial Bridge Card metrics/animation, DND,
    call mute, proximity/Step Away lock (`sethu.bridge.metrics`,
    `sethu.automation.event`).
