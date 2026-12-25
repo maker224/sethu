@@ -357,7 +357,7 @@ struct WelcomeView: View {
             }
             .font(.callout)
             .foregroundStyle(.secondary)
-            Text("Select a device from the sidebar to pair and use plugins, or add a device by IP on the left.")
+            Text("Select a device from the sidebar to pair and use Sethu services, or add a device by IP on the left.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -388,7 +388,7 @@ struct HelpView: View {
                         Text("• iOS apps cannot mirror other apps' notifications and cannot run as a background daemon.")
                         Text("• Android 10+ restricts clipboard access; use the app's Send clipboard action.")
                         Text("• Android 15+ hides sensitive notification content unless permission is granted.")
-                        Text("• Automatic capture of other macOS apps' notifications requires a helper/Full Disk Access; use Send test notification or the plugin panel.")
+                        Text("• Automatic capture of other macOS apps' notifications requires a helper/Full Disk Access; use Send test notification or Sethu Feed.")
                         Text("• Sharing input devices and Virtual Monitor are not supported on macOS (see research doc).")
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(4)
                 }

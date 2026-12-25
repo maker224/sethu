@@ -348,6 +348,7 @@ public final class SethuCore {
         volatile int remoteBatteryCharge = Integer.MIN_VALUE;
         volatile boolean remoteBatteryCharging = false;
         volatile long remoteBatteryUpdatedMs = 0;
+        final Map<String, String> remoteSethuServices = new LinkedHashMap<>();
         final long connectedAtMs = System.currentTimeMillis();
 
         Connection(Socket socket, TlsConnection tls, String deviceId, String name, String deviceType,
@@ -1688,7 +1689,33 @@ public final class SethuCore {
             sendMousepadKeyboardState(connection);
             sendBridgeHeartbeat(connection, true, 0L);
             sendCurrentAutomationConfig(connection);
+            sendSethuServiceState(connection);
         });
+    }
+
+    private void sendSethuServiceState(Connection connection) {
+        if (connection == null || connection.closed || !connection.isPaired) return;
+        if (!peerCanReceive(connection, NetworkPacket.TYPE_SETHU_SERVICE_STATE)) return;
+        try {
+            JSONObject body = SethuServicesSupport.buildAnnouncementJson(System.currentTimeMillis());
+            sendToPaired(connection, packet(NetworkPacket.TYPE_SETHU_SERVICE_STATE, body), false);
+        } catch (Exception ignored) {}
+    }
+
+    private void handleSethuServiceState(Connection connection, JSONObject body) {
+        Map<String, String> modes = SethuServicesSupport.parseAnnouncement(body);
+        if (modes.isEmpty()) return;
+        boolean changed = false;
+        synchronized (lock) {
+            for (Map.Entry<String, String> entry : modes.entrySet()) {
+                String previous = connection.remoteSethuServices.put(entry.getKey(), entry.getValue());
+                if (previous == null || !previous.equals(entry.getValue())) changed = true;
+            }
+        }
+        if (changed) {
+            log("Sethu service directory from " + connection.name + ": " + modes.size() + " services");
+            notifyChanged();
+        }
     }
 
     // MARK: - Packet dispatch
@@ -1807,6 +1834,9 @@ public final class SethuCore {
                 break;
             case NetworkPacket.TYPE_SETHU_NOTIFICATION_MEDIA:
                 handleSethuNotificationMedia(connection, packet);
+                break;
+            case NetworkPacket.TYPE_SETHU_SERVICE_STATE:
+                handleSethuServiceState(connection, packet.body);
                 break;
             case NetworkPacket.TYPE_SFTP_REQUEST:
                 handleSftpRequest(connection, packet.body);
@@ -5829,6 +5859,13 @@ public final class SethuCore {
                 ui.peerSupportsPresenter = c.peerIncoming.contains(NetworkPacket.TYPE_PRESENTER);
                 ui.peerSupportsDigitizer = c.peerIncoming.contains(NetworkPacket.TYPE_DIGITIZER_SESSION)
                         && c.peerIncoming.contains(NetworkPacket.TYPE_DIGITIZER);
+                ui.peerCapabilities.addAll(c.peerIncoming);
+                for (String outgoingType : c.peerOutgoing) {
+                    if (!ui.peerCapabilities.contains(outgoingType)) ui.peerCapabilities.add(outgoingType);
+                }
+                for (Map.Entry<String, String> service : c.remoteSethuServices.entrySet()) {
+                    if ("native".equals(service.getValue())) ui.remoteSethuNativeServices.add(service.getKey());
+                }
             }
             snapshot.devices.addAll(map.values());
             Collections.sort(snapshot.devices, new Comparator<SethuState.DeviceUi>() {

@@ -298,7 +298,7 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("• Device identity and pairing data are stored in ~/Library/Application Support/Sethu.")
                         Text("• TLS private key and certificate are stored in a 0600 file in Application Support (no Keychain prompts).")
-                        Text("• Paired device certificates are pinned; plugin settings, contacts and commands persist across launches.")
+                        Text("• Paired device certificates are pinned; service settings, contacts and commands persist across launches.")
                         Text("• Incoming files go to the folder above with collision-safe names and path traversal protection.")
                     }
                     .font(.caption)
@@ -313,7 +313,7 @@ struct SettingsView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Unpair all devices")
                                     .font(.callout.weight(.medium))
-                                Text("Removes pairing trust and plugin settings for every device.")
+                                Text("Removes pairing trust and Sethu service settings for every device.")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -325,7 +325,7 @@ struct SettingsView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Reset all data")
                                     .font(.callout.weight(.medium))
-                                Text("Unpairs everything and clears plugin settings, contacts, command allowlist, SMS attachments, and preferences.")
+                                Text("Unpairs everything and clears Sethu service settings, contacts, command allowlist, SMS attachments, and preferences.")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }

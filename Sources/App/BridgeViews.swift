@@ -81,7 +81,7 @@ struct SpatialBridgeView: View {
     private var linkTitle: String {
         if !connected { return "Waiting for \(device.name)" }
         if !paired { return "Connected — pairing required" }
-        if metrics == nil { return "Connected • standard KDE Connect" }
+        if metrics == nil { return "Connected • Sethu compatibility mode" }
         return "Direct LAN • TLS 1.2"
     }
     private var throughputText: String {

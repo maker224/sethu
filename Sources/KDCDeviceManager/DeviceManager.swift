@@ -516,6 +516,8 @@ public actor DeviceManager {
                 }
             case .notificationMediaReceived:
                 break
+            case .sethuServiceStateUpdated(_, let modes):
+                device.pluginState.remoteSethuServices = modes
             }
             devices[deviceId] = device
         }

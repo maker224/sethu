@@ -157,6 +157,7 @@ final class AppModel {
                 self.sharePlugin = share
                 let inputInjector = SystemRemoteInputInjector()
                 await manager.registerPlugin(PingPlugin())
+                await manager.registerPlugin(SethuServicePlugin())
                 await manager.registerPlugin(BatteryPlugin())
                 let clipboard = ClipboardPlugin(
                     historyURL: IdentityStore.defaultDirectoryURL.appendingPathComponent("pasteboard-history.json", isDirectory: false)
@@ -494,12 +495,45 @@ final class AppModel {
             return "Mac app is not connected to \(device.name). Connect and pair the device first."
         }
         if !isPluginEnabled(pluginId, deviceId: device.deviceId) {
-            return "Plugin \(pluginId) is disabled for \(device.name). Enable its toggle above."
+            return "Its Sethu service is disabled for \(device.name). Enable the service above."
         }
         if !isPluginSupported(pluginId: pluginId, device: device) {
-            return "\(device.name) does not advertise the required capability (plugin disabled or permission missing on Android)."
+            return "\(device.name) does not advertise the Sethu service channel (service disabled or permission missing on Android)."
         }
         return nil
+    }
+
+    /// Resolves every legacy KDE Connect plugin/channel into Sethu's own
+    /// service catalog for this device.
+    func sethuServiceStatuses(for device: ManagedDevice) -> [SethuServiceStatus] {
+        let enabled = Set(pluginDescriptors
+            .filter { isPluginEnabled($0.id, deviceId: device.deviceId) }
+            .map(\.id))
+        let supported = Set(pluginDescriptors
+            .filter { isPluginSupported($0, device: device) }
+            .map(\.id))
+        return SethuServiceCatalog.statuses(
+            peerCapabilities: device.capabilities,
+            enabledPluginIds: enabled,
+            supportedPluginIds: supported,
+            deviceConnected: device.state == .connected,
+            remoteServiceModes: device.pluginState.remoteSethuServices
+        )
+    }
+
+    func setServiceEnabled(_ serviceId: String, enabled: Bool, deviceId: String) {
+        guard let service = SethuServiceCatalog.definition(for: serviceId) else { return }
+        Task {
+            do {
+                for pluginId in service.pluginIds {
+                    try await manager?.setPluginEnabled(enabled, pluginId: pluginId, deviceId: deviceId)
+                }
+                clearPluginError(for: deviceId)
+            } catch {
+                setPluginError("Could not update \(service.name): \(error)", for: deviceId)
+            }
+            await refresh()
+        }
     }
 
     func pluginError(for deviceId: String) -> String? {

@@ -871,7 +871,7 @@ struct SFTPPanel: View {
                         }
                     }
                 } else {
-                    Text("No SFTP connection yet. Request one from the phone (requires the SFTP plugin enabled on the phone).")
+                    Text("No SFTP connection yet. Request one from the phone (requires the Sethu Vault SFTP channel enabled on the phone).")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

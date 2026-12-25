@@ -27,11 +27,48 @@ descriptors (Swift) and `DeviceIdentity` (Android).
 | `sethu.automation.event` | bidirectional | `{rule: "dnd"\|"callMute"\|"proximityLock"\|"stepAway", active, timestampMs, enabled?, graceSeconds?}` | Context Rules state and opt-in configuration: DND mirroring, call auto-mute, one-tap Step Away lock, LAN-drop grace auto-lock. `enabled`/`graceSeconds` appear only on rule-config events; state events omit them. Standard `kdeconnect.telephony` remains the non-Sethu call fallback. |
 | `sethu.bridge.metrics` | bidirectional | `{macBattery, macCharging, androidBattery, androidCharging, signalLevel, dndActive, latencyMs, throughputMbps, timestampMs, echoTimestampMs}` | Spatial Bridge heartbeat every 5s plus immediate RTT echo replies. Receiver merges both ends' battery, signal, DND, throughput and measured round-trip latency. |
 | `sethu.notification.media` | bidirectional | `{notificationId, appName, mime: "image/jpeg", timestampMs}` + payload side-channel | Compressed notification thumbnail (JPEG/PNG, max 256 KiB). Sent only when both peers advertise the capability; standard `kdeconnect.notification` remains the baseline transport and carries the notification itself. Receiver validates size/signature, stores in the LRU thumbnail cache and publishes it to the Focus Feed. |
+| `sethu.service.state` | bidirectional | `{services: {"link":"native", "vitals":"native", ...}, timestampMs}` | Sethu service directory exchanged after pairing. Advertises all eight Sethu-owned services (`link`, `vitals`, `clipboard`, `vault`, `feed`, `people`, `studio`, `sentinel`) as Sethu-native channels. Legacy KDE Connect peers never receive it; their capabilities are mapped into the same Sethu service model as compatibility fallback. |
 
 Compatibility rule: official KDE Connect peers never see required `sethu.*`
 packets; Sethu checks `peerCapabilities.incoming` before sending custom state.
 Standard clipboard, notifications, files, media, input, SMS/contact/SFTP/run
 command traffic remains operational as fallback.
+
+## 1.5 Sethu Service Catalog (Slice 7)
+
+Every KDE Connect plugin/channel is redesigned into one of Sethu's eight
+first-class services. The underlying encrypted transport and legacy
+`kdeconnect.*` packets remain as a silent compatibility layer, while UI,
+capability negotiation, settings and diagnostics speak Sethu service language.
+Shared catalog implementations: `Sources/KDCPlugins/SethuServices.swift` and
+`Android/.../SethuServicesSupport.java`.
+
+| Sethu service | Surface | Legacy plugins mapped | Sethu-native channels | Compatibility fallback |
+|---|---|---|---|---|
+| **Sethu Link** | Bridge | `ping` | `sethu.service.state` | `kdeconnect.ping` |
+| **Sethu Vitals** | Bridge | `battery`, `connectivity_report`, `screensaver_inhibit` | `sethu.bridge.metrics` | battery / connectivity report / keep-awake |
+| **Sethu Clipboard** | Bridge | `clipboard` | `sethu.pasteboard.history`, `sethu.otp` | clipboard / clipboard.connect |
+| **Sethu Vault** | Drop | `share`, `sftp` | `sethu.vault.sync` | share.request*, sftp* |
+| **Sethu Feed** | Feed | `notifications`, `sms` | `sethu.notification.media`, `sethu.otp` | notification*, sms* |
+| **Sethu People** | Feed | `contacts`, `telephony`, `pausemusic` | `sethu.automation.event` | contacts*, telephony* |
+| **Sethu Studio** | Remote | `mpris`, `systemvolume`, `mousepad`, `presenter`, `digitizer`, `contextbridge`, `runcommand` | `sethu.context.activeApp`, `sethu.runcommand.cancel` | mpris*, systemvolume*, mousepad*, presenter, digitizer*, runcommand* |
+| **Sethu Sentinel** | Safety | `findmyphone`, `lockdevice`, `automation` | `sethu.automation.event`, `sethu.bridge.metrics` | findmyphone, lock* |
+
+Resolution modes:
+- **Sethu native** — the peer advertises the service's Sethu-native packet(s)
+  or announced the service in `sethu.service.state`.
+- **Compatible** — peer only advertises the mapped legacy KDE packets; the
+  service works through silent fallback.
+- **Disabled** — the user turned that Sethu service off on the device.
+- **Unavailable** — the peer advertises neither native nor fallback channels.
+
+`SethuServicePlugin` (macOS) and `SethuCore` (Android) exchange the
+`sethu.service.state` directory after pairing only with peers that advertise
+the capability. The macOS device page replaces raw plugin toggles with a
+Sethu Services card grid (per-service enable/disable, mode badges, expandable
+architecture/safety details); Android device cards replace raw plugin action
+buttons with a two-column Sethu Services grid and detail dialogs, while
+Settings lists permissions by Sethu service and documents the catalog.
 
 ## 2. Navigation Architecture
 
@@ -229,3 +266,26 @@ command traffic remains operational as fallback.
      routing) and `SystemSurfacesSupportTest` (tile transitions/action
      normalization, widget serialization, snapshot bridge/transfer projection,
      last-seen formatting).
+
+7. **Sethu Services redesign** (implemented in Slice 7):
+   - Shared 8-service catalog (`link`, `vitals`, `clipboard`, `vault`,
+     `feed`, `people`, `studio`, `sentinel`) covers all 22 legacy
+     KDE Connect plugin IDs with unique ownership.
+   - `sethu.service.state` directory plugin on macOS (`SethuServicePlugin`)
+     and Android (`SethuCore`) exchanges native service announcements after
+     pairing only with capable peers; legacy peers never see the packet.
+   - Resolution supports Sethu-native, compatible fallback, disabled and
+     unavailable modes with optional remote directory elevation.
+   - macOS `SethuServicesView` replaces the raw "Plugins for this device"
+     list with expandable service cards (enable/disable, mode badges,
+     channel counts, safety notes) and renames panels to Sethu Vault / Feed /
+     People / Studio / Sentinel.
+   - Android `DeviceCard` is rebuilt around a compact two-column Sethu
+     Services grid with mode badges and detail dialogs, removing raw
+     ping/clipboard/ring/test-notification/share/mousepad/presenter controls;
+     drawing canvas stays as Sethu Studio; Settings exposes Sethu Service
+     Permissions, Tile action and the full service catalog.
+   - Tests verify complete plugin coverage/mapping, native/fallback/disabled/
+     unavailable resolution, remote announcement elevation and announcement
+     serialization on both platforms.
+

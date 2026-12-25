@@ -1408,6 +1408,7 @@ public struct DevicePluginState: Sendable, Equatable {
     public var bridgeMetrics: BridgeMetrics?
     public var automationRuntime = AutomationRuntimeState()
     public var automationLog: [AutomationActivityEntry] = []
+    public var remoteSethuServices: [String: String] = [:]
 
     public init() {
         self.shareTransfers = []
@@ -1434,5 +1435,6 @@ public struct DevicePluginState: Sendable, Equatable {
         self.bridgeMetrics = nil
         self.automationRuntime = AutomationRuntimeState()
         self.automationLog = []
+        self.remoteSethuServices = [:]
     }
 }

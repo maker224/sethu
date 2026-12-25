@@ -73,7 +73,7 @@ struct PasteboardTimelineView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Text("Standard KDE Connect clipboard remains active as fallback")
+                    Text("Sethu Clipboard keeps automatic compatibility sync as fallback")
                         .font(.caption2)
                         .foregroundStyle(.tertiary)
                 }

@@ -40,6 +40,8 @@ public final class SethuState {
         public boolean peerSupportsShare = false;
         public boolean peerSupportsPresenter = false;
         public boolean peerSupportsDigitizer = false;
+        public List<String> peerCapabilities = new ArrayList<>();
+        public List<String> remoteSethuNativeServices = new ArrayList<>();
     }
 
     public static final class PasteboardItemUi {
