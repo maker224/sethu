@@ -418,22 +418,34 @@ struct OnboardingView: View {
                 }
 
                 GroupBox("3. Notifications") {
+                    let notificationsReady = model.notificationAuthorizationStatus == "Authorized"
                     HStack(alignment: .top, spacing: 12) {
-                        Image(systemName: "checkmark.circle.fill")
+                        Image(systemName: notificationsReady ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
                             .font(.title2)
-                            .foregroundStyle(.green)
+                            .foregroundStyle(notificationsReady ? .green : .orange)
                         VStack(alignment: .leading, spacing: 4) {
-                            Text("Notifications ready")
+                            Text(notificationsReady ? "Notifications ready" : "Notifications not ready")
                                 .font(.headline)
                             Text("Used for phone notification mirroring, call alerts, and Ping notifications.")
                                 .font(.callout)
                                 .foregroundStyle(.secondary)
                             Text("Permission status: \(model.notificationAuthorizationStatus)")
                                 .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .foregroundStyle(notificationsReady ? Color.secondary : Color.orange)
+                            if !notificationsReady {
+                                Text("Allow Sethu in System Settings → Notifications to receive alerts and banners.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
                         }
                         Spacer()
-                        Button("Open Notification Settings") { model.openNotificationSettings() }
+                        if notificationsReady {
+                            Button("Open Notification Settings") { model.openNotificationSettings() }
+                                .buttonStyle(.bordered)
+                        } else {
+                            Button("Open Notification Settings") { model.openNotificationSettings() }
+                                .buttonStyle(.borderedProminent)
+                        }
                     }
                     .padding(4)
                 }

@@ -121,8 +121,11 @@ enum UpdateDecision {
 
     private static func fingerprintsDiffer(_ local: String, _ remote: String?) -> Bool {
         let remoteValue = remote?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() ?? ""
-        guard !remoteValue.isEmpty else { return false }
         let localValue = local.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        // An official fingerprinted build can be refreshed at the same version
+        // and build. Local/dev builds have no embedded fingerprint by design;
+        // they must not report the official same-version build as an update.
+        guard !remoteValue.isEmpty, !localValue.isEmpty else { return false }
         return localValue != remoteValue
     }
 }

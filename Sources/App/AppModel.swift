@@ -44,6 +44,9 @@ final class AppModel {
     var lastPluginError: String?
     var lastPluginErrorDeviceId: String?
     var selectedDeviceId: String?
+    /// Sidebar route lives on the model so theme/appearance rebuilds cannot
+    /// reset the user's current page back to the first device.
+    var sidebarSelection: SidebarSelection?
     var preferences: AppPreferences = AppPreferences()
     var isCheckingForUpdates: Bool = false
     var isInstallingUpdate: Bool = false

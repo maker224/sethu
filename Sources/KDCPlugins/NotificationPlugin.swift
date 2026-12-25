@@ -359,9 +359,14 @@ public final class NotificationPlugin: PacketPlugin, @unchecked Sendable {
             )
             return
         }
-        guard let notification = DeviceNotification(body: packet.body, deviceId: deviceId, now: now()) else {
+        guard var notification = DeviceNotification(body: packet.body, deviceId: deviceId, now: now()) else {
             return
         }
+        // Auto-group summary artifacts are transport metadata, not user
+        // notifications: skip them so they never create blank feed entries or
+        // replace a group's real preview.
+        guard !FocusFeedClassifier.isGroupSummaryArtifact(notification) else { return }
+        notification.appName = FocusFeedClassifier.normalizeLegacyAppName(notification.appName)
 
         lock.withLock {
             var deviceNotifications = active[deviceId] ?? [:]

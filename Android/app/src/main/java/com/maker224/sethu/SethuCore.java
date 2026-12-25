@@ -1639,12 +1639,20 @@ public final class SethuCore {
     private void handlePairFalse(Connection connection) {
         boolean wasPaired;
         boolean wasActiveRequest;
+        boolean timedOut = false;
         synchronized (lock) {
             wasPaired = connection.isPaired;
             wasActiveRequest = "REQUESTING".equals(connection.pairState)
                     || "INCOMING".equals(connection.pairState);
+            // The peer sends pair=false when its own timer expires. Treat that
+            // as a timeout (not a human rejection) once our deadline has passed.
+            if (wasActiveRequest && !wasPaired && connection.pairDeadlineSec > 0
+                    && System.currentTimeMillis() >= connection.pairDeadlineSec * 1000L) {
+                timedOut = true;
+            }
             connection.isPaired = false;
-            connection.pairState = wasPaired ? "IDLE" : (wasActiveRequest ? "REJECTED" : "IDLE");
+            connection.pairState = wasPaired ? "IDLE"
+                    : (timedOut ? "TIMED_OUT" : (wasActiveRequest ? "REJECTED" : "IDLE"));
             connection.pairCode = "";
             connection.pairDeadlineSec = 0;
         }
@@ -1652,6 +1660,8 @@ public final class SethuCore {
             removePaired(connection.deviceId);
             stopSftpForPeer(connection.deviceId, "SFTP session closed (unpaired)");
             log(connection.name + " unpaired");
+        } else if (timedOut) {
+            log(connection.name + " pairing timed out");
         } else {
             log(connection.name + " rejected pairing or cancelled the request");
         }
@@ -2475,6 +2485,8 @@ public final class SethuCore {
                     item.clearable = object.optBoolean("clearable", true);
                     item.silent = object.optBoolean("silent", false);
                     item.hasThumbnail = object.optBoolean("hasThumbnail", false);
+                    // Drop legacy auto-group summaries persisted by earlier builds.
+                    if (FeedStoreSupport.isGroupSummaryArtifact(item)) continue;
                     JSONArray replies = object.optJSONArray("replies");
                     if (replies != null) {
                         for (int r = 0; r < replies.length() && item.replies.size() < FeedStoreSupport.MAX_REPLIES_PER_NOTIFICATION; r++) {
@@ -3266,6 +3278,10 @@ public final class SethuCore {
             Notification notification = sbn.getNotification();
             if (app.getPackageName().equals(sbn.getPackageName())) return;
             if ((notification.flags & Notification.FLAG_ONGOING_EVENT) != 0) return;
+            // Auto-group summaries are OS transport metadata, not user
+            // notifications. Keeping them creates blank feed cards and makes
+            // the group preview read "No preview text".
+            if ((notification.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
             String key = sbn.getKey();
             if (key == null || key.isEmpty()) return;
             CharSequence appLabel = sbn.getPackageName();
@@ -4208,20 +4224,25 @@ public final class SethuCore {
             contactsPermissionRequested = false;
         }
         if (!contacts.hasPermission()) return;
-        for (Connection connection : pairedConnectionsSnapshot()) {
-            try {
-                JSONObject body = contacts.responseUIDsTimestamps();
-                if (sendToPaired(connection,
-                        packet(NetworkPacket.TYPE_CONTACTS_RESPONSE_UIDS_TIMESTAMPS, body), true)) {
-                    JSONArray uids = body.optJSONArray("uids");
-                    int count = uids == null ? 0 : uids.length();
-                    log("Contact UID list sent (" + count + ")");
+        // Permission callbacks arrive on the main thread. TLS writes must run on
+        // the worker executor, otherwise Android throws
+        // NetworkOnMainThreadException and sendPacket closes the paired link.
+        workers.execute(() -> {
+            for (Connection connection : pairedConnectionsSnapshot()) {
+                try {
+                    JSONObject body = contacts.responseUIDsTimestamps();
+                    if (sendToPaired(connection,
+                            packet(NetworkPacket.TYPE_CONTACTS_RESPONSE_UIDS_TIMESTAMPS, body), true)) {
+                        JSONArray uids = body.optJSONArray("uids");
+                        int count = uids == null ? 0 : uids.length();
+                        log("Contact UID list sent (" + count + ")");
+                    }
+                } catch (Exception e) {
+                    log("Contacts sync failed: " + friendlyMessage(e));
                 }
-            } catch (Exception e) {
-                log("Contacts sync failed: " + friendlyMessage(e));
             }
-        }
-        notifyChanged();
+            notifyChanged();
+        });
     }
 
     /** Refreshes discovery/connection state for the header Refresh action. */
