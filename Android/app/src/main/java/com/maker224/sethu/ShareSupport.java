@@ -155,7 +155,7 @@ public final class ShareSupport {
         return new String[] { safeName, "" };
     }
 
-    /** Builds the body for a `kdeconnect.share.request` file transfer packet. */
+    /** Builds the body for a `sethu.vault.share.request` file transfer packet. */
     public static JSONObject buildFileShareBody(String rawFilename, long size,
                                                 long creationTimeMs, long lastModifiedMs)
             throws JSONException {
@@ -166,7 +166,7 @@ public final class ShareSupport {
         return body;
     }
 
-    /** Builds the body for a `kdeconnect.sms.attachment_file` packet. */
+    /** Builds the body for a `sethu.feed.sms.attachment_file` packet. */
     public static JSONObject buildAttachmentBody(String rawFilename, long partId,
                                                  String uniqueIdentifier) throws JSONException {
         JSONObject body = new JSONObject();

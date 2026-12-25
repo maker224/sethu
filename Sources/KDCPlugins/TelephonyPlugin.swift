@@ -1,8 +1,8 @@
 import Foundation
 
 /// Telephony plugin: displays incoming/missed/talking call notifications from
-/// `kdeconnect.telephony`, publishes telephony events, and can mute the peer's
-/// ringer with `kdeconnect.telephony.request_mute`. PauseMusicPlugin also
+/// `sethu.people.telephony`, publishes telephony events, and can mute the peer's
+/// ringer with `sethu.people.telephony.request_mute`. PauseMusicPlugin also
 /// receives the same telephony packets to pause local media during calls.
 public final class TelephonyPlugin: PacketPlugin, @unchecked Sendable {
     public let descriptor = PluginDescriptor(

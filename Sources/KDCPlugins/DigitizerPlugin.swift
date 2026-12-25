@@ -1,7 +1,7 @@
 import Foundation
 
-/// Drawing tablet plugin: tracks `kdeconnect.digitizer.session` start/end and
-/// maps `kdeconnect.digitizer` absolute coordinates to pointer movement/drag.
+/// Drawing tablet plugin: tracks `sethu.studio.digitizer.session` start/end and
+/// maps `sethu.studio.digitizer` absolute coordinates to pointer movement/drag.
 public final class DigitizerPlugin: PacketPlugin, @unchecked Sendable {
     public let descriptor = PluginDescriptor(
         id: "digitizer",

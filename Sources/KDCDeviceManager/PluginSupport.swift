@@ -29,6 +29,8 @@ public enum PluginEvent: Sendable, Equatable {
     case batteryUpdated(deviceId: String, battery: BatteryState)
     case clipboardReceived(deviceId: String, text: String)
     case clipboardSent(deviceId: String, text: String)
+    case pasteboardItemAdded(deviceId: String, item: PasteboardHistoryItem)
+    case otpDetected(deviceId: String, code: String, sourceApp: String)
     case connectivityUpdated(deviceId: String, report: ConnectivityReport)
     case shareTransferUpdated(deviceId: String, transfer: ShareTransfer)
     case shareTextReceived(deviceId: String, text: String)
@@ -64,6 +66,12 @@ public enum PluginEvent: Sendable, Equatable {
     case contactsUpdated(deviceId: String, contacts: [VCardContact])
     case pluginError(deviceId: String, pluginId: String, message: String)
     case sftpConnectionUpdated(deviceId: String, available: Bool, errorMessage: String?, info: SFTPConnectionInfo?)
+    case bridgeMetricsUpdated(deviceId: String, metrics: BridgeMetrics)
+    case automationEventReceived(deviceId: String, event: AutomationEvent)
+    case automationRuntimeUpdated(deviceId: String, runtime: AutomationRuntimeState)
+    case automationLog(deviceId: String, entry: AutomationActivityEntry)
+    case notificationMediaReceived(deviceId: String, notificationId: String, data: Data)
+    case sethuServiceStateUpdated(deviceId: String, modes: [String: String])
 
     public var deviceId: String {
         switch self {
@@ -72,6 +80,8 @@ public enum PluginEvent: Sendable, Equatable {
              .batteryUpdated(let deviceId, _),
              .clipboardReceived(let deviceId, _),
              .clipboardSent(let deviceId, _),
+             .pasteboardItemAdded(let deviceId, _),
+             .otpDetected(let deviceId, _, _),
              .connectivityUpdated(let deviceId, _),
              .shareTransferUpdated(let deviceId, _),
              .shareTextReceived(let deviceId, _),
@@ -106,7 +116,13 @@ public enum PluginEvent: Sendable, Equatable {
              .smsAttachmentReceived(let deviceId, _, _),
              .contactsUpdated(let deviceId, _),
              .pluginError(let deviceId, _, _),
-             .sftpConnectionUpdated(let deviceId, _, _, _):
+             .sftpConnectionUpdated(let deviceId, _, _, _),
+             .bridgeMetricsUpdated(let deviceId, _),
+             .automationEventReceived(let deviceId, _),
+             .automationRuntimeUpdated(let deviceId, _),
+             .automationLog(let deviceId, _),
+             .notificationMediaReceived(let deviceId, _, _),
+             .sethuServiceStateUpdated(let deviceId, _):
             return deviceId
         }
     }

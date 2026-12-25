@@ -28,7 +28,7 @@ import java.util.Base64;
 import java.util.Collections;
 
 /**
- * Minimal Android-side SSH/SFTP server for the KDE Connect SFTP plugin.
+ * Minimal Android-side SSH/SFTP server for the Sethu SFTP plugin.
  *
  * Security posture:
  * - SFTP subsystem only (shell/command factories explicitly cleared),

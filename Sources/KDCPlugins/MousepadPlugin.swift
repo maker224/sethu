@@ -1,7 +1,7 @@
 import Foundation
 
 /// Mousepad / Remote Keyboard / Remote Control plugin: injects pointer and
-/// keyboard events from `kdeconnect.mousepad.request` on this Mac via CGEvent
+/// keyboard events from `sethu.studio.mousepad.request` on this Mac via CGEvent
 /// (requires Accessibility permission), echoes `mousepad.echo` acks, reports
 /// keyboard state, and exposes helpers to send remote input to a peer.
 public final class MousepadPlugin: PacketPlugin, @unchecked Sendable {

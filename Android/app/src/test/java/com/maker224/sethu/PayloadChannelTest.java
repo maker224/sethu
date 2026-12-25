@@ -18,7 +18,7 @@ import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * JVM tests for the TLS payload side channel using the same roles as the
- * KDE Connect protocol (sender = TLS server requiring client auth, receiver =
+ * Sethu protocol (sender = TLS server requiring client auth, receiver =
  * TLS client).
  */
 public final class PayloadChannelTest {

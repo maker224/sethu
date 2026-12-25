@@ -31,7 +31,7 @@ import java.util.Locale;
  * Album art: `supportAlbumArtPayload` is advertised as true in player-list
  * packets. When `requestNowPlaying` arrives and MediaMetadata exposes an
  * album-art bitmap (or a readable albumArtUri fallback), SethuCore sends the
- * normal state packet followed by a payload-bearing `kdeconnect.mpris` packet
+ * normal state packet followed by a payload-bearing `sethu.studio.mpris` packet
  * over the TLS payload side channel.
  */
 final class MprisSupport {

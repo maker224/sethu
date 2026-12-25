@@ -9,7 +9,7 @@ public protocol AudioControlling: Sendable {
 }
 
 /// CoreAudio adapter for the default output device (volume 0...100, `maxVolume` 100,
-/// matching official KDE Connect behavior).
+/// matching official Sethu behavior).
 public final class SystemAudioController: AudioControlling, @unchecked Sendable {
     public init() {}
 
@@ -246,7 +246,7 @@ public final class SystemAudioController: AudioControlling, @unchecked Sendable 
 }
 
 /// System Volume plugin: exposes the Mac's output devices/volume/mute to the
-/// peer (`kdeconnect.systemvolume` / `systemvolume.request`) and allows this
+/// peer (`sethu.studio.systemvolume` / `systemvolume.request`) and allows this
 /// app to view/control the peer's audio streams.
 public final class SystemVolumePlugin: PacketPlugin, @unchecked Sendable {
     public let descriptor = PluginDescriptor(

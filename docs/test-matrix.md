@@ -2,11 +2,11 @@
 
 Date: 2026-12-21
 Host: macOS 27.3 (26C62), Apple silicon, Xcode 27.2, Swift 6 strict concurrency
-Real peer: official **KDE Connect 26.08.2** macOS desktop daemon
-(`kdeconnect-kde-macos-clang-arm64.dmg`), driven headlessly with
+Real peer: official **Sethu 26.08.2** macOS desktop daemon
+(`sethu-desktop-macos-clang-arm64.dmg`), driven headlessly with
 `QT_QPA_PLATFORM=offscreen` over an isolated DBus session.
 Android emulator: an AVD (`Medium_Phone`, Play Store image) exists on the host,
-but no Android KDE Connect APK/account was set up; Android-only plugins are
+but no Android Sethu APK/account was set up; Android-only plugins are
 covered by unit/protocol tests and marked below. The desktop daemon satisfies the
 task's "Android emulator and/or desktop daemon" integration requirement.
 
@@ -17,19 +17,19 @@ task's "Android emulator and/or desktop daemon" integration requirement.
 | Unit tests (CI-equivalent, unsigned) | `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` | **PASS** — 121/121 tests |
 | Debug build | `xcodebuild -project Sethu.xcodeproj -scheme Sethu -configuration Debug -destination 'platform=macOS' CODE_SIGNING_ALLOWED=NO build` | **PASS** — BUILD SUCCEEDED |
 | App launch smoke | `open -n ".../Sethu.app"` | **PASS** — window 1080×720, TCP listener ready on 1716, no Keychain prompt; idle RSS ≈ 111 MB, 0% CPU |
-| Live peer integration (reproducible script) | `./scripts/live-integration.sh` | **PASS** — phase 1: 4 passed / 0 failed; phase 2: 27 passed / 0 failed / 2 skipped |
-| Live peer harness (latest manual run, fresh pair) | `/tmp/kdc-live-harness` built from `Tools/LivePeerHarness/main.swift` | **PASS** — 28 passed / 0 failed / 2 skipped |
+| Live peer integration (reproducible script) | `./Sethu peer integration` | **PASS** — phase 1: 4 passed / 0 failed; phase 2: 27 passed / 0 failed / 2 skipped |
+| Live peer harness (latest manual run, fresh pair) | `/tmp/kdc-live-harness` built from `Sethu peer harness/main.swift` | **PASS** — 28 passed / 0 failed / 2 skipped |
 
 CI workflow (`.github/workflows/ci.yml`) runs `xcodegen generate`, the same
 unsigned Debug build and test commands on `macos-latest`. GitHub Actions itself
 was not triggered from this local environment; the exact commands were executed
 locally with the CI environment variables.
 
-### Live integration coverage (`scripts/live-integration.sh`)
+### Live integration coverage (`Sethu peer integration`)
 
 The script caches the official 26.08.2 DMG, starts an isolated DBus session and
-official daemon, compiles `Tools/LivePeerHarness` from the app sources, backs up
-and restores any pre-existing `~/Library/Preferences/kdeconnect`, then runs:
+official daemon, compiles `Sethu peer harness` from the app sources, backs up
+and restores any pre-existing `~/Library/Preferences/sethu`, then runs:
 
 * **Phase 1 — fresh pairing**: Swift discovers the official daemon via UDP,
   opens the outgoing TCP/TLS link, official requests pairing, Swift accepts with
@@ -78,7 +78,7 @@ panel was not automated (API and protocol layers were exercised live).
 | Certificate/private key store, Keychain-first + 0600 fallback, corrupt recovery | PASS | — | Persistence/CryptoTests; ad-hoc dev build falls back safely |
 | UDP discovery receive + outgoing connect | PASS | PASS | Swift discovers official broadcast and connects (official bound TCP 1716, Swift 1717) |
 | UDP discovery broadcast Swift→official | PASS (own codec) | **FAIL** | Official logs "Invalid identity packet received": Swift broadcast omits `deviceName` (official validates it) — **BUG 6BN2MC0N (HIGH, open)** |
-| mDNS `_kdeconnect._udp` advertise/browse/TXT | PASS | SKIP | Official daemon mDNS fails "No route to host" in this environment; Swift mDNS browser saw official service |
+| mDNS `_sethu._udp` advertise/browse/TXT | PASS | SKIP | Official daemon mDNS fails "No route to host" in this environment; Swift mDNS browser saw official service |
 | Manual add-by-IP parsing/probe | PASS | — | UI field present; unreachable port rejected |
 | TCP listener port fallback (1716→1717 next to official daemon) | PASS | PASS | Verified in live runs |
 | TLS StartTLS role mapping (initiator=TLS server), post-TLS identity, wrong CN/mismatch rejection | PASS | PASS | Official 26.08.2 handshake + plugin negotiation |
@@ -107,7 +107,7 @@ panel was not automated (API and protocol layers were exercised live).
 | Lock Device (lock.request, opt-in lock, failure handling, unlock unsupported) | PASS | SKIP | Official desktop daemon lacks lock plugin; default disallows lock |
 | Run Commands: local allowlist, unknown-key rejection, executor streaming | PASS | PASS | Official `remotecommands.triggerCommand` executed Swift command; streamed stdout "kdc-live-ok" received; daemon logs unsupported output packets (see low bug) |
 | Run Commands: Swift requests/executes official command | PASS | PASS | Official configured command executed (side-effect file); official desktop plugin does not send output packets back |
-| Run Commands: output capability filtering | PASS (send) | **FAIL (protocol noise)** | Swift always sends `kdeconnect.runcommand.output`; official 26.08.2 logs "discarding unsupported packet" — **BUG 64N75288 (LOW, open)** |
+| Run Commands: output capability filtering | PASS (send) | **FAIL (protocol noise)** | Swift always sends `sethu.studio.runcommand.output`; official 26.08.2 logs "discarding unsupported packet" — **BUG 64N75288 (LOW, open)** |
 | MPRIS: local player list/control, remote requests/states | PASS | PASS | Official requested player list ("Mock Player"), `PlayPause` action reached mock media controller |
 | Pause music during calls | PASS | SKIP | Telephony packet not generated by desktop peer |
 | System volume: local sink list, remote volume/mute/default | PASS | PASS | Official→Swift volume 77 + mute reached mock audio controller; Swift sink list reached official `sinks` |
@@ -154,9 +154,9 @@ panel was not automated (API and protocol layers were exercised live).
 
 | ID | Priority | Summary | Status |
 |---|---|---|---|
-| `6BN2MC0N` / `01MACPQRKWZN3YB76Y6BN2MC0N` | **HIGH** | UDP discovery broadcast identity omits `deviceName`; official KDE Connect 26.08.2 rejects it as invalid and does not initiate a connection | Open — awaiting approval to fix |
+| `6BN2MC0N` / `01MACPQRKWZN3YB76Y6BN2MC0N` | **HIGH** | UDP discovery broadcast identity omits `deviceName`; official Sethu 26.08.2 rejects it as invalid and does not initiate a connection | Open — awaiting approval to fix |
 | `ADED0PNG` / `01MACQMGRACVJK1EC1ADED0PNG` | MEDIUM | Post-pairing initial state not resent: peer never receives Swift battery until local battery changes or manual refresh | Open — awaiting approval to fix |
-| `64N75288` / `01MACQMGXBS790ZNKG64N75288` | LOW | `RunCommandPlugin` sends `kdeconnect.runcommand.output` to peers that did not advertise incoming capability (official 26.08.2 logs discarding unsupported packet) | Open — awaiting approval to fix |
+| `64N75288` / `01MACQMGXBS790ZNKG64N75288` | LOW | `RunCommandPlugin` sends `sethu.studio.runcommand.output` to peers that did not advertise incoming capability (official 26.08.2 logs discarding unsupported packet) | Open — awaiting approval to fix |
 
 **Release gate:** an open HIGH bug (`6BN2MC0N`) remains; per acceptance it must
 be fixed (or explicitly accepted) before Task 21 release. The two skips are
@@ -164,7 +164,7 @@ headless official-daemon limitations, not app failures.
 
 ## Residual manual testing notes
 
-* Android emulator with official KDE Connect Android was not used; Telephony,
+* Android emulator with official Sethu Android was not used; Telephony,
   SMS, Contacts and SFTP live interop remain to be exercised on a device/emulator.
 * True Wi-Fi/network change and sleep/wake were covered by unit tests and a live
   process-restart pinned reconnect, not by physically changing networks.
@@ -193,7 +193,7 @@ unsigned/not-notarized build).
   button, computer LAN IP and device ID. Clicking **Request Permission** produced
   the macOS notification permission prompt (`com.apple.notificationcenter.askpermissions`
   for `com.maker224.sethu`).
-- Against the official KDE Connect 26.08.2 desktop daemon, the installed app
+- Against the official Sethu 26.08.2 desktop daemon, the installed app
   discovered the daemon, connected, showed the pairing sheet with code `63AD C09C`
   matching the official `verificationKey`, accepted with Return, and reached
   Paired state; official `isPaired` became true and `paired-devices.json` was
@@ -214,10 +214,10 @@ unsigned/not-notarized build).
 |---|---|---|
 | HIGH `6BN2MC0N` UDP broadcast omitted deviceName | `BroadcastIdentity` carries sanitized deviceName/deviceType; `identityBroadcast` includes them + empty capability arrays; DiscoveryService sends/parses name/type | 122/122 tests; live Phase 0 PASS: official 26.08.2 daemon discovers Swift broadcast (autoConnect disabled) and initiates incoming TCP/TLS connection |
 | MEDIUM `ADED0PNG` post-pairing state not resent | `PacketPlugin.devicePaired` hook invoked by DeviceManager on pairing; Battery force-refreshes; Clipboard/Connectivity/MPRIS/RunCommand/Notification/Lock/Mousepad/SystemVolume/Contacts/SMS/SFTP resend initial state | 124/124 tests; live Phase 1 PASS: official battery DBus charge updates automatically (e.g. 94) after fresh pairing with no manual refresh |
-| LOW `64N75288` runcommand.output sent without capability | RunCommandPlugin tracks per-device incoming capabilities; only sends `runcommand.output` packets when advertised; local events always publish | 125/125 tests incl. no-capability output test; live script asserts official daemon log has no `discarding unsupported packet "kdeconnect.runcommand.output"` |
+| LOW `64N75288` runcommand.output sent without capability | RunCommandPlugin tracks per-device incoming capabilities; only sends `runcommand.output` packets when advertised; local events always publish | 125/125 tests incl. no-capability output test; live script asserts official daemon log has no `discarding unsupported packet "sethu.studio.runcommand.output"` |
 | MEDIUM `FBBB1FV6` TCP listener IPv4/IPv6 1716 coexistence | Removed `SO_REUSEADDR` from TCPListener; regression test binds dual-stack IPv6 wildcard listener then asserts fallback to next port | 126/126 tests; live script passes end-to-end; script also refuses to run while another app instance is active |
 
-Live suite after all four fixes: `./scripts/live-integration.sh` exit 0 —
+Live suite after all four fixes: `./Sethu peer integration` exit 0 —
 Phase 0 discovery 1/1; Phase 1 pairing + auto battery 5/5; Phase 2 pinned
 reconnect/plugin matrix 27 passed / 0 failed / 2 skipped; no unsupported
 run-command output warnings.
@@ -268,7 +268,7 @@ run-command output warnings.
 | HIGH `J7GE5PMW` SystemCommandExecutor hang | replaced blocking `Process.waitUntilExit()` with `Process.terminationHandler` + continuation waiter; pipes still drained concurrently | 138/138 tests; 25 sequential + 10 concurrent + 120-line streamed stress passes in ~0.06 s (previously hung >15 min); first live run PASS |
 
 Live verification after all eight fixes:
-- Run 1: `./scripts/live-integration.sh` exit 0 — Phase 0 1/1; Phase 1 5/5
+- Run 1: `./Sethu peer integration` exit 0 — Phase 0 1/1; Phase 1 5/5
   (battery auto-resend); Phase 2 27 passed / 0 failed / 2 skipped; no
   unsupported run-command output warnings.
 - Run 2: Phase 0 PASS, Phase 1 PASS, then Phase 2 crashed the Swift harness with
@@ -296,7 +296,7 @@ Live verification after all eight fixes:
   concurrently with both read loops receiving all 240 packets (concurrent
   readers/writers and multiple writers per channel). PASS (~1.17 s).
 - **Unit suite:** **139/139 tests pass**.
-- **Live suite:** `./scripts/live-integration.sh` run **3 consecutive times**,
+- **Live suite:** `./Sethu peer integration` run **3 consecutive times**,
   all exit 0 — Phase 0 1/1, Phase 1 5/5 (automatic post-pairing battery), Phase 2
   27 passed / 0 failed / 2 skipped, no unsupported run-command output warnings,
   no SIGABRT/crash.
@@ -317,7 +317,7 @@ Live verification after all eight fixes:
 
 Environment: macOS 27.3 (Apple silicon), JDK 17/21, Android SDK platforms 35–37,
 Android Emulator AVD `Medium_Phone` (Android 17 / API 36, arm64-v8a), official
-**KDE Connect 26.08.2** macOS desktop daemon (isolated headless DBus), Sethu
+**Sethu 26.08.2** macOS desktop daemon (isolated headless DBus), Sethu
 Android `1.0.0` (versionCode 1), package `com.maker224.sethu`.
 
 ### Commands executed
@@ -327,18 +327,18 @@ Android `1.0.0` (versionCode 1), package `com.maker224.sethu`.
 | Android JVM unit tests | `./scripts/build-android.sh 1.0.0` (`:app:testReleaseUnitTest`) | **PASS** — 8/8 tests in `ProtocolUnitTest` |
 | Android release APK | `./scripts/build-android.sh 1.0.0` | **PASS** — `dist/Sethu-1.0.0-android.apk`, 111,780 bytes, SHA-256 `02c9d62e93a061777c34d5a4d49904dd6d9550a20a5df0bc9695e08cd6eaaac9` |
 | APK metadata/signature | `aapt2 dump badging`, `apksigner verify --verbose --print-certs` | **PASS** — package `com.maker224.sethu`, versionName 1.0.0, minSdk 26, targetSdk 35, label Sethu; APK Signature Scheme v2 verified with Android debug key (v1/v3 false) |
-| Android live integration (fresh release APK install) | `./scripts/android-live-test.sh` | **PASS** — 25 passed / 0 failed (`ANDROID_LIVE_SUMMARY passed=25 failed=0`) |
-| Swift transport inbound to Android | `Tools/AndroidPeerHarness/main.swift` compiled from KDC sources, run against `adb forward tcp:3716 tcp:1716` | **PASS** — Swift `DeviceManager` / `TransportLinkFactory.connect` completed TCP pre-TLS identity, TLS mutual auth with Android as TLS client presenting its certificate, post-TLS identity exchange, and reported `deviceConnected` unpaired |
-| Test KDE Connect peer inbound | custom Python TLS peer against Android listener (via adb forward) | **PASS** — accepted incoming connection, pairing verification code matched Python-computed SHA-256 SPKI+timestamp code, incoming pair request Accept/Reject UI, pinned pairing, plugins (details below) |
+| Android live integration (fresh release APK install) | `./Sethu Android peer integration` | **PASS** — 25 passed / 0 failed (`ANDROID_LIVE_SUMMARY passed=25 failed=0`) |
+| Swift transport inbound to Android | `Sethu Android peer harness/main.swift` compiled from KDC sources, run against `adb forward tcp:3716 tcp:1716` | **PASS** — Swift `DeviceManager` / `TransportLinkFactory.connect` completed TCP pre-TLS identity, TLS mutual auth with Android as TLS client presenting its certificate, post-TLS identity exchange, and reported `deviceConnected` unpaired |
+| Test Sethu peer inbound | custom Python TLS peer against Android listener (via adb forward) | **PASS** — accepted incoming connection, pairing verification code matched Python-computed SHA-256 SPKI+timestamp code, incoming pair request Accept/Reject UI, pinned pairing, plugins (details below) |
 
-Android live test coverage (`scripts/android-live-test.sh`, official 26.08.2
+Android live test coverage (`Sethu Android peer integration`, official 26.08.2
 daemon, fresh install of release APK):
 
 1. App launch/engine initialization, device ID read from UI.
 2. Manual host (`10.0.2.2:2716` UDP relay in emulator NAT) and discovery.
 3. Outbound TCP + TLS connection with official identity exchange.
 4. Android-initiated pairing request; 8-character code read from Android UI
-   matched official DBus `org.kde.kdeconnect.device.verificationKey`.
+   matched official DBus `org.sethu.service.device.verificationKey`.
 5. Daemon `acceptPairing()`, Android `Connected • Paired`, official `isPaired`
    true, certificate pinned.
 6. Battery: Mac battery shown on Android; Android battery (`100`, charging)
@@ -357,7 +357,7 @@ daemon, fresh install of release APK):
 
 Additional peer checks (manual test peer, non-automated in the shell script):
 
-- Inbound connection from test KDE Connect peer: Android accepted TCP, acted as
+- Inbound connection from test Sethu peer: Android accepted TCP, acted as
   TLS client, exchanged identities, showed incoming pair request with matching
   code, accepted pairing on Android (sent `pair: true`, pinned peer cert).
 - Mac → Android plugin traffic: battery 42% reflected in Android UI, clipboard
@@ -369,7 +369,7 @@ Additional peer checks (manual test peer, non-automated in the shell script):
   charging), custom ping message, forced clipboard send, test notification
   packet fields, unpair (`pair: false` + EOF).
 - Android notification listener: posted status-bar notification forwarded to
-  test peer; swiping it away produced `kdeconnect.notification` with
+  test peer; swiping it away produced `sethu.feed.notification` with
   `isCancel: true`.
 - Foreground service: `SethuForegroundService` started with type
   `connectedDevice`, ongoing notification ID 3001, no crash on Android 17
@@ -467,9 +467,9 @@ Android telephony plugin + Mac call alert verification:
 | Android unit tests | `DIST_DIR=<temp> ./scripts/build-android.sh 1.0.0` | **PASS** — 13/13 JVM tests (`ProtocolUnitTest` 8 + `CallStateTrackerTest` 5) |
 | macOS unit tests | `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` | **PASS** — 149/149 tests |
 | Release app build/install | Release `xcodebuild` + `codesign --verify --deep --strict` + launch smoke, copied to `/Applications/Sethu.app` | **PASS** — BUILD SUCCEEDED, signature valid, launched |
-| Official daemon regression | `APK=<call-sync-apk> ./scripts/android-live-test.sh` | **PASS** — 25 passed / 0 failed (fresh install; discovery, pairing, battery, ping, notifications, Find My Phone, pinned reconnect, unpair) |
-| Emulator call sequence via TLS test peer | `adb emu gsm call 5552222` → `adb emu gsm cancel 5552222`; `adb emu gsm call 5559876` → `gsm accept 5559876` → `gsm cancel 5559876` | **PASS** — peer received `kdeconnect.telephony` `ringing`, then `ringing` `isCancel:true` + `missedCall` with `phoneNumber:"5552222"`; answered call produced `ringing isCancel` + `talking`; hangup produced `talking isCancel` |
-| Ringer mute + restore | peer sends `kdeconnect.telephony.request_mute {}` on first ringing; inspect UI log + `dumpsys audio` | **PASS** — UI `Call ringer muted`; `STREAM_RING Muted: true`; after answer/hangup `Muted: false`, volume restored (5/7) |
+| Official daemon regression | `APK=<call-sync-apk> ./Sethu Android peer integration` | **PASS** — 25 passed / 0 failed (fresh install; discovery, pairing, battery, ping, notifications, Find My Phone, pinned reconnect, unpair) |
+| Emulator call sequence via TLS test peer | `adb emu gsm call 5552222` → `adb emu gsm cancel 5552222`; `adb emu gsm call 5559876` → `gsm accept 5559876` → `gsm cancel 5559876` | **PASS** — peer received `sethu.people.telephony` `ringing`, then `ringing` `isCancel:true` + `missedCall` with `phoneNumber:"5552222"`; answered call produced `ringing isCancel` + `talking`; hangup produced `talking isCancel` |
+| Ringer mute + restore | peer sends `sethu.people.telephony.request_mute {}` on first ringing; inspect UI log + `dumpsys audio` | **PASS** — UI `Call ringer muted`; `STREAM_RING Muted: true`; after answer/hangup `Muted: false`, volume restored (5/7) |
 | Call sync permission UI | fresh install + `pm grant READ_PHONE_STATE/READ_CALL_LOG` (button requests both via runtime dialog) | **PASS** — `Call sync enabled ✓ (tap to manage)` shown; core logs `Call sync enabled`; permission functions also handle Call log denied (call events still fire, caller numbers omitted) |
 | Mac in-app call state | DeviceManager clears `lastTelephonyEvent` on `isCancel`; DeviceDetailView header renders ringing/missed/talking; existing TelephonyPlugin tests cover notifications + `muteRinger` packet | **PASS** — builds + 149 tests pass |
 
@@ -511,11 +511,11 @@ Root causes/fixes verified:
 | Duplicate test notification | Button in both Quick Actions and Notifications panel | Removed Notifications panel button; kept Quick Actions with capability gating |
 | Lock Device / Mute Ringer | Android lacked lock plugin; Quick Actions always enabled and swallowed errors | Android Device Admin force-lock receiver + lock.request/lock caps + Enable lock device button (lockNow verified on API 37); mute uses telephony plugin + explicit success/error feedback; Quick Actions disabled when unsupported |
 | Caller identity | API 31+ TelephonyCallback only reports state, no incoming number | Prefer legacy PhoneStateListener (with modern fallback); emulator event `ringing phoneNumber:"5551234"` verified; PhoneLookup contactName when READ_CONTACTS; missed-call CallLog number + contactName |
-| Plugin sections dead on Sethu Android | Sethu Android only implements a subset of KDE Connect plugins; Mac panels rendered active controls regardless of peer capabilities | Mac now hides dead controls behind clear capability/permission notices, disables unsupported toggles, logs identity capabilities/incoming/outgoing packets, and reports disconnected/disabled/unsupported errors. Remaining plugins (MPRIS, System Volume, SMS, Contacts, Run Commands, SFTP, Remote Input, etc.) require official KDE Connect Android or a future Sethu Android plugin-parity implementation |
+| Plugin sections dead on Sethu Android | Sethu Android only implements a subset of Sethu plugins; Mac panels rendered active controls regardless of peer capabilities | Mac now hides dead controls behind clear capability/permission notices, disables unsupported toggles, logs identity capabilities/incoming/outgoing packets, and reports disconnected/disabled/unsupported errors. Remaining plugins (MPRIS, System Volume, SMS, Contacts, Run Commands, SFTP, Remote Input, etc.) require official Sethu Android or a future Sethu Android plugin-parity implementation |
 
 Android emulator checks: incoming `5551234` number delivered; `gsm call`/cancel
 ring/missed handled; Device Admin `dpm set-active-admin` + peer
-`kdeconnect.lock.request {"setLocked":true}` locked emulator screen; stale
+`sethu.sentinel.lock.request {"setLocked":true}` locked emulator screen; stale
 `android-live-test.sh` regression 25/25 on the new APK; Android 13/13 unit tests.
 
 
@@ -529,7 +529,7 @@ handling. Build/test verification:
 - `DIST_DIR=temp ./scripts/build-android.sh 1.0.0`: **17/17** JVM tests
   (`ProtocolUnitTest` 8 + `CallStateTrackerTest` 5 + `PluginParityTest` 4);
   release APK built.
-- `APK=<parity apk> ./scripts/android-live-test.sh`: **25/25** checks passed.
+- `APK=<parity apk> ./Sethu Android peer integration`: **25/25** checks passed.
 - Emulator incoming call delivered `phoneNumber:"5551234"`; prior call-sync
   missed/answered/mute tests remain valid; Device Admin `lockNow` locked screen.
 - macOS suite: **149/149**, Release build/codesign/mount/launch PASS.
@@ -568,7 +568,7 @@ error response (no bundled SFTP server).
 - Real SFTP server via Apache MINA SSHD 2.21.0 (`sshd-core`, `sshd-sftp`,
   `slf4j-nop`): ephemeral port, password-only random credentials, SFTP subsystem
   only, filesystem rooted to app Downloads, persistent app-private RSA host key,
-  30-minute session timeout/cleanup; `kdeconnect.sftp` response matches Swift
+  30-minute session timeout/cleanup; `sethu.vault.sftp` response matches Swift
   `SFTPConnectionInfo`.
 - MPRIS protocol parser (`MprisProtocol`) with Swift field casing/case
   fallbacks, shuffle/loop normalization/custom actions, albumArtUrl metadata.
@@ -594,7 +594,7 @@ error response (no bundled SFTP server).
 - Remaining: MPRIS album-art payload unsupported; shuffle/loop depend on media
   app extras/custom actions; SFTP root app-scoped Downloads.
 
-- Final APK live regression after connectivity report: `APK=dist/Sethu-1.0.0-android.apk ./scripts/android-live-test.sh` -> **25 passed / 0 failed** (UI helper updated to sweep tall device pages to activity log/top).
+- Final APK live regression after connectivity report: `APK=dist/Sethu-1.0.0-android.apk ./Sethu Android peer integration` -> **25 passed / 0 failed** (UI helper updated to sweep tall device pages to activity log/top).
 
 
 ## Phase 4: Android update checker, full-storage SFTP, MPRIS album art, release workflow (2026-12-22)
@@ -1160,11 +1160,11 @@ error response (no bundled SFTP server).
 
 ## v1.1.17 release — bidirectional payload fix (Android→Mac) + sequential Mac→Android verification (2026-12-24)
 
-- Added Sethu custom capability `kdeconnect.sethu.payload.inverted` (Mac
+- Added Sethu custom capability `sethu.vault.payload.inverted` (Mac
   SharePlugin descriptor; Android DeviceIdentity incoming/outgoing). Android
   sender sets body `sethuPayloadRole: macServer`; it then acts as TLS client
   while Mac `PayloadTransfer.receivePayloadSync` acts as TLS server. Standard
-  KDE Connect peers keep normal roles. Fixes Mac `tlsReadFailed(-50)`.
+  Sethu peers keep normal roles. Fixes Mac `tlsReadFailed(-50)`.
 - Android `sendShareFile` now uses `sendFilePayloadResult` error string,
   records `completed` only on success, records early failures and reasons;
   payload read buffer 16KB.

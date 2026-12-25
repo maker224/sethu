@@ -50,7 +50,7 @@ android {
 }
 
 dependencies {
-    // Minimal SSH/SFTP server for the KDE Connect SFTP plugin (sshd-core
+    // Minimal SSH/SFTP server for the Sethu Vault SFTP service (sshd-core
     // covers the server/client core, sshd-sftp adds the SFTP subsystem).
     implementation("org.apache.sshd:sshd-core:2.21.0") {
         exclude(group = "org.slf4j", module = "jcl-over-slf4j")

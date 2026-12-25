@@ -9,8 +9,8 @@ public enum PacketCodecError: Error, Equatable, Sendable {
     case lineTooLong(limit: Int)
 }
 
-/// A KDE Connect protocol packet. Wire format is a single JSON object per line:
-/// `{"id":0,"type":"kdeconnect.ping","body":{...},"payloadSize":...,"payloadTransferInfo":{...}}`.
+/// A Sethu protocol packet. Wire format is a single JSON object per line:
+/// `{"id":0,"type":"sethu.link.ping","body":{...},"payloadSize":...,"payloadTransferInfo":{...}}`.
 ///
 /// Unknown top-level keys are retained in `extraFields` and re-emitted on encode.
 /// Unknown keys inside `body` are preserved naturally through `JSONValue`.
@@ -51,9 +51,10 @@ public struct NetworkPacket: Sendable, Equatable {
         self.extraFields = extraFields.filter { !NetworkPacket.knownKeys.contains($0.key) }
     }
 
-    /// Packet type pattern from the protocol reference: `kdeconnect.<plugin>[.<action>]`.
+    /// Sethu-owned packets use `sethu.<service>.<action>` segments. Action
+    /// segments may use camelCase (such as `sethu.context.activeApp`).
     public static func isValidType(_ type: String) -> Bool {
-        let pattern = /^kdeconnect(\.[a-z_]+)+$/
+        let pattern = /^sethu(\.[a-z][A-Za-z0-9_]*)+$/
         return type.wholeMatch(of: pattern) != nil
     }
 

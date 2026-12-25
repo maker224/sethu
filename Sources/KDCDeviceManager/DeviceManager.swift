@@ -372,6 +372,18 @@ public actor DeviceManager {
                 device.pluginState.lastPing = PingRecord(message: message, incoming: false, date: Date())
             case .clipboardSent:
                 break
+            case .pasteboardItemAdded(_, let item):
+                if let index = device.pluginState.pasteboardHistory.firstIndex(where: { $0.id == item.id || $0.text == item.text }) {
+                    device.pluginState.pasteboardHistory[index] = item
+                } else {
+                    device.pluginState.pasteboardHistory.insert(item, at: 0)
+                }
+                device.pluginState.pasteboardHistory.sort { $0.timestamp > $1.timestamp }
+                if device.pluginState.pasteboardHistory.count > 20 {
+                    device.pluginState.pasteboardHistory = Array(device.pluginState.pasteboardHistory.prefix(20))
+                }
+            case .otpDetected:
+                break
             case .shareTransferUpdated(_, let transfer):
                 if let index = device.pluginState.shareTransfers.firstIndex(where: { $0.id == transfer.id }) {
                     let existing = device.pluginState.shareTransfers[index]
@@ -491,6 +503,21 @@ public actor DeviceManager {
                 device.pluginState.sftpAvailable = available
                 device.pluginState.sftpErrorMessage = errorMessage
                 device.pluginState.sftpConnectionInfo = available ? info : nil
+            case .bridgeMetricsUpdated(_, let metrics):
+                device.pluginState.bridgeMetrics = metrics
+            case .automationEventReceived:
+                break
+            case .automationRuntimeUpdated(_, let runtime):
+                device.pluginState.automationRuntime = runtime
+            case .automationLog(_, let entry):
+                device.pluginState.automationLog.insert(entry, at: 0)
+                if device.pluginState.automationLog.count > 20 {
+                    device.pluginState.automationLog = Array(device.pluginState.automationLog.prefix(20))
+                }
+            case .notificationMediaReceived:
+                break
+            case .sethuServiceStateUpdated(_, let modes):
+                device.pluginState.remoteSethuServices = modes
             }
             devices[deviceId] = device
         }

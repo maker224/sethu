@@ -285,8 +285,8 @@ final class TelephonySMSTests: XCTestCase {
         TEL;CELL:123-456-7890\r
         TEL;HOME:+1-234-567-8912\r
         EMAIL:one@example.com\r
-        X-KDECONNECT-ID-DEV-test-device:test-contact1\r
-        X-KDECONNECT-TIMESTAMP:1608700784336\r
+        X-SETHU-ID-DEV-test-device:test-contact1\r
+        X-SETHU-TIMESTAMP:1608700784336\r
         END:VCARD
         """
         let contact = try XCTUnwrap(VCardContact.parse(vcard: vcard, uidFallback: "test-contact1"))
@@ -382,8 +382,8 @@ final class TelephonySMSTests: XCTestCase {
         recorder.clear()
         let vcards: [String: JSONValue] = [
             "uids": .array([.string("u1"), .string("u2"), .string("bad")]),
-            "u1": .string("BEGIN:VCARD\nFN:Contact One\nTEL:123-456-7890\nX-KDECONNECT-TIMESTAMP:100\nEND:VCARD"),
-            "u2": .string("BEGIN:VCARD\nFN:Contact Two\nTEL:555-555-5555\nX-KDECONNECT-TIMESTAMP:200\nEND:VCARD"),
+            "u1": .string("BEGIN:VCARD\nFN:Contact One\nTEL:123-456-7890\nX-SETHU-TIMESTAMP:100\nEND:VCARD"),
+            "u2": .string("BEGIN:VCARD\nFN:Contact Two\nTEL:555-555-5555\nX-SETHU-TIMESTAMP:200\nEND:VCARD"),
             "bad": .string("not a vcard")
         ]
         await plugin.handlePacket(try NetworkPacket(type: PacketTypes.contactsResponseVCards, body: vcards), from: deviceId)

@@ -36,8 +36,8 @@ public struct SystemBatteryProvider: BatteryProvider {
     }
 }
 
-/// Battery plugin: exchanges `kdeconnect.battery` updates and legacy
-/// `kdeconnect.battery.request` packets, polling the local battery periodically.
+/// Battery plugin: exchanges `sethu.vitals.battery` updates and legacy
+/// `sethu.vitals.battery.request` packets, polling the local battery periodically.
 public final class BatteryPlugin: PacketPlugin, @unchecked Sendable {
     public let descriptor = PluginDescriptor(
         id: "battery",

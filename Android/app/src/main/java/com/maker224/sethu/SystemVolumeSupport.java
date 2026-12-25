@@ -11,7 +11,7 @@ import java.util.HashMap;
 import java.util.Map;
 
 /**
- * Maps KDE Connect system volume sinks onto Android AudioManager streams.
+ * Maps Sethu system volume sinks onto Android AudioManager streams.
  * Sink names are stable ("Music", "Ring", "Alarm", ...) so the paired Mac can
  * display and control them.
  */

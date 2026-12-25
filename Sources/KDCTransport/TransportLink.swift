@@ -1,6 +1,6 @@
 import Foundation
 
-/// An established, mutually authenticated KDE Connect link with a verified
+/// An established, mutually authenticated Sethu link with a verified
 /// post-TLS identity. Packets are newline-delimited JSON over TLS.
 public final class TransportLink: @unchecked Sendable {
     public let localIdentity: LocalIdentity
@@ -55,7 +55,7 @@ public final class TransportLink: @unchecked Sendable {
     }
 
     /// Reads the next packet. While unpaired, any packet other than
-    /// `kdeconnect.identity` / `kdeconnect.pair` is silently discarded.
+    /// `sethu.identity` / `sethu.pair` is silently discarded.
     public func readNextPacket() throws -> NetworkPacket? {
         while let packet = try channel.readNextPacket() {
             if !isPaired && !Self.unpairedAllowedTypes.contains(packet.type) {
@@ -69,7 +69,7 @@ public final class TransportLink: @unchecked Sendable {
 
 public enum TransportLinkFactory {
     /// TCP initiator: connects, sends the plaintext targeted identity, then
-    /// becomes the TLS server (per KDE Connect protocol/Android/iOS behavior).
+    /// becomes the TLS server (per Sethu protocol/Android/iOS behavior).
     public static func connect(
         host: String,
         port: UInt16,

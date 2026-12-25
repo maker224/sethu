@@ -502,8 +502,8 @@ final class PairingTests: XCTestCase {
             certificateDER: certificate.certificateDER,
             publicKeySPKI: certificate.publicKeySPKI,
             pairedAt: Date(timeIntervalSince1970: 1_766_300_000),
-            incomingCapabilities: ["kdeconnect.ping"],
-            outgoingCapabilities: ["kdeconnect.share.request"]
+            incomingCapabilities: ["sethu.link.ping"],
+            outgoingCapabilities: ["sethu.vault.share.request"]
         )
         try store.save(device)
         XCTAssertEqual(try store.loadAll(), [device])

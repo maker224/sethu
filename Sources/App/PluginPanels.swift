@@ -7,42 +7,84 @@ struct TransferRow: View {
     @Bindable var model: AppModel
     let transfer: ShareTransfer
     var deviceName: String? = nil
+    @State private var speedSamples: [Double] = []
+    @State private var lastBytes: Int64 = 0
+    @State private var lastSampleTime = Date()
+    @State private var currentSpeed: Double = 0
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                Image(systemName: transfer.direction == .incoming ? "arrow.down.circle" : "arrow.up.circle")
-                    .foregroundStyle(.tint)
-                Text(transfer.filename)
-                    .font(.callout.weight(.medium))
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Text(transfer.direction == .incoming ? "from" : "to")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Text(deviceName ?? String(transfer.deviceId.prefix(8)))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Text(startedAtText)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                Text(stateText)
-                    .font(.caption)
-                    .foregroundStyle(stateColor)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 10) {
+                if let url = localFileURL {
+                    VaultThumbnailView(url: url)
+                } else {
+                    Image(systemName: transfer.direction == .incoming ? "arrow.down.circle" : "arrow.up.circle")
+                        .foregroundStyle(.tint)
+                        .frame(width: 46, height: 46)
+                        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text(transfer.filename)
+                            .font(.callout.weight(.medium))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Text(transfer.direction == .incoming ? "from" : "to")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Text(deviceName ?? String(transfer.deviceId.prefix(8)))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Text(startedAtText)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Text(stateText)
+                            .font(.caption)
+                            .foregroundStyle(stateColor)
+                    }
+                    ProgressView(value: progressFraction)
+                        .progressViewStyle(.linear)
+                    HStack(spacing: 8) {
+                        TransferSpeedGraph(samples: speedSamples, tint: stateColor)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text(TransferMetricFormatter.speedText(bytesPerSecond: currentSpeed))
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                            Text("ETA \(TransferMetricFormatter.etaText(remainingBytes: max(0, transfer.totalBytes - transfer.bytesTransferred), bytesPerSecond: currentSpeed))")
+                                .font(.caption2.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                        Text("\(byteText(transfer.bytesTransferred)) / \(byteText(transfer.totalBytes))")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                    }
+                }
             }
-            ProgressView(value: progressFraction)
-                .progressViewStyle(.linear)
             HStack(spacing: 8) {
-                Text("\(byteText(transfer.bytesTransferred)) / \(byteText(transfer.totalBytes))")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
                 Spacer()
                 if case .inProgress = transfer.state {
+                    if transfer.isPaused == true {
+                        Button("Resume") { model.resumeTransfer(transfer.id) }
+                            .controlSize(.small)
+                    } else {
+                        Button("Pause") { model.pauseTransfer(transfer.id) }
+                            .controlSize(.small)
+                    }
                     Button("Cancel") { model.cancelTransfer(transfer.id) }
                         .controlSize(.small)
                 }
-                if hasLocalFile {
+                if canRetry {
+                    Button("Retry") { model.retryTransfer(transfer) }
+                        .controlSize(.small)
+                }
+                if let url = localFileURL, hasLocalFile {
+                    Button("Preview") {
+                        QuickLookPreviewController.shared.show(url: url, fileExists: true)
+                    }
+                    .controlSize(.small)
+                    .help("Quick Look preview (Space)")
                     Button("Open") { model.openTransfer(transfer) }
                         .controlSize(.small)
                         .accessibilityLabel("Open \(transfer.filename)")
@@ -53,8 +95,40 @@ struct TransferRow: View {
             }
         }
         .padding(.vertical, 3)
+        .onAppear {
+            lastBytes = transfer.bytesTransferred
+            lastSampleTime = Date()
+        }
+        .onChange(of: transfer.bytesTransferred) { _, newValue in
+            let now = Date()
+            let dt = now.timeIntervalSince(lastSampleTime)
+            let delta = Double(max(0, newValue - lastBytes))
+            if dt > 0.05 {
+                let instant = delta / dt
+                currentSpeed = currentSpeed == 0 ? instant : currentSpeed * 0.55 + instant * 0.45
+                speedSamples.append(currentSpeed / (1024 * 1024))
+                if speedSamples.count > 24 { speedSamples.removeFirst(speedSamples.count - 24) }
+                lastBytes = newValue
+                lastSampleTime = now
+            }
+        }
+        .onKeyPress(.space) {
+            if let url = localFileURL, FileManager.default.fileExists(atPath: url.path) {
+                QuickLookPreviewController.shared.show(url: url, fileExists: true)
+                return .handled
+            }
+            return .ignored
+        }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(transfer.filename), \(transfer.direction.rawValue), \(stateText)")
+    }
+
+    private var canRetry: Bool {
+        guard transfer.direction == .outgoing, transfer.sourceURL != nil else { return false }
+        switch transfer.state {
+        case .failed, .cancelled: return true
+        default: return false
+        }
     }
 
     private var localFileURL: URL? {
@@ -79,6 +153,7 @@ struct TransferRow: View {
     }
 
     private var stateText: String {
+        if transfer.isPaused == true, case .inProgress = transfer.state { return "Paused" }
         switch transfer.state {
         case .inProgress: return "In progress"
         case .completed: return "Completed"
@@ -88,6 +163,7 @@ struct TransferRow: View {
     }
 
     private var stateColor: Color {
+        if transfer.isPaused == true, case .inProgress = transfer.state { return .orange }
         switch transfer.state {
         case .inProgress: return .secondary
         case .completed: return .green
@@ -177,89 +253,40 @@ struct SharePanel: View {
 struct NotificationsPanel: View {
     @Bindable var model: AppModel
     let device: ManagedDevice
-    @State private var replies: [String: String] = [:]
 
-    private var notifications: [DeviceNotification] {
-        device.pluginState.notifications.sorted { ($0.time ?? .distantPast) > ($1.time ?? .distantPast) }
+    private var active: [DeviceNotification] {
+        device.pluginState.notifications
+    }
+
+    private var apps: [String] {
+        Array(Set(active.map { FocusFeedClassifier.displayAppName($0.appName) })).sorted()
     }
 
     var body: some View {
         GroupBox("Notifications") {
             VStack(alignment: .leading, spacing: 8) {
-                Text("Phone notifications appear here and as macOS notifications. Reply to repliable notifications below.")
+                Text("Notifications are now organized in the app-grouped **Focus Feed** in the sidebar, with inline media previews, threaded replies, search and per-app silence.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                if notifications.isEmpty {
-                    Text("No active notifications.")
+                HStack(spacing: 12) {
+                    Label("\(active.count) active", systemImage: "bell.badge")
+                    Label("\(model.feedNotifications.count) cached", systemImage: "clock.arrow.circlepath")
+                    Label("\(model.silencedApps.count) silenced", systemImage: "bell.slash")
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                if !apps.isEmpty {
+                    Text("Active apps: \(apps.joined(separator: ", "))")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                } else {
-                    ForEach(notifications) { notification in
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack {
-                                Text(notification.title.isEmpty ? notification.appName : notification.title)
-                                    .font(.callout.weight(.medium))
-                                Text(notification.appName)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                Spacer()
-                                if let time = notification.time {
-                                    Text(time, style: .time)
-                                        .font(.caption2)
-                                        .foregroundStyle(.tertiary)
-                                }
-                                Button("Dismiss") {
-                                    model.dismissNotification(notificationId: notification.id, deviceId: device.deviceId)
-                                }
-                                .controlSize(.small)
-                            }
-                            if !notification.text.isEmpty {
-                                Text(notification.text)
-                                    .font(.callout)
-                                    .textSelection(.enabled)
-                            }
-                            if !notification.actions.isEmpty {
-                                HStack(spacing: 6) {
-                                    ForEach(notification.actions, id: \.self) { action in
-                                        Button(action) {
-                                            model.activateNotificationAction(
-                                                notificationId: notification.id,
-                                                deviceId: device.deviceId,
-                                                action: action
-                                            )
-                                        }
-                                        .controlSize(.small)
-                                    }
-                                }
-                            }
-                            if notification.requestReplyId != nil {
-                                HStack {
-                                    TextField("Reply…", text: Binding(
-                                        get: { replies[notification.id] ?? "" },
-                                        set: { replies[notification.id] = $0 }
-                                    ))
-                                    .textFieldStyle(.roundedBorder)
-                                    .onSubmit { sendReply(notification) }
-                                    .accessibilityLabel("Reply to \(notification.title)")
-                                    Button("Reply") { sendReply(notification) }
-                                        .disabled((replies[notification.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                                }
-                            }
-                        }
-                        .padding(6)
-                        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 6))
-                    }
+                        .lineLimit(2)
                 }
+                Text("Android still receives and displays its notifications normally; per-app silence only affects macOS banners.")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
             }
             .padding(4)
         }
-    }
-
-    private func sendReply(_ notification: DeviceNotification) {
-        let message = (replies[notification.id] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !message.isEmpty else { return }
-        model.replyNotification(notificationId: notification.id, deviceId: device.deviceId, message: message)
-        replies[notification.id] = ""
     }
 }
 
@@ -844,7 +871,7 @@ struct SFTPPanel: View {
                         }
                     }
                 } else {
-                    Text("No SFTP connection yet. Request one from the phone (requires the SFTP plugin enabled on the phone).")
+                    Text("No SFTP connection yet. Request one from the phone (requires the Sethu Vault SFTP channel enabled on the phone).")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

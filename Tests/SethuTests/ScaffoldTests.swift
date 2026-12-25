@@ -11,6 +11,6 @@ final class ScaffoldTests: XCTestCase {
         XCTAssertEqual(AppInfo.protocolVersion, 8)
         XCTAssertEqual(AppInfo.defaultTCPPort, 1716)
         XCTAssertEqual(AppInfo.defaultUDPPort, 1716)
-        XCTAssertEqual(AppInfo.bonjourServiceType, "_kdeconnect._udp")
+        XCTAssertEqual(AppInfo.bonjourServiceType, "_sethu._udp")
     }
 }

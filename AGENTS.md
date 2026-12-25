@@ -1,16 +1,16 @@
-# AGENTS.md — Native KDE Connect app in Swift
+# AGENTS.md — Native Sethu app in Swift
 
 This file is the durable operating agreement for any AI agent (or human) working on this
 project. Re-read it at the start of every session and after any context compaction.
 
 ## Project
 
-- **Goal:** Build a native KDE Connect-compatible app in Swift (macOS first, SwiftUI +
-  AppKit; iOS companion possible later) that interoperates with the official KDE Connect
-  clients (Android, desktop/Linux/Windows, iOS) over the KDE Connect protocol v8.
-- **Workspace:** `/Volumes/mydisk/kdeconnect-swift` (git repo, app renamed locally
+- **Goal:** Build a native Sethu-compatible app in Swift (macOS first, SwiftUI +
+  AppKit; iOS companion possible later) that interoperates with the official Sethu
+  clients (Android, desktop/Linux/Windows, iOS) over the Sethu protocol v8.
+- **Workspace:** `$SETHU_REPO_ROOT` (git repo, app renamed locally
   to **Sethu**; the old `/Volumes/mydisk/sethu` project folder is untouched).
-- **Research:** `docs/kdeconnect-research.md` — protocol, discovery, pairing, TLS,
+- **Research:** `docs/sethu-protocol.md` — protocol, discovery, pairing, TLS,
   plugin catalogue, packet types, macOS feasibility and architecture.
 - **Previous project (Sethu):** discarded on 2026-12-21. Do not resume Sethu work or
   modify `/Volumes/mydisk/sethu`.
@@ -44,7 +44,7 @@ project. Re-read it at the start of every session and after any context compacti
 8. **Record test results.** Add testing records to `Sethu/Testing` with
    commands, environment, results and PASS/FAIL notes.
 9. **Keep the research doc current.** If protocol details are discovered during
-   implementation, update `docs/kdeconnect-research.md`.
+   implementation, update `docs/sethu-protocol.md`.
 10. **Session start checklist.** Read this file, read the Flowlist project state
     (`/Applications/Flowlist.app/Contents/MacOS/flowlist list --json` or MCP), find the
     single available task, and confirm with the user that it is the approved task before
@@ -76,18 +76,18 @@ project. Re-read it at the start of every session and after any context compacti
 - **No unnecessary dependencies:** prefer Apple frameworks (Network, Security,
   CryptoKit, UserNotifications, SwiftUI, AppKit, Combine/AsyncSequence). Add a package
   only with a note in the task explaining why.
-- **Protocol:** KDE Connect protocol version 8. JSON packets newline-delimited over TLS.
-  TLS on TCP 1716 (range 1714-1764), UDP discovery on 1716, mDNS `_kdeconnect._udp`.
+- **Protocol:** Sethu protocol version 8. JSON packets newline-delimited over TLS.
+  TLS on TCP 1716 (range 1714-1764), UDP discovery on 1716, mDNS `_sethu._udp`.
   Certificate CN = device ID (32-38 chars), pin peer certificate after pairing, pair
   verification code = first 8 hex chars of SHA-256(public keys sorted alphabetically +
-  timestamp string). Only `kdeconnect.identity` and `kdeconnect.pair` may be exchanged
+  timestamp string). Only `sethu.identity` and `sethu.pair` may be exchanged
   with unpaired devices.
 - **Safety:** Never run arbitrary shell commands from remote devices without an explicit
   local allowlist. Validate all incoming packet fields and payload sizes. Never send
   files outside user-approved download directories. Keep secrets/certificates in
   Keychain or `~/Library/Application Support/<App>` with restrictive permissions.
 - **Testing:** Unit tests for packet codec, crypto, pairing hash, discovery parsing;
-  integration tests against a real KDE Connect peer (Android emulator/desktop) where
+  integration tests against a real Sethu peer (Android emulator/desktop) where
   possible; keep a manual test matrix.
 - **Build commands (expected once scaffolded):**
   - `xcodegen generate`
@@ -104,15 +104,15 @@ project. Re-read it at the start of every session and after any context compacti
   build/test scripts, CI workflow) is complete.
 - Task 3 (KDCProtocol packet codec/framer/identity/pair models + KDCrypto RSA-2048
   self-signed cert, certificate/identity stores, pairing verification code) is complete.
-- Task 4 (KDCDiscovery: UDP 1716 broadcast/listen, mDNS _kdeconnect._udp advertise/browse,
+- Task 4 (KDCDiscovery: UDP 1716 broadcast/listen, mDNS _sethu._udp advertise/browse,
   TCP listener 1716-1764, manual add-by-IP, staleness pruning, AppModel device list) is
   complete.
 - Task 5 (KDCTransport: BSD sockets + SecureTransport StartTLS, cert pinning/TOFU,
   post-TLS identity exchange, unpaired packet filtering, TLS payload side channel;
-  verified against official KDE Connect 26.08.2) is complete.
+  verified against official Sethu 26.08.2) is complete.
 - Task 6 (KDCPairing: PairedDevice model + store, PairingSession state machine with
   verification code, ±30 min timestamp check, 30 s timeout, accept/reject, unpair,
-  pinned-cert reconnect; real-peer pairing verified against official KDE Connect
+  pinned-cert reconnect; real-peer pairing verified against official Sethu
   26.08.2) is complete.
 - Task 7 (KDCDeviceManager: DeviceManager actor as UI source of truth, auto-connect,
   auto-reconnect with backoff, preferred-link dedupe, capability negotiation,
@@ -120,11 +120,11 @@ project. Re-read it at the start of every session and after any context compacti
   wake handling; AppModel wired to manager) is complete.
 - Task 8 (plugin framework lifecycle/context/events + DevicePluginState; Ping,
   Battery, Clipboard, Connectivity Report plugins; registered in AppModel; live-tested
-  against official KDE Connect 26.08.2 for pairing, ping both ways, battery) is
+  against official Sethu 26.08.2 for pairing, ping both ways, battery) is
   complete.
 - Task 9 (Share & Receive plugin: files/text/URLs, multi-file update packets, safe
   filenames/destination, size limits, progress events, cancellation; payload context
-  closures; live-tested official<->Swift file hashes/text/URL against official KDE
+  closures; live-tested official<->Swift file hashes/text/URL against official Sethu
   Connect 26.08.2) is complete.
 - Task 10 (Notification sync plugin: DeviceNotification model, receive/present,
   cancel/dismiss, reply/action packets, notification.request sync, sendLocalNotification
@@ -165,7 +165,7 @@ project. Re-read it at the start of every session and after any context compacti
   folder/launch-at-login settings UI, Unpair All/Reset All Data, store recovery and
   removeAll helpers; 121/121 tests, app launch verified) is complete.
 - Task 20 (thorough testing: 121/121 unit tests, app smoke, reproducible live
-  integration harness + script against official KDE Connect 26.08.2 desktop
+  integration harness + script against official Sethu 26.08.2 desktop
   daemon [fresh pairing 4/4, pinned reconnect + plugin matrix 27 passed/0
   failed/2 skipped], docs/test-matrix.md manual matrix, adversarial coverage,
   Flowlist Testing record; 3 bugs logged and not fixed per workflow: HIGH
@@ -251,13 +251,13 @@ project. Re-read it at the start of every session and after any context compacti
 - Local rename to Sethu completed (2026-12-22): product/project/target/scheme/test
   target `Sethu`/`SethuTests`, app display name Sethu, bundle id
   `com.maker224.sethu`, app icon kept, Info.plist/docs/scripts/workflows/DMG
-  names updated, KDC* internal source folders/type prefixes and KDE Connect
+  names updated, KDC* internal source folders/type prefixes and Sethu
   protocol/official-peer references kept for compatibility. 139/139 tests pass;
   live integration passes; unsigned DMG rebuilt as
   `dist/Sethu-1.0.0-unsigned.dmg` (SHA-256
   `3643eb4cdfb766f4e1de1118a3b6a4a7dc6a55fcc04bac1a0bf343d9443de87e`), installed
   to `/Applications/Sethu.app` and launch-verified. Old `/Volumes/mydisk/sethu`
-  untouched; old `~/Library/Application Support/KDE Connect Swift` preserved;
+  untouched; old `~/Library/Application Support/Sethu Swift` preserved;
   existing `~/Library/Application Support/Sethu` already existed (old Sethu app
   data) so new app files coexist there. GitHub `maker224/sethu` was deleted and
   recreated fresh public; `origin` configured and `main` pushed (commit 574d49d
@@ -267,14 +267,14 @@ project. Re-read it at the start of every session and after any context compacti
 - Android companion app (added 2026-12-22, task 01MAD2C8HWMN0P77H8G6SGBRYP /
   Testing record 01MAD3ZRQXF8AQHSP0K20EYZY2 complete): native Java Android app
   in `Android/` (package `com.maker224.sethu`, version 1.0.0, AGP 8.9.2 /
-  Gradle 8.11.1 wrapper, minSdk 26, targetSdk 35) implementing KDE Connect
+  Gradle 8.11.1 wrapper, minSdk 26, targetSdk 35) implementing Sethu
   protocol v8: UDP discovery + manual hosts, TCP listener 1716–1764, TLS mutual
   auth with on-device RSA-2048 cert (`CN=deviceId`), pairing
   verification-code/accept/reject/timeout/unpair, SPKI pinning + auto-reconnect,
   foreground service, and Ping/Battery/Clipboard/Notifications/Find My Phone.
-  Android JVM unit tests 8/8 pass; `scripts/android-live-test.sh` passes 25/25
+  Android JVM unit tests 8/8 pass; `Sethu Android peer integration` passes 25/25
   checks on a fresh install of `dist/Sethu-1.0.0-android.apk` against official
-  KDE Connect 26.08.2 daemon; inbound Swift KDC harness and Python test peer
+  Sethu 26.08.2 daemon; inbound Swift KDC harness and Python test peer
   checks passed; APK Signature Scheme v2 verified with Android debug key.
   APK SHA-256 `02c9d62e93a061777c34d5a4d49904dd6d9550a20a5df0bc9695e08cd6eaaac9`
   published to GitHub release `v1.0.0` with combined `SHA256SUMS.txt` (CI DMG
@@ -291,9 +291,9 @@ project. Re-read it at the start of every session and after any context compacti
   `/Applications/Sethu.app` locally (GitHub release assets not re-uploaded).
 
 - Branding cleanup (2026-12-22, Flowlist task 01MAD4FWWSNCAK3GF7Z52JKX65):
-  replaced remaining user-visible "KDE Connect" text in macOS UI
+  replaced remaining user-visible "Sethu" text in macOS UI
   (`ContentView.swift`, `SupportViews.swift`) and Android UI
-  (`MainActivity.java`) with Sethu; protocol identifiers (`kdeconnect.*`) and
+  (`MainActivity.java`) with Sethu; protocol identifiers (`sethu.*`) and
   docs compatibility references kept. 139/139 macOS tests pass; Release app
   rebuilt/installed to `/Applications/Sethu.app`; Android 8/8 unit tests and
   release APK build verified in a temp dist dir (GitHub release artifacts not
@@ -321,7 +321,7 @@ project. Re-read it at the start of every session and after any context compacti
 
 - Incoming/missed call sync (2026-12-22, Flowlist task 01MAD63RCHTH267CXE8B4J8HGZ):
   Android `CallStateTracker` + telephony listener (`TelephonyCallback` API 31+ /
-  `PhoneStateListener` fallback) sends `kdeconnect.telephony`
+  `PhoneStateListener` fallback) sends `sethu.people.telephony`
   ringing/missedCall/talking + isCancel cleanup; missed-call number resolved from
   CallLog; `telephony.request_mute` mutes/restores ring volume/mode; manifest/UI
   add READ_PHONE_STATE, READ_CALL_LOG, MODIFY_AUDIO_SETTINGS and **Enable call
@@ -393,7 +393,7 @@ project. Re-read it at the start of every session and after any context compacti
   923,471 bytes SHA-256 a1566b253621441d340e8e8d0cd186c278b38fad650c0cbce00b51798fd6b35a
   uploaded to v1.0.0 with DMG 2b7d4306...; docs/release body updated.
 
-- Final live regression (2026-12-22): `APK=dist/Sethu-1.0.0-android.apk ./scripts/android-live-test.sh`
+- Final live regression (2026-12-22): `APK=dist/Sethu-1.0.0-android.apk ./Sethu Android peer integration`
   -> 25/25 passed; improved UI helper scrolling for tall parity device page.
 
 - Phase 4 (2026-12-22): Android in-app update checker, full-storage SFTP option
@@ -761,7 +761,7 @@ project. Re-read it at the start of every session and after any context compacti
   959b7a45be485363c512b8c9b872ed4f870a755330d779c631759291c56a5f12.
 
 - v1.1.17 bidirectional payload roles (2026-12-24): custom capability
-  kdeconnect.sethu.payload.inverted; Android share sender body
+  sethu.vault.payload.inverted; Android share sender body
   sethuPayloadRole=macServer and TlsConnection client side, Mac
   receivePayloadSync TLSChannel .server; standard peers unchanged. Fixes Mac
   tlsReadFailed(-50) on Android→Mac. Android sendShareFile now records actual

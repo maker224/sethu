@@ -34,7 +34,7 @@ public final class SystemAlarmPlayer: AlarmPlaying, @unchecked Sendable {
     }
 }
 
-/// Find My Phone / Find This Device plugin using `kdeconnect.findmyphone.request`.
+/// Find My Phone / Find This Device plugin using `sethu.sentinel.findmyphone.request`.
 /// Sending the packet rings the peer; receiving it plays a looping alarm on this
 /// Mac until a second request arrives, the device disconnects, `stopRinging()` is
 /// called, or a safety timeout elapses.
@@ -82,7 +82,7 @@ public final class FindMyPhonePlugin: PacketPlugin, @unchecked Sendable {
         await stopRingingIfMatching(deviceId: deviceId)
     }
 
-    /// Sends `kdeconnect.findmyphone.request` to make the peer ring.
+    /// Sends `sethu.sentinel.findmyphone.request` to make the peer ring.
     public func ringPhone(deviceId: String) async throws {
         guard let currentContext = lock.withLock({ context }) else {
             throw PluginError.notActivated

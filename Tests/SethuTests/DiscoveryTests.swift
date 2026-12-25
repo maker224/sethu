@@ -17,7 +17,7 @@ final class DiscoveryTests: XCTestCase {
         XCTAssertEqual(data.last, 0x0A)
 
         let text = String(decoding: data, as: UTF8.self)
-        XCTAssertTrue(text.contains("\"type\":\"kdeconnect.identity\""))
+        XCTAssertTrue(text.contains("\"type\":\"sethu.identity\""))
         XCTAssertTrue(text.contains(deviceId))
         XCTAssertTrue(text.contains("\"tcpPort\":1716"))
         // Official Qt 26.08.2 validates deviceName on UDP identity packets.
@@ -86,7 +86,7 @@ final class DiscoveryTests: XCTestCase {
 
     func testTCPListenerFallsBackWhenIPv6WildcardPortIsOccupied() throws {
         let basePort = UInt16.random(in: 41_000...60_000)
-        // Simulate official kdeconnectd: dual-stack IPv6 wildcard listener with SO_REUSEADDR.
+        // Simulate official peer daemon: dual-stack IPv6 wildcard listener with SO_REUSEADDR.
         let fd = Darwin.socket(AF_INET6, SOCK_STREAM, 0)
         XCTAssertGreaterThanOrEqual(fd, 0)
         defer { Darwin.close(fd) }

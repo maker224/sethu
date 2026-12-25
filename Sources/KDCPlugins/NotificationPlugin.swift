@@ -157,28 +157,37 @@ public final class NotificationPlugin: PacketPlugin, @unchecked Sendable {
             PacketTypes.notification,
             PacketTypes.notificationAction,
             PacketTypes.notificationReply,
-            PacketTypes.notificationRequest
+            PacketTypes.notificationRequest,
+            PacketTypes.sethuOTP,
+            PacketTypes.sethuNotificationMedia
         ],
         outgoingPacketTypes: [
             PacketTypes.notification,
             PacketTypes.notificationAction,
             PacketTypes.notificationReply,
-            PacketTypes.notificationRequest
+            PacketTypes.notificationRequest,
+            PacketTypes.sethuOTP,
+            PacketTypes.sethuNotificationMedia
         ]
     )
 
     private let presenter: any NotificationPresenting
     private let now: @Sendable () -> Date
+    private let feedStore: FocusFeedStore?
     private let lock = NSLock()
     private var context: PluginContext?
     private var active: [String: [String: DeviceNotification]] = [:]
+    private var suppressionHandler: (@Sendable (String) -> Bool)?
+    private var presentationGate: (@Sendable (String, DeviceNotification) -> Bool)?
 
     public init(
         presenter: any NotificationPresenting = SystemNotificationPresenter(),
-        now: @escaping @Sendable () -> Date = { Date() }
+        now: @escaping @Sendable () -> Date = { Date() },
+        feedStore: FocusFeedStore? = nil
     ) {
         self.presenter = presenter
         self.now = now
+        self.feedStore = feedStore
     }
 
     public var activeNotifications: [DeviceNotification] {
@@ -193,6 +202,64 @@ public final class NotificationPlugin: PacketPlugin, @unchecked Sendable {
         lock.withLock { active[deviceId]?[id] }
     }
 
+    /// Optional Focus/DND/Step Away gate. While it returns true for a device,
+    /// mirrored notifications are still recorded in the feed but no system
+    /// banner/sound is presented, and already-presented banners are withdrawn.
+    public func setSuppressionHandler(_ handler: (@Sendable (String) -> Bool)?) {
+        let wasSuppressed: [String] = lock.withLock {
+            suppressionHandler = handler
+            guard let handler else { return [] }
+            return active.compactMap { deviceId, notifications in
+                handler(deviceId) && !notifications.isEmpty ? deviceId : nil
+            }
+        }
+        if !wasSuppressed.isEmpty {
+            let snapshot = lock.withLock { active }
+            for deviceId in wasSuppressed {
+                guard let notifications = snapshot[deviceId] else { continue }
+                for id in notifications.keys {
+                    Task { [presenter] in
+                        await presenter.dismiss(notificationId: id, deviceId: deviceId)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Optional per-notification presentation gate (for example, a per-app
+    /// "Silence on Mac" rule). Gated notifications still enter the Focus Feed
+    /// and Android keeps delivering them normally, but no macOS banner sounds.
+    public func setPresentationGate(_ gate: (@Sendable (String, DeviceNotification) -> Bool)?) async {
+        let activeSnapshot: [String: [String: DeviceNotification]] = lock.withLock {
+            presentationGate = gate
+            return active
+        }
+        guard gate != nil else { return }
+        for (deviceId, notifications) in activeSnapshot {
+            for notification in notifications.values where isPresentationSuppressed(deviceId: deviceId, notification: notification) {
+                await presenter.dismiss(notificationId: notification.id, deviceId: deviceId)
+            }
+        }
+    }
+
+    private func isPresentationSuppressed(deviceId: String, notification: DeviceNotification) -> Bool {
+        let handlers = lock.withLock { (suppressionHandler, presentationGate) }
+        if handlers.0?(deviceId) == true { return true }
+        if handlers.1?(deviceId, notification) == true { return true }
+        return false
+    }
+
+    /// Withdraws already-presented mirrored banners for devices/apps currently
+    /// suppressed by Focus/DND, Step Away or a per-app silence rule.
+    public func withdrawSuppressedPresented() async {
+        let snapshot: [String: [String: DeviceNotification]] = lock.withLock { active }
+        for (deviceId, notifications) in snapshot {
+            for notification in notifications.values where isPresentationSuppressed(deviceId: deviceId, notification: notification) {
+                await presenter.dismiss(notificationId: notification.id, deviceId: deviceId)
+            }
+        }
+    }
+
     public func activate(context: PluginContext) async {
         lock.withLock { self.context = context }
     }
@@ -201,6 +268,7 @@ public final class NotificationPlugin: PacketPlugin, @unchecked Sendable {
         lock.withLock {
             context = nil
             active.removeAll()
+            presentationGate = nil
         }
     }
 
@@ -243,8 +311,40 @@ public final class NotificationPlugin: PacketPlugin, @unchecked Sendable {
                     publish: true
                 )
             }
+        case PacketTypes.sethuOTP:
+            if let code = packet.body["code"]?.stringValue, !code.isEmpty {
+                let source = packet.body["source"]?.stringValue ?? "Android"
+                let currentContext = lock.withLock { context }
+                await currentContext?.publish(.otpDetected(deviceId: deviceId, code: code, sourceApp: source))
+            }
+        case PacketTypes.sethuNotificationMedia:
+            await handleNotificationMedia(packet, from: deviceId)
         default:
             break
+        }
+    }
+
+    /// Receives a compressed notification thumbnail over the encrypted payload
+    /// side-channel (`sethu.notification.media`), validates its size and image
+    /// signature, stores it under the LRU cache and publishes it for the Feed.
+    private func handleNotificationMedia(_ packet: NetworkPacket, from deviceId: String) async {
+        guard let notificationId = packet.body["notificationId"]?.stringValue, !notificationId.isEmpty else { return }
+        guard let size = packet.payloadSize, size > 0,
+              size <= Int64(FocusFeedStore.defaultMaxThumbnailBytes) else { return }
+        guard let currentContext = lock.withLock({ context }) else { return }
+        do {
+            let data = try await currentContext.receivePayload(packet, deviceId, nil, nil)
+            guard data.count == Int(size), FocusFeedStore.isSupportedThumbnail(data) else { return }
+            if let feedStore, !feedStore.saveThumbnail(data, notificationId: notificationId, deviceId: deviceId) {
+                return
+            }
+            await currentContext.publish(.notificationMediaReceived(
+                deviceId: deviceId,
+                notificationId: notificationId,
+                data: data
+            ))
+        } catch {
+            // A dropped thumbnail must never affect notification delivery.
         }
     }
 
@@ -271,7 +371,27 @@ public final class NotificationPlugin: PacketPlugin, @unchecked Sendable {
         let currentContext = lock.withLock { context }
         await currentContext?.publish(.notificationReceived(deviceId: deviceId, notification: notification))
 
+        // Smart OTP interceptor: detect verification codes in incoming Android
+        // notifications/SMS and surface a transient HUD without waiting for the
+        // full notification text to be copied manually.
+        if let code = OTPDetector.detect(in: "\(notification.title)\n\(notification.text)") {
+            let source = notification.appName.isEmpty ? "Android notification" : notification.appName
+            await currentContext?.publish(.otpDetected(deviceId: deviceId, code: code, sourceApp: source))
+            if let otpPacket = try? NetworkPacket(
+                type: PacketTypes.sethuOTP,
+                body: [
+                    "code": .string(code),
+                    "source": .string(source),
+                    "expiresInSec": .number(60)
+                ]
+            ) {
+                try? await currentContext?.sendPacket(otpPacket, deviceId)
+            }
+        }
+
         let notificationId = notification.id
+        let suppressed = isPresentationSuppressed(deviceId: deviceId, notification: notification)
+        guard !suppressed else { return }
         await presenter.present(
             notification,
             deviceId: deviceId,
@@ -313,7 +433,7 @@ public final class NotificationPlugin: PacketPlugin, @unchecked Sendable {
         }
     }
 
-    /// Sends `kdeconnect.notification.reply` for a repliable notification.
+    /// Sends `sethu.feed.notification.reply` for a repliable notification.
     public func reply(notificationId: String, deviceId: String, message: String) async throws {
         guard let notification = notification(deviceId: deviceId, id: notificationId) else {
             throw NotificationPluginError.notificationNotFound(notificationId)
@@ -336,7 +456,7 @@ public final class NotificationPlugin: PacketPlugin, @unchecked Sendable {
         ))
     }
 
-    /// Sends `kdeconnect.notification.action` for a notification action button.
+    /// Sends `sethu.feed.notification.action` for a notification action button.
     public func activateAction(notificationId: String, deviceId: String, action: String) async throws {
         guard notification(deviceId: deviceId, id: notificationId) != nil else {
             throw NotificationPluginError.notificationNotFound(notificationId)
@@ -374,7 +494,7 @@ public final class NotificationPlugin: PacketPlugin, @unchecked Sendable {
         )
     }
 
-    /// Broadcasts a local/test notification to the peer (`kdeconnect.notification`).
+    /// Broadcasts a local/test notification to the peer (`sethu.feed.notification`).
     /// Automatic capture of other macOS apps' notifications is limited without a
     /// helper/Full Disk Access; this method backs manual/test sends and future
     /// local-notification bridges.

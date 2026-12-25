@@ -41,8 +41,8 @@ extension TransportLink {
     }
 
     /// Sends a packet with an attached binary payload over a separate TLS
-    /// side-channel connection (sender = TLS server), as KDE Connect plugins
-    /// expect for `kdeconnect.share.request` and similar packets.
+    /// side-channel connection (sender = TLS server), as Sethu plugins
+    /// expect for `sethu.vault.share.request` and similar packets.
     public func sendPayloadPacket(
         type: String,
         body: [String: JSONValue] = [:],
@@ -121,7 +121,7 @@ extension TransportLink {
                 box.set(connection)
             }
         } catch {
-            // Fall back to an OS-assigned ephemeral port if the KDE Connect
+            // Fall back to an OS-assigned ephemeral port if the Sethu
             // payload range is exhausted.
             return try TCPListener(portRange: 0...0) { connection in
                 box.set(connection)
@@ -261,7 +261,8 @@ extension TransportLink {
             throw TransportError.payloadMissingInfo
         }
         let socket = try TransportSocket.connect(host: remoteAddress, port: port, timeout: 10)
-        socket.setReceiveTimeout(seconds: 30)
+        // Allow paused sender/receiver cards to keep the payload connection open.
+        socket.setReceiveTimeout(seconds: 600)
         // Sethu Android advertises the inverted-payload capability and sends
         // this role marker. Acting as TLS server here keeps Mac = TLS server /
         // Android = TLS client in both transfer directions, avoiding

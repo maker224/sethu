@@ -235,7 +235,7 @@ public final class DiscoveryService: @unchecked Sendable {
         }
     }
 
-    /// Broadcasts this device's `kdeconnect.identity` packet on UDP.
+    /// Broadcasts this device's `sethu.identity` packet on UDP.
     public func broadcastIdentity() {
         lock.lock()
         let socket = udpSocket

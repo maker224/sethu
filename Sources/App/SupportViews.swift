@@ -298,7 +298,7 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("• Device identity and pairing data are stored in ~/Library/Application Support/Sethu.")
                         Text("• TLS private key and certificate are stored in a 0600 file in Application Support (no Keychain prompts).")
-                        Text("• Paired device certificates are pinned; plugin settings, contacts and commands persist across launches.")
+                        Text("• Paired device certificates are pinned; service settings, contacts and commands persist across launches.")
                         Text("• Incoming files go to the folder above with collision-safe names and path traversal protection.")
                     }
                     .font(.caption)
@@ -313,7 +313,7 @@ struct SettingsView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Unpair all devices")
                                     .font(.callout.weight(.medium))
-                                Text("Removes pairing trust and plugin settings for every device.")
+                                Text("Removes pairing trust and Sethu service settings for every device.")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -325,7 +325,7 @@ struct SettingsView: View {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Reset all data")
                                     .font(.callout.weight(.medium))
-                                Text("Unpairs everything and clears plugin settings, contacts, command allowlist, SMS attachments, and preferences.")
+                                Text("Unpairs everything and clears Sethu service settings, contacts, command allowlist, SMS attachments, and preferences.")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -382,7 +382,7 @@ struct OnboardingView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(model.isRunning ? "Local network service is running" : "Local network service is not running yet")
                                 .font(.headline)
-                            Text("Discovery uses UDP 1716 and mDNS (_kdeconnect._udp); connections use TCP 1716–1764. Allow \(AppInfo.appName) in System Settings → Privacy & Security → Local Network if devices do not appear.")
+                            Text("Discovery uses UDP 1716 and mDNS (_sethu._udp); connections use TCP 1716–1764. Allow \(AppInfo.appName) in System Settings → Privacy & Security → Local Network if devices do not appear.")
                                 .font(.callout)
                                 .foregroundStyle(.secondary)
                             if let port = model.boundPort {

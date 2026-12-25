@@ -1,7 +1,7 @@
 import Foundation
 
 /// Presenter plugin: renders a laser-pointer dot overlay following
-/// `kdeconnect.presenter` deltas (normalized 0...1), stops on `stop:true`, and
+/// `sethu.studio.presenter` deltas (normalized 0...1), stops on `stop:true`, and
 /// exposes helper methods to drive a remote presenter pointer.
 public final class PresenterPlugin: PacketPlugin, @unchecked Sendable {
     public let descriptor = PluginDescriptor(

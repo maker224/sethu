@@ -3,6 +3,7 @@ package com.maker224.sethu;
 import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.app.admin.DevicePolicyManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -12,12 +13,17 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.pdf.PdfRenderer;
 import android.graphics.Shader;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
@@ -25,33 +31,47 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.net.Uri;
 import android.os.Looper;
+import android.os.ParcelFileDescriptor;
 import android.provider.Settings;
+import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.view.Gravity;
 import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
+import android.view.animation.OvershootInterpolator;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageView;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.Switch;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Date;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -61,7 +81,7 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-/** Single-screen native Android UI for Sethu: discovery, pairing, plugins and activity. */
+/** Sethu Android UI: four Continuity Surfaces plus Sethu-owned service controls. */
 public final class MainActivity extends Activity {
     private static final int REQUEST_SHARE_FILE = 201;
     private static final int REQUEST_FULL_STORAGE = 103;
@@ -85,8 +105,39 @@ public final class MainActivity extends Activity {
     private int activeTab = 0;
 
     private LinearLayout pageHost;
+    // Grouped Focus Feed (Slice 5)
+    private LinearLayout feedListContainer;
+    private LinearLayout feedSummaryContainer;
+    private EditText feedSearchInput;
+    private final List<Button> feedFilterButtons = new ArrayList<>();
+    private final String[] feedFilterKeys = new String[] {"all", "messages", "calls", "apps", "system"};
+    private final String[] feedFilterLabels = new String[] {"All", "Messages", "Calls", "Apps", "System"};
+    private String feedFilter = "all";
+    private String feedRenderedSignature = "";
+    private final Set<String> expandedFeedGroups = new LinkedHashSet<>();
+    private final Map<String, String> feedReplyDrafts = new LinkedHashMap<>();
+    // Spatial Bridge & Context Rules (Slice 4)
+    private BridgeBeamView bridgeBeamView;
+    private TextView bridgeStatusText;
+    private TextView bridgeLinkText;
+    private TextView bridgeLatencyText;
+    private TextView bridgeThroughputText;
+    private TextView bridgeBatteryText;
+    private TextView bridgeActivityText;
+    private Button bridgeRingButton;
+    private Button bridgeStepAwayButton;
+    private Button bridgeClipboardButton;
+    private Button bridgeSendFileButton;
+    private Switch bridgeRuleDnd;
+    private Switch bridgeRuleCallMute;
+    private Switch bridgeRuleStepAway;
+    private Switch bridgeRuleLanLock;
+    private final List<Button> bridgeGraceButtons = new ArrayList<>();
+    private boolean updatingBridgeUi = false;
     private ScrollView pageDevices;
     private ScrollView pageTransfer;
+    private ScrollView pageRemote;
+    private ScrollView pageFeed;
     private ScrollView pageSettings;
     private ScrollView pageHelp;
     private LinearLayout bottomNav;
@@ -98,12 +149,65 @@ public final class MainActivity extends Activity {
     private TextView transferHistoryText;
     private TextView transferReceivedText;
     private LinearLayout receivedFilesContainer;
+    private LinearLayout activeTransfersContainer;
+    private final Map<String, List<Float>> activeSpeedSamples = new LinkedHashMap<>();
+    private LinearLayout pasteboardContainer;
+    private TextView pasteboardCountText;
+    private TextView macContextText;
+    private String lastOtpHudKey = "";
+
+    // Adaptive Studio Remote (Slice 2)
+    private String remoteManualMode = "auto";
+    private String remoteEffectiveMode = "trackpad";
+    private String remoteRenderedMode = "";
+    private String remoteRenderedPeerId = "";
+    private String remoteActionsSignature = "";
+    private int remoteTransitionGeneration = 0;
+    private TextView remoteHeaderTitle;
+    private TextView remoteHeaderSubtitle;
+    private final List<Button> remoteSegmentButtons = new ArrayList<>();
+    private final String[] remoteSegmentModes = new String[] {"auto", "trackpad", "media", "presenter", "actions"};
+    private final String[] remoteSegmentLabels = new String[] {"Auto", "Trackpad", "Media", "Presenter", "Actions"};
+    private FrameLayout remoteContentHost;
+    private TouchpadView remoteTouchpad;
+    private PresenterPadView remotePresenterPad;
+    private LinearLayout remoteActionsGrid;
+    private TextView remoteMediaTitle;
+    private TextView remoteMediaArtist;
+    private TextView remoteMediaTime;
+    private SeekBar remoteMediaSeek;
+    private SeekBar remoteMediaVolume;
+    private Button remoteMediaPlayPause;
+    private Button remoteMediaMute;
+    private TextView remotePresenterTimer;
+    private boolean remoteUpdatingControls = false;
+    private long remotePresentationStartedAt = 0L;
+    private Dialog actionOutputDialog;
+    private TextView actionOutputTitle;
+    private TextView actionOutputStatus;
+    private TextView actionOutputElapsed;
+    private TextView actionOutputBody;
+    private Button actionOutputCancelButton;
+    private String outputSheetPeerId = "";
+    private String outputSheetKey = "";
+    private long outputSheetStartedAt = 0L;
+    private long outputSheetCommandId = -1L;
+    private boolean outputSheetRunning = false;
+    private long outputSheetRecordStartMs = 0L;
+    private final Runnable remoteTicker = new Runnable() {
+        @Override
+        public void run() {
+            updateRemoteLiveTimers();
+            handler.postDelayed(this, 500);
+        }
+    };
     private EditText transferInput;
     private Button transferSendBtn;
     private Button transferFileBtn;
     private Button transferClipboardBtn;
     private Button contactsPermissionButton;
     private final List<TextView> themeOptionViews = new ArrayList<>();
+    private final List<Button> tileActionButtons = new ArrayList<>();
 
     private SethuCore core;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -172,7 +276,19 @@ public final class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         applyTheme();
-        activeTab = getSharedPreferences("sethu_ui", MODE_PRIVATE).getInt("tab", 0);
+        SharedPreferences uiPrefs = getSharedPreferences("sethu_ui", MODE_PRIVATE);
+        activeTab = uiPrefs.getInt("tab", 0);
+        if (!uiPrefs.getBoolean("tab_v2_remote", false)) {
+            if (activeTab >= 2) activeTab += 1;
+            uiPrefs.edit().putInt("tab", activeTab).putBoolean("tab_v2_remote", true).apply();
+        }
+        if (!uiPrefs.getBoolean("tab_v3_feed", false)) {
+            // Old order: 0 Bridge, 1 Drop, 2 Remote, 3 Settings, 4 Help.
+            // New order: 0 Bridge, 1 Drop, 2 Remote, 3 Feed, 4 Settings, 5 Help (via Settings).
+            if (activeTab == 3) activeTab = 4;
+            else if (activeTab == 4) activeTab = 5;
+            uiPrefs.edit().putInt("tab", activeTab).putBoolean("tab_v3_feed", true).apply();
+        }
         try {
             getWindow().setStatusBarColor(COLOR_BG);
         } catch (Exception ignored) {}
@@ -181,6 +297,8 @@ public final class MainActivity extends Activity {
         currentVersionCode = resolveVersionCode();
         currentBuildFingerprint = BuildConfig.SETHU_BUILD_FINGERPRINT == null
                 ? "" : BuildConfig.SETHU_BUILD_FINGERPRINT.trim();
+        remoteManualMode = getSharedPreferences("sethu_remote", MODE_PRIVATE)
+                .getString("manual_mode", "auto");
         setContentView(buildRoot());
         core.addListener(coreListener);
         core.ensureStarted();
@@ -189,6 +307,7 @@ public final class MainActivity extends Activity {
         } catch (Exception ignored) {}
         refresh();
         handleContactsPermissionIntent(getIntent());
+        handleSystemSurfaceIntent(getIntent());
         requestNotificationPermissionIfNeeded();
     }
 
@@ -197,6 +316,39 @@ public final class MainActivity extends Activity {
         super.onNewIntent(intent);
         setIntent(intent);
         handleContactsPermissionIntent(intent);
+        handleSystemSurfaceIntent(intent);
+    }
+
+    private void handleSystemSurfaceIntent(Intent intent) {
+        if (intent == null) return;
+        boolean openDrop = intent.getBooleanExtra(SystemSurfacesSupport.EXTRA_OPEN_DROP, false);
+        String tab = intent.getStringExtra(SystemSurfacesSupport.EXTRA_OPEN_TAB);
+        boolean tilePreferences = SystemSurfacesSupport.ACTION_QS_TILE_PREFERENCES.equals(intent.getAction());
+        if (!openDrop && tab == null && !tilePreferences) return;
+        intent.removeExtra(SystemSurfacesSupport.EXTRA_OPEN_DROP);
+        intent.removeExtra(SystemSurfacesSupport.EXTRA_OPEN_TAB);
+        if (tilePreferences) {
+            // Long-pressing the Quick Settings tile opens this preferences target.
+            intent.setAction(null);
+            tab = "bridge";
+        }
+        if (openDrop) {
+            showPage(1);
+            handler.postDelayed(() -> {
+                String peerId = currentTransferPeerId();
+                if (peerId.isEmpty()) {
+                    Toast.makeText(this, "Connect and pair a Mac first", Toast.LENGTH_SHORT).show();
+                } else {
+                    pickShareFile(peerId);
+                }
+            }, 350);
+            return;
+        }
+        if ("bridge".equals(tab)) showPage(0);
+        else if ("drop".equals(tab)) showPage(1);
+        else if ("remote".equals(tab)) showPage(2);
+        else if ("feed".equals(tab)) showPage(3);
+        else if ("settings".equals(tab)) showPage(4);
     }
 
     private void handleContactsPermissionIntent(Intent intent) {
@@ -214,6 +366,8 @@ public final class MainActivity extends Activity {
         core.refreshCallSyncPermission();
         handler.removeCallbacks(clipboardTick);
         handler.postDelayed(clipboardTick, 600);
+        handler.removeCallbacks(remoteTicker);
+        handler.post(remoteTicker);
         refresh();
         if (core.consumeContactsPermissionRequest() && !core.hasContactsPermission()) {
             requestContactsPermissionNow();
@@ -232,6 +386,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         handler.removeCallbacks(clipboardTick);
+        handler.removeCallbacks(remoteTicker);
         super.onPause();
     }
 
@@ -286,7 +441,7 @@ public final class MainActivity extends Activity {
                             Toast.LENGTH_LONG).show();
                 }
             } else {
-                Toast.makeText(this, "Phone permission is required for call sync",
+                Toast.makeText(this, "Sethu People requires phone permission for call sync",
                         Toast.LENGTH_SHORT).show();
             }
             if (core.hasContactsPermission()) core.onContactsPermissionGranted();
@@ -297,15 +452,15 @@ public final class MainActivity extends Activity {
                 core.onContactsPermissionGranted();
                 Toast.makeText(this, "Contacts sync allowed — syncing with Mac", Toast.LENGTH_SHORT).show();
             } else {
-                Toast.makeText(this, "Contacts permission denied — tap Allow contacts sync to try again",
+                Toast.makeText(this, "Contacts permission denied — tap Sethu People · allow contacts sync to try again",
                         Toast.LENGTH_LONG).show();
             }
         } else if (requestCode == 102) {
             refresh();
             if (core.hasSmsPermissions()) {
-                Toast.makeText(this, "SMS sync enabled", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "Sethu Feed · SMS sync enabled", Toast.LENGTH_SHORT).show();
             } else {
-                Toast.makeText(this, "SMS read and send permissions are required for SMS sync",
+                Toast.makeText(this, "Sethu Feed needs SMS read and send permissions for message sync",
                         Toast.LENGTH_LONG).show();
             }
         } else if (requestCode == REQUEST_FULL_STORAGE) {
@@ -679,10 +834,14 @@ public final class MainActivity extends Activity {
 
         pageDevices = buildDevicesPage();
         pageTransfer = buildTransferPage();
+        pageRemote = buildRemotePage();
+        pageFeed = buildFeedPage();
         pageSettings = buildSettingsPage();
         pageHelp = buildHelpPage();
         pageHost.addView(pageDevices);
         pageHost.addView(pageTransfer);
+        pageHost.addView(pageRemote);
+        pageHost.addView(pageFeed);
         pageHost.addView(pageSettings);
         pageHost.addView(pageHelp);
         shell.addView(pageHost);
@@ -816,8 +975,956 @@ public final class MainActivity extends Activity {
         return button;
     }
 
+    // MARK: - Grouped Focus Feed (Slice 5)
+
+    private ScrollView buildFeedPage() {
+        LinearLayout content = pageContent();
+        content.addView(sectionTitle("GROUPED FOCUS FEED"));
+
+        LinearLayout topCard = cardContainer();
+        topCard.addView(textView("GROUPED BY APP & CONVERSATION", 11f, COLOR_MUTED, true));
+        topCard.addView(textView(
+                "Incoming and captured notifications stay clustered by app and sender. Filter, search, expand a stack, reply inline, or clear a group to sync the dismiss with your Mac.",
+                11f, COLOR_MUTED, false));
+
+        LinearLayout searchRow = new LinearLayout(this);
+        searchRow.setOrientation(LinearLayout.HORIZONTAL);
+        searchRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams searchRowParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        searchRowParams.topMargin = dp(10);
+        feedSearchInput = new EditText(this);
+        feedSearchInput.setHint("Search titles, senders, bodies");
+        feedSearchInput.setSingleLine(true);
+        feedSearchInput.setTextSize(13f);
+        feedSearchInput.setInputType(InputType.TYPE_CLASS_TEXT);
+        feedSearchInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        styleInput(feedSearchInput);
+        feedSearchInput.setContentDescription("Search notifications");
+        feedSearchInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) {
+                feedRenderedSignature = "";
+                if (core != null) updateFeedUi(core.getSnapshot());
+            }
+        });
+        searchRow.addView(feedSearchInput, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Button clearFeed = button("Clear Feed", false, false);
+        clearFeed.setTextSize(11f);
+        clearFeed.setPadding(dp(10), dp(7), dp(10), dp(7));
+        clearFeed.setContentDescription("Clear all cached feed history and thumbnails");
+        clearFeed.setOnClickListener(v -> {
+            expandedFeedGroups.clear();
+            feedReplyDrafts.clear();
+            feedRenderedSignature = "";
+            core.clearFeed();
+            refresh();
+        });
+        LinearLayout.LayoutParams clearParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        clearParams.leftMargin = dp(8);
+        searchRow.addView(clearFeed, clearParams);
+        topCard.addView(searchRow, searchRowParams);
+
+        LinearLayout filterRow = new LinearLayout(this);
+        filterRow.setOrientation(LinearLayout.HORIZONTAL);
+        feedFilterButtons.clear();
+        for (int i = 0; i < feedFilterKeys.length; i++) {
+            final String key = feedFilterKeys[i];
+            Button pill = button(feedFilterLabels[i], false, false);
+            pill.setTextSize(11f);
+            pill.setPadding(dp(12), dp(6), dp(12), dp(6));
+            pill.setMinWidth(0);
+            pill.setMinimumWidth(0);
+            pill.setContentDescription(feedFilterLabels[i] + " notification filter");
+            pill.setOnClickListener(v -> {
+                feedFilter = key;
+                feedRenderedSignature = "";
+                refresh();
+            });
+            LinearLayout.LayoutParams pillParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            pillParams.rightMargin = dp(6);
+            filterRow.addView(pill, pillParams);
+            feedFilterButtons.add(pill);
+        }
+        HorizontalScrollView filterScroll = new HorizontalScrollView(this);
+        filterScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout.LayoutParams filterParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        filterParams.topMargin = dp(10);
+        filterScroll.addView(filterRow, new HorizontalScrollView.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        topCard.addView(filterScroll, filterParams);
+        content.addView(topCard);
+
+        feedSummaryContainer = new LinearLayout(this);
+        feedSummaryContainer.setOrientation(LinearLayout.VERTICAL);
+        feedSummaryContainer.setVisibility(View.GONE);
+        LinearLayout.LayoutParams summaryParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        summaryParams.bottomMargin = dp(10);
+        content.addView(feedSummaryContainer, summaryParams);
+
+        feedListContainer = new LinearLayout(this);
+        feedListContainer.setOrientation(LinearLayout.VERTICAL);
+        content.addView(feedListContainer, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        return wrapPage(content);
+    }
+
+    private int feedAccentColor(FeedStoreSupport.Group group) {
+        switch (group.category) {
+            case FeedStoreSupport.CATEGORY_MESSAGES: return COLOR_GREEN;
+            case FeedStoreSupport.CATEGORY_CALLS: return 0xFFEA580C;
+            case FeedStoreSupport.CATEGORY_SYSTEM: return COLOR_MUTED;
+            default: return COLOR_BLUE;
+        }
+    }
+
+    private void updateFeedUi(SethuState.UiSnapshot snapshot) {
+        if (feedListContainer == null || snapshot == null) return;
+        for (int i = 0; i < feedFilterButtons.size() && i < feedFilterKeys.length; i++) {
+            boolean selected = feedFilterKeys[i].equals(feedFilter);
+            Button pill = feedFilterButtons.get(i);
+            pill.setBackground(smoothButtonBackground(selected, false));
+            pill.setTextColor(selected ? 0xFFFFFFFF : COLOR_BLUE);
+            pill.setTypeface(Typeface.DEFAULT, selected ? Typeface.BOLD : Typeface.NORMAL);
+        }
+        String query = feedSearchInput == null ? "" : feedSearchInput.getText().toString();
+        FeedStoreSupport.GroupingResult result = FeedStoreSupport.group(
+                snapshot.feedNotifications, feedFilter, query, Collections.emptySet());
+        StringBuilder signature = new StringBuilder();
+        signature.append(feedFilter).append('|').append(query).append('|')
+                .append(snapshot.feedFocusSummaryPending ? '1' : '0').append(':')
+                .append(snapshot.feedFocusQueuedCount).append('|');
+        for (FeedStoreSupport.Group group : result.activeGroups) {
+            signature.append("G:").append(group.id).append(':').append(group.items.size()).append(':')
+                    .append(group.preview());
+            for (SethuState.FeedNotificationUi item : group.items) {
+                signature.append('|').append(item.id).append(',').append(item.deviceId).append(',')
+                        .append(item.direction).append(',').append(item.title).append(',')
+                        .append(item.text).append(',').append(item.timeMs).append(',')
+                        .append(item.hasThumbnail ? '1' : '0').append(',');
+                for (SethuState.FeedReplyUi reply : item.replies) {
+                    signature.append(reply.id).append(':').append(reply.status).append(',');
+                }
+            }
+        }
+        for (String expanded : expandedFeedGroups) signature.append("E:").append(expanded).append('|');
+        String nextSignature = signature.toString();
+        if (nextSignature.equals(feedRenderedSignature)) return;
+        feedRenderedSignature = nextSignature;
+
+        feedListContainer.removeAllViews();
+        feedSummaryContainer.removeAllViews();
+        if (snapshot.feedFocusSummaryPending) {
+            feedSummaryContainer.setVisibility(View.VISIBLE);
+            LinearLayout summary = new LinearLayout(this);
+            summary.setOrientation(LinearLayout.HORIZONTAL);
+            summary.setGravity(Gravity.CENTER_VERTICAL);
+            summary.setPadding(dp(14), dp(10), dp(14), dp(10));
+            summary.setBackground(rounded(blendColor(COLOR_BLUE_SOFT, COLOR_CARD, 0.15f), COLOR_BORDER, 16));
+            int count = Math.max(1, snapshot.feedFocusQueuedCount);
+            summary.addView(textView(count + " alert" + (count == 1 ? "" : "s")
+                    + " arrived quietly while Focus / DND was active. Open a group below to review.",
+                    12f, COLOR_TEXT, true), new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            Button review = button("Got it", false, false);
+            review.setTextSize(11f);
+            review.setPadding(dp(10), dp(5), dp(10), dp(5));
+            review.setOnClickListener(v -> {
+                core.acknowledgeFeedFocusSummary();
+                feedRenderedSignature = "";
+                refresh();
+            });
+            summary.addView(review);
+            feedSummaryContainer.addView(summary);
+        } else {
+            feedSummaryContainer.setVisibility(View.GONE);
+        }
+
+        if (result.activeGroups.isEmpty()) {
+            LinearLayout empty = cardContainer();
+            empty.setGravity(Gravity.CENTER);
+            TextView emptyText = textView(
+                    snapshot.feedNotifications.isEmpty()
+                            ? "No notifications captured yet.\nCaptured Android notifications and mirrored Mac alerts appear here grouped by app and conversation."
+                            : "No notifications match this filter or search.",
+                    13f, COLOR_MUTED, false);
+            emptyText.setGravity(Gravity.CENTER);
+            emptyText.setPadding(dp(10), dp(20), dp(10), dp(20));
+            empty.addView(emptyText);
+            feedListContainer.addView(empty);
+            return;
+        }
+        for (FeedStoreSupport.Group group : result.activeGroups) {
+            addFeedGroupCard(feedListContainer, group);
+        }
+    }
+
+    private void addFeedGroupCard(LinearLayout parent, FeedStoreSupport.Group group) {
+        final boolean expanded = expandedFeedGroups.contains(group.id);
+        int accent = feedAccentColor(group);
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(14), dp(14), dp(14), dp(14));
+        card.setBackground(rounded(COLOR_CARD, COLOR_BORDER, 20));
+        card.setElevation(dp(1));
+        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cardParams.bottomMargin = dp(10);
+        card.setLayoutParams(cardParams);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+
+        String initial = group.appName == null || group.appName.trim().isEmpty()
+                ? "?" : group.appName.trim().substring(0, 1).toUpperCase(Locale.US);
+        TextView badge = textView(initial, 15f, 0xFFFFFFFF, true);
+        badge.setGravity(Gravity.CENTER);
+        badge.setBackground(rounded(accent, 0, 11));
+        header.addView(badge, new LinearLayout.LayoutParams(dp(38), dp(38)));
+
+        LinearLayout textCol = new LinearLayout(this);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        textParams.leftMargin = dp(10);
+
+        TextView title = textView(group.senderLabel, 13f, COLOR_TEXT, true);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        textCol.addView(title);
+
+        LinearLayout subtitle = new LinearLayout(this);
+        subtitle.setOrientation(LinearLayout.HORIZONTAL);
+        subtitle.setGravity(Gravity.CENTER_VERTICAL);
+        subtitle.addView(textView(group.appName, 10f, COLOR_MUTED, false));
+        TextView countPill = textView(" " + group.unreadCount(), 10f, 0xFFFFFFFF, true);
+        countPill.setPadding(dp(5), dp(1), dp(5), dp(1));
+        countPill.setBackground(rounded(accent, 0, 8));
+        LinearLayout.LayoutParams countParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        countParams.leftMargin = dp(6);
+        subtitle.addView(countPill, countParams);
+        if (group.hasReply()) {
+            TextView replyMark = textView("  ↩", 10f, COLOR_MUTED, false);
+            subtitle.addView(replyMark);
+        }
+        textCol.addView(subtitle);
+
+        TextView preview = textView(group.preview().isEmpty() ? "No preview text" : group.preview(),
+                11f, COLOR_MUTED, false);
+        preview.setSingleLine(true);
+        preview.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        previewParams.topMargin = dp(2);
+        textCol.addView(preview, previewParams);
+        header.addView(textCol, textParams);
+
+        LinearLayout rightCol = new LinearLayout(this);
+        rightCol.setOrientation(LinearLayout.VERTICAL);
+        rightCol.setGravity(Gravity.END);
+        SethuState.FeedNotificationUi latest = group.latest();
+        long latestTime = latest == null ? 0L : latest.timeMs;
+        rightCol.addView(textView(latestTime > 0L ? timeFormat.format(new Date(latestTime)) : "",
+                10f, COLOR_MUTED, false));
+        Button clear = button("Clear", false, false);
+        clear.setTextSize(10f);
+        clear.setPadding(dp(8), dp(3), dp(8), dp(3));
+        clear.setContentDescription("Clear " + group.appName + " notifications");
+        clear.setOnClickListener(v -> {
+            for (SethuState.FeedNotificationUi item : new ArrayList<>(group.items)) {
+                core.dismissFeedNotification(item.id, item.deviceId, item.direction);
+            }
+            expandedFeedGroups.remove(group.id);
+            feedRenderedSignature = "";
+            refresh();
+        });
+        rightCol.addView(clear);
+        header.addView(rightCol);
+
+        TextView chevron = textView(expanded ? "▾" : "▸", 16f, COLOR_MUTED, true);
+        LinearLayout.LayoutParams chevronParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        chevronParams.leftMargin = dp(6);
+        header.addView(chevron, chevronParams);
+
+        header.setContentDescription((expanded ? "Collapse " : "Expand ") + group.senderLabel
+                + " from " + group.appName);
+        header.setOnClickListener(v -> {
+            if (expandedFeedGroups.contains(group.id)) expandedFeedGroups.remove(group.id);
+            else expandedFeedGroups.add(group.id);
+            feedRenderedSignature = "";
+            refresh();
+        });
+        card.addView(header);
+
+        if (expanded) {
+            View divider = new View(this);
+            divider.setBackgroundColor(COLOR_BORDER);
+            LinearLayout.LayoutParams dividerParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(1));
+            dividerParams.topMargin = dp(10);
+            dividerParams.bottomMargin = dp(2);
+            card.addView(divider, dividerParams);
+
+            LinearLayout body = new LinearLayout(this);
+            body.setOrientation(LinearLayout.VERTICAL);
+            body.setAlpha(0f);
+            body.setTranslationY(dp(10));
+            for (SethuState.FeedNotificationUi item : group.items) {
+                addFeedNotificationBlock(body, item);
+            }
+            card.addView(body);
+            body.animate().alpha(1f).translationY(0f).setDuration(260)
+                    .setInterpolator(new OvershootInterpolator(0.7f)).start();
+        }
+        parent.addView(card);
+    }
+
+    private void addFeedNotificationBlock(LinearLayout parent, SethuState.FeedNotificationUi item) {
+        LinearLayout block = new LinearLayout(this);
+        block.setOrientation(LinearLayout.VERTICAL);
+        block.setPadding(dp(10), dp(10), dp(10), dp(10));
+        block.setBackground(rounded(blendColor(COLOR_BLUE_SOFT, COLOR_CARD, 0.55f), 0, 12));
+        LinearLayout.LayoutParams blockParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        blockParams.topMargin = dp(8);
+        block.setLayoutParams(blockParams);
+
+        LinearLayout topRow = new LinearLayout(this);
+        topRow.setOrientation(LinearLayout.HORIZONTAL);
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = textView(item.title == null || item.title.isEmpty() ? item.appName : item.title,
+                12f, COLOR_TEXT, true);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.END);
+        topRow.addView(title, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        if (item.timeMs > 0L) {
+            TextView time = textView(timeFormat.format(new Date(item.timeMs)), 10f, COLOR_MUTED, false);
+            LinearLayout.LayoutParams timeParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            timeParams.leftMargin = dp(6);
+            topRow.addView(time, timeParams);
+        }
+        Button dismiss = button("Dismiss", false, false);
+        dismiss.setTextSize(10f);
+        dismiss.setPadding(dp(8), dp(3), dp(8), dp(3));
+        dismiss.setContentDescription("Dismiss notification from " + item.appName);
+        dismiss.setOnClickListener(v -> {
+            feedReplyDrafts.remove(item.deviceId + "|" + item.id);
+            core.dismissFeedNotification(item.id, item.deviceId, item.direction);
+            feedRenderedSignature = "";
+            refresh();
+        });
+        LinearLayout.LayoutParams dismissParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        dismissParams.leftMargin = dp(6);
+        topRow.addView(dismiss, dismissParams);
+        block.addView(topRow);
+
+        boolean hasReply = item.requestReplyId != null && !item.requestReplyId.isEmpty();
+        if (hasReply) {
+            LinearLayout thread = new LinearLayout(this);
+            thread.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams threadParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            threadParams.topMargin = dp(6);
+            for (FeedStoreSupport.ThreadItem entry : FeedStoreSupport.thread(item)) {
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.TOP);
+                row.setPadding(dp(6), dp(4), dp(6), dp(4));
+                if (entry.outgoing) {
+                    row.setBackground(rounded(COLOR_BLUE_SOFT, 0, 8));
+                }
+                TextView sender = textView(entry.sender, 10f, entry.outgoing ? COLOR_BLUE : COLOR_MUTED, true);
+                sender.setSingleLine(true);
+                sender.setEllipsize(TextUtils.TruncateAt.END);
+                LinearLayout.LayoutParams senderParams = new LinearLayout.LayoutParams(
+                        dp(66), LinearLayout.LayoutParams.WRAP_CONTENT);
+                senderParams.rightMargin = dp(6);
+                row.addView(sender, senderParams);
+                TextView content = textView(entry.content, 11f, COLOR_TEXT, false);
+                content.setTextIsSelectable(true);
+                row.addView(content, new LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                if (entry.outgoing) {
+                    String status = "sending".equals(entry.status) ? "⏳"
+                            : ("sent".equals(entry.status) ? "✓" : "!");
+                    TextView marker = textView(status, 11f,
+                            "sent".equals(entry.status) ? COLOR_GREEN
+                                    : ("sending".equals(entry.status) ? COLOR_MUTED : COLOR_RED), true);
+                    marker.setContentDescription("sent".equals(entry.status) ? "Sent"
+                            : ("sending".equals(entry.status) ? "Sending" : "Failed"));
+                    LinearLayout.LayoutParams markerParams = new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                    markerParams.leftMargin = dp(6);
+                    row.addView(marker, markerParams);
+                }
+                LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                rowParams.topMargin = dp(3);
+                thread.addView(row, rowParams);
+            }
+            if ("in".equals(item.direction)) {
+                LinearLayout replyRow = new LinearLayout(this);
+                replyRow.setOrientation(LinearLayout.HORIZONTAL);
+                replyRow.setGravity(Gravity.CENTER_VERTICAL);
+                final String draftKey = item.deviceId + "|" + item.id;
+                EditText replyInput = new EditText(this);
+                replyInput.setHint("Reply to " + (item.title == null || item.title.isEmpty()
+                        ? item.appName : item.title) + "…");
+                replyInput.setSingleLine(true);
+                replyInput.setTextSize(12f);
+                styleInput(replyInput);
+                replyInput.setContentDescription("Reply to " + item.title);
+                replyInput.setText(feedReplyDrafts.containsKey(draftKey)
+                        ? feedReplyDrafts.get(draftKey) : "");
+                replyInput.addTextChangedListener(new TextWatcher() {
+                    @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+                    @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+                    @Override public void afterTextChanged(Editable s) {
+                        String value = s == null ? "" : s.toString();
+                        if (value.isEmpty()) feedReplyDrafts.remove(draftKey);
+                        else feedReplyDrafts.put(draftKey, value);
+                    }
+                });
+                replyRow.addView(replyInput, new LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+                Button send = button("Send", true, false);
+                send.setTextSize(11f);
+                send.setPadding(dp(10), dp(6), dp(10), dp(6));
+                send.setContentDescription("Send reply to " + item.title);
+                send.setOnClickListener(v -> {
+                    String draft = feedReplyDrafts.get(draftKey);
+                    if (draft == null || draft.trim().isEmpty()) return;
+                    if (core.sendFeedReply(item.deviceId, item.id, draft.trim())) {
+                        feedReplyDrafts.remove(draftKey);
+                        feedRenderedSignature = "";
+                        refresh();
+                    } else {
+                        Toast.makeText(this, "Reply unavailable — Mac is not connected", Toast.LENGTH_SHORT).show();
+                    }
+                });
+                LinearLayout.LayoutParams sendParams = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                sendParams.leftMargin = dp(6);
+                replyRow.addView(send, sendParams);
+                LinearLayout.LayoutParams replyRowParams = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                replyRowParams.topMargin = dp(6);
+                thread.addView(replyRow, replyRowParams);
+            }
+            LinearLayout.LayoutParams threadAddParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            threadAddParams.topMargin = dp(4);
+            block.addView(thread, threadAddParams);
+        } else if (item.text != null && !item.text.isEmpty()) {
+            TextView text = textView(item.text, 12f, COLOR_TEXT, false);
+            text.setTextIsSelectable(true);
+            LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            textParams.topMargin = dp(4);
+            block.addView(text, textParams);
+        }
+
+        if (item.hasThumbnail) {
+            final byte[] data = core.getFeedThumbnail(item.deviceId, item.id);
+            if (data != null && data.length > 0) {
+                Bitmap bitmap = BitmapFactory.decodeByteArray(data, 0, data.length);
+                if (bitmap != null) {
+                    ImageView image = new ImageView(this);
+                    image.setAdjustViewBounds(true);
+                    image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                    image.setImageBitmap(bitmap);
+                    image.setContentDescription("Notification media preview from " + item.appName);
+                    LinearLayout.LayoutParams imageParams = new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT, dp(180));
+                    imageParams.topMargin = dp(8);
+                    block.addView(image, imageParams);
+                    image.setOnClickListener(v -> showFeedThumbnailDialog(item, bitmap));
+                }
+            }
+        }
+
+        if ("in".equals(item.direction) && item.actions != null && !item.actions.isEmpty()) {
+            LinearLayout actions = new LinearLayout(this);
+            actions.setOrientation(LinearLayout.HORIZONTAL);
+            for (String action : item.actions) {
+                Button actionButton = button(action, false, false);
+                actionButton.setTextSize(10f);
+                actionButton.setPadding(dp(8), dp(4), dp(8), dp(4));
+                actionButton.setOnClickListener(v -> {
+                    core.activateMacNotificationAction(item.deviceId, item.id, action);
+                    Toast.makeText(this, "Action sent: " + action, Toast.LENGTH_SHORT).show();
+                });
+                LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                actionParams.rightMargin = dp(6);
+                actionParams.topMargin = dp(6);
+                actions.addView(actionButton, actionParams);
+            }
+            block.addView(actions);
+        }
+        parent.addView(block);
+    }
+
+    private void showFeedThumbnailDialog(SethuState.FeedNotificationUi item, Bitmap bitmap) {
+        ImageView image = new ImageView(this);
+        image.setAdjustViewBounds(true);
+        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        image.setImageBitmap(bitmap);
+        image.setContentDescription("Expanded notification media preview from " + item.appName);
+        int padding = dp(12);
+        image.setPadding(padding, padding, padding, padding);
+        new AlertDialog.Builder(this)
+                .setTitle(item.appName == null || item.appName.isEmpty() ? "Media preview" : item.appName)
+                .setView(image)
+                .setPositiveButton("Close", null)
+                .show();
+    }
+
+    // MARK: - Spatial Bridge & Context Rules (Slice 4)
+
+    private Button bridgePill(String label, boolean primary, View.OnClickListener listener) {
+        Button button = button(label, primary, false);
+        button.setTextSize(11f);
+        button.setPadding(dp(12), dp(7), dp(12), dp(7));
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
+        button.setOnClickListener(listener);
+        return button;
+    }
+
+    private void addSpatialBridgeSurface(LinearLayout content) {
+        content.addView(sectionTitle("SPATIAL BRIDGE"));
+
+        LinearLayout bridgeCard = cardContainer();
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView bridgeTitle = textView("LIVE LINK", 11f, COLOR_MUTED, true);
+        header.addView(bridgeTitle, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        bridgeStatusText = textView("WAITING", 10f, COLOR_MUTED, true);
+        bridgeStatusText.setPadding(dp(8), dp(3), dp(8), dp(3));
+        bridgeStatusText.setBackground(rounded(blendColor(COLOR_BORDER, COLOR_CARD, 0.3f), 0, 12));
+        header.addView(bridgeStatusText);
+        bridgeCard.addView(header);
+
+        bridgeBeamView = new BridgeBeamView();
+        LinearLayout.LayoutParams beamParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(136));
+        beamParams.topMargin = dp(10);
+        bridgeCard.addView(bridgeBeamView, beamParams);
+
+        LinearLayout linkRow = new LinearLayout(this);
+        linkRow.setOrientation(LinearLayout.HORIZONTAL);
+        linkRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams linkParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        linkParams.topMargin = dp(10);
+        bridgeLinkText = textView("Waiting for Mac on Wi-Fi", 12f, COLOR_TEXT, true);
+        bridgeLinkText.setSingleLine(true);
+        bridgeLinkText.setEllipsize(TextUtils.TruncateAt.END);
+        linkRow.addView(bridgeLinkText, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        bridgeCard.addView(linkRow, linkParams);
+
+        LinearLayout metricsRow = new LinearLayout(this);
+        metricsRow.setOrientation(LinearLayout.HORIZONTAL);
+        metricsRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams metricParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        metricParams.topMargin = dp(6);
+        TextView latencyLabel = textView("RTT ", 11f, COLOR_MUTED, false);
+        latencyLabel.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
+        bridgeLatencyText = textView("— ms", 12f, COLOR_TEXT, true);
+        bridgeLatencyText.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        TextView sep1 = textView("  ·  ", 11f, COLOR_MUTED, false);
+        TextView tputLabel = textView("LIVE ", 11f, COLOR_MUTED, false);
+        tputLabel.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
+        bridgeThroughputText = textView("0.0 MB/s", 12f, COLOR_TEXT, true);
+        bridgeThroughputText.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        metricsRow.addView(latencyLabel);
+        metricsRow.addView(bridgeLatencyText);
+        metricsRow.addView(sep1);
+        metricsRow.addView(tputLabel);
+        metricsRow.addView(bridgeThroughputText);
+        bridgeCard.addView(metricsRow, metricParams);
+
+        bridgeBatteryText = textView("Mac — · Phone —", 11f, COLOR_MUTED, true);
+        bridgeBatteryText.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
+        LinearLayout.LayoutParams batteryParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        batteryParams.topMargin = dp(6);
+        bridgeCard.addView(bridgeBatteryText, batteryParams);
+
+        LinearLayout quickStrip = new LinearLayout(this);
+        quickStrip.setOrientation(LinearLayout.HORIZONTAL);
+        quickStrip.setPadding(0, 0, dp(4), 0);
+        bridgeRingButton = bridgePill("Ring Phone", false, v -> {
+            String peerId = core.getSnapshot().bridge.peerId;
+            if (!peerId.isEmpty()) core.sendFindMyPhone(peerId);
+            else Toast.makeText(this, "Connect and pair your Mac first", Toast.LENGTH_SHORT).show();
+        });
+        bridgeStepAwayButton = bridgePill("Step Away", true, v -> {
+            String peerId = core.getSnapshot().bridge.peerId;
+            if (peerId.isEmpty() || !core.sendStepAway(peerId)) {
+                Toast.makeText(this, "Enable Step Away Lock in Context Rules first", Toast.LENGTH_SHORT).show();
+            } else {
+                Toast.makeText(this, "Step Away sent — Mac locking and pausing notifications", Toast.LENGTH_SHORT).show();
+            }
+            refresh();
+        });
+        bridgeClipboardButton = bridgePill("Push Clipboard", false, v -> sendClipboardNow());
+        bridgeSendFileButton = bridgePill("Send File", false, v -> {
+            String peerId = core.getSnapshot().bridge.peerId;
+            if (peerId.isEmpty()) {
+                Toast.makeText(this, "Connect and pair your Mac first", Toast.LENGTH_SHORT).show();
+            } else {
+                pickShareFile(peerId);
+            }
+        });
+        Button openRemote = bridgePill("Open Remote", false, v -> showPage(2));
+        bridgeRingButton.setContentDescription("Ring Phone");
+        bridgeStepAwayButton.setContentDescription("Step Away — lock Mac");
+        bridgeClipboardButton.setContentDescription("Push Clipboard to Mac");
+        bridgeSendFileButton.setContentDescription("Send file to Mac");
+        openRemote.setContentDescription("Open Remote");
+        LinearLayout.LayoutParams pillParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        pillParams.rightMargin = dp(8);
+        quickStrip.addView(bridgeRingButton, pillParams);
+        LinearLayout.LayoutParams stepParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        stepParams.rightMargin = dp(8);
+        quickStrip.addView(bridgeStepAwayButton, stepParams);
+        LinearLayout.LayoutParams clipParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        clipParams.rightMargin = dp(8);
+        quickStrip.addView(bridgeClipboardButton, clipParams);
+        LinearLayout.LayoutParams fileParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        fileParams.rightMargin = dp(8);
+        quickStrip.addView(bridgeSendFileButton, fileParams);
+        quickStrip.addView(openRemote);
+        HorizontalScrollView quickScroll = new HorizontalScrollView(this);
+        quickScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout.LayoutParams quickParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        quickParams.topMargin = dp(12);
+        quickScroll.addView(quickStrip, new HorizontalScrollView.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        bridgeCard.addView(quickScroll, quickParams);
+        content.addView(bridgeCard);
+
+        LinearLayout rulesCard = cardContainer();
+        LinearLayout rulesHeader = new LinearLayout(this);
+        rulesHeader.setOrientation(LinearLayout.HORIZONTAL);
+        rulesHeader.setGravity(Gravity.CENTER_VERTICAL);
+        rulesHeader.addView(textView("CONTEXT RULES", 11f, COLOR_MUTED, true),
+                new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        rulesHeader.addView(textView("Opt-in · all off", 10f, COLOR_MUTED, false));
+        rulesCard.addView(rulesHeader);
+        rulesCard.addView(textView(
+                "Coordinate Mac and Android like one system. Every destructive or system-level action requires explicit opt-in and is logged below.",
+                11f, COLOR_MUTED, false));
+
+        bridgeRuleDnd = addRuleSwitch(rulesCard, "Focus / DND mirroring",
+                "Suppress mirrored notifications while either device is in DND", "dnd");
+        bridgeRuleCallMute = addRuleSwitch(rulesCard, "Auto-mute on incoming call",
+                "Pause Mac media and mute Mac audio during calls; restore prior state", "callMute");
+        bridgeRuleStepAway = addRuleSwitch(rulesCard, "Step Away Lock",
+                "Let one-tap Step Away lock the Mac, pause media and pause notification mirroring until unlock", "stepAway");
+        bridgeRuleLanLock = addRuleSwitch(rulesCard, "LAN-drop auto-lock",
+                "Lock the Mac if this phone drops off the local network for the grace period", "proximityLock");
+
+        LinearLayout graceRow = new LinearLayout(this);
+        graceRow.setOrientation(LinearLayout.HORIZONTAL);
+        graceRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams graceRowParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        graceRowParams.topMargin = dp(8);
+        graceRow.addView(textView("LAN-drop grace period", 12f, COLOR_TEXT, false),
+                new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        bridgeGraceButtons.clear();
+        final int[] graceValues = new int[] {15, 20, 30};
+        for (int seconds : graceValues) {
+            Button grace = bridgePill(seconds + "s", false, v -> {
+                core.setLanDropGraceSeconds(seconds);
+                refresh();
+            });
+            grace.setContentDescription("LAN-drop grace period " + seconds + " seconds");
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            params.leftMargin = dp(6);
+            graceRow.addView(grace, params);
+            bridgeGraceButtons.add(grace);
+        }
+        rulesCard.addView(graceRow, graceRowParams);
+
+        TextView activityTitle = textView("AUTOMATION ACTIVITY", 10f, COLOR_MUTED, true);
+        LinearLayout.LayoutParams activityTitleParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        activityTitleParams.topMargin = dp(12);
+        rulesCard.addView(activityTitle, activityTitleParams);
+        bridgeActivityText = textView("No automation triggers yet.", 10f, COLOR_MUTED, false);
+        bridgeActivityText.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
+        LinearLayout.LayoutParams activityParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        activityParams.topMargin = dp(4);
+        rulesCard.addView(bridgeActivityText, activityParams);
+        content.addView(rulesCard);
+    }
+
+    private Switch addRuleSwitch(LinearLayout parent, String title, String detail, String rule) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(0, dp(8), 0, dp(8));
+        LinearLayout textCol = new LinearLayout(this);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+        TextView titleView = textView(title, 13f, COLOR_TEXT, true);
+        textCol.addView(titleView);
+        TextView detailView = textView(detail, 11f, COLOR_MUTED, false);
+        textCol.addView(detailView);
+        row.addView(textCol, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Switch toggle = new Switch(this);
+        toggle.setContentDescription(title);
+        toggle.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (updatingBridgeUi) return;
+            core.setAutomationRule(rule, isChecked);
+            refresh();
+        });
+        LinearLayout.LayoutParams switchParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        switchParams.leftMargin = dp(8);
+        row.addView(toggle, switchParams);
+        parent.addView(row);
+        return toggle;
+    }
+
+    private void updateBridgeUi(SethuState.UiSnapshot snapshot) {
+        if (bridgeBeamView == null || snapshot == null) return;
+        SethuState.BridgeUi bridge = snapshot.bridge;
+        boolean linked = bridge.connected && bridge.paired;
+        boolean dnd = bridge.localDnd || bridge.remoteDnd;
+        bridgeBeamView.setState(linked, dnd, bridge.callActive, bridge.stepAwayActive);
+
+        String statusText;
+        int statusColor;
+        if (bridge.stepAwayActive) {
+            statusText = "STEP AWAY";
+            statusColor = 0xFFB45309;
+        } else if (bridge.callActive) {
+            statusText = "CALL AUTO-MUTE";
+            statusColor = COLOR_RED;
+        } else if (dnd) {
+            statusText = "FOCUS / DND";
+            statusColor = 0xFF4338CA;
+        } else if (linked) {
+            statusText = "LIVE";
+            statusColor = 0xFF15803D;
+        } else {
+            statusText = "WAITING";
+            statusColor = COLOR_MUTED;
+        }
+        if (bridgeStatusText != null) {
+            bridgeStatusText.setText(statusText);
+            bridgeStatusText.setTextColor(statusColor);
+        }
+        if (bridgeLinkText != null) {
+            String link;
+            if (!bridge.connected) link = "Waiting for Mac on Wi-Fi";
+            else if (!bridge.paired) link = "Connected — pairing required";
+            else if (!bridge.metricsCapable) link = "Connected • Sethu compatibility mode";
+            else link = "Direct LAN • TLS 1.2";
+            bridgeLinkText.setText(link);
+        }
+        if (bridgeLatencyText != null) {
+            bridgeLatencyText.setText(bridge.connected && bridge.paired && bridge.metricsCapable
+                    ? bridge.latencyMs + " ms" : "— ms");
+        }
+        if (bridgeThroughputText != null) {
+            bridgeThroughputText.setText(String.format(Locale.US, "%.1f MB/s", bridge.throughputMbps));
+        }
+        if (bridgeBatteryText != null) {
+            String mac = bridge.macBattery >= 0
+                    ? bridge.macBattery + "%" + (bridge.macCharging ? "⚡" : "") : "—";
+            String phone = bridge.androidBattery >= 0
+                    ? bridge.androidBattery + "%" + (bridge.androidCharging ? "⚡" : "") : "—";
+            String signal = bridge.signalLevel >= 0 ? " · Signal " + bridge.signalLevel + "/4" : "";
+            bridgeBatteryText.setText("Mac " + mac + " · Phone " + phone + signal);
+        }
+        if (bridgeStepAwayButton != null) {
+            bridgeStepAwayButton.setEnabled(linked && bridge.ruleStepAwayLock);
+            bridgeStepAwayButton.setAlpha(linked && bridge.ruleStepAwayLock ? 1f : 0.45f);
+        }
+        if (bridgeRingButton != null) bridgeRingButton.setEnabled(linked);
+        if (bridgeClipboardButton != null) bridgeClipboardButton.setEnabled(linked);
+        if (bridgeSendFileButton != null) bridgeSendFileButton.setEnabled(linked);
+        if (bridgeRuleDnd != null) {
+            updatingBridgeUi = true;
+            bridgeRuleDnd.setChecked(bridge.ruleDndMirror);
+            bridgeRuleCallMute.setChecked(bridge.ruleCallMute);
+            bridgeRuleStepAway.setChecked(bridge.ruleStepAwayLock);
+            bridgeRuleLanLock.setChecked(bridge.ruleLanAutoLock);
+            updatingBridgeUi = false;
+        }
+        if (bridgeGraceButtons.size() == 3) {
+            int[] graceValues = new int[] {15, 20, 30};
+            for (int i = 0; i < bridgeGraceButtons.size(); i++) {
+                Button grace = bridgeGraceButtons.get(i);
+                boolean selected = bridge.graceSeconds == graceValues[i];
+                grace.setTextColor(selected ? 0xFFFFFFFF : COLOR_BLUE);
+                grace.setBackground(smoothButtonBackground(selected, false));
+                grace.setAlpha(bridge.ruleLanAutoLock ? 1f : 0.65f);
+            }
+        }
+        if (bridgeActivityText != null) {
+            StringBuilder builder = new StringBuilder();
+            int count = 0;
+            for (SethuState.EventItem event : snapshot.events) {
+                if (event.message == null || !event.message.startsWith("Automation:")) continue;
+                if (count > 0) builder.append('\n');
+                builder.append(timeFormat.format(new Date(event.timestampMs))).append("  ")
+                        .append(event.message);
+                count++;
+                if (count >= 6) break;
+            }
+            bridgeActivityText.setText(count == 0 ? "No automation triggers yet." : builder.toString());
+        }
+    }
+
+    private final class BridgeBeamView extends View {
+        private final Paint beamPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint devicePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint deviceDarkPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private boolean connected = false;
+        private boolean dnd = false;
+        private boolean callActive = false;
+        private boolean stepAway = false;
+
+        BridgeBeamView() {
+            super(MainActivity.this);
+            beamPaint.setStyle(Paint.Style.STROKE);
+            beamPaint.setStrokeCap(Paint.Cap.ROUND);
+            glowPaint.setStyle(Paint.Style.FILL);
+            devicePaint.setStyle(Paint.Style.FILL);
+            deviceDarkPaint.setStyle(Paint.Style.FILL);
+        }
+
+        void setState(boolean connected, boolean dnd, boolean callActive, boolean stepAway) {
+            if (this.connected == connected && this.dnd == dnd
+                    && this.callActive == callActive && this.stepAway == stepAway) return;
+            this.connected = connected;
+            this.dnd = dnd;
+            this.callActive = callActive;
+            this.stepAway = stepAway;
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float w = Math.max(1f, getWidth());
+            float h = Math.max(1f, getHeight());
+            float cy = h * 0.44f;
+            float startX = w * 0.24f;
+            float endX = w * 0.76f;
+
+            // Soft glass panel background.
+            devicePaint.setColor(blendColor(COLOR_BLUE_SOFT, COLOR_CARD, 0.2f));
+            canvas.drawRoundRect(0, 0, w, h, dp(20), dp(20), devicePaint);
+
+            int accent = stepAway ? 0xFFB45309 : (callActive ? COLOR_RED : (dnd ? 0xFF4338CA : (connected ? COLOR_BLUE : 0xFF94A3B8)));
+            if (connected) {
+                glowPaint.setColor(Color.argb(34, Color.red(accent), Color.green(accent), Color.blue(accent)));
+                canvas.drawLine(startX, cy, endX, cy, new Paint(glowPaint) {{ setStrokeWidth(dp(14)); setStrokeCap(Paint.Cap.ROUND); setStyle(Paint.Style.STROKE); }});
+
+                android.graphics.LinearGradient gradient = new android.graphics.LinearGradient(
+                        startX, cy, endX, cy,
+                        new int[] {Color.argb(60, Color.red(accent), Color.green(accent), Color.blue(accent)),
+                                accent,
+                                Color.argb(60, Color.red(accent), Color.green(accent), Color.blue(accent))},
+                        new float[] {0f, 0.5f, 1f}, Shader.TileMode.CLAMP);
+                beamPaint.setShader(gradient);
+                beamPaint.setStrokeWidth(dp(3));
+                canvas.drawLine(startX, cy, endX, cy, beamPaint);
+                beamPaint.setShader(null);
+
+                long now = System.currentTimeMillis();
+                for (int i = 0; i < 3; i++) {
+                    float t = ((now % 1600L) / 1600f + i / 3f) % 1f;
+                    float x = startX + (endX - startX) * t;
+                    float y = cy + (float) Math.sin(t * Math.PI * 2) * dp(4);
+                    float radius = (float) Math.sin(t * Math.PI) * dp(3) + dp(2);
+                    glowPaint.setColor(accent);
+                    canvas.drawCircle(x, y, radius, glowPaint);
+                }
+            } else {
+                beamPaint.setShader(null);
+                beamPaint.setColor(0xFFCBD5E1);
+                beamPaint.setStrokeWidth(dp(2));
+                beamPaint.setPathEffect(new android.graphics.DashPathEffect(new float[] {dp(6), dp(6)}, 0));
+                canvas.drawLine(startX, cy, endX, cy, beamPaint);
+                beamPaint.setPathEffect(null);
+            }
+
+            // Laptop silhouette (Mac) on the left.
+            float laptopW = dp(68);
+            float laptopH = dp(42);
+            float laptopLeft = w * 0.15f - laptopW / 2f;
+            float laptopTop = cy - laptopH - dp(2);
+            devicePaint.setColor(accent);
+            canvas.drawRoundRect(laptopLeft, laptopTop, laptopLeft + laptopW, laptopTop + laptopH,
+                    dp(6), dp(6), devicePaint);
+            deviceDarkPaint.setColor(COLOR_CARD);
+            canvas.drawRoundRect(laptopLeft + dp(4), laptopTop + dp(4),
+                    laptopLeft + laptopW - dp(4), laptopTop + laptopH - dp(4),
+                    dp(3), dp(3), deviceDarkPaint);
+            devicePaint.setColor(accent);
+            canvas.drawRoundRect(laptopLeft - dp(7), laptopTop + laptopH + dp(1),
+                    laptopLeft + laptopW + dp(7), laptopTop + laptopH + dp(7),
+                    dp(3), dp(3), devicePaint);
+
+            // Phone silhouette (Android) on the right.
+            float phoneW = dp(30);
+            float phoneH = dp(56);
+            float phoneLeft = w * 0.85f - phoneW / 2f;
+            float phoneTop = cy - phoneH / 2f - dp(2);
+            devicePaint.setColor(accent);
+            canvas.drawRoundRect(phoneLeft, phoneTop, phoneLeft + phoneW, phoneTop + phoneH,
+                    dp(8), dp(8), devicePaint);
+            deviceDarkPaint.setColor(COLOR_CARD);
+            canvas.drawRoundRect(phoneLeft + dp(3), phoneTop + dp(6),
+                    phoneLeft + phoneW - dp(3), phoneTop + phoneH - dp(7),
+                    dp(5), dp(5), deviceDarkPaint);
+            devicePaint.setColor(accent);
+            canvas.drawCircle(phoneLeft + phoneW / 2f, phoneTop + phoneH - dp(4), dp(1), devicePaint);
+
+            if (connected) {
+                // Keep the beam moving while the Bridge page is visible.
+                postInvalidateOnAnimation();
+            }
+        }
+    }
+
     private ScrollView buildDevicesPage() {
         LinearLayout content = pageContent();
+        addSpatialBridgeSurface(content);
 
         LinearLayout statusCard = cardContainer();
         statusCard.addView(textView("THIS PHONE", 11f, COLOR_MUTED, true));
@@ -920,7 +2027,17 @@ public final class MainActivity extends Activity {
 
     private ScrollView buildTransferPage() {
         LinearLayout content = pageContent();
-        content.addView(sectionTitle("TRANSFER FROM PHONE TO MAC"));
+        content.addView(sectionTitle("LIVE DROP & VAULT"));
+
+        LinearLayout activeCard = cardContainer();
+        activeCard.addView(textView("ACTIVE TRANSFERS", 11f, COLOR_MUTED, true));
+        activeTransfersContainer = new LinearLayout(this);
+        activeTransfersContainer.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams activeParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        activeParams.topMargin = dp(6);
+        activeCard.addView(activeTransfersContainer, activeParams);
+        content.addView(activeCard);
 
         LinearLayout transferCard = cardContainer();
         transferCard.addView(textView("SEND TO MAC", 11f, COLOR_MUTED, true));
@@ -964,6 +2081,40 @@ public final class MainActivity extends Activity {
         transferActions.addView(transferClipboardBtn, weighted());
         transferCard.addView(transferActions);
         content.addView(transferCard);
+
+        LinearLayout contextCard = cardContainer();
+        contextCard.addView(textView("ADAPTIVE STUDIO CONTEXT", 11f, COLOR_MUTED, true));
+        macContextText = textView("Waiting for Mac active-app context…", 13f, COLOR_TEXT, false);
+        LinearLayout.LayoutParams contextParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        contextParams.topMargin = dp(4);
+        contextCard.addView(macContextText, contextParams);
+        content.addView(contextCard);
+
+        LinearLayout pasteboardCard = cardContainer();
+        LinearLayout pasteboardHeader = row();
+        pasteboardHeader.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        TextView pasteboardTitle = textView("SMART PASTEBOARD", 11f, COLOR_MUTED, true);
+        pasteboardHeader.addView(pasteboardTitle, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        pasteboardCountText = textView("0/20", 11f, COLOR_MUTED, false);
+        pasteboardHeader.addView(pasteboardCountText);
+        pasteboardCard.addView(pasteboardHeader);
+        TextView pasteboardHint = textView(
+                "Last 20 copied items synced with your Mac. Tap Copy to reuse; OTP codes auto-clear after 60s.",
+                12f, COLOR_MUTED, false);
+        LinearLayout.LayoutParams pbHintParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        pbHintParams.topMargin = dp(2);
+        pasteboardCard.addView(pasteboardHint, pbHintParams);
+        pasteboardContainer = new LinearLayout(this);
+        pasteboardContainer.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams pbParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        pbParams.topMargin = dp(6);
+        pasteboardCard.addView(pasteboardContainer, pbParams);
+        content.addView(pasteboardCard);
 
         LinearLayout receivedCard = cardContainer();
         receivedCard.addView(textView("RECEIVED FROM MAC", 11f, COLOR_MUTED, true));
@@ -1072,8 +2223,8 @@ public final class MainActivity extends Activity {
         content.addView(themeCard);
 
         LinearLayout permissionsCard = cardContainer();
-        permissionsCard.addView(textView("PERMISSIONS & SYNC", 11f, COLOR_MUTED, true));
-        notificationButton = button("Enable notification access", false, false);
+        permissionsCard.addView(textView("SETHU SERVICE PERMISSIONS", 11f, COLOR_MUTED, true));
+        notificationButton = button("Sethu Feed · enable notification access", false, false);
         LinearLayout.LayoutParams notifParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         notifParams.topMargin = dp(8);
@@ -1087,7 +2238,7 @@ public final class MainActivity extends Activity {
         });
         permissionsCard.addView(notificationButton, notifParams);
 
-        callSyncButton = button("Enable call sync", false, false);
+        callSyncButton = button("Sethu People · enable call sync & caller ID", false, false);
         LinearLayout.LayoutParams callParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         callParams.topMargin = dp(8);
@@ -1104,13 +2255,13 @@ public final class MainActivity extends Activity {
                     startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                             Uri.parse("package:" + getPackageName())));
                 } catch (Exception e) {
-                    Toast.makeText(this, "Call sync is enabled", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "Sethu People · call sync enabled", Toast.LENGTH_SHORT).show();
                 }
             }
         });
         permissionsCard.addView(callSyncButton, callParams);
 
-        smsButton = button("Enable SMS sync (read & send messages)", false, false);
+        smsButton = button("Sethu Feed · enable SMS sync (read & send)", false, false);
         LinearLayout.LayoutParams smsParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         smsParams.topMargin = dp(8);
@@ -1125,13 +2276,13 @@ public final class MainActivity extends Activity {
                     startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                             Uri.parse("package:" + getPackageName())));
                 } catch (Exception e) {
-                    Toast.makeText(this, "SMS sync is enabled", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "Sethu Feed · SMS sync enabled", Toast.LENGTH_SHORT).show();
                 }
             }
         });
         permissionsCard.addView(smsButton, smsParams);
 
-        contactsPermissionButton = button("Allow contacts sync", false, false);
+        contactsPermissionButton = button("Sethu People · allow contacts sync", false, false);
         LinearLayout.LayoutParams contactsParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         contactsParams.topMargin = dp(8);
@@ -1144,7 +2295,7 @@ public final class MainActivity extends Activity {
         });
         permissionsCard.addView(contactsPermissionButton, contactsParams);
 
-        lockDeviceButton = button("Enable lock device", false, false);
+        lockDeviceButton = button("Sethu Sentinel · enable device admin for Lock", false, false);
         LinearLayout.LayoutParams lockParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lockParams.topMargin = dp(8);
@@ -1165,24 +2316,52 @@ public final class MainActivity extends Activity {
                 try {
                     startActivity(new Intent(Settings.ACTION_SECURITY_SETTINGS));
                 } catch (Exception e) {
-                    Toast.makeText(this, "Lock device is enabled", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "Sethu Sentinel · lock device enabled", Toast.LENGTH_SHORT).show();
                 }
             }
         });
         permissionsCard.addView(lockDeviceButton, lockParams);
 
-        fullStorageButton = button("Enable full storage access for SFTP", false, false);
+        fullStorageButton = button("Sethu Vault · enable full storage for SFTP", false, false);
         LinearLayout.LayoutParams fullStorageParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         fullStorageParams.topMargin = dp(8);
         fullStorageButton.setOnClickListener(v -> openFullStorageAccessSettings());
         permissionsCard.addView(fullStorageButton, fullStorageParams);
-        sftpRootText = textView("SFTP shares: Sethu Downloads (app storage)", 12f, COLOR_MUTED, false);
+        sftpRootText = textView("Sethu Vault shares: Sethu Downloads (app storage)", 12f, COLOR_MUTED, false);
         LinearLayout.LayoutParams sftpRootParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         sftpRootParams.topMargin = dp(6);
         permissionsCard.addView(sftpRootText, sftpRootParams);
         content.addView(permissionsCard);
+
+        LinearLayout servicesCard = cardContainer();
+        servicesCard.addView(textView("SETHU SERVICES", 11f, COLOR_MUTED, true));
+        servicesCard.addView(textView(
+                "Sethu replaces the flat legacy plugin list with eight owned services. Each negotiates a Sethu-native envelope with a paired Mac and silently falls back to compatibility channels when needed.",
+                11f, COLOR_MUTED, false));
+        for (SethuServicesSupport.Definition service : SethuServicesSupport.definitions()) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.TOP);
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rowParams.topMargin = dp(8);
+            TextView badge = textView(service.badge, 11f, 0xFFFFFFFF, true);
+            badge.setGravity(Gravity.CENTER);
+            badge.setBackground(rounded(COLOR_BLUE, 0, 8));
+            row.addView(badge, new LinearLayout.LayoutParams(dp(24), dp(24)));
+            LinearLayout textCol = new LinearLayout(this);
+            textCol.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            textParams.leftMargin = dp(8);
+            textCol.addView(textView(service.name + "  ·  " + service.surfaceTitle, 12f, COLOR_TEXT, true));
+            textCol.addView(textView(service.tagline, 11f, COLOR_MUTED, false));
+            row.addView(textCol, textParams);
+            servicesCard.addView(row, rowParams);
+        }
+        content.addView(servicesCard);
 
         LinearLayout updateCard = cardContainer();
         updateCard.addView(textView("APP UPDATES", 11f, COLOR_MUTED, true));
@@ -1218,7 +2397,82 @@ public final class MainActivity extends Activity {
         updateCard.addView(updateNotesText, notesParams);
         content.addView(updateCard);
 
+        LinearLayout surfacesCard = cardContainer();
+        surfacesCard.addView(textView("SYSTEM SURFACES", 11f, COLOR_MUTED, true));
+        surfacesCard.addView(textView(
+                "Quick Settings tile single-tap action. Long-press the tile to open Bridge; the home screen widget offers Push Clipboard, Send File, Step Away and Remote.",
+                11f, COLOR_MUTED, false));
+        LinearLayout tileRow = new LinearLayout(this);
+        tileRow.setOrientation(LinearLayout.HORIZONTAL);
+        tileRow.setGravity(Gravity.CENTER_VERTICAL);
+        tileActionButtons.clear();
+        String[] tileActions = new String[] {
+                SystemSurfacesSupport.ACTION_CLIPBOARD,
+                SystemSurfacesSupport.ACTION_STEP_AWAY,
+                SystemSurfacesSupport.ACTION_DROP
+        };
+        for (String action : tileActions) {
+            Button actionButton = button(SystemSurfacesSupport.tileActionLabel(action), false, false);
+            actionButton.setTextSize(10f);
+            actionButton.setPadding(dp(8), dp(7), dp(8), dp(7));
+            actionButton.setTag(action);
+            actionButton.setContentDescription("Tile action " + SystemSurfacesSupport.tileActionLabel(action));
+            actionButton.setOnClickListener(v -> {
+                saveTileAction(action);
+                refresh();
+            });
+            LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            actionParams.leftMargin = dp(3);
+            actionParams.rightMargin = dp(3);
+            tileRow.addView(actionButton, actionParams);
+            tileActionButtons.add(actionButton);
+        }
+        LinearLayout.LayoutParams tileRowParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        tileRowParams.topMargin = dp(10);
+        surfacesCard.addView(tileRow, tileRowParams);
+        updateTileActionButtons();
+        content.addView(surfacesCard);
+
+        LinearLayout helpCard = cardContainer();
+        helpCard.addView(textView("HELP & ABOUT", 11f, COLOR_MUTED, true));
+        Button openHelp = button("Open Help & About", false, false);
+        openHelp.setOnClickListener(v -> showPage(5));
+        LinearLayout.LayoutParams helpParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        helpParams.topMargin = dp(8);
+        helpCard.addView(openHelp, helpParams);
+        content.addView(helpCard);
+
         return wrapPage(content);
+    }
+
+    private String currentTileAction() {
+        return SystemSurfacesSupport.normalizeTileAction(
+                getSharedPreferences(SystemSurfacesSupport.PREFS_TILE, MODE_PRIVATE)
+                        .getString(SystemSurfacesSupport.KEY_TILE_ACTION,
+                                SystemSurfacesSupport.ACTION_CLIPBOARD));
+    }
+
+    private void saveTileAction(String action) {
+        String normalized = SystemSurfacesSupport.normalizeTileAction(action);
+        getSharedPreferences(SystemSurfacesSupport.PREFS_TILE, MODE_PRIVATE).edit()
+                .putString(SystemSurfacesSupport.KEY_TILE_ACTION, normalized).apply();
+        Toast.makeText(this, "Quick Settings tile: "
+                + SystemSurfacesSupport.tileActionLabel(normalized), Toast.LENGTH_SHORT).show();
+    }
+
+    private void updateTileActionButtons() {
+        String current = currentTileAction();
+        for (Button button : tileActionButtons) {
+            Object tag = button.getTag();
+            String action = tag == null ? "" : tag.toString();
+            boolean selected = action.equals(current);
+            button.setBackground(smoothButtonBackground(selected, false));
+            button.setTextColor(selected ? 0xFFFFFFFF : COLOR_BLUE);
+            button.setTypeface(Typeface.DEFAULT, selected ? Typeface.BOLD : Typeface.NORMAL);
+        }
     }
 
     private LinearLayout buildThemeOption(int index) {
@@ -1250,8 +2504,735 @@ public final class MainActivity extends Activity {
         return cell;
     }
 
+    // MARK: - Adaptive Studio Remote (Slice 2)
+
+    private ScrollView buildRemotePage() {
+        LinearLayout content = pageContent();
+        content.addView(sectionTitle("ADAPTIVE STUDIO REMOTE"));
+
+        LinearLayout headerCard = cardContainer();
+        remoteHeaderTitle = textView("Mac • Trackpad Mode", 19f, COLOR_TEXT, true);
+        headerCard.addView(remoteHeaderTitle);
+        remoteHeaderSubtitle = textView("Auto context • waiting for Mac", 12f, COLOR_MUTED, false);
+        LinearLayout.LayoutParams subParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        subParams.topMargin = dp(4);
+        headerCard.addView(remoteHeaderSubtitle, subParams);
+
+        LinearLayout segments = new LinearLayout(this);
+        segments.setOrientation(LinearLayout.HORIZONTAL);
+        segments.setGravity(Gravity.CENTER_VERTICAL);
+        remoteSegmentButtons.clear();
+        for (int i = 0; i < remoteSegmentModes.length; i++) {
+            final String mode = remoteSegmentModes[i];
+            Button segment = new Button(this);
+            segment.setText(remoteSegmentLabels[i]);
+            segment.setTextSize(11f);
+            segment.setAllCaps(false);
+            segment.setMinHeight(0);
+            segment.setMinimumHeight(0);
+            segment.setPadding(dp(12), dp(6), dp(12), dp(6));
+            segment.setStateListAnimator(null);
+            segment.setOnClickListener(v -> setRemoteManualMode(mode));
+            LinearLayout.LayoutParams segParams = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            segParams.leftMargin = dp(2);
+            segParams.rightMargin = dp(2);
+            segments.addView(segment, segParams);
+            remoteSegmentButtons.add(segment);
+        }
+        HorizontalScrollView segmentScroll = new HorizontalScrollView(this);
+        segmentScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout.LayoutParams scrollParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        scrollParams.topMargin = dp(10);
+        segmentScroll.addView(segments, new HorizontalScrollView.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        headerCard.addView(segmentScroll, scrollParams);
+        content.addView(headerCard);
+
+        remoteContentHost = new FrameLayout(this);
+        LinearLayout.LayoutParams hostParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        hostParams.bottomMargin = dp(18);
+        content.addView(remoteContentHost, hostParams);
+        return wrapPage(content);
+    }
+
+    private void setRemoteManualMode(String mode) {
+        remoteManualMode = mode == null || mode.isEmpty() ? "auto" : mode;
+        getSharedPreferences("sethu_remote", MODE_PRIVATE).edit()
+                .putString("manual_mode", remoteManualMode).apply();
+        remoteRenderedMode = "";
+        remoteActionsSignature = "";
+        refresh();
+    }
+
+    private static String remoteModeDetail(String mode, String macContext) {
+        switch (mode) {
+            case "media": return "Blurred media deck · seek, transport and volume";
+            case "presenter": return "Presenter remote · slide zones, timer and laser pad";
+            case "actions": return "Action Deck · allowlisted Mac commands with live output";
+            default:
+                if ("desktop".equals(macContext)) return "Desktop / browser · trackpad, keyboard and quick keys";
+                return "Trackpad · multi-touch glass pad and quick keys";
+        }
+    }
+
+    private void updateRemoteSurface(SethuState.UiSnapshot snapshot) {
+        if (pageRemote == null || remoteContentHost == null) return;
+        SethuState.DeviceUi paired = null;
+        SethuState.DeviceUi connected = null;
+        for (SethuState.DeviceUi device : snapshot.devices) {
+            if (device.connectedPaired) { paired = device; break; }
+            if (device.connected && connected == null) connected = device;
+        }
+        String peerId = paired != null ? paired.deviceId : (connected != null ? connected.deviceId : "");
+        String app = snapshot.activeMacApp == null ? "" : snapshot.activeMacApp.trim();
+        String context = snapshot.activeMacContext == null ? "desktop" : snapshot.activeMacContext;
+        String effective = ContinuitySupport.effectiveRemoteMode(remoteManualMode, context);
+        if (!"presenter".equals(effective)) remotePresentationStartedAt = 0L;
+        if (remoteHeaderTitle != null) {
+            remoteHeaderTitle.setText(app.isEmpty()
+                    ? "Mac • " + ContinuitySupport.remoteModeLabel(effective) + " Mode"
+                    : ContinuitySupport.remoteHeaderTitle(app, context, effective));
+        }
+        if (remoteHeaderSubtitle != null) {
+            String source = "auto".equals(remoteManualMode) ? "Auto context" : "Manual override";
+            String status = peerId.isEmpty() ? "connect a paired Mac" : "live over LAN";
+            remoteHeaderSubtitle.setText(source + " · " + status + " · " + remoteModeDetail(effective, context));
+        }
+        updateRemoteSegmentStyles();
+        boolean needRebuild = remoteContentHost.getChildCount() == 0
+                || !effective.equals(remoteRenderedMode)
+                || !peerId.equals(remoteRenderedPeerId);
+        if (needRebuild) {
+            remoteRenderedMode = effective;
+            remoteRenderedPeerId = peerId;
+            remoteActionsSignature = "";
+            if ("presenter".equals(effective)) {
+                remotePresentationStartedAt = System.currentTimeMillis();
+            }
+            View next = createRemoteModeView(effective, peerId);
+            next.setAlpha(0f);
+            next.setTranslationY(dp(10));
+            remoteContentHost.removeAllViews();
+            remoteContentHost.addView(next, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+            final int generation = ++remoteTransitionGeneration;
+            next.animate()
+                    .alpha(1f)
+                    .translationY(0f)
+                    .setDuration(260)
+                    .setInterpolator(new OvershootInterpolator(0.7f))
+                    .withEndAction(() -> {
+                        if (generation != remoteTransitionGeneration) return;
+                    })
+                    .start();
+        }
+        updateRemoteModeData(effective, peerId, snapshot);
+    }
+
+    private void updateRemoteSegmentStyles() {
+        for (int i = 0; i < remoteSegmentButtons.size() && i < remoteSegmentModes.length; i++) {
+            Button segment = remoteSegmentButtons.get(i);
+            boolean selected = remoteSegmentModes[i].equals(remoteManualMode);
+            segment.setBackground(smoothButtonBackground(selected, false));
+            segment.setTextColor(selected ? 0xFFFFFFFF : COLOR_BLUE);
+            segment.setTypeface(Typeface.DEFAULT, selected ? Typeface.BOLD : Typeface.NORMAL);
+            segment.setContentDescription((selected ? "Selected " : "") + remoteSegmentLabels[i] + " remote mode");
+        }
+    }
+
+    private View createRemoteModeView(String mode, String peerId) {
+        remoteTouchpad = null;
+        remotePresenterPad = null;
+        remoteMediaTitle = null;
+        remoteMediaArtist = null;
+        remoteMediaTime = null;
+        remoteMediaSeek = null;
+        remoteMediaVolume = null;
+        remoteMediaPlayPause = null;
+        remoteMediaMute = null;
+        remotePresenterTimer = null;
+        remoteActionsGrid = null;
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(16), dp(16), dp(16), dp(16));
+        card.setBackground(rounded(blendColor(COLOR_CARD, COLOR_BG, 0.25f), COLOR_BORDER, 24));
+        card.setElevation(dp(4));
+        card.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        if ("media".equals(mode)) {
+            buildRemoteMediaDeck(card, peerId);
+        } else if ("presenter".equals(mode)) {
+            buildRemotePresenter(card, peerId);
+        } else if ("actions".equals(mode)) {
+            buildRemoteActions(card, peerId);
+        } else {
+            buildRemoteTrackpad(card, peerId);
+        }
+        return card;
+    }
+
+    private Button remoteQuickButton(String label, View.OnClickListener listener) {
+        Button b = button(label, false, false);
+        b.setTextSize(11f);
+        b.setPadding(dp(8), dp(7), dp(8), dp(7));
+        b.setOnClickListener(listener);
+        return b;
+    }
+
+    private void buildRemoteTrackpad(LinearLayout card, String peerId) {
+        TextView title = textView("GLASS TRACKPAD", 11f, COLOR_MUTED, true);
+        card.addView(title);
+        TextView hint = textView("Drag to move · tap to click · two-finger scroll · long-press right click", 12f, COLOR_MUTED, false);
+        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        hintParams.topMargin = dp(4);
+        card.addView(hint, hintParams);
+
+        remoteTouchpad = new TouchpadView();
+        remoteTouchpad.setPeerId(peerId);
+        remoteTouchpad.setBackground(rounded(blendColor(COLOR_BLUE_SOFT, COLOR_CARD, 0.35f), COLOR_BORDER, 22));
+        LinearLayout.LayoutParams padParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(340));
+        padParams.topMargin = dp(12);
+        card.addView(remoteTouchpad, padParams);
+
+        LinearLayout row1 = row();
+        row1.addView(remoteQuickButton("⌨ Keyboard", v -> showRemoteKeyboardDialog(peerId)), weighted());
+        row1.addView(remoteQuickButton("⌘ Space", v -> {
+            core.sendMousepadShortcut(peerId, " ", 0, true, false, false, false);
+            Toast.makeText(this, "Spotlight shortcut sent", Toast.LENGTH_SHORT).show();
+        }), weighted());
+        row1.addView(remoteQuickButton("Esc", v -> core.sendMousepadSpecialKey(peerId, 14)), weighted());
+        card.addView(row1);
+
+        LinearLayout row2 = row();
+        row2.addView(remoteQuickButton("‹ Back", v -> core.sendMousepadShortcut(peerId, "[", 0, true, false, false, false)), weighted());
+        row2.addView(remoteQuickButton("Forward ›", v -> core.sendMousepadShortcut(peerId, "]", 0, true, false, false, false)), weighted());
+        row2.addView(remoteQuickButton("Tab ←", v -> core.sendMousepadShortcut(peerId, null, 2, false, true, false, true)), weighted());
+        row2.addView(remoteQuickButton("Tab →", v -> core.sendMousepadShortcut(peerId, null, 2, false, true, false, false)), weighted());
+        card.addView(row2);
+    }
+
+    private void buildRemoteMediaDeck(LinearLayout card, String peerId) {
+        LinearLayout deck = new LinearLayout(this);
+        deck.setOrientation(LinearLayout.VERTICAL);
+        deck.setPadding(dp(16), dp(16), dp(16), dp(16));
+        deck.setBackground(rounded(blendColor(COLOR_BLUE, COLOR_CARD, 0.86f), COLOR_BORDER, 22));
+        card.addView(deck, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+
+        deck.addView(textView("NOW PLAYING ON MAC", 10f, COLOR_MUTED, true));
+        remoteMediaTitle = textView("Nothing playing", 20f, COLOR_TEXT, true);
+        remoteMediaTitle.setSingleLine(true);
+        remoteMediaTitle.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        titleParams.topMargin = dp(8);
+        deck.addView(remoteMediaTitle, titleParams);
+        remoteMediaArtist = textView("Open Music or Spotify on Mac", 13f, COLOR_MUTED, false);
+        remoteMediaArtist.setSingleLine(true);
+        deck.addView(remoteMediaArtist);
+
+        remoteMediaSeek = new SeekBar(this);
+        remoteMediaSeek.setMax(1000);
+        LinearLayout.LayoutParams seekParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        seekParams.topMargin = dp(10);
+        deck.addView(remoteMediaSeek, seekParams);
+        remoteMediaSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {}
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {
+                if (remoteUpdatingControls) return;
+                SethuState.UiSnapshot snap = core.getSnapshot();
+                if (snap.remoteMediaLengthMs > 0) {
+                    core.seekRemoteMpris(peerId, snap.remoteMediaLengthMs * seekBar.getProgress() / 1000L);
+                }
+            }
+        });
+        remoteMediaTime = textView("0:00 / 0:00", 11f, COLOR_MUTED, false);
+        deck.addView(remoteMediaTime);
+
+        LinearLayout transport = row();
+        transport.setGravity(Gravity.CENTER);
+        transport.addView(remoteQuickButton("⏮", v -> core.sendRemoteMprisAction(peerId, "Previous")), weighted());
+        remoteMediaPlayPause = remoteQuickButton("▶", v -> core.sendRemoteMprisAction(peerId, "PlayPause"));
+        remoteMediaPlayPause.setTextSize(20f);
+        transport.addView(remoteMediaPlayPause, weighted());
+        transport.addView(remoteQuickButton("⏭", v -> core.sendRemoteMprisAction(peerId, "Next")), weighted());
+        deck.addView(transport);
+
+        LinearLayout volumeRow = row();
+        remoteMediaMute = remoteQuickButton("Mute", v -> {
+            SethuState.UiSnapshot snap = core.getSnapshot();
+            core.setRemoteMacVolume(peerId, snap.remoteVolume);
+            core.setRemoteMacMuted(peerId, !snap.remoteVolumeMuted);
+        });
+        volumeRow.addView(remoteMediaMute);
+        remoteMediaVolume = new SeekBar(this);
+        remoteMediaVolume.setMax(100);
+        remoteMediaVolume.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {}
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {
+                if (remoteUpdatingControls) return;
+                core.setRemoteMacVolume(peerId, seekBar.getProgress());
+            }
+        });
+        LinearLayout.LayoutParams volumeParams = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        volumeParams.leftMargin = dp(8);
+        volumeRow.addView(remoteMediaVolume, volumeParams);
+        deck.addView(volumeRow);
+    }
+
+    private void buildRemotePresenter(LinearLayout card, String peerId) {
+        card.addView(textView("PRESENTER REMOTE", 11f, COLOR_MUTED, true));
+        remotePresenterTimer = textView("00:00", 32f, COLOR_TEXT, true);
+        remotePresenterTimer.setTypeface(Typeface.MONOSPACE, Typeface.BOLD);
+        LinearLayout.LayoutParams timerParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        timerParams.topMargin = dp(6);
+        card.addView(remotePresenterTimer, timerParams);
+        card.addView(textView("Live slide timer · tap zones to advance", 11f, COLOR_MUTED, false));
+
+        LinearLayout zones = new LinearLayout(this);
+        zones.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout.LayoutParams zonesParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        zonesParams.topMargin = dp(12);
+        Button prev = button("◀\nPrevious slide", false, false);
+        prev.setTextSize(17f);
+        prev.setPadding(dp(12), dp(26), dp(12), dp(26));
+        prev.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            core.sendMousepadSpecialKey(peerId, 8);
+        });
+        Button next = button("Next slide\n▶", true, false);
+        next.setTextSize(17f);
+        next.setPadding(dp(12), dp(26), dp(12), dp(26));
+        next.setOnClickListener(v -> {
+            v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            core.sendMousepadSpecialKey(peerId, 9);
+        });
+        LinearLayout.LayoutParams zoneParams = new LinearLayout.LayoutParams(
+                0, dp(150), 1f);
+        zoneParams.setMargins(dp(4), 0, dp(4), 0);
+        zones.addView(prev, zoneParams);
+        LinearLayout.LayoutParams zone2 = new LinearLayout.LayoutParams(0, dp(150), 1f);
+        zone2.setMargins(dp(4), 0, dp(4), 0);
+        zones.addView(next, zone2);
+        card.addView(zones, zonesParams);
+
+        TextView laserHint = textView("LASER POINTER / SLIDE PAD — drag to move pointer, Stop to hide", 11f, COLOR_MUTED, true);
+        LinearLayout.LayoutParams laserParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        laserParams.topMargin = dp(14);
+        card.addView(laserHint, laserParams);
+        remotePresenterPad = new PresenterPadView();
+        remotePresenterPad.setPeerId(peerId);
+        remotePresenterPad.setBackground(rounded(blendColor(COLOR_BLUE, COLOR_CARD, 0.82f), COLOR_BORDER, 20));
+        LinearLayout.LayoutParams padParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(180));
+        padParams.topMargin = dp(8);
+        card.addView(remotePresenterPad, padParams);
+        Button stop = button("Stop laser pointer", false, false);
+        stop.setOnClickListener(v -> core.stopPresenter(peerId));
+        LinearLayout.LayoutParams stopParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        stopParams.topMargin = dp(8);
+        card.addView(stop, stopParams);
+        presentationStartedAtLocal = System.currentTimeMillis();
+    }
+
+    private long presentationStartedAtLocal = 0L;
+
+    private void buildRemoteActions(LinearLayout card, String peerId) {
+        card.addView(textView("ACTION DECK", 11f, COLOR_MUTED, true));
+        TextView hint = textView(
+                "Visual tiles for allowlisted Mac commands. Tap a tile to run; live stdout/stderr opens in a bottom sheet.",
+                12f, COLOR_MUTED, false);
+        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        hintParams.topMargin = dp(4);
+        card.addView(hint, hintParams);
+        remoteActionsGrid = new LinearLayout(this);
+        remoteActionsGrid.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams gridParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        gridParams.topMargin = dp(10);
+        card.addView(remoteActionsGrid, gridParams);
+    }
+
+    private String actionIcon(String name) {
+        String n = name == null ? "" : name.toLowerCase(Locale.US);
+        if (n.contains("ring") || n.contains("phone")) return "☎";
+        if (n.contains("lock") || n.contains("sleep")) return "🔒";
+        if (n.contains("shell") || n.contains("terminal") || n.contains("script")) return "⌘";
+        if (n.contains("music") || n.contains("play")) return "♫";
+        if (n.contains("screenshot")) return "◉";
+        if (n.contains("build") || n.contains("test")) return "⚙";
+        return "⚡";
+    }
+
+    private void rebuildRemoteActionsGrid(String peerId, List<SethuState.RemoteCommandUi> commands) {
+        if (remoteActionsGrid == null) return;
+        remoteActionsGrid.removeAllViews();
+        StringBuilder signature = new StringBuilder();
+        if (commands != null) {
+            for (SethuState.RemoteCommandUi cmd : commands) signature.append(cmd.id).append('|');
+        }
+        remoteActionsSignature = signature.toString();
+        if (commands == null || commands.isEmpty()) {
+            TextView empty = textView(
+                    "No Action Deck commands from Mac yet.\nAdd allowlisted commands in Sethu on Mac → Run Commands.",
+                    13f, COLOR_MUTED, false);
+            empty.setGravity(Gravity.CENTER);
+            empty.setPadding(dp(14), dp(28), dp(14), dp(28));
+            empty.setBackground(rounded(COLOR_BG, COLOR_BORDER, 18));
+            remoteActionsGrid.addView(empty, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+            return;
+        }
+        int index = 0;
+        while (index < commands.size()) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rowParams.topMargin = index == 0 ? dp(4) : dp(10);
+            for (int col = 0; col < 2; col++) {
+                if (index >= commands.size()) {
+                    View spacer = new View(this);
+                    LinearLayout.LayoutParams sp = new LinearLayout.LayoutParams(0, dp(1), 1f);
+                    sp.setMargins(dp(5), 0, dp(5), 0);
+                    row.addView(spacer, sp);
+                } else {
+                    final SethuState.RemoteCommandUi cmd = commands.get(index++);
+                    LinearLayout tile = new LinearLayout(this);
+                    tile.setOrientation(LinearLayout.VERTICAL);
+                    tile.setPadding(dp(14), dp(14), dp(14), dp(14));
+                    tile.setBackground(rounded(blendColor(COLOR_BLUE_SOFT, COLOR_CARD, 0.25f), COLOR_BORDER, 20));
+                    tile.setElevation(dp(2));
+                    tile.setClickable(true);
+                    tile.setOnClickListener(v -> {
+                        v.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+                        openActionOutputSheet(peerId, cmd);
+                        core.runRemoteCommand(peerId, cmd.id);
+                    });
+                    TextView icon = textView(actionIcon(cmd.name), 23f, COLOR_BLUE, true);
+                    tile.addView(icon);
+                    TextView name = textView(cmd.name, 14f, COLOR_TEXT, true);
+                    name.setSingleLine(true);
+                    name.setEllipsize(TextUtils.TruncateAt.END);
+                    LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                    nameParams.topMargin = dp(6);
+                    tile.addView(name, nameParams);
+                    TextView cmdText = textView(shorten(cmd.command, 46), 10f, COLOR_MUTED, false);
+                    cmdText.setSingleLine(true);
+                    cmdText.setEllipsize(TextUtils.TruncateAt.END);
+                    LinearLayout.LayoutParams cmdParams = new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                    cmdParams.topMargin = dp(2);
+                    tile.addView(cmdText, cmdParams);
+                    tile.setContentDescription("Run " + cmd.name);
+                    LinearLayout.LayoutParams tileParams = new LinearLayout.LayoutParams(0, dp(118), 1f);
+                    tileParams.setMargins(dp(5), 0, dp(5), 0);
+                    row.addView(tile, tileParams);
+                }
+            }
+            remoteActionsGrid.addView(row, rowParams);
+        }
+    }
+
+    private void updateRemoteModeData(String mode, String peerId, SethuState.UiSnapshot snapshot) {
+        if ("trackpad".equals(mode)) {
+            if (remoteTouchpad != null) remoteTouchpad.setPeerId(peerId);
+        } else if ("media".equals(mode)) {
+            remoteUpdatingControls = true;
+            try {
+                if (remoteMediaTitle != null) {
+                    remoteMediaTitle.setText(snapshot.remoteMediaTitle == null || snapshot.remoteMediaTitle.isEmpty()
+                            ? "Nothing playing" : snapshot.remoteMediaTitle);
+                }
+                if (remoteMediaArtist != null) {
+                    remoteMediaArtist.setText(snapshot.remoteMediaArtist == null || snapshot.remoteMediaArtist.isEmpty()
+                            ? (peerId.isEmpty() ? "Connect your Mac" : "Open Music or Spotify on Mac")
+                            : snapshot.remoteMediaArtist);
+                }
+                if (remoteMediaPlayPause != null) {
+                    remoteMediaPlayPause.setText(snapshot.remoteMediaPlaying ? "⏸" : "▶");
+                }
+                if (remoteMediaTime != null) {
+                    remoteMediaTime.setText(formatMediaTime(snapshot.remoteMediaPositionMs)
+                            + " / " + formatMediaTime(snapshot.remoteMediaLengthMs));
+                }
+                if (remoteMediaSeek != null) {
+                    int progress = snapshot.remoteMediaLengthMs > 0
+                            ? (int) Math.min(1000L, Math.max(0L, snapshot.remoteMediaPositionMs * 1000L / snapshot.remoteMediaLengthMs))
+                            : 0;
+                    remoteMediaSeek.setProgress(progress);
+                    remoteMediaSeek.setEnabled(!peerId.isEmpty() && snapshot.remoteMediaLengthMs > 0);
+                }
+                if (remoteMediaVolume != null) {
+                    int vol = snapshot.remoteVolume >= 0 ? snapshot.remoteVolume : 0;
+                    remoteMediaVolume.setMax(Math.max(1, snapshot.remoteVolumeMax));
+                    remoteMediaVolume.setProgress(Math.max(0, Math.min(snapshot.remoteVolumeMax, vol)));
+                    remoteMediaVolume.setEnabled(!peerId.isEmpty() && snapshot.remoteVolume >= 0);
+                }
+                if (remoteMediaMute != null) {
+                    remoteMediaMute.setText(snapshot.remoteVolumeMuted ? "Unmute" : "Mute");
+                    remoteMediaMute.setEnabled(!peerId.isEmpty() && snapshot.remoteVolume >= 0);
+                }
+            } finally {
+                remoteUpdatingControls = false;
+            }
+        } else if ("presenter".equals(mode)) {
+            if (remotePresenterPad != null) remotePresenterPad.setPeerId(peerId);
+            updateRemoteLiveTimers();
+        } else if ("actions".equals(mode)) {
+            if (remoteActionsGrid != null) {
+                StringBuilder signature = new StringBuilder();
+                for (SethuState.RemoteCommandUi cmd : snapshot.remoteCommands) signature.append(cmd.id).append('|');
+                if (!signature.toString().equals(remoteActionsSignature)) {
+                    rebuildRemoteActionsGrid(peerId, snapshot.remoteCommands);
+                }
+            }
+        }
+    }
+
+    private void showRemoteKeyboardDialog(String peerId) {
+        final EditText input = new EditText(this);
+        input.setHint("Type on Mac…");
+        input.setSingleLine(true);
+        input.setTextSize(14f);
+        styleInput(input);
+        int pad = dp(18);
+        FrameLayout wrapper = new FrameLayout(this);
+        wrapper.setPadding(pad, dp(8), pad, 0);
+        wrapper.addView(input, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+        new AlertDialog.Builder(this)
+                .setTitle("Remote keyboard")
+                .setView(wrapper)
+                .setPositiveButton("Type", (dialog, which) -> {
+                    String text = input.getText().toString();
+                    if (!text.isEmpty()) core.sendMousepadText(peerId, text);
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void openActionOutputSheet(String peerId, SethuState.RemoteCommandUi cmd) {
+        if (actionOutputDialog != null && actionOutputDialog.isShowing()) {
+            try { actionOutputDialog.dismiss(); } catch (Exception ignored) {}
+        }
+        outputSheetPeerId = peerId == null ? "" : peerId;
+        outputSheetKey = cmd == null ? "" : cmd.id;
+        outputSheetStartedAt = System.currentTimeMillis();
+        outputSheetCommandId = -1L;
+        outputSheetRunning = true;
+        outputSheetRecordStartMs = outputSheetStartedAt;
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(18), dp(18), dp(18), dp(18));
+        root.setBackground(rounded(blendColor(COLOR_CARD, COLOR_BG, 0.12f), COLOR_BORDER, 26));
+        root.setElevation(dp(14));
+
+        actionOutputTitle = textView(cmd == null ? "Command" : cmd.name, 19f, COLOR_TEXT, true);
+        root.addView(actionOutputTitle);
+        LinearLayout metaRow = row();
+        actionOutputStatus = textView("Running", 12f, COLOR_BLUE, true);
+        actionOutputElapsed = textView("0.0s", 12f, COLOR_MUTED, false);
+        actionOutputElapsed.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
+        metaRow.addView(actionOutputStatus, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        metaRow.addView(actionOutputElapsed);
+        root.addView(metaRow);
+
+        ScrollView logScroll = new ScrollView(this);
+        LinearLayout.LayoutParams logParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(220));
+        logParams.topMargin = dp(10);
+        actionOutputBody = textView("Starting command on Mac…", 12f, COLOR_TEXT, false);
+        actionOutputBody.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
+        actionOutputBody.setBackground(rounded(COLOR_BG, COLOR_BORDER, 16));
+        actionOutputBody.setPadding(dp(12), dp(12), dp(12), dp(12));
+        actionOutputBody.setTextIsSelectable(true);
+        logScroll.addView(actionOutputBody, new ScrollView.LayoutParams(
+                ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
+        root.addView(logScroll, logParams);
+
+        LinearLayout actions = row();
+        Button copy = button("Copy Output", false, false);
+        copy.setOnClickListener(v -> {
+            copyTextToClipboard(actionOutputBody == null ? "" : actionOutputBody.getText().toString(), false);
+        });
+        actions.addView(copy, weighted());
+        Button rerun = button("Re-run", false, false);
+        rerun.setOnClickListener(v -> {
+            outputSheetCommandId = -1L;
+            outputSheetStartedAt = System.currentTimeMillis();
+            outputSheetRecordStartMs = outputSheetStartedAt;
+            outputSheetRunning = true;
+            if (actionOutputStatus != null) {
+                actionOutputStatus.setText("Running");
+                actionOutputStatus.setTextColor(COLOR_BLUE);
+            }
+            if (actionOutputBody != null) actionOutputBody.setText("Starting command on Mac…");
+            core.runRemoteCommand(outputSheetPeerId, outputSheetKey);
+        });
+        actions.addView(rerun, weighted());
+        actionOutputCancelButton = button("Cancel", true, false);
+        actionOutputCancelButton.setOnClickListener(v -> {
+            if (outputSheetRunning) {
+                core.cancelRemoteMacCommand(outputSheetPeerId);
+            } else if (actionOutputDialog != null) {
+                actionOutputDialog.dismiss();
+            }
+        });
+        actions.addView(actionOutputCancelButton, weighted());
+        root.addView(actions);
+
+        actionOutputDialog = new Dialog(this);
+        actionOutputDialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        actionOutputDialog.setContentView(root);
+        actionOutputDialog.setOnDismissListener(d -> {
+            actionOutputDialog = null;
+            actionOutputTitle = null;
+            actionOutputStatus = null;
+            actionOutputElapsed = null;
+            actionOutputBody = null;
+            actionOutputCancelButton = null;
+            outputSheetKey = "";
+            outputSheetRunning = false;
+        });
+        actionOutputDialog.show();
+        Window window = actionOutputDialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT);
+            window.setGravity(Gravity.BOTTOM);
+            WindowManager.LayoutParams lp = window.getAttributes();
+            lp.width = WindowManager.LayoutParams.MATCH_PARENT;
+            window.setAttributes(lp);
+        }
+    }
+
+    private void updateOutputSheet(SethuState.UiSnapshot snapshot) {
+        if (actionOutputDialog == null || !actionOutputDialog.isShowing()) return;
+        if (outputSheetKey == null || outputSheetKey.isEmpty()) return;
+        SethuState.ActionOutputUi chosen = null;
+        for (SethuState.ActionOutputUi ui : snapshot.actionOutputs) {
+            if (outputSheetCommandId >= 0 && ui.commandId == outputSheetCommandId) {
+                chosen = ui;
+                break;
+            }
+        }
+        if (chosen == null && outputSheetCommandId < 0) {
+            for (SethuState.ActionOutputUi ui : snapshot.actionOutputs) {
+                if (outputSheetKey.equals(ui.commandKey) && ui.startMs >= outputSheetStartedAt - 1500L) {
+                    chosen = ui;
+                    outputSheetCommandId = ui.commandId;
+                    break;
+                }
+            }
+        }
+        if (chosen == null) {
+            if (actionOutputStatus != null) {
+                actionOutputStatus.setText("Starting…");
+                actionOutputStatus.setTextColor(COLOR_BLUE);
+            }
+            return;
+        }
+        outputSheetRunning = chosen.running;
+        outputSheetRecordStartMs = chosen.startMs;
+        if (actionOutputTitle != null && chosen.name != null && !chosen.name.isEmpty()) {
+            actionOutputTitle.setText(chosen.name);
+        }
+        if (actionOutputStatus != null) {
+            if (chosen.running) {
+                actionOutputStatus.setText("Running");
+                actionOutputStatus.setTextColor(COLOR_BLUE);
+            } else if (chosen.finished) {
+                if (chosen.success) {
+                    actionOutputStatus.setText("Exit " + chosen.exitCode);
+                    actionOutputStatus.setTextColor(COLOR_GREEN);
+                } else {
+                    actionOutputStatus.setText("Failed · exit " + chosen.exitCode);
+                    actionOutputStatus.setTextColor(COLOR_RED);
+                }
+            } else {
+                actionOutputStatus.setText("Finished");
+                actionOutputStatus.setTextColor(COLOR_MUTED);
+            }
+        }
+        if (actionOutputBody != null) {
+            StringBuilder text = new StringBuilder();
+            if (chosen.stdout != null && !chosen.stdout.isEmpty()) text.append(chosen.stdout);
+            if (chosen.stderr != null && !chosen.stderr.isEmpty()) {
+                if (text.length() > 0) text.append('\n');
+                text.append(chosen.stderr);
+            }
+            if (text.length() == 0) text.append(chosen.running ? "Running…" : "(no output)");
+            if (!text.toString().contentEquals(actionOutputBody.getText())) {
+                actionOutputBody.setText(text.toString());
+            }
+        }
+        if (actionOutputCancelButton != null) {
+            actionOutputCancelButton.setText(chosen.running ? "Cancel" : "Close");
+        }
+    }
+
+    private void updateRemoteLiveTimers() {
+        if (remotePresenterTimer != null && "presenter".equals(remoteRenderedMode)) {
+            long start = presentationStartedAtLocal > 0 ? presentationStartedAtLocal : remotePresentationStartedAt;
+            if (start <= 0) start = System.currentTimeMillis();
+            remotePresenterTimer.setText(formatElapsedMs(System.currentTimeMillis() - start));
+        }
+        if (actionOutputDialog != null && actionOutputDialog.isShowing() && outputSheetRunning) {
+            long start = outputSheetRecordStartMs > 0 ? outputSheetRecordStartMs : outputSheetStartedAt;
+            if (actionOutputElapsed != null) {
+                actionOutputElapsed.setText(formatElapsedSeconds(System.currentTimeMillis() - start));
+            }
+        }
+    }
+
+    private static String formatMediaTime(long ms) {
+        if (ms <= 0) return "0:00";
+        long totalSeconds = ms / 1000L;
+        long minutes = totalSeconds / 60L;
+        long seconds = totalSeconds % 60L;
+        return minutes + ":" + (seconds < 10 ? "0" : "") + seconds;
+    }
+
+    private static String formatElapsedMs(long ms) {
+        long total = Math.max(0L, ms) / 1000L;
+        long minutes = total / 60L;
+        long seconds = total % 60L;
+        return String.format(Locale.US, "%02d:%02d", minutes, seconds);
+    }
+
+    private static String formatElapsedSeconds(long ms) {
+        return String.format(Locale.US, "%.1fs", Math.max(0L, ms) / 1000.0);
+    }
+
     private ScrollView buildHelpPage() {
         LinearLayout content = pageContent();
+        Button backToSettings = button("‹ Back to Settings", false, false);
+        backToSettings.setOnClickListener(v -> showPage(4));
+        LinearLayout.LayoutParams backParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        backParams.bottomMargin = dp(6);
+        content.addView(backToSettings, backParams);
         content.addView(sectionTitle("HELP & ABOUT"));
 
         LinearLayout startCard = cardContainer();
@@ -1271,7 +3252,7 @@ public final class MainActivity extends Activity {
         LinearLayout contactsCard = cardContainer();
         contactsCard.addView(textView("CONTACTS PERMISSION", 11f, COLOR_MUTED, true));
         contactsCard.addView(helpText("• When the Mac asks for contacts, Sethu shows a permission prompt or a notification."));
-        contactsCard.addView(helpText("• Tap Allow (or open Settings → Permissions → Allow contacts sync) so contacts can sync."));
+        contactsCard.addView(helpText("• Tap Allow (or open Settings → Permissions → Sethu People · allow contacts sync) so contacts can sync."));
         content.addView(contactsCard);
 
         LinearLayout lookCard = cardContainer();
@@ -1282,7 +3263,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout aboutCard = cardContainer();
         aboutCard.addView(textView("ABOUT SETHU", 11f, COLOR_MUTED, true));
-        aboutCard.addView(helpText("Sethu syncs notifications, files, clipboard, media and more between Android and Mac using protocol v8 over TLS."));
+        aboutCard.addView(helpText("Sethu runs its own services for link, vitals, clipboard, vault, feed, people, studio and sentinel over an encrypted LAN link, with silent compatibility fallback for standard peers."));
         aboutCard.addView(helpText("Version " + currentVersionDisplay()));
         content.addView(aboutCard);
 
@@ -1307,12 +3288,12 @@ public final class MainActivity extends Activity {
         nav.setBackground(rounded(COLOR_CARD, COLOR_BORDER, 24));
         nav.setElevation(dp(10));
         navButtons.clear();
-        String[] labels = new String[] {"Devices", "Transfer", "Settings", "Help"};
+        String[] labels = new String[] {"Bridge", "Drop", "Remote", "Feed", "Settings"};
         for (int i = 0; i < labels.length; i++) {
             final int index = i;
             Button tab = button(labels[i], false, false);
-            tab.setTextSize(12f);
-            tab.setPadding(dp(8), dp(9), dp(8), dp(9));
+            tab.setTextSize(11f);
+            tab.setPadding(dp(4), dp(9), dp(4), dp(9));
             tab.setOnClickListener(v -> showPage(index));
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0,
                     LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
@@ -1325,15 +3306,18 @@ public final class MainActivity extends Activity {
 
     private void showPage(int index) {
         if (pageDevices == null) return;
-        activeTab = Math.max(0, Math.min(3, index));
+        activeTab = Math.max(0, Math.min(5, index));
         getSharedPreferences("sethu_ui", MODE_PRIVATE).edit().putInt("tab", activeTab).apply();
         pageDevices.setVisibility(activeTab == 0 ? View.VISIBLE : View.GONE);
         pageTransfer.setVisibility(activeTab == 1 ? View.VISIBLE : View.GONE);
-        pageSettings.setVisibility(activeTab == 2 ? View.VISIBLE : View.GONE);
-        pageHelp.setVisibility(activeTab == 3 ? View.VISIBLE : View.GONE);
+        pageRemote.setVisibility(activeTab == 2 ? View.VISIBLE : View.GONE);
+        pageFeed.setVisibility(activeTab == 3 ? View.VISIBLE : View.GONE);
+        pageSettings.setVisibility(activeTab == 4 ? View.VISIBLE : View.GONE);
+        pageHelp.setVisibility(activeTab == 5 ? View.VISIBLE : View.GONE);
+        int highlight = activeTab == 5 ? 4 : activeTab;
         for (int i = 0; i < navButtons.size(); i++) {
             Button tab = navButtons.get(i);
-            boolean selected = i == activeTab;
+            boolean selected = i == highlight;
             tab.setBackground(smoothButtonBackground(selected, false));
             tab.setTextColor(selected ? 0xFFFFFFFF : COLOR_BLUE);
             tab.setTypeface(Typeface.DEFAULT, selected ? Typeface.BOLD : Typeface.NORMAL);
@@ -1486,38 +3470,38 @@ public final class MainActivity extends Activity {
             }
         }
         notificationButton.setText(snapshot.notificationAccess
-                ? "Notification access enabled ✓ (tap to manage)"
-                : "Enable notification access for notification sync");
+                ? "Sethu Feed · notification access enabled ✓ (tap to manage)"
+                : "Enable Sethu Feed · notification access");
         if (!snapshot.callSyncEnabled) {
-            callSyncButton.setText("Enable call sync & caller ID for calls");
+            callSyncButton.setText("Sethu People · enable call sync & caller ID");
         } else if (!snapshot.callLogPermission || !snapshot.contactsPermission) {
-            callSyncButton.setText("Call sync enabled ✓ (allow Call log + Contacts for caller ID)");
+            callSyncButton.setText("Sethu People · call sync enabled ✓ (allow Call log + Contacts)");
         } else {
-            callSyncButton.setText("Call sync & caller ID enabled ✓ (tap to manage)");
+            callSyncButton.setText("Sethu People · call sync & caller ID enabled ✓");
         }
         if (!snapshot.lockDeviceEnabled) {
-            lockDeviceButton.setText("Enable lock device (Device admin)");
+            lockDeviceButton.setText("Sethu Sentinel · enable device admin for Lock");
         } else {
-            lockDeviceButton.setText("Lock device enabled ✓ (tap to manage)");
+            lockDeviceButton.setText("Sethu Sentinel · device admin enabled ✓");
         }
         if (snapshot.smsPermission) {
-            smsButton.setText("SMS sync enabled ✓ (read & send; tap to manage)");
+            smsButton.setText("Sethu Feed · SMS sync enabled ✓ (read & send)");
         } else {
-            smsButton.setText("Enable SMS sync (read & send messages)");
+            smsButton.setText("Sethu Feed · enable SMS sync (read & send)");
         }
         if (snapshot.fullStorageAccess) {
-            fullStorageButton.setText("Full storage access for SFTP enabled ✓ (whole storage)");
-            sftpRootText.setText("SFTP shares: Internal shared storage");
+            fullStorageButton.setText("Sethu Vault · full storage for SFTP enabled ✓");
+            sftpRootText.setText("Sethu Vault shares: Internal shared storage");
         } else {
-            fullStorageButton.setText("Enable full storage access for SFTP (whole storage)");
-            sftpRootText.setText("SFTP shares: Sethu Downloads (app storage)");
+            fullStorageButton.setText("Sethu Vault · enable full storage for SFTP");
+            sftpRootText.setText("Sethu Vault shares: Sethu Downloads (app storage)");
         }
         versionText.setText("Current version: " + currentVersionDisplay());
         stopRingingButton.setVisibility(snapshot.ringing ? View.VISIBLE : View.GONE);
         if (contactsPermissionButton != null) {
             contactsPermissionButton.setText(snapshot.contactsPermission
-                    ? "Contacts sync allowed ✓"
-                    : "Allow contacts sync (needed for Mac contacts)");
+                    ? "Sethu People · contacts sync allowed ✓"
+                    : "Sethu People · allow contacts sync");
         }
         updateHeaderAndTransfer(snapshot);
         if (snapshot.contactsPermissionRequested && !snapshot.contactsPermission
@@ -1560,6 +3544,16 @@ public final class MainActivity extends Activity {
 
         updateReceivedFiles(snapshot.transfers);
         updateTransferHistory(snapshot);
+        updatePasteboardTimeline(snapshot.pasteboardHistory);
+        updateAdaptiveContext(snapshot);
+        handleOtpHud(snapshot);
+        updateRemoteSurface(snapshot);
+        updateOutputSheet(snapshot);
+        updateActiveTransfers(snapshot.activeTransfers);
+        updateBridgeUi(snapshot);
+        updateFeedUi(snapshot);
+        updateTileActionButtons();
+        handleIncomingPreviewIntent();
     }
 
     private void updateHeaderAndTransfer(SethuState.UiSnapshot snapshot) {
@@ -1621,6 +3615,428 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void updateAdaptiveContext(SethuState.UiSnapshot snapshot) {
+        if (macContextText == null) return;
+        String app = snapshot.activeMacApp == null ? "" : snapshot.activeMacApp.trim();
+        if (app.isEmpty()) {
+            macContextText.setText("Waiting for Mac active-app context…");
+            return;
+        }
+        String context = snapshot.activeMacContext == null ? "desktop" : snapshot.activeMacContext;
+        String label;
+        switch (context) {
+            case "media": label = "Media deck"; break;
+            case "presentation": label = "Presenter remote"; break;
+            case "code": label = "Action Deck"; break;
+            default: label = "Desktop / browser trackpad"; break;
+        }
+        macContextText.setText("Mac active: " + app + " · " + label);
+    }
+
+    private void updatePasteboardTimeline(List<SethuState.PasteboardItemUi> items) {
+        if (pasteboardContainer == null) return;
+        pasteboardContainer.removeAllViews();
+        if (pasteboardCountText != null) {
+            pasteboardCountText.setText((items == null ? 0 : items.size()) + "/20");
+        }
+        if (items == null || items.isEmpty()) {
+            pasteboardContainer.addView(textView(
+                    "Nothing copied yet. Copy text, links, code or OTP codes on Mac or Android to fill the timeline.",
+                    12f, COLOR_MUTED, false));
+            return;
+        }
+        int shown = 0;
+        for (final SethuState.PasteboardItemUi item : items) {
+            if (item == null || item.text == null || item.text.trim().isEmpty()) continue;
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(10), dp(7), dp(8), dp(7));
+            row.setBackground(rounded(COLOR_BG, COLOR_BORDER, 14));
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rowParams.topMargin = dp(6);
+            row.setLayoutParams(rowParams);
+
+            String kind = item.kind == null ? "text" : item.kind;
+            int badgeColor = COLOR_BLUE;
+            if ("link".equals(kind)) badgeColor = COLOR_BLUE;
+            else if ("code".equals(kind)) badgeColor = 0xFF7C3AED;
+            else if ("otp".equals(kind)) badgeColor = 0xFFEA580C;
+            TextView badge = textView(kind.toUpperCase(Locale.US), 9f, badgeColor, true);
+            badge.setGravity(Gravity.CENTER);
+            badge.setPadding(dp(6), dp(4), dp(6), dp(4));
+            badge.setBackground(rounded(COLOR_CARD, COLOR_BORDER, 8));
+            row.addView(badge);
+
+            TextView text = textView(shorten(item.text.replace('\n', ' '), 120), 12f,
+                    COLOR_TEXT, false);
+            text.setMaxLines(2);
+            text.setPadding(dp(8), 0, dp(6), 0);
+            row.addView(text, new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+            String time = item.timestampMs > 0
+                    ? timeFormat.format(new Date(item.timestampMs)) : "";
+            TextView meta = textView(time, 10f, COLOR_MUTED, false);
+            row.addView(meta);
+
+            Button copy = button("Copy", false, false);
+            copy.setTextSize(11f);
+            copy.setPadding(dp(10), dp(4), dp(10), dp(4));
+            copy.setContentDescription("Copy " + kind + " item");
+            copy.setOnClickListener(v -> copyTextToClipboard(item.text, "otp".equals(kind)));
+            LinearLayout.LayoutParams copyParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            copyParams.leftMargin = dp(6);
+            row.addView(copy, copyParams);
+            pasteboardContainer.addView(row);
+            shown++;
+            if (shown >= 20) break;
+        }
+    }
+
+    private void copyTextToClipboard(String text, boolean scheduleAutoClear) {
+        if (text == null || text.isEmpty()) return;
+        try {
+            ClipboardManager manager = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (manager == null) return;
+            manager.setPrimaryClip(ClipData.newPlainText("Sethu", text));
+            Toast.makeText(this, "Copied to clipboard", Toast.LENGTH_SHORT).show();
+            if (scheduleAutoClear) {
+                handler.postDelayed(() -> {
+                    try {
+                        ClipboardManager current = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                        if (current == null || !current.hasPrimaryClip()) return;
+                        ClipData clip = current.getPrimaryClip();
+                        if (clip == null || clip.getItemCount() == 0) return;
+                        CharSequence value = clip.getItemAt(0).coerceToText(this);
+                        if (value != null && text.equals(value.toString())) {
+                            current.clearPrimaryClip();
+                        }
+                    } catch (Exception ignored) {}
+                }, 60_000L);
+            }
+        } catch (Exception e) {
+            Toast.makeText(this, "Clipboard unavailable", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void handleOtpHud(SethuState.UiSnapshot snapshot) {
+        if (snapshot == null || snapshot.otpCode == null || snapshot.otpCode.isEmpty()) {
+            lastOtpHudKey = "";
+            return;
+        }
+        final String code = snapshot.otpCode;
+        String key = code + "|" + snapshot.otpTimestampMs;
+        if (key.equals(lastOtpHudKey)) return;
+        lastOtpHudKey = key;
+        String source = snapshot.otpSource == null ? "" : snapshot.otpSource;
+        new AlertDialog.Builder(this)
+                .setTitle("Verification code")
+                .setMessage("Copy " + code + (source.isEmpty() ? "" : " from " + source)
+                        + "?\nIt auto-clears from the clipboard after 60 seconds.")
+                .setPositiveButton("Copy & Paste " + code, (dialog, which) -> {
+                    copyTextToClipboard(code, true);
+                    core.dismissOtpHud();
+                })
+                .setNegativeButton("Dismiss", (dialog, which) -> core.dismissOtpHud())
+                .setOnCancelListener(dialog -> core.dismissOtpHud())
+                .show();
+    }
+
+    private void updateActiveTransfers(List<SethuState.ActiveTransferUi> items) {
+        if (activeTransfersContainer == null) return;
+        activeTransfersContainer.removeAllViews();
+        if (items == null || items.isEmpty()) {
+            activeSpeedSamples.clear();
+            activeTransfersContainer.addView(textView(
+                    "No active transfers. Choose a file above or drop files on Mac's Drop Shelf.",
+                    12f, COLOR_MUTED, false));
+            return;
+        }
+        Set<String> currentIds = new LinkedHashSet<>();
+        for (final SethuState.ActiveTransferUi job : items) {
+            currentIds.add(job.id);
+            List<Float> samples = activeSpeedSamples.get(job.id);
+            if (samples == null) {
+                samples = new ArrayList<>();
+                activeSpeedSamples.put(job.id, samples);
+            }
+            samples.add((float) (job.bytesPerSecond / (1024.0 * 1024.0)));
+            if (samples.size() > 24) samples.remove(0);
+            boolean paused = "paused".equals(job.state);
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(dp(12), dp(10), dp(12), dp(10));
+            card.setBackground(rounded(blendColor(COLOR_BLUE_SOFT, COLOR_CARD, 0.25f), COLOR_BORDER, 18));
+            LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            cardParams.topMargin = dp(6);
+            String dirLabel = "incoming".equals(job.direction) ? "↓" : "↑";
+            TextView title = textView(dirLabel + " " + job.filename + (paused ? "  · Paused" : ""),
+                    13f, COLOR_TEXT, true);
+            title.setSingleLine(true);
+            title.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+            card.addView(title);
+            int percent = job.totalBytes > 0 ? (int) Math.min(100L, job.bytes * 100L / job.totalBytes) : 0;
+            ProgressBarCompat progress = new ProgressBarCompat(percent);
+            card.addView(progress, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, dp(8)));
+            LinearLayout metaRow = new LinearLayout(this);
+            metaRow.setOrientation(LinearLayout.HORIZONTAL);
+            metaRow.setGravity(Gravity.CENTER_VERTICAL);
+            String speed = job.bytesPerSecond >= 1024 * 1024
+                    ? String.format(Locale.US, "%.1f MB/s", job.bytesPerSecond / (1024 * 1024))
+                    : String.format(Locale.US, "%.0f KB/s", job.bytesPerSecond / 1024.0);
+            long remaining = Math.max(0L, job.totalBytes - job.bytes);
+            String eta = job.bytesPerSecond > 1
+                    ? String.format(Locale.US, "%ds ETA", Math.max(1L, (long) (remaining / job.bytesPerSecond))) : "—";
+            metaRow.addView(remoteSpeedGraph(samples));
+            TextView metrics = textView("  " + speed + " · " + eta + " · "
+                            + formatByteCount(job.bytes) + " / " + formatByteCount(job.totalBytes),
+                    11f, COLOR_MUTED, false);
+            metrics.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
+            metaRow.addView(metrics, new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            card.addView(metaRow);
+            LinearLayout actions = new LinearLayout(this);
+            actions.setOrientation(LinearLayout.HORIZONTAL);
+            actions.setGravity(Gravity.END);
+            Button toggle = button(paused ? "Resume" : "Pause", false, false);
+            toggle.setTextSize(11f);
+            toggle.setPadding(dp(12), dp(5), dp(12), dp(5));
+            toggle.setOnClickListener(v -> {
+                if (paused) core.resumeActiveTransfer(job.id);
+                else core.pauseActiveTransfer(job.id);
+                refresh();
+            });
+            actions.addView(toggle);
+            Button cancel = button("Cancel", true, false);
+            cancel.setTextSize(11f);
+            cancel.setPadding(dp(12), dp(5), dp(12), dp(5));
+            cancel.setOnClickListener(v -> {
+                core.cancelActiveTransfer(job.id);
+                refresh();
+            });
+            LinearLayout.LayoutParams cancelParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            cancelParams.leftMargin = dp(6);
+            actions.addView(cancel, cancelParams);
+            card.addView(actions);
+            activeTransfersContainer.addView(card, cardParams);
+        }
+        activeSpeedSamples.keySet().retainAll(currentIds);
+    }
+
+    private View remoteSpeedGraph(List<Float> samples) {
+        TransferSparklineView view = new TransferSparklineView(samples);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(64), dp(22));
+        view.setLayoutParams(params);
+        return view;
+    }
+
+    private final class TransferSparklineView extends View {
+        private final List<Float> values;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        TransferSparklineView(List<Float> values) {
+            super(MainActivity.this);
+            this.values = values == null ? new ArrayList<>() : new ArrayList<>(values);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(dp(2));
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeJoin(Paint.Join.ROUND);
+            paint.setColor(COLOR_BLUE);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            if (values.isEmpty()) return;
+            float w = Math.max(1f, getWidth());
+            float h = Math.max(1f, getHeight());
+            float max = 0.01f;
+            for (Float v : values) if (v != null) max = Math.max(max, v);
+            Path path = new Path();
+            int count = values.size();
+            for (int i = 0; i < count; i++) {
+                float v = values.get(i) == null ? 0f : values.get(i);
+                float x = count <= 1 ? w : w * i / (float) (count - 1);
+                float y = h - (v / max) * (h - dp(2)) - dp(1);
+                if (i == 0) path.moveTo(x, y); else path.lineTo(x, y);
+            }
+            canvas.drawPath(path, paint);
+        }
+    }
+
+    private final class ProgressBarCompat extends View {
+        private final int percent;
+        private final Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint fg = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        ProgressBarCompat(int percent) {
+            super(MainActivity.this);
+            this.percent = Math.max(0, Math.min(100, percent));
+            bg.setColor(blendColor(COLOR_BORDER, COLOR_CARD, 0.4f));
+            fg.setColor(COLOR_BLUE);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float h = getHeight();
+            float radius = h / 2f;
+            canvas.drawRoundRect(0, 0, getWidth(), h, radius, radius, bg);
+            canvas.drawRoundRect(0, 0, getWidth() * percent / 100f, h, radius, radius, fg);
+        }
+    }
+
+    private boolean isImageExtension(String ext) {
+        return ext.equals("png") || ext.equals("jpg") || ext.equals("jpeg") || ext.equals("webp")
+                || ext.equals("gif") || ext.equals("bmp");
+    }
+
+    private boolean isTextExtension(String ext) {
+        return ext.equals("txt") || ext.equals("md") || ext.equals("json") || ext.equals("xml")
+                || ext.equals("csv") || ext.equals("log") || ext.equals("java") || ext.equals("kt")
+                || ext.equals("swift") || ext.equals("js") || ext.equals("ts") || ext.equals("py")
+                || ext.equals("html") || ext.equals("css") || ext.equals("yml") || ext.equals("yaml");
+    }
+
+    private void shareReceivedFile(SethuState.TransferUi item) {
+        if (item == null || item.path == null || item.path.isEmpty()) return;
+        File file = new File(item.path);
+        if (!file.isFile()) {
+            Toast.makeText(this, "File is no longer in Sethu Downloads", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            Uri uri = SethuFileProvider.uriFor(this, file);
+            String mime = getContentResolver().getType(uri);
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType(mime == null || mime.isEmpty() ? "*/*" : mime);
+            send.putExtra(Intent.EXTRA_STREAM, uri);
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(send, "Share " + item.filename));
+        } catch (Exception e) {
+            Toast.makeText(this, "Could not open Share Sheet", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void showInAppFilePreview(final SethuState.TransferUi item) {
+        if (item == null || item.path == null || item.path.isEmpty()) return;
+        final File file = new File(item.path);
+        if (!file.isFile()) {
+            Toast.makeText(this, "File is no longer in Sethu Downloads", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        String name = file.getName();
+        int dot = name.lastIndexOf('.');
+        String ext = dot >= 0 ? name.substring(dot + 1).toLowerCase(Locale.US) : "";
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(18), dp(12), dp(18), dp(8));
+        try {
+            if (isImageExtension(ext)) {
+                Bitmap bitmap = BitmapFactory.decodeFile(file.getAbsolutePath());
+                if (bitmap != null) {
+                    ImageView image = new ImageView(this);
+                    image.setAdjustViewBounds(true);
+                    image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                    image.setImageBitmap(bitmap);
+                    image.setContentDescription("Preview of " + name);
+                    content.addView(image, new LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT, dp(280)));
+                } else {
+                    content.addView(textView("Could not decode image preview.", 13f, COLOR_MUTED, false));
+                }
+            } else if (ext.equals("pdf")) {
+                PdfRenderer renderer = new PdfRenderer(ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY));
+                try {
+                    if (renderer.getPageCount() > 0) {
+                        PdfRenderer.Page page = renderer.openPage(0);
+                        int width = Math.min(1000, Math.max(600, page.getWidth() * 2));
+                        int height = Math.max(1, (int) ((long) width * page.getHeight() / Math.max(1, page.getWidth())));
+                        Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+                        bitmap.eraseColor(Color.WHITE);
+                        page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY);
+                        page.close();
+                        ImageView image = new ImageView(this);
+                        image.setAdjustViewBounds(true);
+                        image.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                        image.setImageBitmap(bitmap);
+                        image.setContentDescription("PDF preview of " + name);
+                        content.addView(image, new LinearLayout.LayoutParams(
+                                LinearLayout.LayoutParams.MATCH_PARENT, dp(360)));
+                    }
+                } finally {
+                    renderer.close();
+                }
+            } else if (isTextExtension(ext)) {
+                FileInputStream input = new FileInputStream(file);
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                byte[] buffer = new byte[8192];
+                int read;
+                int total = 0;
+                while ((read = input.read(buffer)) > 0 && total < 128 * 1024) {
+                    out.write(buffer, 0, Math.min(read, 128 * 1024 - total));
+                    total += read;
+                }
+                input.close();
+                TextView text = textView(out.toString(StandardCharsets.UTF_8.name()), 12f, COLOR_TEXT, false);
+                text.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
+                text.setTextIsSelectable(true);
+                ScrollView scroll = new ScrollView(this);
+                scroll.addView(text);
+                content.addView(scroll, new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, dp(320)));
+            } else if (ext.equals("apk")) {
+                android.content.pm.PackageManager pm = getPackageManager();
+                android.content.pm.PackageInfo info = pm.getPackageArchiveInfo(file.getAbsolutePath(), 0);
+                if (info != null) {
+                    info.applicationInfo.sourceDir = file.getAbsolutePath();
+                    info.applicationInfo.publicSourceDir = file.getAbsolutePath();
+                    CharSequence label = pm.getApplicationLabel(info.applicationInfo);
+                    String details = "App: " + label + "\nPackage: " + info.packageName
+                            + "\nVersion: " + info.versionName + " (" + info.versionCode + ")"
+                            + "\nSize: " + formatByteCount(file.length());
+                    content.addView(textView(details, 13f, COLOR_TEXT, false));
+                    try {
+                        android.graphics.drawable.Drawable icon = pm.getApplicationIcon(info.applicationInfo);
+                        ImageView iconView = new ImageView(this);
+                        iconView.setImageDrawable(icon);
+                        int dimen = dp(64);
+                        LinearLayout.LayoutParams iconParams = new LinearLayout.LayoutParams(dimen, dimen);
+                        iconParams.topMargin = dp(8);
+                        content.addView(iconView, iconParams);
+                    } catch (Exception ignored) {}
+                } else {
+                    content.addView(textView("APK package metadata unavailable. Size: "
+                            + formatByteCount(file.length()), 13f, COLOR_MUTED, false));
+                }
+            } else {
+                content.addView(textView("No inline preview for ." + ext + " files.\nSize: "
+                        + formatByteCount(file.length()) + "\nUse Open or Share to view it.", 13f, COLOR_MUTED, false));
+            }
+        } catch (Exception e) {
+            content.addView(textView("Preview unavailable: " + e.getClass().getSimpleName(),
+                    13f, COLOR_MUTED, false));
+        }
+        new AlertDialog.Builder(this)
+                .setTitle(name)
+                .setView(content)
+                .setPositiveButton("Open", (dialog, which) -> openReceivedTransfer(item))
+                .setNeutralButton("Share", (dialog, which) -> shareReceivedFile(item))
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    private void handleIncomingPreviewIntent() {
+        // Reserved hook for future Open-with-Sethu intents; inline previews open
+        // from the received file row buttons directly.
+    }
+
     private void updateReceivedFiles(List<SethuState.TransferUi> items) {
         if (receivedFilesContainer == null) return;
         receivedFilesContainer.removeAllViews();
@@ -1674,15 +4090,36 @@ public final class MainActivity extends Activity {
         metaParams.topMargin = dp(1);
         textColumn.addView(meta, metaParams);
 
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams actionsParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        actionsParams.leftMargin = dp(8);
+        Button preview = button("Preview", false, false);
+        preview.setTextSize(11f);
+        preview.setPadding(dp(10), dp(5), dp(10), dp(5));
+        preview.setContentDescription("Preview " + item.filename);
+        preview.setOnClickListener(v -> showInAppFilePreview(item));
+        actions.addView(preview);
+        LinearLayout actionRow = new LinearLayout(this);
+        actionRow.setOrientation(LinearLayout.HORIZONTAL);
         Button open = button("Open", true, false);
         open.setTextSize(11f);
-        open.setPadding(dp(12), dp(5), dp(12), dp(5));
+        open.setPadding(dp(10), dp(5), dp(10), dp(5));
         open.setContentDescription("Open " + item.filename);
         open.setOnClickListener(v -> openReceivedTransfer(item));
-        LinearLayout.LayoutParams openParams = new LinearLayout.LayoutParams(
+        actionRow.addView(open);
+        Button share = button("Share", false, false);
+        share.setTextSize(11f);
+        share.setPadding(dp(10), dp(5), dp(10), dp(5));
+        share.setContentDescription("Share " + item.filename);
+        share.setOnClickListener(v -> shareReceivedFile(item));
+        LinearLayout.LayoutParams shareParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        openParams.leftMargin = dp(8);
-        row.addView(open, openParams);
+        shareParams.leftMargin = dp(4);
+        actionRow.addView(share, shareParams);
+        actions.addView(actionRow);
+        row.addView(actions, actionsParams);
         return row;
     }
 
@@ -1823,7 +4260,7 @@ public final class MainActivity extends Activity {
                 startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                         Uri.parse("package:" + getPackageName())));
             } catch (Exception e) {
-                Toast.makeText(this, "Full storage access is enabled", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "Sethu Vault · full storage enabled", Toast.LENGTH_SHORT).show();
             }
         } else {
             requestPermissions(new String[] {
@@ -2142,38 +4579,25 @@ public final class MainActivity extends Activity {
 
     private final class DeviceCard extends LinearLayout {
         private String deviceId = "";
+        private SethuState.DeviceUi current;
         private final TextView nameView;
         private final TextView statusView;
         private final TextView addressView;
         private final TextView codeView;
         private final TextView batteryView;
-        private final EditText pingInput;
-        private final LinearLayout actionsRow1;
-        private final LinearLayout actionsRow2;
-        private final LinearLayout actionsRow3;
-        private final LinearLayout shareBox;
-        private final EditText shareInput;
-        private final Button shareSendBtn;
-        private final Button shareFileBtn;
-        private final LinearLayout remoteInputBox;
-        private final LinearLayout mousepadBox;
-        private final LinearLayout presenterBox;
-        private final PresenterPadView presenterPad;
-        private final LinearLayout digitizerBox;
-        private final DigitizerPadView digitizerPad;
-        private final Button digitizerToggleBtn;
-        private boolean digitizerActive = false;
-        private final TouchpadView touchpad;
-        private final EditText remoteKeysInput;
+        private final TextView servicesSummary;
+        private final LinearLayout servicesContainer;
+        private final LinearLayout pairingRow;
         private final Button connectBtn;
         private final Button pairBtn;
         private final Button acceptBtn;
         private final Button rejectBtn;
         private final Button unpairBtn;
-        private final Button pingBtn;
-        private final Button clipboardBtn;
-        private final Button ringBtn;
-        private final Button notifyBtn;
+        private final LinearLayout digitizerBox;
+        private final DigitizerPadView digitizerPad;
+        private final Button digitizerToggleBtn;
+        private boolean digitizerActive = false;
+        private String lastServicesSignature = "";
 
         DeviceCard() {
             super(MainActivity.this);
@@ -2211,175 +4635,54 @@ public final class MainActivity extends Activity {
             codeParams.topMargin = dp(8);
             addView(codeView, codeParams);
 
-            pingInput = new EditText(MainActivity.this);
-            pingInput.setHint("Optional ping message");
-            pingInput.setSingleLine(true);
-            pingInput.setTextSize(13f);
-            pingInput.setTextColor(COLOR_TEXT);
-            pingInput.setHintTextColor(COLOR_MUTED);
-            pingInput.setBackground(rounded(0xFFFFFFFF, COLOR_BORDER, 10));
-            pingInput.setPadding(dp(12), dp(8), dp(12), dp(8));
-            LinearLayout.LayoutParams pingParams = new LinearLayout.LayoutParams(
+            LinearLayout servicesHeader = new LinearLayout(MainActivity.this);
+            servicesHeader.setOrientation(LinearLayout.HORIZONTAL);
+            servicesHeader.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams servicesHeaderParams = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            pingParams.topMargin = dp(8);
-            addView(pingInput, pingParams);
+            servicesHeaderParams.topMargin = dp(12);
+            TextView servicesTitle = textView("SETHU SERVICES", 11f, COLOR_MUTED, true);
+            servicesHeader.addView(servicesTitle, new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            servicesSummary = textView("", 10f, COLOR_MUTED, false);
+            servicesHeader.addView(servicesSummary);
+            addView(servicesHeader, servicesHeaderParams);
+            TextView servicesHint = textView(
+                    "Every capability is negotiated as a Sethu service, with silent compatibility fallback. Tap a service for details.",
+                    11f, COLOR_MUTED, false);
+            LinearLayout.LayoutParams servicesHintParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            servicesHintParams.topMargin = dp(2);
+            addView(servicesHint, servicesHintParams);
+            servicesContainer = new LinearLayout(MainActivity.this);
+            servicesContainer.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams servicesParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            servicesParams.topMargin = dp(8);
+            addView(servicesContainer, servicesParams);
 
-            actionsRow1 = row();
+            pairingRow = row();
             connectBtn = button("Connect", true, false);
             pairBtn = button("Pair", true, false);
             acceptBtn = button("Accept", true, false);
             rejectBtn = button("Reject", false, true);
             unpairBtn = button("Unpair", false, true);
-            actionsRow1.addView(connectBtn, weighted());
-            actionsRow1.addView(pairBtn, weighted());
-            actionsRow1.addView(acceptBtn, weighted());
-            actionsRow1.addView(rejectBtn, weighted());
-            actionsRow1.addView(unpairBtn, weighted());
-            addView(actionsRow1);
-
-            actionsRow2 = row();
-            pingBtn = button("Ping", false, false);
-            clipboardBtn = button("Send clipboard", false, false);
-            ringBtn = button("Ring Mac", false, false);
-            actionsRow2.addView(pingBtn, weighted());
-            actionsRow2.addView(clipboardBtn, weighted());
-            actionsRow2.addView(ringBtn, weighted());
-            addView(actionsRow2);
-
-            actionsRow3 = row();
-            notifyBtn = button("Send test notification", false, false);
-            actionsRow3.addView(notifyBtn, weighted());
-            addView(actionsRow3);
-
-            shareBox = new LinearLayout(MainActivity.this);
-            shareBox.setOrientation(LinearLayout.VERTICAL);
-            LinearLayout.LayoutParams shareBoxParams = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            shareBoxParams.topMargin = dp(10);
-            shareBox.setLayoutParams(shareBoxParams);
-            shareBox.setVisibility(GONE);
-            shareBox.addView(textView("SHARE TO MAC", 11f, COLOR_MUTED, true));
-            shareInput = new EditText(MainActivity.this);
-            shareInput.setHint("Text or URL (https://…) to share");
-            shareInput.setSingleLine(true);
-            shareInput.setTextSize(13f);
-            shareInput.setTextColor(COLOR_TEXT);
-            shareInput.setHintTextColor(COLOR_MUTED);
-            shareInput.setBackground(rounded(0xFFFFFFFF, COLOR_BORDER, 10));
-            shareInput.setPadding(dp(12), dp(8), dp(12), dp(8));
-            LinearLayout.LayoutParams shareInputParams = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            shareInputParams.topMargin = dp(6);
-            shareBox.addView(shareInput, shareInputParams);
-            LinearLayout shareButtons = row();
-            shareSendBtn = button("Share text / URL", true, false);
-            shareFileBtn = button("Send file…", false, false);
-            shareButtons.addView(shareSendBtn, weighted());
-            shareButtons.addView(shareFileBtn, weighted());
-            shareBox.addView(shareButtons);
-            addView(shareBox);
-
-            remoteInputBox = new LinearLayout(MainActivity.this);
-            remoteInputBox.setOrientation(LinearLayout.VERTICAL);
-            LinearLayout.LayoutParams remoteBoxParams = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            remoteBoxParams.topMargin = dp(10);
-            remoteInputBox.setLayoutParams(remoteBoxParams);
-            remoteInputBox.setVisibility(GONE);
-
-            remoteInputBox.addView(textView("REMOTE MAC CONTROL", 11f, COLOR_MUTED, true));
-
-            mousepadBox = new LinearLayout(MainActivity.this);
-            mousepadBox.setOrientation(LinearLayout.VERTICAL);
-            TextView touchHint = textView(
-                    "Touchpad: drag to move the pointer, tap to click, long-press to right-click, "
-                            + "two-finger drag to scroll.",
-                    12f, COLOR_MUTED, false);
-            LinearLayout.LayoutParams touchHintParams = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            touchHintParams.topMargin = dp(4);
-            mousepadBox.addView(touchHint, touchHintParams);
-
-            touchpad = new TouchpadView();
-            LinearLayout.LayoutParams touchpadParams = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(170));
-            touchpadParams.topMargin = dp(8);
-            mousepadBox.addView(touchpad, touchpadParams);
-
-            LinearLayout keysRow = row();
-            remoteKeysInput = new EditText(MainActivity.this);
-            remoteKeysInput.setHint("Type text to send to Mac");
-            remoteKeysInput.setSingleLine(true);
-            remoteKeysInput.setImeOptions(EditorInfo.IME_ACTION_SEND);
-            remoteKeysInput.setTextSize(13f);
-            remoteKeysInput.setTextColor(COLOR_TEXT);
-            remoteKeysInput.setHintTextColor(COLOR_MUTED);
-            remoteKeysInput.setBackground(rounded(0xFFFFFFFF, COLOR_BORDER, 10));
-            remoteKeysInput.setPadding(dp(12), dp(8), dp(12), dp(8));
-            remoteKeysInput.setOnEditorActionListener((v, actionId, event) -> {
-                if (actionId == EditorInfo.IME_ACTION_SEND || actionId == EditorInfo.IME_ACTION_DONE) {
-                    sendRemoteText();
-                    return true;
-                }
-                return false;
-            });
-            keysRow.addView(remoteKeysInput, weighted());
-            Button sendKeys = button("Send keys", true, false);
-            sendKeys.setOnClickListener(v -> sendRemoteText());
-            keysRow.addView(sendKeys, weighted());
-            mousepadBox.addView(keysRow);
-
-            LinearLayout specialRow = row();
-            Button backspaceBtn = button("⌫ Backspace", false, false);
-            Button enterBtn = button("⏎ Enter", false, false);
-            Button tabBtn = button("Tab", false, false);
-            Button escBtn = button("Esc", false, false);
-            backspaceBtn.setOnClickListener(v -> core.sendMousepadSpecialKey(deviceId, 1));
-            enterBtn.setOnClickListener(v -> core.sendMousepadSpecialKey(deviceId, 12));
-            tabBtn.setOnClickListener(v -> core.sendMousepadSpecialKey(deviceId, 2));
-            escBtn.setOnClickListener(v -> core.sendMousepadSpecialKey(deviceId, 14));
-            specialRow.addView(backspaceBtn, weighted());
-            specialRow.addView(enterBtn, weighted());
-            specialRow.addView(tabBtn, weighted());
-            specialRow.addView(escBtn, weighted());
-            mousepadBox.addView(specialRow);
-            remoteInputBox.addView(mousepadBox);
-
-            presenterBox = new LinearLayout(MainActivity.this);
-            presenterBox.setOrientation(LinearLayout.VERTICAL);
-            LinearLayout.LayoutParams presenterBoxParams = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            presenterBoxParams.topMargin = dp(10);
-            presenterBox.setLayoutParams(presenterBoxParams);
-            presenterBox.addView(textView("PRESENTER POINTER", 11f, COLOR_MUTED, true));
-            TextView presenterHint = textView(
-                    "Drag on the pad to move the laser pointer on your Mac, then tap Stop.",
-                    12f, COLOR_MUTED, false);
-            LinearLayout.LayoutParams presenterHintParams = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            presenterHintParams.topMargin = dp(4);
-            presenterBox.addView(presenterHint, presenterHintParams);
-            presenterPad = new PresenterPadView();
-            LinearLayout.LayoutParams presenterPadParams = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(90));
-            presenterPadParams.topMargin = dp(8);
-            presenterBox.addView(presenterPad, presenterPadParams);
-            LinearLayout presenterButtons = row();
-            Button stopPresenterBtn = button("Stop presenter", false, false);
-            stopPresenterBtn.setOnClickListener(v -> core.stopPresenter(deviceId));
-            presenterButtons.addView(stopPresenterBtn, weighted());
-            presenterBox.addView(presenterButtons);
-            remoteInputBox.addView(presenterBox);
+            pairingRow.addView(connectBtn, weighted());
+            pairingRow.addView(pairBtn, weighted());
+            pairingRow.addView(acceptBtn, weighted());
+            pairingRow.addView(rejectBtn, weighted());
+            pairingRow.addView(unpairBtn, weighted());
+            addView(pairingRow);
 
             digitizerBox = new LinearLayout(MainActivity.this);
             digitizerBox.setOrientation(LinearLayout.VERTICAL);
             LinearLayout.LayoutParams digitizerBoxParams = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            digitizerBoxParams.topMargin = dp(10);
+            digitizerBoxParams.topMargin = dp(12);
             digitizerBox.setLayoutParams(digitizerBoxParams);
-            digitizerBox.addView(textView("DRAWING TABLET", 11f, COLOR_MUTED, true));
+            digitizerBox.addView(textView("SETHU STUDIO · DRAWING CANVAS", 11f, COLOR_MUTED, true));
             TextView digitizerHint = textView(
-                    "Tap Start digitizer, then draw with your finger. Pressure is sent when supported.",
+                    "Tap Start canvas, then draw with your finger. Pressure is sent when supported.",
                     12f, COLOR_MUTED, false);
             LinearLayout.LayoutParams digitizerHintParams = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -2391,59 +4694,32 @@ public final class MainActivity extends Activity {
             digitizerPadParams.topMargin = dp(8);
             digitizerBox.addView(digitizerPad, digitizerPadParams);
             LinearLayout digitizerButtons = row();
-            digitizerToggleBtn = button("Start digitizer", true, false);
+            digitizerToggleBtn = button("Start canvas", true, false);
             digitizerToggleBtn.setOnClickListener(v -> {
                 if (digitizerActive) {
                     digitizerPad.endSession();
                     digitizerActive = false;
-                    digitizerToggleBtn.setText("Start digitizer");
+                    digitizerToggleBtn.setText("Start canvas");
                 } else {
                     digitizerPad.setPeerId(deviceId);
                     digitizerPad.startSession();
                     digitizerActive = true;
-                    digitizerToggleBtn.setText("End digitizer");
+                    digitizerToggleBtn.setText("End canvas");
                 }
             });
             digitizerButtons.addView(digitizerToggleBtn, weighted());
             digitizerBox.addView(digitizerButtons);
-            remoteInputBox.addView(digitizerBox);
-            addView(remoteInputBox);
+            addView(digitizerBox);
 
             connectBtn.setOnClickListener(v -> core.connect(deviceId));
             pairBtn.setOnClickListener(v -> core.requestPairing(deviceId));
             acceptBtn.setOnClickListener(v -> core.acceptIncomingPairing(deviceId));
             rejectBtn.setOnClickListener(v -> core.rejectIncomingPairing(deviceId));
             unpairBtn.setOnClickListener(v -> core.unpair(deviceId));
-            pingBtn.setOnClickListener(v -> {
-                core.sendPing(deviceId, pingInput.getText().toString());
-                pingInput.setText("");
-                pingInput.clearFocus();
-                hideKeyboard(pingInput);
-            });
-            clipboardBtn.setOnClickListener(v -> sendClipboardNow());
-            ringBtn.setOnClickListener(v -> core.sendFindMyPhone(deviceId));
-            notifyBtn.setOnClickListener(v -> core.sendTestNotification(deviceId));
-            shareSendBtn.setOnClickListener(v -> {
-                String value = shareInput.getText().toString().trim();
-                if (value.isEmpty()) {
-                    Toast.makeText(MainActivity.this, "Enter text or a URL to share",
-                            Toast.LENGTH_SHORT).show();
-                    return;
-                }
-                String lower = value.toLowerCase(Locale.US);
-                if (lower.startsWith("http://") || lower.startsWith("https://")) {
-                    core.sendShareUrl(deviceId, value);
-                } else {
-                    core.sendShareText(deviceId, value);
-                }
-                shareInput.setText("");
-                shareInput.clearFocus();
-                hideKeyboard(shareInput);
-            });
-            shareFileBtn.setOnClickListener(v -> pickShareFile(deviceId));
         }
 
         void update(SethuState.DeviceUi d) {
+            current = d;
             deviceId = d.deviceId;
             nameView.setText(d.name == null || d.name.isEmpty() ? "Unknown device" : d.name);
 
@@ -2478,19 +4754,17 @@ public final class MainActivity extends Activity {
 
             if (d.connectedPaired && d.remoteBatteryCharge != Integer.MIN_VALUE) {
                 batteryView.setVisibility(VISIBLE);
+                batteryView.setTextColor(d.remoteBatteryCharge < 0 ? COLOR_MUTED : COLOR_GREEN);
                 batteryView.setText(d.remoteBatteryCharge < 0
                         ? "Mac battery: not reported"
                         : "Mac battery: " + d.remoteBatteryCharge + "%"
                         + (d.remoteBatteryCharging ? "  ⚡ charging" : ""));
             } else if (d.connectedPaired) {
                 batteryView.setVisibility(VISIBLE);
-                batteryView.setText("Mac battery: waiting for update…");
                 batteryView.setTextColor(COLOR_MUTED);
+                batteryView.setText("Mac battery: waiting for update…");
             } else {
                 batteryView.setVisibility(GONE);
-            }
-            if (d.connectedPaired && d.remoteBatteryCharge != Integer.MIN_VALUE) {
-                batteryView.setTextColor(COLOR_GREEN);
             }
 
             boolean requesting = d.connected && !d.connectedPaired
@@ -2498,12 +4772,10 @@ public final class MainActivity extends Activity {
             boolean incoming = d.connected && !d.connectedPaired && "INCOMING".equals(d.pairState);
             if (requesting) {
                 codeView.setVisibility(VISIBLE);
-                if ("ACCEPTING".equals(d.pairState)) {
-                    codeView.setText("Accepting pairing…");
-                } else {
-                    codeView.setText("Pairing code: " + d.pairCode
-                            + "\nCheck that your Mac shows the same code, then accept there.");
-                }
+                codeView.setText("ACCEPTING".equals(d.pairState)
+                        ? "Accepting pairing…"
+                        : "Pairing code: " + d.pairCode
+                        + "\nCheck that your Mac shows the same code, then accept there.");
             } else if (incoming) {
                 codeView.setVisibility(VISIBLE);
                 codeView.setText("Your Mac wants to pair.\nVerification code: " + d.pairCode
@@ -2523,49 +4795,122 @@ public final class MainActivity extends Activity {
             acceptBtn.setVisibility(incoming ? VISIBLE : GONE);
             rejectBtn.setVisibility(incoming ? VISIBLE : GONE);
             unpairBtn.setVisibility(d.paired && !incoming ? VISIBLE : GONE);
-            boolean row1Visible = connectBtn.getVisibility() == VISIBLE || pairBtn.getVisibility() == VISIBLE
+            boolean rowVisible = connectBtn.getVisibility() == VISIBLE || pairBtn.getVisibility() == VISIBLE
                     || acceptBtn.getVisibility() == VISIBLE || rejectBtn.getVisibility() == VISIBLE
                     || unpairBtn.getVisibility() == VISIBLE;
-            actionsRow1.setVisibility(row1Visible ? VISIBLE : GONE);
+            pairingRow.setVisibility(rowVisible ? VISIBLE : GONE);
 
-            pingInput.setVisibility(d.connectedPaired ? VISIBLE : GONE);
-            pingBtn.setVisibility(d.connectedPaired && d.peerSupportsPing ? VISIBLE : GONE);
-            clipboardBtn.setVisibility(d.connectedPaired ? VISIBLE : GONE);
-            ringBtn.setVisibility(d.connectedPaired && d.peerSupportsFindMyPhone ? VISIBLE : GONE);
-            boolean row2Visible = pingBtn.getVisibility() == VISIBLE || clipboardBtn.getVisibility() == VISIBLE
-                    || ringBtn.getVisibility() == VISIBLE;
-            actionsRow2.setVisibility(row2Visible ? VISIBLE : GONE);
-            notifyBtn.setVisibility(d.connectedPaired && d.peerSupportsNotifications ? VISIBLE : GONE);
-            actionsRow3.setVisibility(notifyBtn.getVisibility() == VISIBLE ? VISIBLE : GONE);
-
-            // Transfer now lives in its own dedicated tab; keep the legacy inline share box hidden.
-            shareBox.setVisibility(GONE);
-
-            boolean showMousepad = d.connectedPaired && d.peerSupportsMousepad;
-            boolean showPresenter = d.connectedPaired && d.peerSupportsPresenter;
-            boolean showDigitizer = d.connectedPaired && d.peerSupportsDigitizer;
-            mousepadBox.setVisibility(showMousepad ? VISIBLE : GONE);
-            presenterBox.setVisibility(showPresenter ? VISIBLE : GONE);
-            digitizerBox.setVisibility(showDigitizer ? VISIBLE : GONE);
-            if (!showDigitizer && digitizerActive) {
+            rebuildServices(d);
+            boolean showCanvas = d.connectedPaired && d.peerSupportsDigitizer;
+            digitizerBox.setVisibility(showCanvas ? VISIBLE : GONE);
+            if (!showCanvas && digitizerActive) {
                 digitizerPad.cancelLocalSession();
                 digitizerActive = false;
-                digitizerToggleBtn.setText("Start digitizer");
+                digitizerToggleBtn.setText("Start canvas");
             }
-            boolean showRemoteInput = showMousepad || showPresenter || showDigitizer;
-            remoteInputBox.setVisibility(showRemoteInput ? VISIBLE : GONE);
-            touchpad.setPeerId(deviceId);
-            presenterPad.setPeerId(deviceId);
             digitizerPad.setPeerId(deviceId);
         }
 
-        private void sendRemoteText() {
-            String text = remoteKeysInput.getText().toString();
-            if (text.isEmpty()) return;
-            core.sendMousepadText(deviceId, text);
-            remoteKeysInput.setText("");
-            remoteKeysInput.clearFocus();
-            hideKeyboard(remoteKeysInput);
+        private int serviceTint(String mode) {
+            switch (mode) {
+                case SethuServicesSupport.MODE_NATIVE: return COLOR_GREEN;
+                case SethuServicesSupport.MODE_COMPATIBLE: return COLOR_BLUE;
+                case SethuServicesSupport.MODE_DISABLED: return 0xFFB45309;
+                default: return COLOR_MUTED;
+            }
+        }
+
+        private void rebuildServices(SethuState.DeviceUi d) {
+            String signature = d.deviceId + "|" + d.connected + "|" + d.connectedPaired + "|"
+                    + d.peerCapabilities + "|" + d.remoteSethuNativeServices;
+            if (signature.equals(lastServicesSignature)) return;
+            lastServicesSignature = signature;
+            servicesContainer.removeAllViews();
+            Set<String> caps = new HashSet<>(d.peerCapabilities);
+            Set<String> remoteNative = new HashSet<>(d.remoteSethuNativeServices);
+            List<SethuServicesSupport.Status> statuses = SethuServicesSupport.resolve(
+                    caps, d.connected, remoteNative, Collections.emptySet());
+            int nativeCount = 0;
+            int compatibleCount = 0;
+            for (SethuServicesSupport.Status status : statuses) {
+                if (SethuServicesSupport.MODE_NATIVE.equals(status.mode)) nativeCount++;
+                else if (SethuServicesSupport.MODE_COMPATIBLE.equals(status.mode)) compatibleCount++;
+            }
+            servicesSummary.setText(nativeCount + " native · " + compatibleCount + " compatible");
+            for (int i = 0; i < statuses.size(); i += 2) {
+                LinearLayout row = new LinearLayout(MainActivity.this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                rowParams.topMargin = dp(6);
+                row.addView(serviceTile(statuses.get(i)), weighted());
+                if (i + 1 < statuses.size()) row.addView(serviceTile(statuses.get(i + 1)), weighted());
+                else {
+                    View spacer = new View(MainActivity.this);
+                    row.addView(spacer, weighted());
+                }
+                servicesContainer.addView(row, rowParams);
+            }
+        }
+
+        private View serviceTile(final SethuServicesSupport.Status status) {
+            int tint = serviceTint(status.mode);
+            LinearLayout tile = new LinearLayout(MainActivity.this);
+            tile.setOrientation(LinearLayout.VERTICAL);
+            tile.setPadding(dp(8), dp(8), dp(8), dp(8));
+            tile.setBackground(rounded(blendColor(COLOR_CARD, tint, 0.09f),
+                    blendColor(COLOR_BORDER, tint, 0.24f), 12));
+
+            LinearLayout top = new LinearLayout(MainActivity.this);
+            top.setOrientation(LinearLayout.HORIZONTAL);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+            TextView badge = textView(status.service.badge, 12f, 0xFFFFFFFF, true);
+            badge.setGravity(Gravity.CENTER);
+            badge.setBackground(rounded(tint, 0, 8));
+            top.addView(badge, new LinearLayout.LayoutParams(dp(24), dp(24)));
+            TextView modeView = textView(status.modeTitle(), 9f, tint, true);
+            LinearLayout.LayoutParams modeParams = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            modeParams.leftMargin = dp(6);
+            top.addView(modeView, modeParams);
+            tile.addView(top);
+
+            TextView name = textView(status.service.name, 11f, COLOR_TEXT, true);
+            name.setSingleLine(true);
+            name.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams nameParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            nameParams.topMargin = dp(5);
+            tile.addView(name, nameParams);
+            TextView tagline = textView(status.service.tagline, 9f, COLOR_MUTED, false);
+            tagline.setMaxLines(2);
+            tagline.setEllipsize(TextUtils.TruncateAt.END);
+            tile.addView(tagline);
+
+            tile.setContentDescription(status.service.name + ", " + status.modeTitle()
+                    + ". Tap for service details.");
+            tile.setOnClickListener(v -> showServiceDialog(status));
+            return tile;
+        }
+
+        private void showServiceDialog(SethuServicesSupport.Status status) {
+            StringBuilder message = new StringBuilder();
+            message.append(status.modeTitle()).append(" · ").append(status.modeDetail()).append("\n\n")
+                    .append(status.service.summary).append("\n\n")
+                    .append("Surface: ").append(status.service.surfaceTitle).append("\n")
+                    .append("Channels available: ").append(status.activeChannelCount).append("/")
+                    .append(status.service.pluginIds.size()).append("\n")
+                    .append("Sethu-native channels: ").append(status.nativeMatches.size()).append("\n")
+                    .append("Compatibility fallback channels: ").append(status.legacyMatches.size());
+            if (status.remoteAnnouncedNative) message.append("\nPeer announced this service in its Sethu service directory.");
+            if (!status.service.safetyNote.isEmpty()) {
+                message.append("\n\n").append(status.service.safetyNote);
+            }
+            new AlertDialog.Builder(MainActivity.this)
+                    .setTitle(status.service.name)
+                    .setMessage(message.toString())
+                    .setPositiveButton("Close", null)
+                    .show();
         }
     }
 
@@ -2687,7 +5032,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    /** Pad that turns drags into normalized kdeconnect.presenter dx/dy deltas. */
+    /** Pad that turns drags into normalized sethu.studio.presenter dx/dy deltas. */
     private final class PresenterPadView extends View {
         private String peerId = "";
         private float lastX = 0f;
@@ -2749,7 +5094,7 @@ public final class MainActivity extends Activity {
     }
 
     /**
-     * Drawing pad that starts/ends kdeconnect.digitizer.session and sends
+     * Drawing pad that starts/ends sethu.studio.digitizer.session and sends
      * absolute x/y coordinates, pressure and touching state.
      */
     private final class DigitizerPadView extends View {

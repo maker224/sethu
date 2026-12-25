@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 
-/// Connected TCP socket used as the raw transport for the KDE Connect link
+/// Connected TCP socket used as the raw transport for the Sethu link
 /// (including the plaintext pre-TLS identity line and StartTLS upgrade).
 public final class TransportSocket: @unchecked Sendable {
     public let fd: Int32
@@ -214,7 +214,7 @@ public final class TCPListener: @unchecked Sendable {
             var yes: Int32 = 1
             // Do NOT set SO_REUSEADDR on TCP listeners: on macOS it lets an
             // IPv4 wildcard listener bind the same port as an existing IPv6
-            // wildcard listener (e.g. official kdeconnectd on 1716), capturing
+            // wildcard listener (e.g. official peer daemon on 1716), capturing
             // its own outgoing connection instead of falling through to the next
             // port in the range.
             setsockopt(sock, SOL_SOCKET, SO_NOSIGPIPE, &yes, socklen_t(MemoryLayout<Int32>.size))

@@ -1,7 +1,7 @@
 import Foundation
 
 /// Connectivity report plugin: requests and parses cellular signal strength
-/// reports (`kdeconnect.connectivity_report`) from the peer.
+/// reports (`sethu.vitals.connectivity`) from the peer.
 public final class ConnectivityReportPlugin: PacketPlugin, @unchecked Sendable {
     public let descriptor = PluginDescriptor(
         id: "connectivity_report",

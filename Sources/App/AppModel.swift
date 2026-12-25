@@ -6,6 +6,13 @@ import ServiceManagement
 import UserNotifications
 import os
 
+struct OTPBanner: Identifiable, Equatable {
+    let id = UUID()
+    let code: String
+    let sourceApp: String
+    let expiresAt: Date
+}
+
 struct PendingPairing: Identifiable, Equatable {
     let id = UUID()
     let deviceId: String
@@ -45,14 +52,39 @@ final class AppModel {
     var updateIsCurrent: Bool = false
     var availableUpdate: UpdateRelease?
     var showOnboardingGuide: Bool = false
+    var pasteboardHistory: [PasteboardHistoryItem] = []
+    var otpBanner: OTPBanner?
+    var activeMacAppName: String = ""
+    var activeMacContext: String = "desktop"
+    var automationRules: AutomationRules = .allOff
+    var automationActivity: [AutomationActivityEntry] = []
+    // Grouped Focus Feed (Slice 5)
+    var feedNotifications: [DeviceNotification] = []
+    var feedThumbnails: [String: Data] = [:]
+    var feedReplies: [String: [FeedReplyEntry]] = [:]
+    var silencedApps: Set<String> = []
+    var focusQueuedNotificationIds: Set<String> = []
+    var focusSummaryPending: Bool = false
+    // System Surfaces (Slice 6)
+    var sidebarRouteRequest: String?
+    var sidebarRouteRequestRevision: Int = 0
 
     @ObservationIgnored private let updateChecker: any UpdateChecking
     @ObservationIgnored private let updateInstaller: any UpdateInstalling
     @ObservationIgnored private var manager: DeviceManager?
     @ObservationIgnored private var discovery: DiscoveryService?
     @ObservationIgnored private var sharePlugin: SharePlugin?
+    @ObservationIgnored private var clipboardPlugin: ClipboardPlugin?
+    @ObservationIgnored private var contextBridgePlugin: ContextBridgePlugin?
+    @ObservationIgnored private var notificationPlugin: NotificationPlugin?
+    @ObservationIgnored private var automationPlugin: AutomationPlugin?
+    @ObservationIgnored private var feedStore: FocusFeedStore?
+    @ObservationIgnored private let silencedAppsStore = SilencedAppsStore()
     @ObservationIgnored private var eventTask: Task<Void, Never>?
     @ObservationIgnored private var wakeObserver: NSObjectProtocol?
+    @ObservationIgnored private var contextObserver: NSObjectProtocol?
+    @ObservationIgnored private var otpDismissTask: Task<Void, Never>?
+    @ObservationIgnored private var clipboardClearTask: Task<Void, Never>?
     @ObservationIgnored private let log = Logger(subsystem: AppInfo.bundleIdentifier, category: "app")
     @ObservationIgnored private let defaults = UserDefaults.standard
     @ObservationIgnored private let preferencesStore = PreferencesStore.defaultStore()
@@ -119,21 +151,54 @@ final class AppModel {
                 let downloadURL = URL(fileURLWithPath: self.downloadDirectoryPath, isDirectory: true)
                 let share = SharePlugin(
                     destinationDirectory: downloadURL,
-                    historyURL: IdentityStore.defaultDirectoryURL.appendingPathComponent("share-transfers.json", isDirectory: false)
+                    historyURL: IdentityStore.defaultDirectoryURL.appendingPathComponent("share-transfers.json", isDirectory: false),
+                    progressStore: TransferProgressStore()
                 )
                 self.sharePlugin = share
                 let inputInjector = SystemRemoteInputInjector()
                 await manager.registerPlugin(PingPlugin())
+                await manager.registerPlugin(SethuServicePlugin())
                 await manager.registerPlugin(BatteryPlugin())
-                await manager.registerPlugin(ClipboardPlugin())
+                let clipboard = ClipboardPlugin(
+                    historyURL: IdentityStore.defaultDirectoryURL.appendingPathComponent("pasteboard-history.json", isDirectory: false)
+                )
+                self.clipboardPlugin = clipboard
+                self.pasteboardHistory = clipboard.allHistory
+                await manager.registerPlugin(clipboard)
+                let contextBridge = ContextBridgePlugin()
+                self.contextBridgePlugin = contextBridge
+                await manager.registerPlugin(contextBridge)
                 await manager.registerPlugin(ConnectivityReportPlugin())
                 await manager.registerPlugin(share)
-                await manager.registerPlugin(NotificationPlugin())
+                let historyStore = FocusFeedStore()
+                self.feedStore = historyStore
+                self.reloadFeedFromStore()
+                self.silencedApps = self.silencedAppsStore.all
+                let notification = NotificationPlugin(feedStore: historyStore)
+                self.notificationPlugin = notification
+                let silencedStore = self.silencedAppsStore
+                await notification.setPresentationGate { _, notification in
+                    silencedStore.isSilenced(notification.appName)
+                }
+                let automation = AutomationPlugin(
+                    throughputProvider: { [weak share] in share?.currentThroughputMbps ?? 0 }
+                )
+                self.automationPlugin = automation
+                self.automationRules = automation.currentRules
+                notification.setSuppressionHandler { [weak automation] deviceId in
+                    automation?.shouldSuppressNotifications(deviceId: deviceId) ?? false
+                }
+                await manager.registerPlugin(notification)
+                await manager.registerPlugin(automation)
                 await manager.registerPlugin(FindMyPhonePlugin())
-                await manager.registerPlugin(LockDevicePlugin())
+                await manager.registerPlugin(LockDevicePlugin(screenLocker: SystemScreenLocker(allowLock: true)))
                 await manager.registerPlugin(RunCommandPlugin())
                 await manager.registerPlugin(MPRISPlugin())
-                await manager.registerPlugin(PauseMusicPlugin())
+                await manager.registerPlugin(PauseMusicPlugin(
+                    isCallAutomationHandledBy: { [weak automation] deviceId in
+                        automation?.isCallMuteRuleEnabled() ?? false
+                    }
+                ))
                 await manager.registerPlugin(SystemVolumePlugin())
                 await manager.registerPlugin(MousepadPlugin(injector: inputInjector))
                 await manager.registerPlugin(PresenterPlugin(injector: inputInjector))
@@ -146,9 +211,17 @@ final class AppModel {
                 do {
                     try await manager.start()
                     await self.refresh()
+                    self.publishActiveMacApp()
                 } catch {
                     self.setError("Device manager failed to start: \(error)")
                 }
+            }
+            contextObserver = NotificationCenter.default.addObserver(
+                forName: NSWorkspace.didActivateApplicationNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in self?.publishActiveMacApp() }
             }
             wakeObserver = NotificationCenter.default.addObserver(
                 forName: NSWorkspace.didWakeNotification,
@@ -168,12 +241,25 @@ final class AppModel {
             NotificationCenter.default.removeObserver(wakeObserver)
             self.wakeObserver = nil
         }
+        if let contextObserver {
+            NotificationCenter.default.removeObserver(contextObserver)
+            self.contextObserver = nil
+        }
+        otpDismissTask?.cancel()
+        otpDismissTask = nil
+        clipboardClearTask?.cancel()
+        clipboardClearTask = nil
         eventTask?.cancel()
         eventTask = nil
         let currentManager = manager
         manager = nil
         discovery = nil
         sharePlugin = nil
+        clipboardPlugin = nil
+        contextBridgePlugin = nil
+        notificationPlugin = nil
+        automationPlugin = nil
+        feedStore = nil
         Task {
             await currentManager?.stop()
         }
@@ -226,10 +312,45 @@ final class AppModel {
         case .unpaired(let deviceId):
             if pendingPairing?.deviceId == deviceId { pendingPairing = nil }
             clearPluginError(for: deviceId)
+            purgeFeedForDevice(deviceId)
             manualMessage = "Unpaired \(deviceId.prefix(8))…"
         case .pluginEvent(let pluginEvent):
-            if case .pluginError(let deviceId, let pluginId, let message) = pluginEvent {
+            switch pluginEvent {
+            case .pluginError(let deviceId, let pluginId, let message):
                 setPluginError("\(pluginId): \(message)", for: deviceId)
+            case .pasteboardItemAdded(_, let item):
+                mergePasteboardItem(item)
+            case .otpDetected(_, let code, let sourceApp):
+                showOTPBanner(code: code, sourceApp: sourceApp)
+            case .automationLog(_, let entry):
+                automationActivity.insert(entry, at: 0)
+                if automationActivity.count > 20 {
+                    automationActivity = Array(automationActivity.prefix(20))
+                }
+                log.info("Automation: \(entry.message, privacy: .public)")
+            case .automationEventReceived(_, let event):
+                if event.enabled != nil {
+                    automationRules = automationPlugin?.currentRules ?? automationRules
+                }
+            case .automationRuntimeUpdated(_, let runtime):
+                if !runtime.notificationSuppressed, !focusQueuedNotificationIds.isEmpty {
+                    focusSummaryPending = true
+                }
+                Task { [weak self] in
+                    await self?.notificationPlugin?.withdrawSuppressedPresented()
+                }
+            case .notificationReceived(_, let notification):
+                feedStore?.saveNotification(notification)
+                reloadFeedFromStore()
+                if automationPlugin?.shouldSuppressNotifications(deviceId: notification.deviceId) == true {
+                    focusQueuedNotificationIds.insert(notification.id)
+                }
+            case .notificationCancelled(let deviceId, let notificationId):
+                removeFeedNotification(deviceId: deviceId, notificationId: notificationId)
+            case .notificationMediaReceived(_, let notificationId, let data):
+                feedThumbnails[notificationId] = data
+            default:
+                break
             }
         case .error(let message):
             discoveryError = message
@@ -374,12 +495,44 @@ final class AppModel {
             return "Mac app is not connected to \(device.name). Connect and pair the device first."
         }
         if !isPluginEnabled(pluginId, deviceId: device.deviceId) {
-            return "Plugin \(pluginId) is disabled for \(device.name). Enable its toggle above."
+            return "Its Sethu service is disabled for \(device.name). Enable the service above."
         }
         if !isPluginSupported(pluginId: pluginId, device: device) {
-            return "\(device.name) does not advertise the required capability (plugin disabled or permission missing on Android)."
+            return "\(device.name) does not advertise the Sethu service channel (service disabled or permission missing on Android)."
         }
         return nil
+    }
+
+    /// Resolves every Sethu channel into Sethu's own service catalog for this device.
+    func sethuServiceStatuses(for device: ManagedDevice) -> [SethuServiceStatus] {
+        let enabled = Set(pluginDescriptors
+            .filter { isPluginEnabled($0.id, deviceId: device.deviceId) }
+            .map(\.id))
+        let supported = Set(pluginDescriptors
+            .filter { isPluginSupported($0, device: device) }
+            .map(\.id))
+        return SethuServiceCatalog.statuses(
+            peerCapabilities: device.capabilities,
+            enabledPluginIds: enabled,
+            supportedPluginIds: supported,
+            deviceConnected: device.state == .connected,
+            remoteServiceModes: device.pluginState.remoteSethuServices
+        )
+    }
+
+    func setServiceEnabled(_ serviceId: String, enabled: Bool, deviceId: String) {
+        guard let service = SethuServiceCatalog.definition(for: serviceId) else { return }
+        Task {
+            do {
+                for pluginId in service.pluginIds {
+                    try await manager?.setPluginEnabled(enabled, pluginId: pluginId, deviceId: deviceId)
+                }
+                clearPluginError(for: deviceId)
+            } catch {
+                setPluginError("Could not update \(service.name): \(error)", for: deviceId)
+            }
+            await refresh()
+        }
     }
 
     func pluginError(for deviceId: String) -> String? {
@@ -542,6 +695,73 @@ final class AppModel {
         sharePlugin?.cancelTransfer(id)
     }
 
+    func pauseTransfer(_ id: String) {
+        sharePlugin?.pauseTransfer(id)
+    }
+
+    func resumeTransfer(_ id: String) {
+        sharePlugin?.resumeTransfer(id)
+    }
+
+    // MARK: - Spatial Bridge / Context Rules
+
+    func bridgeMetrics(for deviceId: String) -> BridgeMetrics? {
+        devices.first(where: { $0.deviceId == deviceId })?.pluginState.bridgeMetrics
+    }
+
+    var bridgeLocalThroughputMbps: Double {
+        sharePlugin?.currentThroughputMbps ?? 0
+    }
+
+    func setAutomationRule(_ rule: String, enabled: Bool) {
+        Task {
+            guard let automation = automationPlugin else { return }
+            let updated = await automation.setRule(rule, enabled: enabled)
+            automationRules = updated
+        }
+    }
+
+    func setLanDropGraceSeconds(_ seconds: TimeInterval) {
+        Task {
+            guard let automation = automationPlugin else { return }
+            automationRules = await automation.setLanDropGraceSeconds(seconds)
+        }
+    }
+
+    func triggerStepAway(deviceId: String) {
+        Task {
+            guard let automation = automationPlugin else { return }
+            let ok = await automation.triggerStepAway()
+            manualMessage = ok
+                ? "Step Away armed — Mac locked, media paused and mirrored notifications paused until unlock."
+                : "Step Away needs Step Away Lock opt-in (and Accessibility permission for macOS lock)."
+        }
+    }
+
+    func pushClipboardToDevice(_ deviceId: String) {
+        guard let text = NSPasteboard.general.string(forType: .string), !text.isEmpty else {
+            manualMessage = "Clipboard has no text to push."
+            return
+        }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        Task {
+            await clipboardPlugin?.pollClipboard()
+            manualMessage = "Clipboard pushed to \(devices.first(where: { $0.deviceId == deviceId })?.name ?? "device")."
+        }
+    }
+
+    /// Retries a failed or cancelled outgoing transfer from its original source.
+    func retryTransfer(_ transfer: ShareTransfer) {
+        guard transfer.direction == .outgoing,
+              let url = transfer.sourceURL,
+              FileManager.default.fileExists(atPath: url.path) else {
+            manualMessage = "Source file is no longer available to retry."
+            return
+        }
+        sendFile(url, to: transfer.deviceId)
+    }
+
     func revealTransfer(_ transfer: ShareTransfer) {
         let url = transferURL(for: transfer)
         if let url, FileManager.default.fileExists(atPath: url.path) {
@@ -598,26 +818,342 @@ final class AppModel {
         allTransfers().count
     }
 
+    // MARK: - Smart Pasteboard, OTP HUD & Active Context
+
+    private func mergePasteboardItem(_ item: PasteboardHistoryItem) {
+        pasteboardHistory.removeAll { $0.id == item.id || $0.text == item.text }
+        pasteboardHistory.insert(item, at: 0)
+        pasteboardHistory.sort { $0.timestamp > $1.timestamp }
+        if pasteboardHistory.count > 20 {
+            pasteboardHistory = Array(pasteboardHistory.prefix(20))
+        }
+    }
+
+    private func showOTPBanner(code: String, sourceApp: String) {
+        let banner = OTPBanner(code: code, sourceApp: sourceApp, expiresAt: Date().addingTimeInterval(60))
+        otpBanner = banner
+        otpDismissTask?.cancel()
+        otpDismissTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 60_000_000_000)
+            guard !Task.isCancelled else { return }
+            if self?.otpBanner?.id == banner.id { self?.otpBanner = nil }
+        }
+    }
+
+    func acceptOTP(_ banner: OTPBanner) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(banner.code, forType: .string)
+        otpBanner = nil
+        scheduleClipboardAutoClear(ifMatching: banner.code)
+    }
+
+    func dismissOTP() {
+        otpBanner = nil
+    }
+
+    func copyPasteboardItem(_ item: PasteboardHistoryItem) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(item.text, forType: .string)
+        if item.kind == .otp, item.text.range(of: #"^\d{4,8}$"#, options: .regularExpression) != nil {
+            scheduleClipboardAutoClear(ifMatching: item.text)
+        }
+    }
+
+    private func scheduleClipboardAutoClear(ifMatching expected: String) {
+        clipboardClearTask?.cancel()
+        clipboardClearTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 60_000_000_000)
+            guard !Task.isCancelled else { return }
+            let pasteboard = NSPasteboard.general
+            if pasteboard.string(forType: .string) == expected {
+                pasteboard.clearContents()
+            }
+            _ = self
+        }
+    }
+
+    /// Publishes the frontmost macOS app so Android's Adaptive Studio Remote
+    /// can morph between desktop, media, presentation and code surfaces.
+    func publishActiveMacApp() {
+        if let app = NSWorkspace.shared.frontmostApplication {
+            let name = app.localizedName ?? "Mac"
+            let bundleId = app.bundleIdentifier
+            let context = ContextBridgePlugin.classify(bundleId: bundleId, appName: name)
+            if activeMacAppName != name || activeMacContext != context {
+                activeMacAppName = name
+                activeMacContext = context
+            }
+            Task { [weak self] in
+                await self?.contextBridgePlugin?.broadcast(appName: name, bundleId: bundleId)
+            }
+        }
+    }
+
+    // MARK: - System Surfaces (Menu Bar Popover)
+
+    var activePairedDevice: ManagedDevice? {
+        devices.first(where: { $0.state == .connected && $0.isPaired })
+            ?? devices.first(where: { $0.state == .connected })
+    }
+
+    func requestSidebarRoute(_ route: String) {
+        sidebarRouteRequest = route
+        sidebarRouteRequestRevision += 1
+    }
+
+    func menuBarProjection(now: Date = Date()) -> MenuBarPopoverProjection {
+        let device = activePairedDevice
+        let metrics = device.flatMap { bridgeMetrics(for: $0.deviceId) }
+        let battery = device?.pluginState.battery
+        let deviceProjection = device.map {
+            MenuBarDeviceProjection(
+                deviceId: $0.deviceId,
+                name: $0.name,
+                isConnected: $0.state == .connected,
+                isPaired: $0.isPaired,
+                batteryPercent: battery?.currentCharge,
+                batteryCharging: battery?.isCharging ?? false
+            )
+        }
+        let activeTransfers = allTransfers().map(\.transfer).filter { transfer in
+            if case .inProgress = transfer.state { return transfer.isPaused != true }
+            return false
+        }
+        let pausedTransfers = allTransfers().map(\.transfer).filter { transfer in
+            if case .inProgress = transfer.state { return transfer.isPaused == true }
+            return false
+        }
+        let activeBytesPerSecond = bridgeLocalThroughputMbps * 1024 * 1024
+        let transfers = (activeTransfers + pausedTransfers).enumerated().map { index, transfer in
+            MenuBarTransferProjection(
+                id: transfer.id,
+                filename: transfer.filename,
+                direction: transfer.direction.rawValue,
+                bytesTransferred: transfer.bytesTransferred,
+                totalBytes: transfer.totalBytes,
+                bytesPerSecond: index == 0 ? activeBytesPerSecond : 0,
+                isPaused: transfer.isPaused == true
+            )
+        }
+        let groups = FocusFeedGrouper.group(
+            notifications: feedNotifications,
+            silencedApps: silencedApps
+        ).activeGroups.map { group -> MenuBarFeedGroupProjection in
+            let latest = group.latest
+            return MenuBarFeedGroupProjection(
+                id: group.id,
+                appName: group.appName,
+                senderLabel: group.senderLabel,
+                preview: group.preview,
+                unreadCount: group.unreadCount,
+                notificationId: latest?.id ?? "",
+                deviceId: latest?.deviceId ?? "",
+                requestReplyId: latest?.requestReplyId,
+                timestamp: group.latestTime
+            )
+        }
+        let pasteboard = pasteboardHistory.map {
+            MenuBarPasteboardProjection(
+                id: $0.id,
+                text: $0.text,
+                kind: $0.kind,
+                timestamp: $0.timestamp
+            )
+        }
+        let otp = otpBanner.map {
+            MenuBarOTPProjection(code: $0.code, sourceApp: $0.sourceApp, expiresAt: $0.expiresAt)
+        }
+        return MenuBarPopoverProjector.project(MenuBarPopoverInput(
+            now: now,
+            device: deviceProjection,
+            hasLiveBridgeMetrics: metrics != nil,
+            latencyMs: metrics?.latencyMs ?? 0,
+            throughputMbps: max(bridgeLocalThroughputMbps, metrics?.throughputMbps ?? 0),
+            otp: otp,
+            pasteboard: pasteboard,
+            transfers: transfers,
+            feedGroups: groups,
+            focusQueuedCount: focusQueuedNotificationIds.count
+        ))
+    }
+
+    var menuBarIconState: MenuBarIconState {
+        let device = activePairedDevice
+        let connected = device?.state == .connected && device?.isPaired == true
+        let active = allTransfers().map(\.transfer).first { transfer in
+            if case .inProgress = transfer.state { return true }
+            return false
+        }
+        let projection = menuBarProjection()
+        let fraction: Double
+        if case .active(let transfer) = projection.transfer {
+            fraction = transfer.fraction
+        } else {
+            fraction = 0
+        }
+        return MenuBarIconState(
+            isConnected: connected,
+            hasActiveTransfer: active != nil,
+            transferFraction: fraction,
+            unreadCount: feedUnreadCount,
+            focusPending: focusSummaryPending
+        )
+    }
+
+    @discardableResult
+    func handleMenuBarDrop(_ urls: [URL]) -> Bool {
+        let files = MenuBarDropRouter.route(urls)
+        guard !files.isEmpty else {
+            manualMessage = "Drop files, folders or images to send them."
+            return false
+        }
+        guard let target = activePairedDevice, target.state == .connected, target.isPaired else {
+            manualMessage = "Connect and pair a device before dropping files."
+            return false
+        }
+        sendFiles(files, to: target.deviceId)
+        manualMessage = "Queued \(files.count) file\(files.count == 1 ? "" : "s") for \(target.name)"
+        return true
+    }
+
     // MARK: - Notifications
 
+    private func feedReplyKey(deviceId: String, notificationId: String) -> String {
+        "\(deviceId)|\(notificationId)"
+    }
+
+    var feedUnreadCount: Int {
+        FocusFeedGrouper.group(notifications: feedNotifications, silencedApps: silencedApps).totalUnread
+    }
+
+    var focusQueuedCount: Int { focusQueuedNotificationIds.count }
+
+    private func reloadFeedFromStore() {
+        guard let feedStore else { return }
+        feedNotifications = feedStore.notifications()
+        let replies = feedStore.allReplies()
+        feedReplies = Dictionary(grouping: replies) { feedReplyKey(deviceId: $0.deviceId, notificationId: $0.notificationId) }
+        feedThumbnails = feedStore.allThumbnails()
+    }
+
+    private func removeFeedNotification(deviceId: String, notificationId: String) {
+        feedStore?.removeNotification(deviceId: deviceId, id: notificationId)
+        feedNotifications.removeAll { $0.deviceId == deviceId && $0.id == notificationId }
+        feedThumbnails.removeValue(forKey: notificationId)
+        feedReplies.removeValue(forKey: feedReplyKey(deviceId: deviceId, notificationId: notificationId))
+        focusQueuedNotificationIds.remove(notificationId)
+    }
+
+    private func purgeFeedForDevice(_ deviceId: String) {
+        feedStore?.clear(deviceId: deviceId)
+        reloadFeedFromStore()
+        focusQueuedNotificationIds.formIntersection(Set(feedNotifications.map(\.id)))
+        if feedNotifications.isEmpty { focusSummaryPending = false }
+    }
+
+    func feedReplyEntries(notificationId: String, deviceId: String) -> [FeedReplyEntry] {
+        feedReplies[feedReplyKey(deviceId: deviceId, notificationId: notificationId)] ?? []
+    }
+
+    /// Optimistically appends the outgoing reply to the local thread with a
+    /// "sending" state, then upgrades it to sent/failed after the peer packet.
     func replyNotification(notificationId: String, deviceId: String, message: String) {
         let trimmed = message.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
+        let entry = FeedReplyEntry(
+            notificationId: notificationId,
+            deviceId: deviceId,
+            message: trimmed,
+            status: .sending,
+            timestamp: Date()
+        )
+        let key = feedReplyKey(deviceId: deviceId, notificationId: notificationId)
+        feedReplies[key, default: []].append(entry)
+        feedStore?.addReply(entry)
         Task {
-            guard let plugin = await manager?.plugin(id: "notifications") as? NotificationPlugin else { return }
+            guard let plugin = await manager?.plugin(id: "notifications") as? NotificationPlugin else {
+                updateFeedReplyStatus(replyId: entry.id, key: key, status: .failed)
+                setPluginError("Reply failed: Notifications plugin unavailable", for: deviceId)
+                return
+            }
             do {
                 try await plugin.reply(notificationId: notificationId, deviceId: deviceId, message: trimmed)
+                updateFeedReplyStatus(replyId: entry.id, key: key, status: .sent)
             } catch {
+                updateFeedReplyStatus(replyId: entry.id, key: key, status: .failed)
                 setPluginError("Reply failed: \(error)", for: deviceId)
             }
         }
     }
 
+    private func updateFeedReplyStatus(replyId: String, key: String, status: FeedReplyStatus) {
+        if var entries = feedReplies[key], let index = entries.firstIndex(where: { $0.id == replyId }) {
+            entries[index].status = status
+            feedReplies[key] = entries
+        }
+        feedStore?.updateReplyStatus(replyId: replyId, status: status)
+    }
+
     func dismissNotification(notificationId: String, deviceId: String) {
+        removeFeedNotification(deviceId: deviceId, notificationId: notificationId)
         Task {
             guard let plugin = await manager?.plugin(id: "notifications") as? NotificationPlugin else { return }
             try? await plugin.dismiss(notificationId: notificationId, deviceId: deviceId)
         }
+    }
+
+    /// Clears an app/conversation group locally and asks Android to dismiss
+    /// every corresponding notification so both feeds stay in sync.
+    func dismissFeedGroup(_ group: FocusFeedGroup) {
+        let targets = group.notifications
+        for notification in targets {
+            removeFeedNotification(deviceId: notification.deviceId, notificationId: notification.id)
+        }
+        Task {
+            guard let plugin = await manager?.plugin(id: "notifications") as? NotificationPlugin else { return }
+            for notification in targets {
+                try? await plugin.dismiss(notificationId: notification.id, deviceId: notification.deviceId)
+            }
+        }
+    }
+
+    /// Clears cached feed history, thumbnails and thread replies. Passing a
+    /// device scopes the purge to that device; nil clears everything.
+    func clearFeed(deviceId: String? = nil) {
+        let targets = feedNotifications.filter { deviceId == nil || $0.deviceId == deviceId }
+        if let deviceId {
+            feedStore?.clear(deviceId: deviceId)
+        } else {
+            feedStore?.clearAll()
+        }
+        reloadFeedFromStore()
+        focusQueuedNotificationIds.subtract(Set(targets.map(\.id)))
+        if deviceId == nil || feedNotifications.isEmpty { focusSummaryPending = false }
+        guard let plugin = notificationPlugin else { return }
+        for notification in targets where plugin.notification(deviceId: notification.deviceId, id: notification.id) != nil {
+            Task {
+                try? await plugin.dismiss(notificationId: notification.id, deviceId: notification.deviceId)
+            }
+        }
+    }
+
+    @discardableResult
+    func setAppSilenced(_ appName: String, silenced: Bool) -> Bool {
+        guard silencedAppsStore.setSilenced(appName, silenced) else { return silenced }
+        silencedApps = silencedAppsStore.all
+        if silenced {
+            Task { [weak self] in
+                await self?.notificationPlugin?.withdrawSuppressedPresented()
+            }
+        }
+        return silenced
+    }
+
+    func acknowledgeFocusSummary() {
+        focusQueuedNotificationIds.removeAll()
+        focusSummaryPending = false
     }
 
     func activateNotificationAction(notificationId: String, deviceId: String, action: String) {
@@ -1031,6 +1567,10 @@ final class AppModel {
     func unpairAllDevices() {
         Task {
             await manager?.unpairAll()
+            feedStore?.clearAll()
+            reloadFeedFromStore()
+            focusQueuedNotificationIds.removeAll()
+            focusSummaryPending = false
             pendingPairing = nil
             await refresh()
             manualMessage = "All devices unpaired"
@@ -1049,6 +1589,12 @@ final class AppModel {
             let defaultDownloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
                 ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Downloads", isDirectory: true)
             try? FileManager.default.removeItem(at: IdentityStore.defaultDirectoryURL.appendingPathComponent("sms-attachments", isDirectory: true))
+            feedStore?.clearAll()
+            reloadFeedFromStore()
+            silencedAppsStore.clear()
+            silencedApps = silencedAppsStore.all
+            focusQueuedNotificationIds.removeAll()
+            focusSummaryPending = false
             try? preferencesStore.reset(legacyDownloadPath: defaultDownloads.path)
             preferences = preferencesStore.load(legacyDownloadPath: defaultDownloads.path)
             applyAppAppearance()

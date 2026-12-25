@@ -221,6 +221,8 @@ public struct ShareTransfer: Sendable, Equatable, Identifiable, Codable {
     public var startedAt: Date
     public var numberOfFiles: Int?
     public var totalPayloadSize: Int64?
+    /// Live pause state (documents are Codable; optional keeps old history readable).
+    public var isPaused: Bool?
 
     public init(
         id: String = UUID().uuidString,
@@ -234,7 +236,8 @@ public struct ShareTransfer: Sendable, Equatable, Identifiable, Codable {
         sourceURL: URL? = nil,
         startedAt: Date = Date(),
         numberOfFiles: Int? = nil,
-        totalPayloadSize: Int64? = nil
+        totalPayloadSize: Int64? = nil,
+        isPaused: Bool? = nil
     ) {
         self.id = id
         self.deviceId = deviceId
@@ -248,10 +251,11 @@ public struct ShareTransfer: Sendable, Equatable, Identifiable, Codable {
         self.startedAt = startedAt
         self.numberOfFiles = numberOfFiles
         self.totalPayloadSize = totalPayloadSize
+        self.isPaused = isPaused
     }
 }
 
-public struct NotificationMessage: Sendable, Equatable {
+public struct NotificationMessage: Codable, Sendable, Equatable {
     public let sender: String
     public let content: String
 
@@ -261,7 +265,7 @@ public struct NotificationMessage: Sendable, Equatable {
     }
 }
 
-public struct DeviceNotification: Sendable, Equatable, Identifiable {
+public struct DeviceNotification: Codable, Sendable, Equatable, Identifiable {
     public let id: String
     public let deviceId: String
     public var appName: String
@@ -482,7 +486,7 @@ public struct MPRISPlayerState: Sendable, Equatable {
     public var album: String?
     public var length: Int64?
     public var volume: Int?
-    /// Album-art payload bytes received over the KDE Connect payload side
+    /// Album-art payload bytes received over the Sethu payload side
     /// channel. Never serialized into packet bodies.
     public var albumArtData: Data?
 
@@ -1262,7 +1266,7 @@ public struct VCardContact: Codable, Sendable, Equatable, Identifiable {
                 if !value.isEmpty { phones.append(value) }
             case "EMAIL":
                 if !value.isEmpty { emails.append(value) }
-            case "X-KDECONNECT-TIMESTAMP":
+            case "X-SETHU-TIMESTAMP":
                 timestamp = Int64(value)
             case "UID":
                 if !value.isEmpty { uid = value }
@@ -1373,6 +1377,7 @@ public struct DevicePluginState: Sendable, Equatable {
     public var battery: BatteryState?
     public var connectivity: ConnectivityReport?
     public var clipboardLastReceived: String?
+    public var pasteboardHistory: [PasteboardHistoryItem] = []
     public var lastPing: PingRecord?
     public var shareTransfers: [ShareTransfer]
     public var lastSharedText: String?
@@ -1400,6 +1405,10 @@ public struct DevicePluginState: Sendable, Equatable {
     public var sftpAvailable: Bool
     public var sftpErrorMessage: String?
     public var sftpConnectionInfo: SFTPConnectionInfo?
+    public var bridgeMetrics: BridgeMetrics?
+    public var automationRuntime = AutomationRuntimeState()
+    public var automationLog: [AutomationActivityEntry] = []
+    public var remoteSethuServices: [String: String] = [:]
 
     public init() {
         self.shareTransfers = []
@@ -1423,5 +1432,9 @@ public struct DevicePluginState: Sendable, Equatable {
         self.sftpAvailable = false
         self.sftpErrorMessage = nil
         self.sftpConnectionInfo = nil
+        self.bridgeMetrics = nil
+        self.automationRuntime = AutomationRuntimeState()
+        self.automationLog = []
+        self.remoteSethuServices = [:]
     }
 }

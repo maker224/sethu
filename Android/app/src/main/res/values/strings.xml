@@ -3,4 +3,11 @@
     <string name="app_name">Sethu</string>
     <string name="notification_service_name">Sethu notification sync</string>
     <string name="channel_name">Sethu</string>
+    <string name="widget_description">Sethu Bridge — quick clipboard, file drop, Step Away and Remote access</string>
+    <string name="widget_status_description">Bridge connection status</string>
+    <string name="widget_action_clipboard">Push Clipboard</string>
+    <string name="widget_action_file">Send File</string>
+    <string name="widget_action_stepaway">Step Away</string>
+    <string name="widget_action_remote">Remote</string>
+    <string name="tile_label">Sethu</string>
 </resources>

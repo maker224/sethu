@@ -3,6 +3,8 @@ import SwiftUI
 enum SidebarSelection: Hashable {
     case device(String)
     case transfers
+    case feed
+    case pasteboard
     case settings
     case onboarding
     case help
@@ -57,6 +59,12 @@ struct ContentView: View {
                         Label("Transfers", systemImage: "arrow.up.arrow.down")
                             .badge(transferCount)
                             .tag(SidebarSelection.transfers)
+                        Label("Focus Feed", systemImage: "bell.badge")
+                            .badge(model.focusSummaryPending ? max(1, model.focusQueuedCount) : model.feedUnreadCount)
+                            .tag(SidebarSelection.feed)
+                        Label("Pasteboard Timeline", systemImage: "doc.on.clipboard")
+                            .badge(model.pasteboardHistory.count)
+                            .tag(SidebarSelection.pasteboard)
                         Label("Settings", systemImage: "gearshape")
                             .tag(SidebarSelection.settings)
                         Label("Permissions & Onboarding", systemImage: "checkmark.shield")
@@ -141,12 +149,16 @@ struct ContentView: View {
                 .glassCompatibleDefaultButtons(for: model.preferences.appearance)
         }
         .onAppear {
-            if selection == nil, let first = model.devices.first {
+            if let first = model.devices.first, selection == nil || model.sidebarRouteRequest != nil {
                 selection = .device(first.deviceId)
             }
+            applyRequestedSidebarRoute()
             if case .device(let id) = selection {
                 model.selectedDeviceId = id
             }
+        }
+        .onChange(of: model.sidebarRouteRequestRevision) { _, _ in
+            applyRequestedSidebarRoute()
         }
         .onChange(of: model.devices) { _, newDevices in
             if selection == nil, let first = newDevices.first {
@@ -176,6 +188,23 @@ struct ContentView: View {
         .overlay(alignment: .top) {
             MacWindowHeaderBackdrop(theme: model.preferences.appearance)
         }
+        .overlay(alignment: .topTrailing) {
+            OTPGlassHUD(model: model)
+        }
+    }
+
+    private func applyRequestedSidebarRoute() {
+        guard let route = model.sidebarRouteRequest else { return }
+        switch route {
+        case "settings": selection = .settings
+        case "feed": selection = .feed
+        case "pasteboard": selection = .pasteboard
+        case "transfers": selection = .transfers
+        case "bridge":
+            if let first = model.devices.first { selection = .device(first.deviceId) }
+        default:
+            break
+        }
     }
 
     @ViewBuilder
@@ -189,6 +218,10 @@ struct ContentView: View {
             }
         case .transfers:
             TransfersView(model: model)
+        case .feed:
+            FocusFeedView(model: model)
+        case .pasteboard:
+            PasteboardTimelineView(model: model)
         case .settings:
             SettingsView(model: model)
         case .onboarding:
@@ -324,7 +357,7 @@ struct WelcomeView: View {
             }
             .font(.callout)
             .foregroundStyle(.secondary)
-            Text("Select a device from the sidebar to pair and use plugins, or add a device by IP on the left.")
+            Text("Select a device from the sidebar to pair and use Sethu services, or add a device by IP on the left.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
@@ -355,7 +388,7 @@ struct HelpView: View {
                         Text("• iOS apps cannot mirror other apps' notifications and cannot run as a background daemon.")
                         Text("• Android 10+ restricts clipboard access; use the app's Send clipboard action.")
                         Text("• Android 15+ hides sensitive notification content unless permission is granted.")
-                        Text("• Automatic capture of other macOS apps' notifications requires a helper/Full Disk Access; use Send test notification or the plugin panel.")
+                        Text("• Automatic capture of other macOS apps' notifications requires a helper/Full Disk Access; use Send test notification or Sethu Feed.")
                         Text("• Sharing input devices and Virtual Monitor are not supported on macOS (see research doc).")
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(4)
                 }

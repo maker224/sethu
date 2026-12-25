@@ -1,99 +1,91 @@
 import AppKit
 import SwiftUI
 
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    let model = AppModel()
+    private var statusController: StatusBarController?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        model.start()
+        statusController = StatusBarController(model: model)
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag {
+            SystemWindowRegistry.shared.showMainWindow(model: model, route: nil)
+        }
+        return true
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        model.stop()
+    }
+}
+
+struct MainWindowRoot: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        ContentView(model: model)
+            .frame(minWidth: 900, minHeight: 600)
+            .tint(model.effectiveAccentColor)
+            .environment(\.appTheme, model.preferences.appearance)
+            .environment(\.appAccent, model.effectiveAccentColor)
+            .groupBoxStyle(ThemedGroupBoxStyle(theme: model.preferences.appearance, accent: model.effectiveAccentColor))
+            .buttonBorderShape(.roundedRectangle(radius: 10))
+            .glassCompatibleDefaultButtons(for: model.preferences.appearance)
+            .toolbarBackground(.hidden, for: .windowToolbar)
+            .background(WindowChromeConfigurator(theme: model.preferences.appearance))
+            .task {
+                model.start()
+            }
+    }
+}
+
 @main
 struct SethuApp: App {
-    @State private var model = AppModel()
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     var body: some Scene {
-        WindowGroup(AppInfo.appName) {
-            ContentView(model: model)
-                .frame(minWidth: 900, minHeight: 600)
-                .tint(model.effectiveAccentColor)
-                .environment(\.appTheme, model.preferences.appearance)
-                .environment(\.appAccent, model.effectiveAccentColor)
-                .groupBoxStyle(ThemedGroupBoxStyle(theme: model.preferences.appearance, accent: model.effectiveAccentColor))
-                .buttonBorderShape(.roundedRectangle(radius: 10))
-                .glassCompatibleDefaultButtons(for: model.preferences.appearance)
-                .toolbarBackground(.hidden, for: .windowToolbar)
-                .background(WindowChromeConfigurator(theme: model.preferences.appearance))
-                .task {
-                    model.start()
-                }
+        WindowGroup(AppInfo.appName, id: "sethu-main") {
+            MainWindowRoot(model: appDelegate.model)
         }
         .defaultSize(width: 1080, height: 720)
         .commands {
             CommandMenu("Device") {
                 Button("Refresh Devices") {
-                    Task { await model.refresh() }
+                    Task { await appDelegate.model.refresh() }
                 }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
                 Divider()
                 Button("Ping Selected Device") {
-                    if let device = model.selectedConnectedDevice {
-                        model.sendPing(device.deviceId, message: "Ping from \(AppInfo.appName)")
+                    if let device = appDelegate.model.selectedConnectedDevice {
+                        appDelegate.model.sendPing(device.deviceId, message: "Ping from \(AppInfo.appName)")
                     }
                 }
                 .keyboardShortcut("p", modifiers: [.command, .shift])
-                .disabled(model.selectedConnectedDevice == nil)
+                .disabled(appDelegate.model.selectedConnectedDevice == nil)
                 Button("Find Connected Phone") {
-                    if let device = model.devices.first(where: { $0.state == .connected }) {
-                        model.ringPhone(device.deviceId)
+                    if let device = appDelegate.model.devices.first(where: { $0.state == .connected }) {
+                        appDelegate.model.ringPhone(device.deviceId)
                     }
                 }
-                .disabled(!model.devices.contains(where: { $0.state == .connected }))
+                .disabled(!appDelegate.model.devices.contains(where: { $0.state == .connected }))
             }
         }
 
-        MenuBarExtra(AppInfo.appName, systemImage: "antenna.radiowaves.left.and.right") {
-            if model.devices.isEmpty {
-                Text("No devices discovered")
-            } else {
-                ForEach(model.devices.prefix(6)) { device in
-                    Menu(device.name) {
-                        Text(menuStateLabel(device))
-                        Divider()
-                        Button("Ping") {
-                            model.sendPing(device.deviceId, message: "Ping from \(AppInfo.appName)")
-                        }
-                        .disabled(device.state != .connected)
-                        Button("Find Phone") {
-                            model.ringPhone(device.deviceId)
-                        }
-                        .disabled(device.state != .connected)
-                        if device.isPaired {
-                            Button("Unpair") { model.unpair(device.deviceId) }
-                        } else {
-                            Button("Pair") { model.requestPairing(device.deviceId) }
-                                .disabled(device.state != .connected)
-                        }
-                    }
-                }
-            }
-            Divider()
-            if let notifications = model.devices.first(where: { $0.state == .connected })?.pluginState.notifications, !notifications.isEmpty {
-                Text("\(notifications.count) active notification(s)")
-                Divider()
-            }
-            Button("Quit \(AppInfo.appName)") {
-                NSApplication.shared.terminate(nil)
-            }
-            .keyboardShortcut("q")
+        Window("Drop Shelf", id: "drop-shelf") {
+            DropShelfView(model: appDelegate.model)
+                .background(ThemeBackground(theme: appDelegate.model.preferences.appearance))
+                .tint(appDelegate.model.effectiveAccentColor)
         }
-    }
-
-    private func menuStateLabel(_ device: ManagedDevice) -> String {
-        switch device.state {
-        case .connected:
-            if let battery = device.pluginState.battery {
-                return "Connected · Battery \(battery.currentCharge)%\(battery.isCharging ? " ⚡" : "")"
-            }
-            return "Connected"
-        case .connecting: return "Connecting…"
-        case .discovered: return "Discovered"
-        case .disconnected: return "Offline"
-        case .failed(let message): return "Failed: \(message)"
-        }
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 400, height: 360)
     }
 }
 
@@ -118,8 +110,12 @@ private struct WindowChromeConfigurator: NSViewRepresentable {
         window.titleVisibility = .hidden
         window.styleMask.insert(.fullSizeContentView)
         window.isMovableByWindowBackground = true
+        window.isReleasedWhenClosed = false
         window.backgroundColor = theme.isDarkLike
             ? NSColor(calibratedRed: 0.05, green: 0.07, blue: 0.12, alpha: 1)
             : NSColor(calibratedRed: 0.93, green: 0.95, blue: 0.99, alpha: 1)
+        Task { @MainActor in
+            SystemWindowRegistry.shared.register(window)
+        }
     }
 }

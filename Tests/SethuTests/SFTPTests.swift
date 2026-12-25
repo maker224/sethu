@@ -52,7 +52,7 @@ final class SFTPTests: XCTestCase {
         [
             "ip": .string("192.168.1.71"),
             "port": .number(1743),
-            "user": .string("kdeconnect"),
+            "user": .string("sethu"),
             "password": .string("UzcNCrI7T668JyxUFjOxQncBPNcO"),
             "path": .string("/storage/emulated/0"),
             "multiPaths": .array([.string("/storage/0000-0000"), .string("/storage/emulated/0/DCIM/Camera")]),
@@ -64,7 +64,7 @@ final class SFTPTests: XCTestCase {
         let info = SFTPConnectionInfo(body: validBody)
         XCTAssertEqual(info.ip, "192.168.1.71")
         XCTAssertEqual(info.port, 1743)
-        XCTAssertEqual(info.user, "kdeconnect")
+        XCTAssertEqual(info.user, "sethu")
         XCTAssertEqual(info.password, "UzcNCrI7T668JyxUFjOxQncBPNcO")
         XCTAssertEqual(info.path, "/storage/emulated/0")
         XCTAssertEqual(info.multiPaths, ["/storage/0000-0000", "/storage/emulated/0/DCIM/Camera"])
@@ -78,7 +78,7 @@ final class SFTPTests: XCTestCase {
         XCTAssertEqual(components.scheme, "sftp")
         XCTAssertEqual(components.host, "192.168.1.71")
         XCTAssertEqual(components.port, 1743)
-        XCTAssertEqual(components.user, "kdeconnect")
+        XCTAssertEqual(components.user, "sethu")
         XCTAssertEqual(components.password, "UzcNCrI7T668JyxUFjOxQncBPNcO")
         XCTAssertEqual(components.path, "/storage/emulated/0")
 

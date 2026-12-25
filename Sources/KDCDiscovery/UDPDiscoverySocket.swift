@@ -1,10 +1,10 @@
 import Darwin
 import Foundation
 
-/// BSD-socket UDP transport for KDE Connect LAN discovery.
+/// BSD-socket UDP transport for Sethu LAN discovery.
 ///
 /// - Binds 0.0.0.0:<port> with SO_REUSEADDR/SO_REUSEPORT so it can share port
-///   1716 with other KDE Connect implementations on the same machine.
+///   1716 with other Sethu implementations on the same machine.
 /// - Sends broadcasts to 255.255.255.255 plus each IPv4 interface's directed
 ///   broadcast address (and optional extra addresses for tests).
 final class UDPDiscoverySocket: @unchecked Sendable {

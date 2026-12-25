@@ -88,7 +88,7 @@ final class MprisAlbumArtSupport {
         return body;
     }
 
-    /** Builds the payload-bearing `kdeconnect.mpris` album-art packet. */
+    /** Builds the payload-bearing `sethu.studio.mpris` album-art packet. */
     static NetworkPacket buildAlbumArtPacket(JSONObject stateBody, String albumArtUrl,
                                              byte[] artBytes, int port) throws JSONException {
         if (!isValidImageBytes(artBytes)) {

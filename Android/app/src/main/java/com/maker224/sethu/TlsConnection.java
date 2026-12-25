@@ -271,19 +271,32 @@ public final class TlsConnection {
         }
     }
 
-    /**
-     * Reads exactly {@code byteCount} decrypted application bytes from the TLS
-     * side-channel and streams them to {@code out}. Throws EOFException if the
-     * peer closes before the declared payload size is reached.
-     */
+    public interface PayloadProgressListener {
+        void onProgress(long bytesDone, long totalBytes) throws IOException;
+    }
+
     public void readPayload(long byteCount, OutputStream out) throws IOException {
+        readPayload(byteCount, out, null);
+    }
+
+    /**
+     * Reads exactly {@code byteCount} decrypted application bytes and streams
+     * them to {@code out}, invoking {@code listener} after each chunk so the UI
+     * can update speed/ETA and pause/resume/cancel while the TLS socket stays
+     * open.
+     */
+    public void readPayload(long byteCount, OutputStream out, PayloadProgressListener listener)
+            throws IOException {
         if (byteCount < 0) throw new IOException("invalid payload size");
         long remaining = byteCount;
+        long processed = 0L;
         byte[] pending = queue.removeAll();
         if (pending.length > 0 && remaining > 0) {
             int take = (int) Math.min(pending.length, remaining);
             out.write(pending, 0, take);
             remaining -= take;
+            processed += take;
+            if (listener != null) listener.onProgress(processed, byteCount);
         }
         while (remaining > 0) {
             byte[] chunk = readTlsAppData();
@@ -291,6 +304,8 @@ public final class TlsConnection {
             int take = (int) Math.min(chunk.length, remaining);
             out.write(chunk, 0, take);
             remaining -= take;
+            processed += take;
+            if (listener != null) listener.onProgress(processed, byteCount);
         }
         out.flush();
     }

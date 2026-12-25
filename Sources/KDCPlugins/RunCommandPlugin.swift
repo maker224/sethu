@@ -117,6 +117,32 @@ public protocol CommandExecuting: Sendable {
     ) async throws -> CommandExecutionResult
 }
 
+/// Optional capability for executors that can stop running commands.
+public protocol CancellableCommandExecuting: CommandExecuting {
+    func cancelAll()
+}
+
+private actor OutputSerializer {
+    private var tail: Task<Void, Never>?
+
+    func enqueue(_ operation: @escaping @Sendable () async -> Void) async {
+        let previous = tail
+        let task = Task {
+            await previous?.value
+            await operation()
+        }
+        tail = task
+        await task.value
+    }
+}
+
+private final class LockedFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value = false
+    func set() { lock.withLock { value = true } }
+    var get: Bool { lock.withLock { value } }
+}
+
 /// Resumes exactly once when a Process reports termination, even if the handler
 /// fires before `wait()` is called.
 private final class ProcessExitWaiter: @unchecked Sendable {
@@ -147,9 +173,21 @@ private final class ProcessExitWaiter: @unchecked Sendable {
     }
 }
 
-/// Runs a user-approved command via `/bin/sh -c` and delivers stdout/stderr lines.
-public final class SystemCommandExecutor: CommandExecuting, @unchecked Sendable {
+/// Runs a user-approved command via `/bin/sh -c` and delivers stdout/stderr lines
+/// live as they arrive. Supports cancelling running processes (Action Deck
+/// Cancel / `sethu.runcommand.cancel`).
+public final class SystemCommandExecutor: CancellableCommandExecuting, @unchecked Sendable {
+    private let processesLock = NSLock()
+    private var runningProcesses: [Process] = []
+
     public init() {}
+
+    public func cancelAll() {
+        let processes = processesLock.withLock { runningProcesses }
+        for process in processes where process.isRunning {
+            process.terminate()
+        }
+    }
 
     public func execute(
         command: String,
@@ -164,38 +202,102 @@ public final class SystemCommandExecutor: CommandExecuting, @unchecked Sendable 
         process.standardError = stderrPipe
         process.standardInput = FileHandle.nullDevice
 
-        // Never call blocking Foundation waitUntilExit(): from main/run-loop
-        // backed async contexts it can deadlock waiting for a termination
-        // notification that is delivered via the run loop. A termination
-        // handler + continuation works from any executor.
         let exitWaiter = ProcessExitWaiter()
-        process.terminationHandler = { finished in
+        process.terminationHandler = { [weak self] finished in
             exitWaiter.complete(exitCode: finished.terminationStatus)
+            self?.forget(finished)
         }
         try process.run()
+        remember(process)
 
         let outHandle = stdoutPipe.fileHandleForReading
         let errHandle = stderrPipe.fileHandleForReading
-        let outTask = Task.detached { outHandle.readDataToEndOfFile() }
-        let errTask = Task.detached { errHandle.readDataToEndOfFile() }
-        let stdoutData = await outTask.value
-        let stderrData = await errTask.value
-        let exitCode = await exitWaiter.wait()
-
-        let stdoutLines = Self.lines(from: stdoutData)
-        let stderrLines = Self.lines(from: stderrData)
-        let chunkSize = 50
-        let total = max(stdoutLines.count, stderrLines.count)
-        var index = 0
-        while index < total {
-            let outEnd = min(index + chunkSize, stdoutLines.count)
-            let errEnd = min(index + chunkSize, stderrLines.count)
-            let outChunk = index < stdoutLines.count ? Array(stdoutLines[index..<outEnd]) : []
-            let errChunk = index < stderrLines.count ? Array(stderrLines[index..<errEnd]) : []
-            await onOutput(outChunk, errChunk)
-            index += chunkSize
+        let serializer = OutputSerializer()
+        let outTask = Task.detached { () -> [String] in
+            await Self.consume(handle: outHandle, isStdout: true, serializer: serializer, onOutput: onOutput)
         }
-        return CommandExecutionResult(exitCode: exitCode)
+        let errTask = Task.detached { () -> [String] in
+            await Self.consume(handle: errHandle, isStdout: false, serializer: serializer, onOutput: onOutput)
+        }
+        let stdoutLines = await outTask.value
+        let stderrLines = await errTask.value
+        let exitCode = await exitWaiter.wait()
+        forget(process)
+        return CommandExecutionResult(exitCode: exitCode, stdout: stdoutLines, stderr: stderrLines)
+    }
+
+    private func remember(_ process: Process) {
+        processesLock.withLock {
+            runningProcesses.removeAll { !$0.isRunning }
+            runningProcesses.append(process)
+        }
+    }
+
+    private func forget(_ process: Process) {
+        processesLock.withLock {
+            runningProcesses.removeAll { $0 === process }
+        }
+    }
+
+    private static func consume(
+        handle: FileHandle,
+        isStdout: Bool,
+        serializer: OutputSerializer,
+        onOutput: @escaping @Sendable ([String], [String]) async -> Void
+    ) async -> [String] {
+        var allLines: [String] = []
+        var buffer = Data()
+        while true {
+            if Task.isCancelled { break }
+            let data: Data?
+            do {
+                data = try handle.read(upToCount: 4096)
+            } catch {
+                break
+            }
+            guard let data, !data.isEmpty else { break }
+            buffer.append(data)
+            let lines = splitLines(&buffer)
+            if !lines.isEmpty {
+                allLines.append(contentsOf: lines)
+                let chunk = lines
+                await serializer.enqueue {
+                    if isStdout {
+                        await onOutput(chunk, [])
+                    } else {
+                        await onOutput([], chunk)
+                    }
+                }
+            }
+        }
+        if !buffer.isEmpty {
+            var tail = buffer
+            if tail.last == 0x0D { tail.removeLast() }
+            let line = String(decoding: tail, as: UTF8.self)
+            if !line.isEmpty {
+                allLines.append(line)
+                let chunk = [line]
+                await serializer.enqueue {
+                    if isStdout {
+                        await onOutput(chunk, [])
+                    } else {
+                        await onOutput([], chunk)
+                    }
+                }
+            }
+        }
+        return allLines
+    }
+
+    private static func splitLines(_ buffer: inout Data) -> [String] {
+        var lines: [String] = []
+        while let newline = buffer.firstIndex(of: 0x0A) {
+            var lineData = buffer.subdata(in: buffer.startIndex..<newline)
+            buffer.removeSubrange(buffer.startIndex...newline)
+            if lineData.last == 0x0D { lineData.removeLast() }
+            lines.append(String(decoding: lineData, as: UTF8.self))
+        }
+        return lines
     }
 
     static func lines(from data: Data) -> [String] {
@@ -212,17 +314,17 @@ public final class SystemCommandExecutor: CommandExecuting, @unchecked Sendable 
 
 /// Run Commands plugin:
 /// - Executes only user-allowlisted local commands requested by
-///   `kdeconnect.runcommand.request {key}` and streams
-///   `kdeconnect.runcommand.output` started/output/finished packets.
-/// - Publishes the local allowlist as `kdeconnect.runcommand {commandList}`.
+///   `sethu.studio.runcommand.request {key}` and streams
+///   `sethu.studio.runcommand.output` started/output/finished packets.
+/// - Publishes the local allowlist as `sethu.studio.runcommand {commandList}`.
 /// - Parses remote command lists and lets the user trigger remote commands via
-///   `kdeconnect.runcommand.request {key}`.
+///   `sethu.studio.runcommand.request {key}`.
 public final class RunCommandPlugin: PacketPlugin, @unchecked Sendable {
     public let descriptor = PluginDescriptor(
         id: "runcommand",
         name: "Run Commands",
-        incomingPacketTypes: [PacketTypes.runCommand, PacketTypes.runCommandRequest, PacketTypes.runCommandOutput],
-        outgoingPacketTypes: [PacketTypes.runCommand, PacketTypes.runCommandRequest, PacketTypes.runCommandOutput]
+        incomingPacketTypes: [PacketTypes.runCommand, PacketTypes.runCommandRequest, PacketTypes.runCommandOutput, PacketTypes.sethuRunCommandCancel],
+        outgoingPacketTypes: [PacketTypes.runCommand, PacketTypes.runCommandRequest, PacketTypes.runCommandOutput, PacketTypes.sethuRunCommandCancel]
     )
 
     private struct CommandListEntry: Codable {
@@ -402,6 +504,8 @@ public final class RunCommandPlugin: PacketPlugin, @unchecked Sendable {
             guard let output = RunCommandOutput(packetBody: packet.body) else { return }
             let currentContext = lock.withLock { context }
             await currentContext?.publish(.runCommandOutput(deviceId: deviceId, output: output))
+        case PacketTypes.sethuRunCommandCancel:
+            (executor as? CancellableCommandExecuting)?.cancelAll()
         default:
             break
         }
@@ -447,7 +551,9 @@ public final class RunCommandPlugin: PacketPlugin, @unchecked Sendable {
         await currentContext.publish(.runCommandOutput(deviceId: deviceId, output: started))
 
         do {
+            let didStream = LockedFlag()
             let result = try await executor.execute(command: command.command) { [weak self] stdout, stderr in
+                if !stdout.isEmpty || !stderr.isEmpty { didStream.set() }
                 await self?.sendOutput(
                     commandId: commandId,
                     stdout: stdout,
@@ -457,7 +563,7 @@ public final class RunCommandPlugin: PacketPlugin, @unchecked Sendable {
                     canSendOutput: canSendOutput
                 )
             }
-            if !result.stdout.isEmpty || !result.stderr.isEmpty {
+            if !didStream.get && (!result.stdout.isEmpty || !result.stderr.isEmpty) {
                 await sendOutput(
                     commandId: commandId,
                     stdout: result.stdout,

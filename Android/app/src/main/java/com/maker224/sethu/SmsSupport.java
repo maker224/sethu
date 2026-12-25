@@ -205,7 +205,7 @@ final class SmsSupport {
             message.put("date", cursor.getLong(4));
         }
         // Android provider types: 1 inbox, 2 sent, 3 draft, 4 outbox, 5 failed, 6 queued.
-        // KDE Connect expects 1 = incoming, 2 = outgoing.
+        // Sethu expects 1 = incoming, 2 = outgoing.
         int rawType = cursor.getInt(5);
         int type = rawType == 1 ? 1 : (rawType == 3 ? 3 : 2);
         message.put("type", type);
@@ -355,7 +355,7 @@ final class SmsSupport {
         }
     }
 
-    /** Sends messageBody to each address in the KDE Connect addresses array. Returns recipient count sent. */
+    /** Sends messageBody to each address in the Sethu addresses array. Returns recipient count sent. */
     int sendText(JSONArray addresses, String messageBody) {
         if (!hasSendPermission() || addresses == null || messageBody == null || messageBody.isEmpty()) {
             return 0;

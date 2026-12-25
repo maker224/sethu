@@ -1,7 +1,7 @@
 import Foundation
 
 public enum DeviceID {
-    /// Generates a new KDE Connect device ID: a random UUIDv4 with hyphens removed.
+    /// Generates a new Sethu device ID: a random UUIDv4 with hyphens removed.
     public static func generate() -> String {
         UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
     }
@@ -182,7 +182,7 @@ public struct TargetedIdentity: Sendable, Equatable {
     }
 }
 
-/// `kdeconnect.pair` packet body.
+/// `sethu.pair` packet body.
 public struct PairRequest: Sendable, Equatable {
     public static let maxTimestampSkewSeconds: Int64 = 1_800
 

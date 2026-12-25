@@ -66,7 +66,7 @@ private func kdcSSLWriteCallback(
 }
 
 /// TLS channel over an existing TCP socket using SecureTransport. Supports both
-/// a fresh TLS handshake (payload side-channel) and KDE Connect's StartTLS flow
+/// a fresh TLS handshake (payload side-channel) and Sethu's StartTLS flow
 /// (the caller exchanges the plaintext identity line first, then calls
 /// `handshake`).
 public final class TLSChannel: @unchecked Sendable {
@@ -155,7 +155,7 @@ public final class TLSChannel: @unchecked Sendable {
         _ = SSLSetProtocolVersionMax(createdContext, .tlsProtocol12)
 
         if role == .server {
-            // Request a client certificate (KDE Connect uses mutual TLS).
+            // Request a client certificate (Sethu uses mutual TLS).
             _ = SSLSetClientSideAuthenticate(createdContext, .tryAuthenticate)
             _ = SSLSetSessionOption(createdContext, .breakOnClientAuth, true)
         } else {
