@@ -94,8 +94,8 @@ public final class ProtocolUnitTest {
                 "not json",
                 "{\"id\":1}",
                 "{\"id\":1,\"type\":\"evil.packet\",\"body\":{}}",
-                "{\"id\":1,\"type\":\"kdeconnect.PAIR\",\"body\":{}}",
-                "{\"id\":1,\"type\":\"kdeconnect..pair\",\"body\":{}}"
+                "{\"id\":1,\"type\":\"sethu.pair.PAIR\",\"body\":{}}",
+                "{\"id\":1,\"type\":\"sethu..pair\",\"body\":{}}"
         }) {
             try {
                 NetworkPacket.parse(bad);
@@ -144,14 +144,14 @@ public final class ProtocolUnitTest {
 
     @Test
     public void packetBodyDefaultsToEmptyObjectAndEncodesNewlineTerminatedUtf8() throws Exception {
-        NetworkPacket packet = NetworkPacket.parse("{\"id\":7,\"type\":\"kdeconnect.ping\"}");
+        NetworkPacket packet = NetworkPacket.parse("{\"id\":7,\"type\":\"sethu.link.ping\"}");
         assertEquals(7L, packet.id);
         assertNotNull(packet.body);
         assertEquals(0, packet.body.length());
         String line = packet.encodeLine();
         assertTrue(line.endsWith("\n"));
         JSONObject reparsed = new JSONObject(line.trim());
-        assertEquals("kdeconnect.ping", reparsed.getString("type"));
+        assertEquals("sethu.link.ping", reparsed.getString("type"));
         assertEquals(7L, reparsed.getLong("id"));
     }
 }

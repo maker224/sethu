@@ -21,7 +21,7 @@ public enum SFTPPluginError: Error, Equatable, Sendable {
 }
 
 /// SFTP plugin: asks the peer to start an SFTP session
-/// (`kdeconnect.sftp.request {startBrowsing:true}`), keeps the returned
+/// (`sethu.vault.sftp.request {startBrowsing:true}`), keeps the returned
 /// one-time credentials in memory only (cleared on disconnect), and opens the
 /// `sftp://` URL with the system/default SFTP handler (e.g. FileZilla/Cyberduck;
 /// macOS Finder has no built-in SFTP support).
@@ -101,7 +101,7 @@ public final class SFTPPlugin: PacketPlugin, @unchecked Sendable {
         await currentContext?.publish(.sftpConnectionUpdated(deviceId: deviceId, available: true, errorMessage: nil, info: info))
     }
 
-    /// Sends `kdeconnect.sftp.request {startBrowsing:true}`.
+    /// Sends `sethu.vault.sftp.request {startBrowsing:true}`.
     public func startBrowsing(deviceId: String) async throws {
         guard let currentContext = lock.withLock({ context }) else {
             throw SFTPPluginError.notActivated

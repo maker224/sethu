@@ -1,9 +1,9 @@
 import Foundation
 
-/// Sethu's own service architecture. Every legacy KDE Connect plugin/channel is
-/// mapped into one of Sethu's eight first-class services so the UI, capability
-/// negotiation and diagnostics speak only in Sethu service terms while the
-/// wire protocol keeps silent KDE Connect fallback compatibility.
+/// Sethu's own service architecture. Every Sethu core channel is mapped into
+/// one of Sethu's eight first-class services so the UI, capability negotiation
+/// and diagnostics speak only Sethu service language; richer continuity
+/// extensions are layered on the same Sethu envelope.
 public enum SethuServiceSurface: String, Sendable, CaseIterable {
     case bridge
     case drop

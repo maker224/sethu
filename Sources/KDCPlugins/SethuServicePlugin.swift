@@ -2,8 +2,8 @@ import Foundation
 
 /// Exchanges Sethu's own service directory (`sethu.service.state`) with Sethu
 /// peers. The announcement names each Sethu service and whether this device
-/// offers its native Sethu envelope; legacy `kdeconnect.*` plugins remain the
-/// silent fallback for third-party KDE Connect peers.
+/// offers its native Sethu envelope; Sethu core service channels remain the
+/// silent fallback for older Sethu peers.
 public final class SethuServicePlugin: PacketPlugin, @unchecked Sendable {
     public let descriptor = PluginDescriptor(
         id: "sethu_services",

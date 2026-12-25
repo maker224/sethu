@@ -28,7 +28,7 @@
 	<string>Sethu controls Music and Spotify playback on this Mac when requested from your paired devices.</string>
 	<key>NSBonjourServices</key>
 	<array>
-		<string>_kdeconnect._udp</string>
+		<string>_sethu._udp</string>
 	</array>
 	<key>NSDownloadsFolderUsageDescription</key>
 	<string>Sethu saves files received from your paired devices into your Downloads folder unless you choose another incoming folder.</string>

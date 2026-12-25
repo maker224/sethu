@@ -433,7 +433,7 @@ public final class NotificationPlugin: PacketPlugin, @unchecked Sendable {
         }
     }
 
-    /// Sends `kdeconnect.notification.reply` for a repliable notification.
+    /// Sends `sethu.feed.notification.reply` for a repliable notification.
     public func reply(notificationId: String, deviceId: String, message: String) async throws {
         guard let notification = notification(deviceId: deviceId, id: notificationId) else {
             throw NotificationPluginError.notificationNotFound(notificationId)
@@ -456,7 +456,7 @@ public final class NotificationPlugin: PacketPlugin, @unchecked Sendable {
         ))
     }
 
-    /// Sends `kdeconnect.notification.action` for a notification action button.
+    /// Sends `sethu.feed.notification.action` for a notification action button.
     public func activateAction(notificationId: String, deviceId: String, action: String) async throws {
         guard notification(deviceId: deviceId, id: notificationId) != nil else {
             throw NotificationPluginError.notificationNotFound(notificationId)
@@ -494,7 +494,7 @@ public final class NotificationPlugin: PacketPlugin, @unchecked Sendable {
         )
     }
 
-    /// Broadcasts a local/test notification to the peer (`kdeconnect.notification`).
+    /// Broadcasts a local/test notification to the peer (`sethu.feed.notification`).
     /// Automatic capture of other macOS apps' notifications is limited without a
     /// helper/Full Disk Access; this method backs manual/test sends and future
     /// local-notification bridges.

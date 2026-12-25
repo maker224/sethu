@@ -6,7 +6,7 @@ import org.json.JSONObject;
 import java.util.Locale;
 
 /**
- * Pure Java helpers mapping Android MMS attachment parts to the KDE Connect
+ * Pure Java helpers mapping Android MMS attachment parts to the Sethu
  * SMS attachment metadata fields consumed by the macOS SMSPlugin.
  */
 public final class SmsAttachmentSupport {

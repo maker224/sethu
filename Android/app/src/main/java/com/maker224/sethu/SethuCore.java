@@ -111,7 +111,7 @@ public final class SethuCore {
     private static final int PAYLOAD_PORT_END = 1764;
     private static final int PAYLOAD_CONNECT_TIMEOUT_MS = 3_000;
     private static final int PAYLOAD_SOCKET_TIMEOUT_MS = 60_000;
-    private static final String SETHU_PAYLOAD_CAPABILITY = "kdeconnect.sethu.payload.inverted";
+    private static final String SETHU_PAYLOAD_CAPABILITY = "sethu.vault.payload.inverted";
     private static final String SETHU_PAYLOAD_ROLE_KEY = "sethuPayloadRole";
     private static final String SETHU_PAYLOAD_ROLE_MAC_SERVER = "macServer";
 
@@ -3853,7 +3853,7 @@ public final class SethuCore {
             return;
         }
         // Slice 4: Context Rules call auto-mute state event for Sethu peers.
-        // Standard kdeconnect.telephony above remains the non-Sethu fallback.
+        // Standard sethu.people.telephony above remains the non-Sethu fallback.
         boolean callActive = callStateTracker.isInCall();
         if (!isCancel && ("ringing".equals(event) || "talking".equals(event))) {
             callActive = true;
@@ -4800,7 +4800,7 @@ public final class SethuCore {
                 last = e;
             }
         }
-        // Fall back to an OS-assigned ephemeral port when the KDE Connect
+        // Fall back to an OS-assigned ephemeral port when the Sethu
         // payload range is exhausted.
         ServerSocket fallback = new ServerSocket();
         fallback.setReuseAddress(false);
@@ -4823,14 +4823,14 @@ public final class SethuCore {
 
     /**
      * Sends {@code packetType} with root payload metadata and streams a local
-     * file over the KDE Connect payload TLS side channel. Returns null on
+     * file over the Sethu payload TLS side channel. Returns null on
      * success or a user-readable failure reason.
      *
-     * The standard KDE Connect role is sender = TLS server / receiver = TLS
+     * The standard Sethu role is sender = TLS server / receiver = TLS
      * client. When the paired Mac advertises Sethu's inverted-payload
      * capability, the TCP direction stays the same but the TLS roles flip
      * (Mac = TLS server, Android = TLS client). That matches the role pairing
-     * already proven by the main KDE Connect link on older Android TLS stacks.
+     * already proven by the main Sethu link on older Android TLS stacks.
      */
     private String sendFilePayloadResult(Connection connection, String packetType,
                                          JSONObject body, File file, long size,
@@ -4908,7 +4908,7 @@ public final class SethuCore {
     }
 
     /**
-     * Sends an album-art payload packet (kdeconnect.mpris with payloadSize and
+     * Sends an album-art payload packet (sethu.studio.mpris with payloadSize and
      * an ephemeral TLS payload server, sender = TLS server) after the normal
      * state packet. Runs on a worker thread; callers must not hold locks.
      */

@@ -3,7 +3,7 @@ package com.maker224.sethu;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** Pure helper for KDE Connect connectivity_report packets (cellular signal). */
+/** Pure helper for Sethu connectivity_report packets (cellular signal). */
 final class ConnectivityReportSupport {
     private ConnectivityReportSupport() {}
 

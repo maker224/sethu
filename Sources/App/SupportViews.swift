@@ -382,7 +382,7 @@ struct OnboardingView: View {
                         VStack(alignment: .leading, spacing: 4) {
                             Text(model.isRunning ? "Local network service is running" : "Local network service is not running yet")
                                 .font(.headline)
-                            Text("Discovery uses UDP 1716 and mDNS (_kdeconnect._udp); connections use TCP 1716–1764. Allow \(AppInfo.appName) in System Settings → Privacy & Security → Local Network if devices do not appear.")
+                            Text("Discovery uses UDP 1716 and mDNS (_sethu._udp); connections use TCP 1716–1764. Allow \(AppInfo.appName) in System Settings → Privacy & Security → Local Network if devices do not appear.")
                                 .font(.callout)
                                 .foregroundStyle(.secondary)
                             if let port = model.boundPort {

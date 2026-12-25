@@ -5,7 +5,7 @@ import Foundation
 /// Speaks `sethu.bridge.metrics` (periodic battery/signal/DND/throughput RTT
 /// heartbeats) and `sethu.automation.event` (DND sync, opt-in call auto-mute,
 /// Step Away lock and LAN-drop grace-period lock) with Sethu peers. Standard
-/// `kdeconnect.telephony` packets are used as a call-mute fallback for
+/// `sethu.people.telephony` packets are used as a call-mute fallback for
 /// third-party peers that do not advertise the Sethu extension.
 public final class AutomationPlugin: PacketPlugin, @unchecked Sendable {
     public let descriptor = PluginDescriptor(

@@ -17,7 +17,7 @@ final class SethuServiceTests: XCTestCase {
         XCTAssertEqual(Set(allIDs).count, allIDs.count, "service IDs are unique")
         let mapped = definitions.flatMap(\.pluginIds)
         XCTAssertEqual(mapped.count, Set(mapped).count, "no legacy plugin appears in two Sethu services")
-        XCTAssertEqual(Set(mapped), expectedPluginIds, "every KDE Connect plugin is redesigned into a Sethu service")
+        XCTAssertEqual(Set(mapped), expectedPluginIds, "every Sethu plugin is redesigned into a Sethu service")
         XCTAssertEqual(SethuServiceCatalog.allPluginIds, expectedPluginIds)
 
         for definition in definitions {
@@ -55,7 +55,7 @@ final class SethuServiceTests: XCTestCase {
         }
     }
 
-    func testLegacyKdeConnectPeerResolvesCompatibleFallbackForEveryService() {
+    func testCompatibleFallbackPeerResolvesEveryService() {
         let definitions = SethuServiceCatalog.definitions
         let legacyCaps = Set(definitions.flatMap(\.legacyPacketTypes))
         let caps = Capabilities(incoming: Array(legacyCaps), outgoing: [])
@@ -66,7 +66,7 @@ final class SethuServiceTests: XCTestCase {
             deviceConnected: true
         )
         for status in statuses {
-            XCTAssertEqual(status.mode, .compatible, "\(status.id) must silently fall back for legacy KDE peers")
+            XCTAssertEqual(status.mode, .compatible, "\(status.id) must silently fall back for compatible peers")
             XCTAssertTrue(status.nativePacketMatches.isEmpty)
             XCTAssertFalse(status.legacyPacketMatches.isEmpty)
             XCTAssertFalse(status.remoteAnnouncedNative)
@@ -199,6 +199,6 @@ extension SethuServiceTests {
 
         let before = recorder.sent.count
         await plugin.deviceConnected(deviceId: "legacy-peer", peerCapabilities: Capabilities(incoming: [PacketTypes.ping], outgoing: []))
-        XCTAssertEqual(recorder.sent.count, before, "legacy KDE peers must not receive sethu.service.state")
+        XCTAssertEqual(recorder.sent.count, before, "older compatible peers must not receive sethu.service.state")
     }
 }

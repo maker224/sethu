@@ -12,9 +12,9 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Sethu's own service catalog for Android. Maps every legacy KDE Connect
- * plugin/channel into eight Sethu services with native/compatible/disabled/
- * unavailable negotiation while keeping silent kdeconnect.* fallback.
+ * Sethu's own service catalog for Android. Maps every Sethu core channel into
+ * eight Sethu services with native/compatible/disabled/unavailable negotiation;
+ * richer continuity extensions layer on the same Sethu envelope.
  */
 final class SethuServicesSupport {
     static final String MODE_NATIVE = "native";

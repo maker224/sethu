@@ -15,7 +15,7 @@ public enum TLSIdentityError: Error, Equatable, Sendable {
 ///
 /// SecureTransport and the keychain import APIs are deprecated on macOS but
 /// remain the only system APIs that support upgrading an existing plaintext TCP
-/// socket to TLS (KDE Connect's pre-TLS identity exchange) without third-party
+/// socket to TLS (Sethu's pre-TLS identity exchange) without third-party
 /// dependencies.
 public final class TLSIdentity: @unchecked Sendable {
     public let deviceId: String

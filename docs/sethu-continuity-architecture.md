@@ -2,12 +2,11 @@
 
 Branch: `feature/sethu-continuity-redesign`
 
-Sethu keeps the official `kdeconnect.*` protocol v8 transport, discovery,
-pairing and fallback packets. Everything user-facing is being reorganized from
-a flat plugin list into **4 Continuity Surfaces** (Bridge, Drop, Remote, Feed).
-Two Sethu ends advertise custom packet types in identity capabilities; when a
-peer advertises them, Sethu uses `sethu.*` packets for richer state and falls
-back to `kdeconnect.*` for third-party KDE Connect peers.
+Sethu uses its own `sethu.*` protocol v8 transport, discovery, pairing and
+service channels. Everything user-facing is organized into **4 Continuity
+Surfaces** (Bridge, Drop, Remote, Feed) plus the Sethu service catalog. Both
+ends advertise service-scoped Sethu packet types in identity capabilities;
+richer continuity extensions are negotiated on top of the Sethu core channels.
 
 ## 1. `sethu.*` Packet Extensions
 
@@ -19,46 +18,47 @@ descriptors (Swift) and `DeviceIdentity` (Android).
 
 | Packet | Direction | Body | Purpose / fallback |
 |---|---|---|---|
-| `sethu.pasteboard.history` | bidirectional | `{id, kind: "text"\|"link"\|"code"\|"otp", text, timestamp}` | Adds one item to the 20-item Clipboard Timeline. Standard `kdeconnect.clipboard` / `clipboard.connect` still synchronizes the live clipboard. |
+| `sethu.pasteboard.history` | bidirectional | `{id, kind: "text"\|"link"\|"code"\|"otp", text, timestamp}` | Adds one item to the 20-item Clipboard Timeline. Standard `sethu.clipboard.sync` / `clipboard.connect` still synchronizes the live clipboard. |
 | `sethu.pasteboard.clear` | bidirectional | `{id?, before?}` | Future: remove one/all clipboard items. Not sent in first slice. |
 | `sethu.otp` | bidirectional | `{code, source, expiresInSec}` | Transient OTP HUD event from a detected SMS/notification code. Receiver shows `Copy & Paste <code>`; copied clipboard auto-clears after 60s. |
 | `sethu.context.activeApp` | macOS → Android | `{appName, bundleId?, context: "desktop"\|"media"\|"presentation"\|"code", timestamp}` | Drives the Adaptive Studio Remote surface morphing. Fallback: Desktop / Browser remote. |
-| `sethu.vault.sync` | bidirectional | `{folderId, path, filename, size, mtime, chunk?}` | Future Drop Folder / chunked resumable vault sync; payload side-channel still uses `kdeconnect.share.request` for files. |
-| `sethu.automation.event` | bidirectional | `{rule: "dnd"\|"callMute"\|"proximityLock"\|"stepAway", active, timestampMs, enabled?, graceSeconds?}` | Context Rules state and opt-in configuration: DND mirroring, call auto-mute, one-tap Step Away lock, LAN-drop grace auto-lock. `enabled`/`graceSeconds` appear only on rule-config events; state events omit them. Standard `kdeconnect.telephony` remains the non-Sethu call fallback. |
+| `sethu.vault.sync` | bidirectional | `{folderId, path, filename, size, mtime, chunk?}` | Future Drop Folder / chunked resumable vault sync; payload side-channel still uses `sethu.vault.share.request` for files. |
+| `sethu.automation.event` | bidirectional | `{rule: "dnd"\|"callMute"\|"proximityLock"\|"stepAway", active, timestampMs, enabled?, graceSeconds?}` | Context Rules state and opt-in configuration: DND mirroring, call auto-mute, one-tap Step Away lock, LAN-drop grace auto-lock. `enabled`/`graceSeconds` appear only on rule-config events; state events omit them. Standard `sethu.people.telephony` remains the non-Sethu call fallback. |
 | `sethu.bridge.metrics` | bidirectional | `{macBattery, macCharging, androidBattery, androidCharging, signalLevel, dndActive, latencyMs, throughputMbps, timestampMs, echoTimestampMs}` | Spatial Bridge heartbeat every 5s plus immediate RTT echo replies. Receiver merges both ends' battery, signal, DND, throughput and measured round-trip latency. |
-| `sethu.notification.media` | bidirectional | `{notificationId, appName, mime: "image/jpeg", timestampMs}` + payload side-channel | Compressed notification thumbnail (JPEG/PNG, max 256 KiB). Sent only when both peers advertise the capability; standard `kdeconnect.notification` remains the baseline transport and carries the notification itself. Receiver validates size/signature, stores in the LRU thumbnail cache and publishes it to the Focus Feed. |
-| `sethu.service.state` | bidirectional | `{services: {"link":"native", "vitals":"native", ...}, timestampMs}` | Sethu service directory exchanged after pairing. Advertises all eight Sethu-owned services (`link`, `vitals`, `clipboard`, `vault`, `feed`, `people`, `studio`, `sentinel`) as Sethu-native channels. Legacy KDE Connect peers never receive it; their capabilities are mapped into the same Sethu service model as compatibility fallback. |
+| `sethu.notification.media` | bidirectional | `{notificationId, appName, mime: "image/jpeg", timestampMs}` + payload side-channel | Compressed notification thumbnail (JPEG/PNG, max 256 KiB). Sent only when both peers advertise the capability; standard `sethu.feed.notification` remains the baseline transport and carries the notification itself. Receiver validates size/signature, stores in the LRU thumbnail cache and publishes it to the Focus Feed. |
+| `sethu.service.state` | bidirectional | `{services: {"link":"native", "vitals":"native", ...}, timestampMs}` | Sethu service directory exchanged after pairing. Advertises all eight Sethu-owned services (`link`, `vitals`, `clipboard`, `vault`, `feed`, `people`, `studio`, `sentinel`) as Sethu-native channels. Legacy Sethu peers never receive it; their capabilities are mapped into the same Sethu service model as compatibility fallback. |
 
-Compatibility rule: official KDE Connect peers never see required `sethu.*`
-packets; Sethu checks `peerCapabilities.incoming` before sending custom state.
-Standard clipboard, notifications, files, media, input, SMS/contact/SFTP/run
-command traffic remains operational as fallback.
+Compatibility rule: every service has a Sethu core channel fallback (for
+example `sethu.link.ping`, `sethu.vault.share.request`, `sethu.feed.notification`).
+Sethu checks `peerCapabilities.incoming` before sending richer continuity
+extensions; older Sethu peers can still operate through the core service
+channels without any external protocol namespace.
 
 ## 1.5 Sethu Service Catalog (Slice 7)
 
-Every KDE Connect plugin/channel is redesigned into one of Sethu's eight
-first-class services. The underlying encrypted transport and legacy
-`kdeconnect.*` packets remain as a silent compatibility layer, while UI,
-capability negotiation, settings and diagnostics speak Sethu service language.
+Every core channel is grouped into one of Sethu's eight first-class services.
+All packet types are Sethu-owned (`sethu.<service>.<action>`); richer
+continuity extensions are layered on the same Sethu envelope. UI, capability
+negotiation, settings and diagnostics speak Sethu service language end to end.
 Shared catalog implementations: `Sources/KDCPlugins/SethuServices.swift` and
 `Android/.../SethuServicesSupport.java`.
 
-| Sethu service | Surface | Legacy plugins mapped | Sethu-native channels | Compatibility fallback |
+| Sethu service | Surface | Core service channels mapped | Sethu continuity channels | Sethu core fallback |
 |---|---|---|---|---|
-| **Sethu Link** | Bridge | `ping` | `sethu.service.state` | `kdeconnect.ping` |
-| **Sethu Vitals** | Bridge | `battery`, `connectivity_report`, `screensaver_inhibit` | `sethu.bridge.metrics` | battery / connectivity report / keep-awake |
-| **Sethu Clipboard** | Bridge | `clipboard` | `sethu.pasteboard.history`, `sethu.otp` | clipboard / clipboard.connect |
-| **Sethu Vault** | Drop | `share`, `sftp` | `sethu.vault.sync` | share.request*, sftp* |
-| **Sethu Feed** | Feed | `notifications`, `sms` | `sethu.notification.media`, `sethu.otp` | notification*, sms* |
-| **Sethu People** | Feed | `contacts`, `telephony`, `pausemusic` | `sethu.automation.event` | contacts*, telephony* |
-| **Sethu Studio** | Remote | `mpris`, `systemvolume`, `mousepad`, `presenter`, `digitizer`, `contextbridge`, `runcommand` | `sethu.context.activeApp`, `sethu.runcommand.cancel` | mpris*, systemvolume*, mousepad*, presenter, digitizer*, runcommand* |
-| **Sethu Sentinel** | Safety | `findmyphone`, `lockdevice`, `automation` | `sethu.automation.event`, `sethu.bridge.metrics` | findmyphone, lock* |
+| **Sethu Link** | Bridge | `sethu.link.ping` | `sethu.service.state` | `sethu.link.ping` |
+| **Sethu Vitals** | Bridge | `sethu.vitals.battery*`, `sethu.vitals.connectivity*`, keep-awake | `sethu.bridge.metrics` | battery / connectivity / keep-awake |
+| **Sethu Clipboard** | Bridge | `sethu.clipboard.sync`, `sethu.clipboard.connect` | `sethu.pasteboard.history`, `sethu.otp` | clipboard sync / connect |
+| **Sethu Vault** | Drop | `sethu.vault.share.request*`, `sethu.vault.sftp*` | `sethu.vault.sync` | share / sftp |
+| **Sethu Feed** | Feed | `sethu.feed.notification*`, `sethu.feed.sms*` | `sethu.notification.media`, `sethu.otp` | notification / SMS |
+| **Sethu People** | Feed | `sethu.people.contacts*`, `sethu.people.telephony*`, call audio | `sethu.automation.event` | contacts / telephony |
+| **Sethu Studio** | Remote | `sethu.studio.mpris*`, `systemvolume*`, `mousepad*`, `presenter`, `digitizer*`, `runcommand*` | `sethu.context.activeApp`, `sethu.runcommand.cancel` | media / volume / input / actions |
+| **Sethu Sentinel** | Safety | `sethu.sentinel.findmyphone.request`, `sethu.sentinel.lock*` | `sethu.automation.event`, `sethu.bridge.metrics` | find phone / lock |
 
 Resolution modes:
 - **Sethu native** — the peer advertises the service's Sethu-native packet(s)
   or announced the service in `sethu.service.state`.
-- **Compatible** — peer only advertises the mapped legacy KDE packets; the
-  service works through silent fallback.
+- **Compatible** — peer only advertises the service's Sethu core channels; the
+  service works through the silent Sethu core fallback.
 - **Disabled** — the user turned that Sethu service off on the device.
 - **Unavailable** — the peer advertises neither native nor fallback channels.
 
@@ -159,7 +159,7 @@ Settings lists permissions by Sethu service and documents the catalog.
      mirroring is suppressed (banners already shown are withdrawn; the Feed
      history still receives the item).
    - **Auto-mute on incoming call**: Android sends `callMute` state from its
-     call-state tracker (plus standard `kdeconnect.telephony`). When opted in,
+     call-state tracker (plus standard `sethu.people.telephony`). When opted in,
      macOS pauses media only if it was playing and mutes the default audio
      output only if it was unmuted. On call end it restores that exact prior
      state — already-paused media stays paused and already-muted audio stays
@@ -190,7 +190,7 @@ Settings lists permissions by Sethu service and documents the catalog.
      conversation cards, unread count pills, inline conversation threads and
      reply bars, optimistic `sending` → `sent`/`failed` status, inline media
      thumbnails with click-to-expand Quick Look, per-card Dismiss, group Clear
-     and Clear Feed. Dismissing sends `kdeconnect.notification.request` with
+     and Clear Feed. Dismissing sends `sethu.feed.notification.request` with
      `cancel` back to Android; clearing a group syncs every notification.
    - **Per-app Silence on Mac**: bell toggle on each group header persists the
      app in `SilencedAppsStore` (`sethu.feed.silencedApps` in macOS
@@ -270,7 +270,7 @@ Settings lists permissions by Sethu service and documents the catalog.
 7. **Sethu Services redesign** (implemented in Slice 7):
    - Shared 8-service catalog (`link`, `vitals`, `clipboard`, `vault`,
      `feed`, `people`, `studio`, `sentinel`) covers all 22 legacy
-     KDE Connect plugin IDs with unique ownership.
+     Sethu plugin IDs with unique ownership.
    - `sethu.service.state` directory plugin on macOS (`SethuServicePlugin`)
      and Android (`SethuCore`) exchanges native service announcements after
      pairing only with capable peers; legacy peers never see the packet.

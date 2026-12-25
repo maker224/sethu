@@ -31,7 +31,7 @@ private func kdcMDNSBrowseCallback(
     browser.handleBrowseReply(flags: flags, serviceName: String(cString: serviceName))
 }
 
-/// Advertises `_kdeconnect._udp` with service name = deviceId and TXT records
+/// Advertises `_sethu._udp` with service name = deviceId and TXT records
 /// `id=<deviceId>` and `protocol=<version>` using DNS-SD.
 final class MDNSAdvertiser: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.maker224.sethu.mdns.advertise")
@@ -48,7 +48,7 @@ final class MDNSAdvertiser: @unchecked Sendable {
                 0,
                 0,
                 deviceId,
-                "_kdeconnect._udp",
+                "_sethu._udp",
                 nil,
                 nil,
                 port.bigEndian,
@@ -101,7 +101,7 @@ final class MDNSAdvertiser: @unchecked Sendable {
     }
 }
 
-/// Browses for `_kdeconnect._udp` services. Service names are device IDs.
+/// Browses for `_sethu._udp` services. Service names are device IDs.
 final class MDNSBrowser: @unchecked Sendable {
     private let queue = DispatchQueue(label: "com.maker224.sethu.mdns.browse")
     private let lock = NSLock()
@@ -122,7 +122,7 @@ final class MDNSBrowser: @unchecked Sendable {
             &ref,
             0,
             0,
-            "_kdeconnect._udp",
+            "_sethu._udp",
             nil,
             kdcMDNSBrowseCallback,
             context

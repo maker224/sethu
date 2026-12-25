@@ -132,7 +132,7 @@ public enum DiscoveryError: Error, Equatable, Sendable {
 }
 
 public enum DiscoveryCodec {
-    /// Encodes a `kdeconnect.identity` UDP broadcast packet (newline-terminated).
+    /// Encodes a `sethu.identity` UDP broadcast packet (newline-terminated).
     public static func encodeBroadcast(_ identity: BroadcastIdentity) throws -> Data {
         try NetworkPacket.identityBroadcast(identity).encodeLine()
     }

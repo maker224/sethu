@@ -486,7 +486,7 @@ public struct MPRISPlayerState: Sendable, Equatable {
     public var album: String?
     public var length: Int64?
     public var volume: Int?
-    /// Album-art payload bytes received over the KDE Connect payload side
+    /// Album-art payload bytes received over the Sethu payload side
     /// channel. Never serialized into packet bodies.
     public var albumArtData: Data?
 
@@ -1266,7 +1266,7 @@ public struct VCardContact: Codable, Sendable, Equatable, Identifiable {
                 if !value.isEmpty { phones.append(value) }
             case "EMAIL":
                 if !value.isEmpty { emails.append(value) }
-            case "X-KDECONNECT-TIMESTAMP":
+            case "X-SETHU-TIMESTAMP":
                 timestamp = Int64(value)
             case "UID":
                 if !value.isEmpty { uid = value }

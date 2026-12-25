@@ -18,7 +18,7 @@ final class MprisProtocol {
 
     private MprisProtocol() {}
 
-    /** Parsed `kdeconnect.mpris.request` body (nullable fields mean "absent"). */
+    /** Parsed `sethu.studio.mpris.request` body (nullable fields mean "absent"). */
     static final class Request {
         final String player;
         final Boolean requestPlayerList;
@@ -188,8 +188,8 @@ final class MprisProtocol {
     }
 
     /**
-     * Adds playback timeline fields to a `kdeconnect.mpris` state body.
-     * KDE Connect uses milliseconds for `pos` and `length` (only `Seek`
+     * Adds playback timeline fields to a `sethu.studio.mpris` state body.
+     * Sethu uses milliseconds for `pos` and `length` (only `Seek`
      * offsets are microseconds), matching the macOS peer and official clients.
      */
     static void putPlaybackTiming(JSONObject body, long positionMs, long lengthMs)

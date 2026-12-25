@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// Sethu's service center for one device. Replaces raw KDE Connect plugin
-/// toggles with Sethu-owned service cards grouped by continuity surface while
-/// still allowing per-service enable/disable and compatibility diagnostics.
+/// Sethu's service center for one device: service cards grouped by continuity
+/// surface with per-service enable/disable and capability diagnostics.
 struct SethuServicesView: View {
     @Bindable var model: AppModel
     let device: ManagedDevice

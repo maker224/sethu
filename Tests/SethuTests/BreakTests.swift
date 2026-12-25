@@ -79,27 +79,27 @@ final class BreakTests: XCTestCase {
             "[]",
             "{}",
             "{\"type\":\"\"}",
-            "{\"type\":\"notkdeconnect\"}",
-            "{\"type\":\"kdeconnect.PING\"}",
-            "{\"type\":\"kdeconnect.ping\",\"body\":[]}",
-            "{\"type\":\"kdeconnect.ping\",\"body\":\"x\"}",
-            "{\"type\":\"kdeconnect.ping\",\"id\":\"abc\"}",
-            "{\"type\":\"kdeconnect.ping\",\"id\":null}",
-            "{\"type\":\"kdeconnect.ping\",\"payloadSize\":-2,\"payloadTransferInfo\":{}}",
-            "{\"type\":\"kdeconnect.ping\",\"payloadSize\":\"nan\",\"payloadTransferInfo\":{}}",
-            "{\"type\":\"kdeconnect.ping\",\"payloadSize\":1}",
-            "{\"type\":\"kdeconnect.ping\",\"payloadTransferInfo\":{\"port\":1}}",
-            "{\"type\":\"kdeconnect.ping\",\"payloadSize\":0,\"payloadTransferInfo\":[]}",
-            "{\"type\":\"kdeconnect.ping\",\"body\":{\"nested\":{\"deep\":[1,2,3,null,true,\"x\"]}}}",
-            "{\"type\":\"kdeconnect.ping\",\"type\":\"kdeconnect.pong\"}",
-            "{\"type\":\"kdeconnect.ping\",\"body\":{},\"unknown\":{\"a\":1}} trailing",
+            "{\"type\":\"notsethu\"}",
+            "{\"type\":\"sethu.link.PING\"}",
+            "{\"type\":\"sethu.link.ping\",\"body\":[]}",
+            "{\"type\":\"sethu.link.ping\",\"body\":\"x\"}",
+            "{\"type\":\"sethu.link.ping\",\"id\":\"abc\"}",
+            "{\"type\":\"sethu.link.ping\",\"id\":null}",
+            "{\"type\":\"sethu.link.ping\",\"payloadSize\":-2,\"payloadTransferInfo\":{}}",
+            "{\"type\":\"sethu.link.ping\",\"payloadSize\":\"nan\",\"payloadTransferInfo\":{}}",
+            "{\"type\":\"sethu.link.ping\",\"payloadSize\":1}",
+            "{\"type\":\"sethu.link.ping\",\"payloadTransferInfo\":{\"port\":1}}",
+            "{\"type\":\"sethu.link.ping\",\"payloadSize\":0,\"payloadTransferInfo\":[]}",
+            "{\"type\":\"sethu.link.ping\",\"body\":{\"nested\":{\"deep\":[1,2,3,null,true,\"x\"]}}}",
+            "{\"type\":\"sethu.link.ping\",\"type\":\"sethu.pong\"}",
+            "{\"type\":\"sethu.link.ping\",\"body\":{},\"unknown\":{\"a\":1}} trailing",
             String(repeating: "a", count: 100_000)
         ]
         for line in hostileLines {
             _ = try? NetworkPacket.decode(from: Data(line.utf8))
         }
         // Valid packet with unknown fields still decodes safely.
-        let valid = try NetworkPacket.decode(from: #"{"id":1,"type":"kdeconnect.ping","body":{"message":"ok"},"futureField":{"x":1}}"#)
+        let valid = try NetworkPacket.decode(from: #"{"id":1,"type":"sethu.link.ping","body":{"message":"ok"},"futureField":{"x":1}}"#)
         XCTAssertEqual(valid.type, PacketTypes.ping)
         XCTAssertEqual(valid.body["message"], .string("ok"))
         XCTAssertEqual(valid.extraFields["futureField"], .object(["x": .number(1)]))
@@ -146,12 +146,12 @@ final class BreakTests: XCTestCase {
             XCTAssertNoThrow(try JSONEncoder().encode(value))
         }
         // Malformed network packets with huge id/payloadSize are rejected cleanly.
-        let hostileId = Data("{\"id\":9223372036854775807,\"type\":\"kdeconnect.ping\",\"body\":{}}".utf8)
+        let hostileId = Data("{\"id\":9223372036854775807,\"type\":\"sethu.link.ping\",\"body\":{}}".utf8)
         XCTAssertThrowsError(try NetworkPacket.decode(from: hostileId))
-        let hostileSize = Data("{\"id\":1,\"type\":\"kdeconnect.share.request\",\"body\":{\"filename\":\"x\"},\"payloadSize\":9223372036854775807,\"payloadTransferInfo\":{\"port\":1739}}".utf8)
+        let hostileSize = Data("{\"id\":1,\"type\":\"sethu.vault.share.request\",\"body\":{\"filename\":\"x\"},\"payloadSize\":9223372036854775807,\"payloadTransferInfo\":{\"port\":1739}}".utf8)
         XCTAssertThrowsError(try NetworkPacket.decode(from: hostileSize))
         // Hostile UDP identity broadcast with huge protocolVersion is rejected cleanly.
-        let hostileIdentity = Data("{\"id\":1,\"type\":\"kdeconnect.identity\",\"body\":{\"deviceId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"protocolVersion\":9223372036854775807,\"tcpPort\":1716}}".utf8)
+        let hostileIdentity = Data("{\"id\":1,\"type\":\"sethu.identity\",\"body\":{\"deviceId\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"protocolVersion\":9223372036854775807,\"tcpPort\":1716}}".utf8)
         XCTAssertThrowsError(try DiscoveryCodec.decodeBroadcast(hostileIdentity))
     }
 
@@ -398,7 +398,7 @@ final class BreakTests: XCTestCase {
         _ = unusualSFTP.browseURL()
         _ = unusualSFTP.browseURL(path: "relative/path")
         // VCard edge cases.
-        let vcards = ["", "BEGIN:VCARD", "FN:", "N:;;;;", "TEL:123\nEMAIL:a@b", "X-KDECONNECT-TIMESTAMP:not-a-number\nFN:Bob", " FN:continuation"]
+        let vcards = ["", "BEGIN:VCARD", "FN:", "N:;;;;", "TEL:123\nEMAIL:a@b", "X-SETHU-TIMESTAMP:not-a-number\nFN:Bob", " FN:continuation"]
         for vcard in vcards {
             _ = VCardContact.parse(vcard: vcard, uidFallback: "uid")
             _ = VCardContact.parse(vcard: vcard, uidFallback: "")

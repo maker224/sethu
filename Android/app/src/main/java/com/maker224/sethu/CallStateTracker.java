@@ -1,7 +1,7 @@
 package com.maker224.sethu;
 
 /**
- * Pure Java call-state state machine for the KDE Connect telephony plugin.
+ * Pure Java call-state state machine for the Sethu telephony plugin.
  *
  * Mirrors the event semantics expected by the macOS TelephonyPlugin:
  * - ringing: incoming call started

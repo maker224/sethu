@@ -32,7 +32,7 @@ public struct NoopPluginNotifier: PluginNotifier {
     public func notifyPing(deviceId: String, message: String?) async {}
 }
 
-/// Ping plugin: `kdeconnect.ping` with an optional message, shown as a local
+/// Ping plugin: `sethu.link.ping` with an optional message, shown as a local
 /// notification and published as a plugin event.
 public final class PingPlugin: PacketPlugin, @unchecked Sendable {
     public let descriptor = PluginDescriptor(

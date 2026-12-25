@@ -503,8 +503,7 @@ final class AppModel {
         return nil
     }
 
-    /// Resolves every legacy KDE Connect plugin/channel into Sethu's own
-    /// service catalog for this device.
+    /// Resolves every Sethu channel into Sethu's own service catalog for this device.
     func sethuServiceStatuses(for device: ManagedDevice) -> [SethuServiceStatus] {
         let enabled = Set(pluginDescriptors
             .filter { isPluginEnabled($0.id, deviceId: device.deviceId) }

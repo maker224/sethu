@@ -9,7 +9,7 @@ public enum AppInfo {
     public static let protocolVersion = 8
     public static let defaultTCPPort: UInt16 = 1716
     public static let defaultUDPPort: UInt16 = 1716
-    public static let bonjourServiceType = "_kdeconnect._udp"
+    public static let bonjourServiceType = "_sethu._udp"
 
     /// Marketing version from the app bundle (e.g. "1.0.0").
     public static var currentVersion: String {

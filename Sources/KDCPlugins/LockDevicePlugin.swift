@@ -45,7 +45,7 @@ public final class SystemScreenLocker: ScreenLocking, @unchecked Sendable {
 }
 
 /// Lock Device plugin: requests the peer lock state / lock action with
-/// `kdeconnect.lock.request`, reports local state with `kdeconnect.lock`, and
+/// `sethu.sentinel.lock.request`, reports local state with `sethu.sentinel.lock`, and
 /// optionally locks the local screen when a peer requests it.
 public final class LockDevicePlugin: PacketPlugin, @unchecked Sendable {
     public let descriptor = PluginDescriptor(
@@ -142,7 +142,7 @@ public final class LockDevicePlugin: PacketPlugin, @unchecked Sendable {
         }
     }
 
-    /// Sends `kdeconnect.lock.request` with `setLocked: true` to lock the peer.
+    /// Sends `sethu.sentinel.lock.request` with `setLocked: true` to lock the peer.
     public func lockPeer(deviceId: String) async throws {
         guard let currentContext = lock.withLock({ context }) else {
             throw PluginError.notActivated

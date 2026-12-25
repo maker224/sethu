@@ -314,11 +314,11 @@ public final class SystemCommandExecutor: CancellableCommandExecuting, @unchecke
 
 /// Run Commands plugin:
 /// - Executes only user-allowlisted local commands requested by
-///   `kdeconnect.runcommand.request {key}` and streams
-///   `kdeconnect.runcommand.output` started/output/finished packets.
-/// - Publishes the local allowlist as `kdeconnect.runcommand {commandList}`.
+///   `sethu.studio.runcommand.request {key}` and streams
+///   `sethu.studio.runcommand.output` started/output/finished packets.
+/// - Publishes the local allowlist as `sethu.studio.runcommand {commandList}`.
 /// - Parses remote command lists and lets the user trigger remote commands via
-///   `kdeconnect.runcommand.request {key}`.
+///   `sethu.studio.runcommand.request {key}`.
 public final class RunCommandPlugin: PacketPlugin, @unchecked Sendable {
     public let descriptor = PluginDescriptor(
         id: "runcommand",

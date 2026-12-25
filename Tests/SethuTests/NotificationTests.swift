@@ -90,9 +90,9 @@ final class NotificationTests: XCTestCase {
         let body: [String: JSONValue] = [
             "id": .string("notification-id"),
             "title": .string("Dr. Konqi"),
-            "text": .string("KDE Connect is awesome"),
-            "ticker": .string("Dr. Konqi: KDE Connect is awesome"),
-            "groupName": .string("KDE Connect"),
+            "text": .string("Sethu is awesome"),
+            "ticker": .string("Dr. Konqi: Sethu is awesome"),
+            "groupName": .string("Sethu"),
             "appName": .string("Signal"),
             "isClearable": .bool(true),
             "silent": .bool(true),
@@ -102,16 +102,16 @@ final class NotificationTests: XCTestCase {
             "payloadHash": .string("d97f60d052bf11d1e88821e04fff0007"),
             "conversation": .array([
                 .object(["sender": .string("Dr. Konqi"), "content": .string("Hi there")]),
-                .object(["sender": .string("Dr. Konqi"), "content": .string("KDE Connect is awesome")])
+                .object(["sender": .string("Dr. Konqi"), "content": .string("Sethu is awesome")])
             ])
         ]
         let notification = try XCTUnwrap(DeviceNotification(body: body, deviceId: deviceId))
         XCTAssertEqual(notification.id, "notification-id")
         XCTAssertEqual(notification.appName, "Signal")
         XCTAssertEqual(notification.title, "Dr. Konqi")
-        XCTAssertEqual(notification.text, "KDE Connect is awesome")
-        XCTAssertEqual(notification.ticker, "Dr. Konqi: KDE Connect is awesome")
-        XCTAssertEqual(notification.groupName, "KDE Connect")
+        XCTAssertEqual(notification.text, "Sethu is awesome")
+        XCTAssertEqual(notification.ticker, "Dr. Konqi: Sethu is awesome")
+        XCTAssertEqual(notification.groupName, "Sethu")
         XCTAssertTrue(notification.isClearable)
         XCTAssertTrue(notification.silent)
         XCTAssertEqual(notification.requestReplyId, "17499937-334b-4704-9c2c-24a0bcd4155a")
@@ -119,7 +119,7 @@ final class NotificationTests: XCTestCase {
         XCTAssertEqual(notification.actions, ["Mute", "Mark as read", "Reply"])
         XCTAssertEqual(notification.conversation.count, 2)
         XCTAssertEqual(notification.conversation[0].sender, "Dr. Konqi")
-        XCTAssertEqual(notification.conversation[1].content, "KDE Connect is awesome")
+        XCTAssertEqual(notification.conversation[1].content, "Sethu is awesome")
         XCTAssertEqual(notification.time, Date(timeIntervalSince1970: 1_631_436_143.331))
         XCTAssertFalse(notification.isLocal)
 

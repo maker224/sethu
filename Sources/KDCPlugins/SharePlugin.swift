@@ -127,7 +127,7 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
         outgoingPacketTypes: [PacketTypes.shareRequest, PacketTypes.shareRequestUpdate, PacketTypes.sethuVaultSync, SharePlugin.invertedPayloadCapability]
     )
 
-    public static let invertedPayloadCapability = "kdeconnect.sethu.payload.inverted"
+    public static let invertedPayloadCapability = "sethu.vault.payload.inverted"
     public static let payloadRoleKey = "sethuPayloadRole"
     public static let payloadRoleMacServer = "macServer"
 

@@ -4,55 +4,55 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 public final class NetworkPacket {
-    public static final String TYPE_IDENTITY = "kdeconnect.identity";
-    public static final String TYPE_PAIR = "kdeconnect.pair";
-    public static final String TYPE_PING = "kdeconnect.ping";
-    public static final String TYPE_BATTERY = "kdeconnect.battery";
-    public static final String TYPE_BATTERY_REQUEST = "kdeconnect.battery.request";
-    public static final String TYPE_CLIPBOARD = "kdeconnect.clipboard";
-    public static final String TYPE_CLIPBOARD_CONNECT = "kdeconnect.clipboard.connect";
-    public static final String TYPE_NOTIFICATION = "kdeconnect.notification";
-    public static final String TYPE_NOTIFICATION_REQUEST = "kdeconnect.notification.request";
-    public static final String TYPE_NOTIFICATION_REPLY = "kdeconnect.notification.reply";
-    public static final String TYPE_NOTIFICATION_ACTION = "kdeconnect.notification.action";
-    public static final String TYPE_FIND_MY_PHONE = "kdeconnect.findmyphone.request";
-    public static final String TYPE_TELEPHONY = "kdeconnect.telephony";
-    public static final String TYPE_TELEPHONY_REQUEST_MUTE = "kdeconnect.telephony.request_mute";
-    public static final String TYPE_LOCK = "kdeconnect.lock";
-    public static final String TYPE_LOCK_REQUEST = "kdeconnect.lock.request";
-    public static final String TYPE_CONNECTIVITY_REPORT = "kdeconnect.connectivity_report";
-    public static final String TYPE_CONNECTIVITY_REPORT_REQUEST = "kdeconnect.connectivity_report.request";
-    public static final String TYPE_SYSTEM_VOLUME = "kdeconnect.systemvolume";
-    public static final String TYPE_SYSTEM_VOLUME_REQUEST = "kdeconnect.systemvolume.request";
+    public static final String TYPE_IDENTITY = "sethu.identity";
+    public static final String TYPE_PAIR = "sethu.pair";
+    public static final String TYPE_PING = "sethu.link.ping";
+    public static final String TYPE_BATTERY = "sethu.vitals.battery";
+    public static final String TYPE_BATTERY_REQUEST = "sethu.vitals.battery.request";
+    public static final String TYPE_CLIPBOARD = "sethu.clipboard.sync";
+    public static final String TYPE_CLIPBOARD_CONNECT = "sethu.clipboard.connect";
+    public static final String TYPE_NOTIFICATION = "sethu.feed.notification";
+    public static final String TYPE_NOTIFICATION_REQUEST = "sethu.feed.notification.request";
+    public static final String TYPE_NOTIFICATION_REPLY = "sethu.feed.notification.reply";
+    public static final String TYPE_NOTIFICATION_ACTION = "sethu.feed.notification.action";
+    public static final String TYPE_FIND_MY_PHONE = "sethu.sentinel.findmyphone.request";
+    public static final String TYPE_TELEPHONY = "sethu.people.telephony";
+    public static final String TYPE_TELEPHONY_REQUEST_MUTE = "sethu.people.telephony.request_mute";
+    public static final String TYPE_LOCK = "sethu.sentinel.lock";
+    public static final String TYPE_LOCK_REQUEST = "sethu.sentinel.lock.request";
+    public static final String TYPE_CONNECTIVITY_REPORT = "sethu.vitals.connectivity";
+    public static final String TYPE_CONNECTIVITY_REPORT_REQUEST = "sethu.vitals.connectivity.request";
+    public static final String TYPE_SYSTEM_VOLUME = "sethu.studio.systemvolume";
+    public static final String TYPE_SYSTEM_VOLUME_REQUEST = "sethu.studio.systemvolume.request";
     public static final String TYPE_CONTACTS_REQUEST_ALL_UIDS_TIMESTAMPS =
-            "kdeconnect.contacts.request_all_uids_timestamps";
+            "sethu.people.contacts.request_all_uids_timestamps";
     public static final String TYPE_CONTACTS_REQUEST_VCARDS_BY_UID =
-            "kdeconnect.contacts.request_vcards_by_uid";
+            "sethu.people.contacts.request_vcards_by_uid";
     public static final String TYPE_CONTACTS_RESPONSE_UIDS_TIMESTAMPS =
-            "kdeconnect.contacts.response_uids_timestamps";
+            "sethu.people.contacts.response_uids_timestamps";
     public static final String TYPE_CONTACTS_RESPONSE_VCARDS =
-            "kdeconnect.contacts.response_vcards";
-    public static final String TYPE_SMS_MESSAGES = "kdeconnect.sms.messages";
-    public static final String TYPE_SMS_REQUEST = "kdeconnect.sms.request";
-    public static final String TYPE_SMS_REQUEST_CONVERSATIONS = "kdeconnect.sms.request_conversations";
-    public static final String TYPE_SMS_REQUEST_CONVERSATION = "kdeconnect.sms.request_conversation";
-    public static final String TYPE_SMS_REQUEST_ATTACHMENT = "kdeconnect.sms.request_attachment";
-    public static final String TYPE_SMS_ATTACHMENT_FILE = "kdeconnect.sms.attachment_file";
-    public static final String TYPE_MPRIS = "kdeconnect.mpris";
-    public static final String TYPE_MPRIS_REQUEST = "kdeconnect.mpris.request";
-    public static final String TYPE_RUN_COMMAND = "kdeconnect.runcommand";
-    public static final String TYPE_RUN_COMMAND_REQUEST = "kdeconnect.runcommand.request";
-    public static final String TYPE_RUN_COMMAND_OUTPUT = "kdeconnect.runcommand.output";
-    public static final String TYPE_MOUSEPAD_REQUEST = "kdeconnect.mousepad.request";
-    public static final String TYPE_MOUSEPAD_ECHO = "kdeconnect.mousepad.echo";
-    public static final String TYPE_MOUSEPAD_KEYBOARD_STATE = "kdeconnect.mousepad.keyboardstate";
-    public static final String TYPE_SHARE_REQUEST = "kdeconnect.share.request";
-    public static final String TYPE_SHARE_REQUEST_UPDATE = "kdeconnect.share.request.update";
-    public static final String TYPE_PRESENTER = "kdeconnect.presenter";
-    public static final String TYPE_DIGITIZER = "kdeconnect.digitizer";
-    public static final String TYPE_DIGITIZER_SESSION = "kdeconnect.digitizer.session";
-    public static final String TYPE_SFTP = "kdeconnect.sftp";
-    public static final String TYPE_SFTP_REQUEST = "kdeconnect.sftp.request";
+            "sethu.people.contacts.response_vcards";
+    public static final String TYPE_SMS_MESSAGES = "sethu.feed.sms.messages";
+    public static final String TYPE_SMS_REQUEST = "sethu.feed.sms.request";
+    public static final String TYPE_SMS_REQUEST_CONVERSATIONS = "sethu.feed.sms.request_conversations";
+    public static final String TYPE_SMS_REQUEST_CONVERSATION = "sethu.feed.sms.request_conversation";
+    public static final String TYPE_SMS_REQUEST_ATTACHMENT = "sethu.feed.sms.request_attachment";
+    public static final String TYPE_SMS_ATTACHMENT_FILE = "sethu.feed.sms.attachment_file";
+    public static final String TYPE_MPRIS = "sethu.studio.mpris";
+    public static final String TYPE_MPRIS_REQUEST = "sethu.studio.mpris.request";
+    public static final String TYPE_RUN_COMMAND = "sethu.studio.runcommand";
+    public static final String TYPE_RUN_COMMAND_REQUEST = "sethu.studio.runcommand.request";
+    public static final String TYPE_RUN_COMMAND_OUTPUT = "sethu.studio.runcommand.output";
+    public static final String TYPE_MOUSEPAD_REQUEST = "sethu.studio.mousepad.request";
+    public static final String TYPE_MOUSEPAD_ECHO = "sethu.studio.mousepad.echo";
+    public static final String TYPE_MOUSEPAD_KEYBOARD_STATE = "sethu.studio.mousepad.keyboardstate";
+    public static final String TYPE_SHARE_REQUEST = "sethu.vault.share.request";
+    public static final String TYPE_SHARE_REQUEST_UPDATE = "sethu.vault.share.request.update";
+    public static final String TYPE_PRESENTER = "sethu.studio.presenter";
+    public static final String TYPE_DIGITIZER = "sethu.studio.digitizer";
+    public static final String TYPE_DIGITIZER_SESSION = "sethu.studio.digitizer.session";
+    public static final String TYPE_SFTP = "sethu.vault.sftp";
+    public static final String TYPE_SFTP_REQUEST = "sethu.vault.sftp.request";
 
     // Sethu continuity extensions (used when both peers advertise them).
     public static final String TYPE_SETHU_PASTEBOARD_HISTORY = "sethu.pasteboard.history";
@@ -84,7 +84,7 @@ public final class NetworkPacket {
     public static NetworkPacket parse(String line) throws JSONException {
         JSONObject root = new JSONObject(line);
         String type = root.getString("type");
-        if (!type.matches("(kdeconnect(\\.[a-z][a-z0-9_]*)+|sethu(\\.[A-Za-z][A-Za-z0-9_]*)+)")) {
+        if (!type.matches("sethu(\\.[a-z][A-Za-z0-9_]*)+")) {
             throw new JSONException("invalid packet type: " + type);
         }
         long id = root.optLong("id", 0L);

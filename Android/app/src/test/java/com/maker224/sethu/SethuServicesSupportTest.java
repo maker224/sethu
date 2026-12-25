@@ -91,7 +91,7 @@ public final class SethuServicesSupportTest {
     }
 
     @Test
-    public void legacyKdePeerResolvesCompatibleFallbackForEveryService() {
+    public void compatibleFallbackPeerResolvesEveryService() {
         List<SethuServicesSupport.Status> statuses = SethuServicesSupport.resolve(
                 allLegacyPackets(), true, Collections.emptySet(), Collections.emptySet());
         for (SethuServicesSupport.Status status : statuses) {

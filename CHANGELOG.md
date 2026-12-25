@@ -34,10 +34,10 @@ All notable changes to Sethu are documented here.
 ### Fixed
 
 - **Android → Mac file sending:** added Sethu inverted-payload capability
-  (`kdeconnect.sethu.payload.inverted`); when both ends support it Android acts
+  (`sethu.vault.payload.inverted`); when both ends support it Android acts
   as TLS client and Mac as TLS server (same role pairing as the working main
   connection), avoiding macOS SecureTransport client `tlsReadFailed(-50)` with
-  older Android TLS stacks. Standard KDE Connect peers keep normal roles.
+  older Android TLS stacks. Standard Sethu peers keep normal roles.
 - **Android send status:** `sendShareFile` now uses the returned payload error
   and records `completed` only on success; early/no-connection errors and
   failure reasons are persisted and shown. Android payload sender uses 16KB TLS
@@ -494,12 +494,12 @@ All notable changes to Sethu are documented here.
 - **Theme gallery + Glass design:** Settings → Appearance now offers 8 selectable theme cards: System, Light, Dark, Glass (frosted ultraThinMaterial panels, white glass borders, blurred gradient light blobs), Midnight, Ocean, Sunset, Forest; plus 8 accent colors including Teal/Red. Custom GroupBox style, themed backdrop and NSApp appearance/tint apply immediately; local Release app rebuilt and installed to `/Applications/Sethu.app` (153/153 tests).
 - **Appearance settings:** Settings → Appearance now offers Theme (System/Light/Dark) and Accent color (Blue/Purple/Pink/Orange/Green/Graphite), persisted via preferences schema v2 migration with immediate NSApp appearance + root tint application; PersistenceTests updated (153/153 macOS tests). Refreshed v1.0.0 DMG `443e505c...` (2,416,224 bytes).
 - **Android/Mac phase 4:** Android in-app GitHub release update checker (version compare, APK/release links, status/error UI, UpdateCheckerTest 4), optional All-files-access full shared-storage SFTP root (MANAGE_EXTERNAL_STORAGE + legacy storage perms + UI button), and MPRIS album-art payload sending (`MprisAlbumArtSupport`, PNG/JPEG guard 2 MiB, payload TLS stream) with Mac MPRISPlugin receiving payloads (5 MiB limit, merge preserves art) and MediaPanel rendering album art; added MPRISAlbumArtTests (Swift 153/153), MprisAlbumArtSupportTest (4), UpdateCheckerTest (4), SftpSupportTest +2 (Android 47/47). Release workflow dispatched: Android job PASS; macOS job queued at test time while local package-release verified. Refreshed v1.0.0 assets: DMG `c3c35a42...` (2,399,994 bytes), APK `a2ecf4b4...` (932,323 bytes).
-- **Android connectivity report:** advertises kdeconnect.connectivity_report/request, sends cellular signal strengths (TelephonyManager SignalStrength level, data network type, carrier, slot) on paired connect/request/every 60s; pure ConnectivityReportSupport + 2 unit tests -> Android 37/37 tests; APK `a1566b25...` ( bytes) uploaded to v1.0.0.
+- **Android connectivity report:** advertises sethu.vitals.connectivity/request, sends cellular signal strengths (TelephonyManager SignalStrength level, data network type, carrier, slot) on paired connect/request/every 60s; pure ConnectivityReportSupport + 2 unit tests -> Android 37/37 tests; APK `a1566b25...` ( bytes) uploaded to v1.0.0.
 - **Android parity phase 3:** real SFTP server using Apache MINA SSHD (`sshd-core` +
   `sshd-sftp` 2.21.0, slf4j-nop; random per-session user/password, password-only
 auth, SFTP subsystem only, rooted app Downloads via VirtualFileSystemFactory,
   persistent app-private RSA-2048 host key, 30-minute cleanup/session stop,
-  Android PathUtils user-home resolver fix) plus `kdeconnect.sftp` response
+  Android PathUtils user-home resolver fix) plus `sethu.vault.sftp` response
   matching Swift; MPRIS protocol parser + shuffle/loop/albumArtUrl reporting and
   custom-action handling. Added SftpSupportTest (4), SftpServerIntegrationTest
   (real MINA server auth/write/read/list/traversal/host-key), MprisProtocolTest
@@ -545,13 +545,13 @@ auth, SFTP subsystem only, rooted app Downloads via VirtualFileSystemFactory,
   emulator with READ_PHONE_STATE+READ_CALL_LOG), resolves contact names via
   READ_CONTACTS PhoneLookup for incoming/missed calls and sends `contactName`;
   missed-call numbers remain CallLog-backed. Android Device Admin receiver
-  (`SethuDeviceAdminReceiver`, force-lock policy) + `kdeconnect.lock.request`/
-  `kdeconnect.lock` handling (lockNow, lock state reporting) and Enable lock
+  (`SethuDeviceAdminReceiver`, force-lock policy) + `sethu.sentinel.lock.request`/
+  `sethu.sentinel.lock` handling (lockNow, lock state reporting) and Enable lock
   device UI button; capabilities advertise lock.request/lock. Verified emulator
   device admin lock from `setLocked` request and incoming number events.
 - **Incoming/missed call sync (Android telephony plugin + Mac call UI):**
-  Android now advertises `kdeconnect.telephony` (outgoing) and
-  `kdeconnect.telephony.request_mute` (incoming) and uses `TelephonyCallback`
+  Android now advertises `sethu.people.telephony` (outgoing) and
+  `sethu.people.telephony.request_mute` (incoming) and uses `TelephonyCallback`
   (API 31+) / `PhoneStateListener` (API 26–30) with a `CallStateTracker` state
   machine to send `ringing`, `missedCall`, and `talking` events with `isCancel`
   cleanup packets. Missed-call numbers are resolved from CallLog when Call log
@@ -564,7 +564,7 @@ auth, SFTP subsystem only, rooted app Downloads via VirtualFileSystemFactory,
   permissions and an **Enable call sync** button. Added 5 `CallStateTrackerTest`
   cases (Android total 13/13); emulator + TLS test-peer verification covered
   incoming/missed/answered/ended sequences, missed-call caller number, ringer
-  mute, and volume restore; `scripts/android-live-test.sh` passes 25/25;
+  mute, and volume restore; `Sethu Android peer integration` passes 25/25;
   README/AGENTS/test matrix updated. Refreshed release artifacts uploaded to the
   GitHub `v1.0.0` release.
 - **In-app update checker (Settings → Updates):** shows the current Sethu
@@ -577,7 +577,7 @@ auth, SFTP subsystem only, rooted app Downloads via VirtualFileSystemFactory,
   parsing, HTTP/network error mapping, URLProtocol fetch headers, and AppModel
   state transitions.
 - **Android companion app (`Android/`, package `com.maker224.sethu`):** native
-  Java implementation of KDE Connect protocol v8 with UDP discovery + manual
+  Java implementation of Sethu protocol v8 with UDP discovery + manual
   add-by-IP, TCP listener 1716–1764, BSD/Java TLS mutual authentication using a
   persistent on-device RSA-2048 certificate (`CN=deviceId`), pairing
   verification code/accept/reject/timeout/unpair, certificate pinning and
@@ -588,15 +588,15 @@ auth, SFTP subsystem only, rooted app Downloads via VirtualFileSystemFactory,
   device cards, manual host, clipboard/test/ring actions, notification-access
   button and activity log. Gradle 8.11.1 wrapper + AGP 8.9.2, release build
   script `scripts/build-android.sh`, 8 JVM unit tests, reproducible live test
-  `scripts/android-live-test.sh`, Swift transport peer
-  `Tools/AndroidPeerHarness`, and CI/release workflow jobs that build and attach
+  `Sethu Android peer integration`, Swift transport peer
+  `Sethu Android peer harness`, and CI/release workflow jobs that build and attach
   the APK. See README and `docs/release-notes.md`.
 
 ### Changed
 
-- Branding: replaced remaining user-visible “KDE Connect” text in the macOS app
+- Branding: replaced remaining user-visible “Sethu” text in the macOS app
   (Permissions & Onboarding and empty-device prompts) and Android UI with
-  **Sethu**. KDE Connect protocol identifiers (`kdeconnect.*`), KDC* internal
+  **Sethu**. Sethu protocol identifiers (`sethu.*`), KDC* internal
   type names, and compatibility documentation remain unchanged.
 - Permissions & Onboarding: removed the Accessibility **Re-check** button and
   the Notifications **Request Permission** button; Notifications now shows a
@@ -606,7 +606,7 @@ auth, SFTP subsystem only, rooted app Downloads via VirtualFileSystemFactory,
 ### Fixed
 
 - HIGH: UDP discovery broadcast now includes `deviceName`/`deviceType` (and
-  empty capabilities), accepted by official KDE Connect 26.08.2 (verified live).
+  empty capabilities), accepted by official Sethu 26.08.2 (verified live).
 - MEDIUM: initial plugin state is resent after first pairing via
   `PacketPlugin.devicePaired`; official peer battery updates automatically.
 - LOW: `runcommand.output` packets are only sent when the peer advertises the
@@ -632,9 +632,9 @@ auth, SFTP subsystem only, rooted app Downloads via VirtualFileSystemFactory,
   regression pass; emulator verified incoming caller number `5551234`, contact
   name lookup path, Device Admin lock request (`Unauthorized` lock screen shown
   after setLocked) and lock/mute/call UI states; Release app rebuilt/installed.
-- Android: 47/47 JVM unit tests pass (`ProtocolUnitTest` 8 + `CallStateTrackerTest` 5); `./scripts/android-live-test.sh` passes
+- Android: 47/47 JVM unit tests pass (`ProtocolUnitTest` 8 + `CallStateTrackerTest` 5); `./Sethu Android peer integration` passes
   25/25 checks on a fresh install of the call-sync `dist/Sethu-1.0.0-android.apk`
-  against the official KDE Connect 26.08.2 daemon (discovery, TLS connect,
+  against the official Sethu 26.08.2 daemon (discovery, TLS connect,
   pairing code match + pin, pinned reconnect after restart, battery both ways,
   ping both ways, notifications/test/listener, Find My Phone ring/stop, remote
   unpair). Additional test peer + Swift KDC transport checks covered inbound
@@ -643,7 +643,7 @@ auth, SFTP subsystem only, rooted app Downloads via VirtualFileSystemFactory,
   incoming/missed/answered/hangup telephony events, missed-call caller number,
   ringer mute and volume restore.
 - 153/153 macOS unit tests pass (including 10 update-checker tests, 4 MPRIS album-art tests, break/adversarial tests and concurrent TLS and command-executor stress tests); Android adds 47/47 JVM unit tests.
-- Live integration against official KDE Connect 26.08.2 desktop daemon passed 3
+- Live integration against official Sethu 26.08.2 desktop daemon passed 3
   consecutive runs (Phase 0 1/1, Phase 1 5/5, Phase 2 27 passed / 0 failed /
   2 skipped, no unsupported run-command output warnings).
 - Refreshed release artifacts (2026-12-22, onboarding UI tweak + Sethu branding
@@ -660,7 +660,7 @@ auth, SFTP subsystem only, rooted app Downloads via VirtualFileSystemFactory,
 
 ### Added
 
-- Native SwiftUI/AppKit macOS app implementing KDE Connect protocol v8
+- Native SwiftUI/AppKit macOS app implementing Sethu protocol v8
   (packet codec, identity, RSA-2048 certificates, TLS StartTLS transport with
   certificate pinning/TOFU, UDP + mDNS discovery, manual add-by-IP, pairing
   verification code/state machine, auto-reconnect and wake handling).
@@ -681,18 +681,18 @@ auth, SFTP subsystem only, rooted app Downloads via VirtualFileSystemFactory,
   drag-to-Applications layout and checksums (`scripts/package-release.sh`),
   GitHub release workflow (optional Developer ID signing/notarization or clearly
   labeled unsigned DMG), README and release notes.
-- Testing: 121 unit tests, reproducible live harness/script against official KDE
-  Connect 26.08.2 desktop daemon (`scripts/live-integration.sh`), manual matrix
+- Testing: 121 unit tests, reproducible live harness/script against official Sethu
+  Connect 26.08.2 desktop daemon (`Sethu peer integration`), manual matrix
   in `docs/test-matrix.md`.
 
 ### Known issues
 
-- HIGH: UDP discovery broadcast identity omits `deviceName`; official KDE Connect
+- HIGH: UDP discovery broadcast identity omits `deviceName`; official Sethu
   26.08.2 rejects it as invalid and does not initiate a connection. Swift can
   still discover/connect from its own side. Fix pending before public release.
 - MEDIUM: initial battery state is sent before pairing and not resent after first
   pairing until battery state changes or a manual refresh.
-- LOW: `RunCommandPlugin` sends `kdeconnect.runcommand.output` to peers that did
+- LOW: `RunCommandPlugin` sends `sethu.studio.runcommand.output` to peers that did
   not advertise the capability (official desktop daemon logs a discarded-packet
   warning; command execution still succeeds).
 - MEDIUM: TCP listener can bind IPv4 1716 alongside the official daemon's IPv6

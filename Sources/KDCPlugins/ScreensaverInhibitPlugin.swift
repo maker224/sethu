@@ -64,7 +64,7 @@ public final class SystemPowerAssertionManager: PowerAssertionManaging, @uncheck
 /// inhibited) while one or more devices are connected, and releases the
 /// assertion when the last device disconnects or the plugin deactivates.
 ///
-/// This plugin is local-only: it sends no KDE Connect packets, so its
+/// This plugin is local-only: it sends no Sethu packets, so its
 /// descriptor advertises no packet capabilities.
 public final class ScreensaverInhibitPlugin: PacketPlugin, @unchecked Sendable {
     public let descriptor = PluginDescriptor(

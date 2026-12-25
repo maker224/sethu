@@ -27,8 +27,8 @@ public final class SystemClipboard: ClipboardAccess, @unchecked Sendable {
 }
 
 /// Clipboard plugin: syncs plain-text clipboard changes both ways using
-/// `kdeconnect.clipboard` and exchanges initial timestamps with
-/// `kdeconnect.clipboard.connect` on device connect.
+/// `sethu.clipboard.sync` and exchanges initial timestamps with
+/// `sethu.clipboard.connect` on device connect.
 public final class ClipboardPlugin: PacketPlugin, @unchecked Sendable {
     public let descriptor = PluginDescriptor(
         id: "clipboard",

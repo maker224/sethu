@@ -67,7 +67,7 @@ final class ContactVCard {
             }
         }
         vcard.append("UID:").append(escapeValue(safeUid)).append("\r\n");
-        vcard.append("X-KDECONNECT-TIMESTAMP:").append(timestamp).append("\r\n");
+        vcard.append("X-SETHU-TIMESTAMP:").append(timestamp).append("\r\n");
         vcard.append("END:VCARD\r\n");
         return vcard.toString();
     }

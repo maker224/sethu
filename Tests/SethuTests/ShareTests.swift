@@ -206,8 +206,8 @@ final class ShareTests: XCTestCase {
         let decodedText = try NetworkPacket.decode(from: textLine.dropLast())
         XCTAssertEqual(decodedText.body["text"], .string("Some text"))
 
-        let urlPacket = try NetworkPacket(type: PacketTypes.shareRequest, body: ["url": .string("https://kdeconnect.kde.org")])
-        XCTAssertEqual(try NetworkPacket.decode(from: urlPacket.encodeJSON()).body["url"], .string("https://kdeconnect.kde.org"))
+        let urlPacket = try NetworkPacket(type: PacketTypes.shareRequest, body: ["url": .string("https://sethu.example")])
+        XCTAssertEqual(try NetworkPacket.decode(from: urlPacket.encodeJSON()).body["url"], .string("https://sethu.example"))
 
         let filePacket = try NetworkPacket(
             type: PacketTypes.shareRequest,
@@ -352,10 +352,10 @@ final class ShareTests: XCTestCase {
         XCTAssertEqual(clipboard.readString(), "shared text")
         XCTAssertTrue(recorder.eventsSnapshot.contains(.shareTextReceived(deviceId: deviceId, text: "shared text")))
 
-        let urlPacket = try NetworkPacket(type: PacketTypes.shareRequest, body: ["url": .string("https://kdeconnect.kde.org")])
+        let urlPacket = try NetworkPacket(type: PacketTypes.shareRequest, body: ["url": .string("https://sethu.example")])
         await plugin.handlePacket(urlPacket, from: deviceId)
-        XCTAssertEqual(opener.openedURLs, [URL(string: "https://kdeconnect.kde.org")!])
-        XCTAssertTrue(recorder.eventsSnapshot.contains(.shareURLReceived(deviceId: deviceId, url: URL(string: "https://kdeconnect.kde.org")!)))
+        XCTAssertEqual(opener.openedURLs, [URL(string: "https://sethu.example")!])
+        XCTAssertTrue(recorder.eventsSnapshot.contains(.shareURLReceived(deviceId: deviceId, url: URL(string: "https://sethu.example")!)))
 
         // Unsafe schemes are not opened.
         let fileURL = try NetworkPacket(type: PacketTypes.shareRequest, body: ["url": .string("file:///etc/passwd")])
@@ -374,7 +374,7 @@ final class ShareTests: XCTestCase {
         await silentPlugin.activate(context: silentRecorder.context)
         await silentPlugin.handlePacket(urlPacket, from: deviceId)
         XCTAssertTrue(silentOpener.openedURLs.isEmpty)
-        XCTAssertTrue(silentRecorder.eventsSnapshot.contains(.shareURLReceived(deviceId: deviceId, url: URL(string: "https://kdeconnect.kde.org")!)))
+        XCTAssertTrue(silentRecorder.eventsSnapshot.contains(.shareURLReceived(deviceId: deviceId, url: URL(string: "https://sethu.example")!)))
     }
 
     // MARK: - Incoming files

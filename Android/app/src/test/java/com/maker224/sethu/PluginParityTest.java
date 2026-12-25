@@ -50,8 +50,8 @@ public final class PluginParityTest {
             assertTrue("incoming missing " + capability, incoming.contains(capability));
             assertTrue("outgoing missing " + capability, outgoing.contains(capability));
         }
-        assertFalse(incoming.contains("kdeconnect.runcommand.output"));
-        assertFalse(outgoing.contains("kdeconnect.runcommand.output"));
+        assertFalse(incoming.contains("sethu.studio.runcommand.output"));
+        assertFalse(outgoing.contains("sethu.studio.runcommand.output"));
     }
 
     @Test
@@ -69,7 +69,7 @@ public final class PluginParityTest {
         assertTrue(vcard.contains("TEL;TYPE=CELL:555-0199\r\n"));
         assertTrue(vcard.contains("EMAIL;TYPE=INTERNET:jane@example.com\r\n"));
         assertTrue(vcard.contains("UID:42\r\n"));
-        assertTrue(vcard.contains("X-KDECONNECT-TIMESTAMP:1700000000123\r\n"));
+        assertTrue(vcard.contains("X-SETHU-TIMESTAMP:1700000000123\r\n"));
         assertTrue(vcard.endsWith("END:VCARD\r\n"));
         assertEquals("a\\\\b\\;c\\,d\\ne", ContactVCard.escapeValue("a\\b;c,d\r\ne"));
     }

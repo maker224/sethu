@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the Sethu Android APK (KDE Connect protocol v8) and write its checksum.
+# Build the Sethu Android APK (Sethu protocol v8) and write its checksum.
 #
 # Usage: scripts/build-android.sh [version]
 #

@@ -29,7 +29,7 @@ public enum PairingEvent: Sendable {
 
 /// Pairing state machine for a single established (unpaired or paired) link.
 ///
-/// The caller feeds incoming `kdeconnect.pair` packets to `handle(_:)` and
+/// The caller feeds incoming `sethu.pair` packets to `handle(_:)` and
 /// calls `requestPairing()`, `acceptIncomingRequest()`, `rejectIncomingRequest()`
 /// or `unpair()` in response to user actions/events.
 public final class PairingSession: @unchecked Sendable {
@@ -80,7 +80,7 @@ public final class PairingSession: @unchecked Sendable {
 
     // MARK: - User actions
 
-    /// Starts pairing from this device: sends `kdeconnect.pair` with a fresh
+    /// Starts pairing from this device: sends `sethu.pair` with a fresh
     /// timestamp and emits the verification code to display.
     public func requestPairing() throws {
         lock.lock()
@@ -165,7 +165,7 @@ public final class PairingSession: @unchecked Sendable {
 
     // MARK: - Incoming packets
 
-    /// Processes an incoming `kdeconnect.pair` packet. Other packet types are ignored.
+    /// Processes an incoming `sethu.pair` packet. Other packet types are ignored.
     public func handle(_ packet: NetworkPacket) {
         guard packet.type == PacketTypes.pair else { return }
         let request: PairRequest

@@ -58,7 +58,7 @@ targets:
           Sethu saves files received from your paired devices into
           your Downloads folder unless you choose another incoming folder.
         NSBonjourServices:
-          - _kdeconnect._udp
+          - _sethu._udp
     entitlements:
       path: Resources/Sethu.entitlements
       properties:

@@ -5032,7 +5032,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    /** Pad that turns drags into normalized kdeconnect.presenter dx/dy deltas. */
+    /** Pad that turns drags into normalized sethu.studio.presenter dx/dy deltas. */
     private final class PresenterPadView extends View {
         private String peerId = "";
         private float lastX = 0f;
@@ -5094,7 +5094,7 @@ public final class MainActivity extends Activity {
     }
 
     /**
-     * Drawing pad that starts/ends kdeconnect.digitizer.session and sends
+     * Drawing pad that starts/ends sethu.studio.digitizer.session and sends
      * absolute x/y coordinates, pressure and touching state.
      */
     private final class DigitizerPadView extends View {
