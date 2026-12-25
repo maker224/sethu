@@ -222,6 +222,16 @@ public final class SethuCore {
     private volatile boolean macStepAwayActive = false;
     private volatile int lastMeasuredLatencyMs = 0;
     private volatile long bridgeLastHeartbeatAtMs = 0L;
+    private volatile long lastPeerSeenMs = 0L;
+    private volatile long lastSystemSurfacePushMs = 0L;
+    private volatile boolean systemSurfacePushScheduled = false;
+    private final Runnable systemSurfacePushRunnable = new Runnable() {
+        @Override public void run() {
+            systemSurfacePushScheduled = false;
+            lastSystemSurfacePushMs = System.currentTimeMillis();
+            pushSystemSurfacesNow();
+        }
+    };
 
     private final Map<String, OutgoingNotificationRecord> outgoingNotifications = new HashMap<>();
     private final Map<String, MacNotifRecord> macNotifications = new HashMap<>();
@@ -379,6 +389,80 @@ public final class SethuCore {
         for (Listener listener : listeners) {
             try { listener.onSethuStateChanged(); } catch (Exception ignored) {}
         }
+        try { pushSystemSurfaces(); } catch (Exception ignored) {}
+    }
+
+    // MARK: - System surfaces (Quick Settings tile + home screen widget)
+
+    private void pushSystemSurfaces() {
+        long now = System.currentTimeMillis();
+        if (now - lastSystemSurfacePushMs >= 350L) {
+            lastSystemSurfacePushMs = now;
+            pushSystemSurfacesNow();
+            return;
+        }
+        if (!systemSurfacePushScheduled) {
+            systemSurfacePushScheduled = true;
+            mainHandler.postDelayed(systemSurfacePushRunnable, 350L);
+        }
+    }
+
+    private void pushSystemSurfacesNow() {
+        long now = System.currentTimeMillis();
+        Connection primary = null;
+        String offlineName = "";
+        synchronized (lock) {
+            for (Connection candidate : connections.values()) {
+                if (candidate == null || candidate.closed) continue;
+                if (primary == null) primary = candidate;
+                if (candidate.isPaired) { primary = candidate; break; }
+            }
+            if (primary == null) {
+                for (PairedRecord record : paired.values()) {
+                    if (record != null && record.name != null && !record.name.trim().isEmpty()) {
+                        offlineName = record.name.trim();
+                        break;
+                    }
+                }
+            }
+        }
+        boolean connected = primary != null && !primary.closed;
+        boolean pairedNow = connected && primary.isPaired;
+        String peerName = connected ? primary.name : offlineName;
+        int battery = -1;
+        if (connected && primary.remoteBatteryCharge != Integer.MIN_VALUE) {
+            battery = primary.remoteBatteryCharge;
+        }
+        boolean transferActive = false;
+        String transferName = "";
+        int transferPercent = 0;
+        synchronized (activeTransfers) {
+            for (ActiveTransferJob job : activeTransfers.values()) {
+                transferActive = true;
+                transferName = job.filename == null ? "" : job.filename;
+                transferPercent = job.totalBytes > 0L
+                        ? (int) Math.min(100L, Math.max(0L, job.bytes * 100L / job.totalBytes)) : 0;
+                break;
+            }
+        }
+        long lastSeen = connected ? now : lastPeerSeenMs;
+        String json = SystemSurfacesSupport.createWidgetState(
+                connected, pairedNow, peerName, lastSeen, battery,
+                transferActive, transferName, transferPercent,
+                currentTransferThroughputMbps(), now).toJsonString();
+        SethuWidgetProvider.publishStateIfChanged(app, json);
+        SethuTileService.notifyStateChanged();
+    }
+
+    /** Sends the most recently observed clipboard text to paired peers. Android
+     * 10+ blocks background clipboard reads, so tile/widget taps use this
+     * cached value captured while MainActivity was active. */
+    public boolean pushCachedClipboardToMac() {
+        String text = lastLocalClipboard;
+        if (text == null || text.trim().isEmpty()) return false;
+        if (pairedConnectionsSnapshot().isEmpty()) return false;
+        forceSendClipboard(text);
+        return true;
     }
 
     public void ensureStarted() {
@@ -1210,6 +1294,7 @@ public final class SethuCore {
             } else {
                 connections.put(connection.deviceId, connection);
                 accepted = true;
+                lastPeerSeenMs = System.currentTimeMillis();
             }
         }
         if (!accepted) {
@@ -1609,6 +1694,7 @@ public final class SethuCore {
     // MARK: - Packet dispatch
 
     private void handlePacket(Connection connection, NetworkPacket packet) {
+        lastPeerSeenMs = System.currentTimeMillis();
         if (NetworkPacket.TYPE_PAIR.equals(packet.type)) {
             handlePairPacket(connection, packet);
             return;

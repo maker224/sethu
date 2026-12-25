@@ -65,6 +65,9 @@ final class AppModel {
     var silencedApps: Set<String> = []
     var focusQueuedNotificationIds: Set<String> = []
     var focusSummaryPending: Bool = false
+    // System Surfaces (Slice 6)
+    var sidebarRouteRequest: String?
+    var sidebarRouteRequestRevision: Int = 0
 
     @ObservationIgnored private let updateChecker: any UpdateChecking
     @ObservationIgnored private let updateInstaller: any UpdateInstalling
@@ -853,6 +856,133 @@ final class AppModel {
                 await self?.contextBridgePlugin?.broadcast(appName: name, bundleId: bundleId)
             }
         }
+    }
+
+    // MARK: - System Surfaces (Menu Bar Popover)
+
+    var activePairedDevice: ManagedDevice? {
+        devices.first(where: { $0.state == .connected && $0.isPaired })
+            ?? devices.first(where: { $0.state == .connected })
+    }
+
+    func requestSidebarRoute(_ route: String) {
+        sidebarRouteRequest = route
+        sidebarRouteRequestRevision += 1
+    }
+
+    func menuBarProjection(now: Date = Date()) -> MenuBarPopoverProjection {
+        let device = activePairedDevice
+        let metrics = device.flatMap { bridgeMetrics(for: $0.deviceId) }
+        let battery = device?.pluginState.battery
+        let deviceProjection = device.map {
+            MenuBarDeviceProjection(
+                deviceId: $0.deviceId,
+                name: $0.name,
+                isConnected: $0.state == .connected,
+                isPaired: $0.isPaired,
+                batteryPercent: battery?.currentCharge,
+                batteryCharging: battery?.isCharging ?? false
+            )
+        }
+        let activeTransfers = allTransfers().map(\.transfer).filter { transfer in
+            if case .inProgress = transfer.state { return transfer.isPaused != true }
+            return false
+        }
+        let pausedTransfers = allTransfers().map(\.transfer).filter { transfer in
+            if case .inProgress = transfer.state { return transfer.isPaused == true }
+            return false
+        }
+        let activeBytesPerSecond = bridgeLocalThroughputMbps * 1024 * 1024
+        let transfers = (activeTransfers + pausedTransfers).enumerated().map { index, transfer in
+            MenuBarTransferProjection(
+                id: transfer.id,
+                filename: transfer.filename,
+                direction: transfer.direction.rawValue,
+                bytesTransferred: transfer.bytesTransferred,
+                totalBytes: transfer.totalBytes,
+                bytesPerSecond: index == 0 ? activeBytesPerSecond : 0,
+                isPaused: transfer.isPaused == true
+            )
+        }
+        let groups = FocusFeedGrouper.group(
+            notifications: feedNotifications,
+            silencedApps: silencedApps
+        ).activeGroups.map { group -> MenuBarFeedGroupProjection in
+            let latest = group.latest
+            return MenuBarFeedGroupProjection(
+                id: group.id,
+                appName: group.appName,
+                senderLabel: group.senderLabel,
+                preview: group.preview,
+                unreadCount: group.unreadCount,
+                notificationId: latest?.id ?? "",
+                deviceId: latest?.deviceId ?? "",
+                requestReplyId: latest?.requestReplyId,
+                timestamp: group.latestTime
+            )
+        }
+        let pasteboard = pasteboardHistory.map {
+            MenuBarPasteboardProjection(
+                id: $0.id,
+                text: $0.text,
+                kind: $0.kind,
+                timestamp: $0.timestamp
+            )
+        }
+        let otp = otpBanner.map {
+            MenuBarOTPProjection(code: $0.code, sourceApp: $0.sourceApp, expiresAt: $0.expiresAt)
+        }
+        return MenuBarPopoverProjector.project(MenuBarPopoverInput(
+            now: now,
+            device: deviceProjection,
+            hasLiveBridgeMetrics: metrics != nil,
+            latencyMs: metrics?.latencyMs ?? 0,
+            throughputMbps: max(bridgeLocalThroughputMbps, metrics?.throughputMbps ?? 0),
+            otp: otp,
+            pasteboard: pasteboard,
+            transfers: transfers,
+            feedGroups: groups,
+            focusQueuedCount: focusQueuedNotificationIds.count
+        ))
+    }
+
+    var menuBarIconState: MenuBarIconState {
+        let device = activePairedDevice
+        let connected = device?.state == .connected && device?.isPaired == true
+        let active = allTransfers().map(\.transfer).first { transfer in
+            if case .inProgress = transfer.state { return true }
+            return false
+        }
+        let projection = menuBarProjection()
+        let fraction: Double
+        if case .active(let transfer) = projection.transfer {
+            fraction = transfer.fraction
+        } else {
+            fraction = 0
+        }
+        return MenuBarIconState(
+            isConnected: connected,
+            hasActiveTransfer: active != nil,
+            transferFraction: fraction,
+            unreadCount: feedUnreadCount,
+            focusPending: focusSummaryPending
+        )
+    }
+
+    @discardableResult
+    func handleMenuBarDrop(_ urls: [URL]) -> Bool {
+        let files = MenuBarDropRouter.route(urls)
+        guard !files.isEmpty else {
+            manualMessage = "Drop files, folders or images to send them."
+            return false
+        }
+        guard let target = activePairedDevice, target.state == .connected, target.isPaired else {
+            manualMessage = "Connect and pair a device before dropping files."
+            return false
+        }
+        sendFiles(files, to: target.deviceId)
+        manualMessage = "Queued \(files.count) file\(files.count == 1 ? "" : "s") for \(target.name)"
+        return true
     }
 
     // MARK: - Notifications

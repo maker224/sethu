@@ -37,9 +37,11 @@ command traffic remains operational as fallback.
 
 ### macOS — Menu Bar Popover + Flagship Window
 
-- Primary daily entry: `NSStatusItem` popover with Bridge summary (spatial
-  link/beam metrics, battery rings), quick Drop Shelf, latest Clipboard/OTP
-  items, and quick Remote actions.
+- Primary daily entry: native `NSStatusItem` template icon with live link /
+  transfer / unread state and menu-bar drag-and-drop, opening a 340px frosted
+  `NSPopover` with Bridge header metrics, OTP/Pasteboard priority strip,
+  active transfer bar, recent Focus Feed quick actions and quick Remote/window
+  controls. Closing the main window keeps the daemon and popover running.
 - Full window sidebar becomes 4 continuity surfaces:
   1. **Bridge** — ambient spatial link cards, Context Rules, device pairing.
   2. **Drop** — floating Drop Shelf + persistent Vault with live preview,
@@ -51,7 +53,7 @@ command traffic remains operational as fallback.
 - Settings / Permissions / Onboarding / Help move under a gear in the window
   footer; the existing transparent frosted header scrim remains.
 
-### Android — Frosted 4-Tab Bottom Bar
+### Android — Frosted Bottom Bar + System Surfaces
 
 1. **Bridge** — Spatial Bridge Card (devices linked by animated beam, latency,
    throughput, battery rings, signal), pairing, Context Rules, Step Away tile.
@@ -63,8 +65,14 @@ command traffic remains operational as fallback.
    pad), Code (Action Deck icon grid + streaming output sheets).
 4. **Feed** — grouped notification cards with quick replies and inline images,
    Clipboard Timeline (last 20) and OTP HUD.
-- Also planned: Android Quick Settings Tile (`TileService`) and Home Screen
-  AppWidget for Bridge/Step Away.
+5. **Settings** — theme, permissions, tile action selection, and Help & About.
+- **Quick Settings Tile** (`SethuTileService`): live ACTIVE/INACTIVE state with
+  Mac subtitle, configurable single-tap action (Push Clipboard, Step Away,
+  Open File Drop), long-press Bridge preferences target.
+- **Home Screen Widget** (`SethuWidgetProvider`): theme-aware frosted 2x2 and
+  4x2 layouts with peer status, last seen, transfer/metrics line and quick
+  actions (Clipboard, File, Step Away, plus Remote in 4x2), reactively updated
+  without periodic polling.
 
 ## 3. Phased Implementation Plan
 
@@ -179,5 +187,45 @@ command traffic remains operational as fallback.
      and surface a compact "arrived quietly while Focus was active" summary
      badge once Focus ends on both platforms. OTP interception still feeds the
      existing OTP HUD.
-6. **Platform polish**: macOS `NSStatusItem` popover, Android Quick Settings
-   Tile + Home Screen Widget, final navigation replacement and visual QA.
+6. **System Surfaces** (implemented in Slice 6):
+   - **macOS native `NSStatusItem` popover** (`Sources/App/MenuBarPopover.swift`,
+     `SethuApp.swift`, `SystemSurfaceModels.swift`): template monochrome status
+     icon with live connected dot, unread badge, Focus ring and determinate
+     transfer progress ring. A transparent drag-and-drop overlay on the status
+     item accepts files/folders/images and routes them through
+     `MenuBarDropRouter` (folder flattening, dedupe, 20-file cap) into the
+     existing Live Drop engine, and clicking toggles a 340px frosted
+     `NSPopover`. The popover projects a testable view model:
+     device header (name, battery in tabular digits, `Direct LAN • TLS 1.2` /
+     fallback transport, RTT/throughput), quick icon actions (Ring Phone,
+     Step Away, Push Clipboard, Open Full Window, Settings), priority strip
+     (unexpired OTP Copy & Paste pill pinned above the latest 3 Pasteboard
+     Timeline items with one-tap Copy/Push), active transfer bar (progress,
+     speed, Pause/Resume/Cancel) or idle drop target, and top 3 unread Focus
+     Feed groups with quick dismiss and inline optimistic reply. The main
+     window is retained (`isReleasedWhenClosed=false`, `SystemWindowRegistry`)
+     so closing it leaves the daemon/menu bar running; popover actions
+     reopen the full window or jump to Settings/Feed via `sidebarRouteRequest`.
+   - **Android Quick Settings Tile** (`SethuTileService`): registered tile
+     with monochrome vector icon, `STATE_ACTIVE` + Mac name subtitle while
+     paired/online and `STATE_INACTIVE` (`Disconnected` / `Pair to connect`)
+     otherwise, driven by `SethuCore` listener updates. Single tap runs the
+     Settings-selected action (`Push Clipboard to Mac` default, `Step Away /
+     Lock Mac`, or `Open File Drop`); long-press uses the
+     `QS_TILE_PREFERENCES` target on `MainActivity` to open the Bridge tab.
+     Clipboard taps use the last clipboard captured while MainActivity was
+     foregrounded due to Android 10+ background clipboard restrictions.
+   - **Android home screen widget** (`SethuWidgetProvider`): frosted rounded
+     2x2 compact and 4x2 expanded layouts (width-breakpoint chosen), theme-
+     aware light/dark backgrounds, Mac name + `Online on LAN`/`Offline` +
+     last-seen age, metric/transfer line, and quick actions Push Clipboard,
+     Send File, Step Away plus Remote in expanded layout. `updatePeriodMillis`
+     is 0 (no polling); `SethuCore.notifyChanged()` pushes a throttled state
+     signature through `SystemSurfacesSupport.WidgetState` JSON and only
+     broadcasts/updates when connection, transfer, battery or bridge metrics
+     actually change.
+   - **Unit tests**: `SystemSurfaceTests` (macOS projection OTP priority,
+     expired OTP fallback, pasteboard/unread caps, transfer surface, drag-drop
+     routing) and `SystemSurfacesSupportTest` (tile transitions/action
+     normalization, widget serialization, snapshot bridge/transfer projection,
+     last-seen formatting).

@@ -149,12 +149,16 @@ struct ContentView: View {
                 .glassCompatibleDefaultButtons(for: model.preferences.appearance)
         }
         .onAppear {
-            if selection == nil, let first = model.devices.first {
+            if let first = model.devices.first, selection == nil || model.sidebarRouteRequest != nil {
                 selection = .device(first.deviceId)
             }
+            applyRequestedSidebarRoute()
             if case .device(let id) = selection {
                 model.selectedDeviceId = id
             }
+        }
+        .onChange(of: model.sidebarRouteRequestRevision) { _, _ in
+            applyRequestedSidebarRoute()
         }
         .onChange(of: model.devices) { _, newDevices in
             if selection == nil, let first = newDevices.first {
@@ -186,6 +190,20 @@ struct ContentView: View {
         }
         .overlay(alignment: .topTrailing) {
             OTPGlassHUD(model: model)
+        }
+    }
+
+    private func applyRequestedSidebarRoute() {
+        guard let route = model.sidebarRouteRequest else { return }
+        switch route {
+        case "settings": selection = .settings
+        case "feed": selection = .feed
+        case "pasteboard": selection = .pasteboard
+        case "transfers": selection = .transfers
+        case "bridge":
+            if let first = model.devices.first { selection = .device(first.deviceId) }
+        default:
+            break
         }
     }
 

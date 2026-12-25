@@ -206,6 +206,7 @@ public final class MainActivity extends Activity {
     private Button transferClipboardBtn;
     private Button contactsPermissionButton;
     private final List<TextView> themeOptionViews = new ArrayList<>();
+    private final List<Button> tileActionButtons = new ArrayList<>();
 
     private SethuCore core;
     private final Handler handler = new Handler(Looper.getMainLooper());
@@ -305,6 +306,7 @@ public final class MainActivity extends Activity {
         } catch (Exception ignored) {}
         refresh();
         handleContactsPermissionIntent(getIntent());
+        handleSystemSurfaceIntent(getIntent());
         requestNotificationPermissionIfNeeded();
     }
 
@@ -313,6 +315,39 @@ public final class MainActivity extends Activity {
         super.onNewIntent(intent);
         setIntent(intent);
         handleContactsPermissionIntent(intent);
+        handleSystemSurfaceIntent(intent);
+    }
+
+    private void handleSystemSurfaceIntent(Intent intent) {
+        if (intent == null) return;
+        boolean openDrop = intent.getBooleanExtra(SystemSurfacesSupport.EXTRA_OPEN_DROP, false);
+        String tab = intent.getStringExtra(SystemSurfacesSupport.EXTRA_OPEN_TAB);
+        boolean tilePreferences = SystemSurfacesSupport.ACTION_QS_TILE_PREFERENCES.equals(intent.getAction());
+        if (!openDrop && tab == null && !tilePreferences) return;
+        intent.removeExtra(SystemSurfacesSupport.EXTRA_OPEN_DROP);
+        intent.removeExtra(SystemSurfacesSupport.EXTRA_OPEN_TAB);
+        if (tilePreferences) {
+            // Long-pressing the Quick Settings tile opens this preferences target.
+            intent.setAction(null);
+            tab = "bridge";
+        }
+        if (openDrop) {
+            showPage(1);
+            handler.postDelayed(() -> {
+                String peerId = currentTransferPeerId();
+                if (peerId.isEmpty()) {
+                    Toast.makeText(this, "Connect and pair a Mac first", Toast.LENGTH_SHORT).show();
+                } else {
+                    pickShareFile(peerId);
+                }
+            }, 350);
+            return;
+        }
+        if ("bridge".equals(tab)) showPage(0);
+        else if ("drop".equals(tab)) showPage(1);
+        else if ("remote".equals(tab)) showPage(2);
+        else if ("feed".equals(tab)) showPage(3);
+        else if ("settings".equals(tab)) showPage(4);
     }
 
     private void handleContactsPermissionIntent(Intent intent) {
@@ -2333,6 +2368,44 @@ public final class MainActivity extends Activity {
         updateCard.addView(updateNotesText, notesParams);
         content.addView(updateCard);
 
+        LinearLayout surfacesCard = cardContainer();
+        surfacesCard.addView(textView("SYSTEM SURFACES", 11f, COLOR_MUTED, true));
+        surfacesCard.addView(textView(
+                "Quick Settings tile single-tap action. Long-press the tile to open Bridge; the home screen widget offers Push Clipboard, Send File, Step Away and Remote.",
+                11f, COLOR_MUTED, false));
+        LinearLayout tileRow = new LinearLayout(this);
+        tileRow.setOrientation(LinearLayout.HORIZONTAL);
+        tileRow.setGravity(Gravity.CENTER_VERTICAL);
+        tileActionButtons.clear();
+        String[] tileActions = new String[] {
+                SystemSurfacesSupport.ACTION_CLIPBOARD,
+                SystemSurfacesSupport.ACTION_STEP_AWAY,
+                SystemSurfacesSupport.ACTION_DROP
+        };
+        for (String action : tileActions) {
+            Button actionButton = button(SystemSurfacesSupport.tileActionLabel(action), false, false);
+            actionButton.setTextSize(10f);
+            actionButton.setPadding(dp(8), dp(7), dp(8), dp(7));
+            actionButton.setTag(action);
+            actionButton.setContentDescription("Tile action " + SystemSurfacesSupport.tileActionLabel(action));
+            actionButton.setOnClickListener(v -> {
+                saveTileAction(action);
+                refresh();
+            });
+            LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            actionParams.leftMargin = dp(3);
+            actionParams.rightMargin = dp(3);
+            tileRow.addView(actionButton, actionParams);
+            tileActionButtons.add(actionButton);
+        }
+        LinearLayout.LayoutParams tileRowParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        tileRowParams.topMargin = dp(10);
+        surfacesCard.addView(tileRow, tileRowParams);
+        updateTileActionButtons();
+        content.addView(surfacesCard);
+
         LinearLayout helpCard = cardContainer();
         helpCard.addView(textView("HELP & ABOUT", 11f, COLOR_MUTED, true));
         Button openHelp = button("Open Help & About", false, false);
@@ -2344,6 +2417,33 @@ public final class MainActivity extends Activity {
         content.addView(helpCard);
 
         return wrapPage(content);
+    }
+
+    private String currentTileAction() {
+        return SystemSurfacesSupport.normalizeTileAction(
+                getSharedPreferences(SystemSurfacesSupport.PREFS_TILE, MODE_PRIVATE)
+                        .getString(SystemSurfacesSupport.KEY_TILE_ACTION,
+                                SystemSurfacesSupport.ACTION_CLIPBOARD));
+    }
+
+    private void saveTileAction(String action) {
+        String normalized = SystemSurfacesSupport.normalizeTileAction(action);
+        getSharedPreferences(SystemSurfacesSupport.PREFS_TILE, MODE_PRIVATE).edit()
+                .putString(SystemSurfacesSupport.KEY_TILE_ACTION, normalized).apply();
+        Toast.makeText(this, "Quick Settings tile: "
+                + SystemSurfacesSupport.tileActionLabel(normalized), Toast.LENGTH_SHORT).show();
+    }
+
+    private void updateTileActionButtons() {
+        String current = currentTileAction();
+        for (Button button : tileActionButtons) {
+            Object tag = button.getTag();
+            String action = tag == null ? "" : tag.toString();
+            boolean selected = action.equals(current);
+            button.setBackground(smoothButtonBackground(selected, false));
+            button.setTextColor(selected ? 0xFFFFFFFF : COLOR_BLUE);
+            button.setTypeface(Typeface.DEFAULT, selected ? Typeface.BOLD : Typeface.NORMAL);
+        }
     }
 
     private LinearLayout buildThemeOption(int index) {
@@ -3423,6 +3523,7 @@ public final class MainActivity extends Activity {
         updateActiveTransfers(snapshot.activeTransfers);
         updateBridgeUi(snapshot);
         updateFeedUi(snapshot);
+        updateTileActionButtons();
         handleIncomingPreviewIntent();
     }
 
