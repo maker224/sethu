@@ -130,6 +130,70 @@ public static class WindowsNative
         return null;
     }
 
+
+    public static string? HandleMprisRequest(NetworkPacket packet)
+    {
+        if (!IsSupported) return null;
+        var action = packet.GetString("action") ?? "";
+        if (action.Length == 0) return null;
+        byte? vk = action.ToLowerInvariant() switch
+        {
+            "playpause" or "toggle" => (byte)0xB3,
+            "play" or "pause" or "stop" => (byte)0xB3,
+            "next" or "nexttrack" => (byte)0xB0,
+            "previous" or "previoustrack" => (byte)0xB1,
+            _ => null
+        };
+        if (vk is null) return null;
+        try { PressKey(vk.Value); return $"Media {action}"; } catch { return null; }
+    }
+
+    public static int GetSystemVolumePercent()
+    {
+        if (!IsSupported) return -1;
+        try
+        {
+            if (waveOutGetVolume(IntPtr.Zero, out var volume) != 0) return -1;
+            var left = (ushort)(volume & 0xFFFF);
+            return (int)Math.Round(left * 100.0 / 65535.0);
+        }
+        catch { return -1; }
+    }
+
+    public static bool SetSystemVolumePercent(int percent)
+    {
+        if (!IsSupported) return false;
+        try
+        {
+            var p = Math.Clamp(percent, 0, 100);
+            var value = (uint)Math.Round(p * 65535.0 / 100.0);
+            var combined = value | (value << 16);
+            return waveOutSetVolume(IntPtr.Zero, combined) == 0;
+        }
+        catch { return false; }
+    }
+
+    public static string? HandleSystemVolumeRequest(NetworkPacket packet)
+    {
+        if (!IsSupported) return null;
+        if (packet.Body["volume"] is System.Text.Json.Nodes.JsonValue volValue)
+        {
+            double? raw = volValue.TryGetValue<double>(out var d) ? d : volValue.TryGetValue<long>(out var l) ? l : null;
+            if (raw is { } volume)
+            {
+                var percent = volume <= 100 ? (int)Math.Round(volume) : (int)Math.Round(volume / 65535.0 * 100);
+                if (SetSystemVolumePercent(percent)) return $"Volume set to {percent}%";
+            }
+        }
+        if (packet.GetLong("delta") is { } delta)
+        {
+            var current = GetSystemVolumePercent();
+            if (current >= 0 && SetSystemVolumePercent(current + (int)delta)) return $"Volume {current + (int)delta}%";
+        }
+        if (packet.GetBool("mute")) return MuteSystemAudio(true) ? "Volume muted" : null;
+        return null;
+    }
+
     private static double ReadDouble(NetworkPacket packet, string field)
     {
         if (packet.Body[field] is System.Text.Json.Nodes.JsonValue value)

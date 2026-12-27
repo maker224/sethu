@@ -29,6 +29,7 @@ public partial class MainWindow : Window
     private string _lastClipboardText = "";
     private bool _syncingClipboard;
     private bool _localDndSuppressed;
+    private bool _systemMuted;
     private DateTimeOffset _lastBatterySent = DateTimeOffset.MinValue;
     private int _peerBatteryPercent = -1;
     private bool _peerBatteryCharging;
@@ -289,6 +290,25 @@ public partial class MainWindow : Window
                 var action = WindowsNative.HandleMousepadRequest(packet);
                 if (action is not null) LogActivity($"{action} from {peer}");
                 else if (!WindowsNative.IsSupported) LogActivity($"Remote input packet from {peer} ignored on non-Windows host");
+                break;
+            case SethuConstants.MprisRequest:
+                var mediaAction = WindowsNative.HandleMprisRequest(packet);
+                if (mediaAction is not null) LogActivity($"{mediaAction} requested by {peer}");
+                break;
+            case SethuConstants.SystemVolumeRequest:
+                var volumeAction = WindowsNative.HandleSystemVolumeRequest(packet);
+                if (volumeAction is not null) LogActivity($"{volumeAction} requested by {peer}");
+                break;
+            case SethuConstants.Telephony:
+                var callTitle = packet.GetString("title") ?? packet.GetString("event") ?? "Call activity";
+                var callBody = packet.GetString("number") ?? packet.GetString("text") ?? peer;
+                ToastNotifier.Show($"Phone · {peer}", $"{callTitle}: {callBody}");
+                LogActivity($"Call activity from {peer}: {callTitle}");
+                if (CallMuteToggle.IsChecked == true)
+                {
+                    _systemMuted = true;
+                    WindowsNative.MuteSystemAudio(true);
+                }
                 break;
             case SethuConstants.LockRequest:
                 if (WindowsNative.LockWorkstation()) LogActivity($"Lock requested by {peer}");
@@ -709,5 +729,38 @@ public partial class MainWindow : Window
         }
         if (WindowsNative.LockWorkstation()) LogActivity("Step Away locked Windows");
         else LogActivity("Step Away lock failed");
+    }
+
+    private void OnMediaActionClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string action }) return;
+        if (!WindowsNative.IsSupported)
+        {
+            RemoteActionStatusText.Text = $"Remote media action '{action}' is applied on Windows only (no-op on preview host).";
+            return;
+        }
+        switch (action)
+        {
+            case "PlayPause":
+            case "Next":
+            case "Previous":
+                var result = WindowsNative.HandleMprisRequest(new NetworkPacket(SethuConstants.MprisRequest,
+                    new System.Text.Json.Nodes.JsonObject { ["action"] = action }));
+                RemoteActionStatusText.Text = result ?? "Media action failed";
+                LogActivity(result ?? "Media action failed");
+                break;
+            case "Mute":
+                _systemMuted = !_systemMuted;
+                var muted = WindowsNative.MuteSystemAudio(_systemMuted);
+                RemoteActionStatusText.Text = muted ? (_systemMuted ? "System audio muted" : "System audio restored") : "Mute failed";
+                break;
+            case "VolDown":
+            case "VolUp":
+                var current = WindowsNative.GetSystemVolumePercent();
+                if (current < 0) { RemoteActionStatusText.Text = "Volume read failed"; return; }
+                var target = Math.Clamp(current + (action == "VolUp" ? 5 : -5), 0, 100);
+                RemoteActionStatusText.Text = WindowsNative.SetSystemVolumePercent(target) ? $"System volume {target}%" : "Volume change failed";
+                break;
+        }
     }
 }

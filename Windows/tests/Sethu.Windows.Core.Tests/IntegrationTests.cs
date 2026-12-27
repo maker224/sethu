@@ -30,5 +30,8 @@ public class IntegrationTests
         Assert.Null(WindowsNative.GetBattery());
         Assert.False(WindowsNative.MuteSystemAudio(true));
         Assert.Null(WindowsNative.HandleMousepadRequest(new NetworkPacket(SethuConstants.MousepadRequest, new() { ["singleclick"] = true })));
+        Assert.Null(WindowsNative.HandleMprisRequest(new NetworkPacket(SethuConstants.MprisRequest, new() { ["action"] = "PlayPause" })));
+        Assert.Null(WindowsNative.HandleSystemVolumeRequest(new NetworkPacket(SethuConstants.SystemVolumeRequest, new() { ["volume"] = 50 })));
+        Assert.Equal(-1, WindowsNative.GetSystemVolumePercent());
     }
 }
