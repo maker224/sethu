@@ -33,5 +33,8 @@ public class IntegrationTests
         Assert.Null(WindowsNative.HandleMprisRequest(new NetworkPacket(SethuConstants.MprisRequest, new() { ["action"] = "PlayPause" })));
         Assert.Null(WindowsNative.HandleSystemVolumeRequest(new NetworkPacket(SethuConstants.SystemVolumeRequest, new() { ["volume"] = 50 })));
         Assert.Equal(-1, WindowsNative.GetSystemVolumePercent());
+        Assert.Null(WindowsNative.HandlePresenter(new NetworkPacket(SethuConstants.Presenter, new() { ["dx"] = 0.1, ["dy"] = 0.1 })));
+        Assert.Null(WindowsNative.HandleDigitizerSession(new NetworkPacket(SethuConstants.DigitizerSession, new() { ["action"] = "start" })));
+        Assert.Null(WindowsNative.HandleDigitizerPoint(new NetworkPacket(SethuConstants.Digitizer, new() { ["x"] = 0.5, ["y"] = 0.5, ["touching"] = true })));
     }
 }

@@ -150,6 +150,7 @@
             <StackPanel Spacing="6">
               <TextBlock Text="SETHU SERVICES" Classes="eyebrow"/>
               <TextBlock Classes="muted" FontSize="12" Text="Every capability is negotiated as one of eight Sethu-owned services."/>
+              <TextBlock x:Name="ServiceModesText" Classes="muted" FontSize="12" TextWrapping="Wrap" Text="Connect and pair a device to exchange the service directory."/>
               <WrapPanel Margin="0,8,0,0">
                 <Border Classes="service"><StackPanel><TextBlock Text="L · Sethu Link" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/><TextBlock Classes="muted" FontSize="11" Text="Trusted discovery, pairing and presence"/></StackPanel></Border>
                 <Border Classes="service"><StackPanel><TextBlock Text="V · Sethu Vitals" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/><TextBlock Classes="muted" FontSize="11" Text="Battery, signal, connectivity and keep-awake"/></StackPanel></Border>

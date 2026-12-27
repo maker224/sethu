@@ -24,6 +24,7 @@ public static class WindowsNative
     [DllImport("user32.dll")] private static extern short VkKeyScanW(char ch);
     [DllImport("user32.dll", SetLastError = true)] private static extern bool LockWorkStation();
     [DllImport("kernel32.dll")] private static extern bool GetSystemPowerStatus(out SYSTEM_POWER_STATUS status);
+    [DllImport("user32.dll")] private static extern int GetSystemMetrics(int nIndex);
     [DllImport("winmm.dll")] private static extern uint waveOutGetVolume(IntPtr hwo, out uint volume);
     [DllImport("winmm.dll")] private static extern uint waveOutSetVolume(IntPtr hwo, uint volume);
 
@@ -192,6 +193,52 @@ public static class WindowsNative
         }
         if (packet.GetBool("mute")) return MuteSystemAudio(true) ? "Volume muted" : null;
         return null;
+    }
+
+
+    public static string? HandlePresenter(NetworkPacket packet)
+    {
+        if (!IsSupported) return null;
+        try
+        {
+            if (packet.GetBool("stop")) return "Presenter pointer stopped";
+            var dx = ReadDouble(packet, "dx");
+            var dy = ReadDouble(packet, "dy");
+            var width = Math.Max(1, GetSystemMetrics(0));
+            var height = Math.Max(1, GetSystemMetrics(1));
+            if (GetCursorPos(out var point))
+            {
+                var nx = Math.Clamp(point.X + (int)Math.Round(dx * width), 0, width - 1);
+                var ny = Math.Clamp(point.Y + (int)Math.Round(dy * height), 0, height - 1);
+                SetCursorPos(nx, ny);
+                return "Presenter pointer moved";
+            }
+        }
+        catch { }
+        return null;
+    }
+
+    public static string? HandleDigitizerSession(NetworkPacket packet)
+    {
+        if (!IsSupported) return null;
+        var action = packet.GetString("action") ?? "";
+        return action == "start" ? $"Digitizer session started {packet.GetLong("width")}x{packet.GetLong("height")}"
+            : action == "end" ? "Digitizer session ended" : null;
+    }
+
+    public static string? HandleDigitizerPoint(NetworkPacket packet)
+    {
+        if (!IsSupported) return null;
+        try
+        {
+            var width = Math.Max(1, GetSystemMetrics(0));
+            var height = Math.Max(1, GetSystemMetrics(1));
+            var x = Math.Clamp(ReadDouble(packet, "x"), 0, 1);
+            var y = Math.Clamp(ReadDouble(packet, "y"), 0, 1);
+            SetCursorPos((int)Math.Round(x * (width - 1)), (int)Math.Round(y * (height - 1)));
+            return packet.GetBool("touching") ? "Digitizer pen touching" : "Digitizer pen hover";
+        }
+        catch { return null; }
     }
 
     private static double ReadDouble(NetworkPacket packet, string field)

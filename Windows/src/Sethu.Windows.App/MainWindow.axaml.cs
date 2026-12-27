@@ -170,6 +170,7 @@ public partial class MainWindow : Window
             AcceptPairButton.IsVisible = false;
             RejectPairButton.IsVisible = false;
             PairingCard.IsVisible = false;
+            ServiceModesText.Text = "Connect and pair a device to exchange the service directory.";
             return;
         }
 
@@ -178,6 +179,14 @@ public partial class MainWindow : Window
         var peerBattery = _peerBatteryPercent >= 0
             ? $" · Battery {_peerBatteryPercent}%{(_peerBatteryCharging ? "⚡" : "")}" : "";
         BridgePeerSub.Text = $"{link.PeerIdentity.DeviceType} · {link.RemoteAddress}:{link.RemotePort}{peerBattery}";
+        if (!link.IsPaired) ServiceModesText.Text = "Unpaired link · pair to exchange Sethu service modes";
+        else if (node.PeerServiceModes.Count > 0)
+        {
+            var nativeCount = node.PeerServiceModes.Values.Count(v => v == "native");
+            ServiceModesText.Text = $"{nativeCount} native · {node.PeerServiceModes.Count - nativeCount} compatible/disabled · peer: " +
+                string.Join(", ", node.PeerServiceModes.OrderBy(p => p.Key).Select(p => $"{p.Key}={p.Value}"));
+        }
+        else ServiceModesText.Text = "Paired · 8 Sethu services announced; waiting for peer service directory…";
         PingButton.IsEnabled = link.IsPaired;
         FindPhoneButton.IsEnabled = link.IsPaired;
         StepAwayButton.IsEnabled = link.IsPaired;
@@ -290,6 +299,18 @@ public partial class MainWindow : Window
                 var action = WindowsNative.HandleMousepadRequest(packet);
                 if (action is not null) LogActivity($"{action} from {peer}");
                 else if (!WindowsNative.IsSupported) LogActivity($"Remote input packet from {peer} ignored on non-Windows host");
+                break;
+            case SethuConstants.Presenter:
+                var presenter = WindowsNative.HandlePresenter(packet);
+                if (presenter is not null) LogActivity($"{presenter} from {peer}");
+                break;
+            case SethuConstants.DigitizerSession:
+                var digitizerSession = WindowsNative.HandleDigitizerSession(packet);
+                if (digitizerSession is not null) LogActivity($"{digitizerSession} from {peer}");
+                break;
+            case SethuConstants.Digitizer:
+                var digitizerPoint = WindowsNative.HandleDigitizerPoint(packet);
+                if (digitizerPoint is not null && packet.GetBool("touching")) LogActivity($"{digitizerPoint} from {peer}");
                 break;
             case SethuConstants.MprisRequest:
                 var mediaAction = WindowsNative.HandleMprisRequest(packet);
