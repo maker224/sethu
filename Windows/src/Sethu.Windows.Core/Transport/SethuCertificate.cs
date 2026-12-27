@@ -73,6 +73,14 @@ public sealed class SethuCertificate : IDisposable
         return generated;
     }
 
+    /// <summary>Independent X509 copy for a second concurrent TLS context (payload side-channel).</summary>
+    public SethuCertificate Clone()
+    {
+        var pfx = Certificate.Export(X509ContentType.Pfx);
+        var copy = new X509Certificate2(pfx, (string?)null, StorageFlags);
+        return new SethuCertificate(copy, DeviceId);
+    }
+
     public void Save(string pfxPath)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(pfxPath)!);

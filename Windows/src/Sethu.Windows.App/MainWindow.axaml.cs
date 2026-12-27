@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Sethu.Windows.Core;
 using Sethu.Windows.Core.Integrations;
@@ -283,6 +284,11 @@ public partial class MainWindow : Window
                     ToastNotifier.Show(string.IsNullOrWhiteSpace(app) ? "Sethu" : app, string.IsNullOrWhiteSpace(title) ? text : $"{title}: {text}");
                 break;
             case SethuConstants.ShareRequest:
+                if (packet.PayloadSize is not null && packet.PayloadTransferInfo is not null)
+                {
+                    _ = ReceiveFileAsync(packet);
+                    break;
+                }
                 var shared = packet.GetString("text") ?? packet.GetString("url") ?? "";
                 HandleIncomingShared(shared, peer, "shared item");
                 break;
@@ -433,6 +439,64 @@ public partial class MainWindow : Window
         PeopleSummaryText.Text = _contacts.Count == 0 && _sms.Count == 0
             ? "Pair a phone to sync contacts and SMS conversations."
             : $"{_contacts.Count} contact(s) · {_sms.Count} message(s)";
+    }
+
+
+    private async Task ReceiveFileAsync(NetworkPacket packet)
+    {
+        if (_node?.Link is not { IsPaired: true } link) return;
+        var filename = PayloadTransfer.SanitizeFilename(packet.GetString("filename") ?? "received-file");
+        DropStatusText.Text = $"Receiving {filename}…";
+        try
+        {
+            var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "Sethu");
+            var saved = await link.ReceiveFileAsync(packet, directory);
+            var name = Path.GetFileName(saved);
+            IncomingDropText.Text = saved;
+            DropStatusText.Text = $"Received {name} from {link.PeerIdentity.DeviceName}";
+            ToastNotifier.Show("Sethu file received", name);
+            LogActivity($"Received file {name} from {link.PeerIdentity.DeviceName}");
+        }
+        catch (Exception ex)
+        {
+            DropStatusText.Text = "File receive failed: " + ex.Message;
+            LogActivity("File receive failed: " + ex.Message);
+        }
+    }
+
+    private async void OnSendFileClick(object? sender, RoutedEventArgs e)
+    {
+        if (_node?.Link is not { IsPaired: true } link)
+        {
+            DropStatusText.Text = "Pair and connect first before sending a file.";
+            return;
+        }
+        try
+        {
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Send a file with Sethu",
+                AllowMultiple = false
+            });
+            if (files.Count == 0) return;
+            var path = files[0].TryGetLocalPath();
+            if (string.IsNullOrEmpty(path) || !File.Exists(path))
+            {
+                DropStatusText.Text = "Could not access the selected file.";
+                return;
+            }
+            var name = Path.GetFileName(path);
+            DropStatusText.Text = $"Sending {name}…";
+            await link.SendFileAsync(SethuConstants.ShareRequest,
+                new JsonObject { ["filename"] = name, ["size"] = new FileInfo(path).Length }, path);
+            DropStatusText.Text = $"Sent {name} to {link.PeerIdentity.DeviceName}";
+            LogActivity($"Sent file {name} to {link.PeerIdentity.DeviceName}");
+        }
+        catch (Exception ex)
+        {
+            DropStatusText.Text = "File send failed: " + ex.Message;
+            LogActivity("File send failed: " + ex.Message);
+        }
     }
 
     private void HandleIncomingShared(string shared, string peer, string kind)

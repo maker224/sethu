@@ -36,6 +36,7 @@ public sealed class TransportLink : IAsyncDisposable, IDisposable
     private int _disposed;
 
     public DeviceIdentity PeerIdentity { get; }
+    public SethuCertificate LocalCertificate { get; }
     public byte[] PeerCertificateDer { get; }
     public byte[] PeerPublicKeySpki { get; }
     public string RemoteAddress { get; }
@@ -46,11 +47,12 @@ public sealed class TransportLink : IAsyncDisposable, IDisposable
 
     internal TransportLink(TcpClient client, SslStream stream, StreamReader reader,
         DeviceIdentity peer, byte[] peerCertificateDer, string remoteAddress, int remotePort,
-        bool isInitiator, bool isPaired)
+        bool isInitiator, bool isPaired, SethuCertificate localCertificate)
     {
         _client = client;
         _stream = stream;
         _reader = reader;
+        LocalCertificate = localCertificate;
         PeerIdentity = peer;
         PeerCertificateDer = peerCertificateDer;
         PeerPublicKeySpki = SethuCertificate.PublicKeySpkiOf(peerCertificateDer);
@@ -162,7 +164,7 @@ public static class TransportLinkFactory
                 expectedPeerProtocolVersion, token).ConfigureAwait(false);
             var remote = client.Client.RemoteEndPoint as System.Net.IPEndPoint;
             var link = new TransportLink(client, tls, reader,
-                post, peerDer, remote?.Address.ToString() ?? host, remote?.Port ?? port, true, isPaired);
+                post, peerDer, remote?.Address.ToString() ?? host, remote?.Port ?? port, true, isPaired, localCertificate);
             tls = null;
             client = null!;
             return link;
@@ -223,7 +225,7 @@ public static class TransportLinkFactory
             var post = await ExchangePostTlsIdentityAsync(tls, reader, localIdentity, peerId,
                 targeted.ProtocolVersion, token).ConfigureAwait(false);
             var link = new TransportLink(client, tls, reader,
-                post, peerDer, accepted.RemoteAddress, accepted.RemotePort, false, isPaired);
+                post, peerDer, accepted.RemoteAddress, accepted.RemotePort, false, isPaired, localCertificate);
             tls = null;
             client = null!;
             return link;
