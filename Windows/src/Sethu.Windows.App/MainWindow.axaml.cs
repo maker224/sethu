@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
@@ -63,6 +64,9 @@ public partial class MainWindow : Window
         DevicesList.ItemsSource = _devices;
         ContactsList.ItemsSource = _contacts;
         SmsList.ItemsSource = _sms;
+        DragDrop.SetAllowDrop(this, true);
+        AddHandler(DragDrop.DragOverEvent, OnWindowDragOver);
+        AddHandler(DragDrop.DropEvent, OnWindowDrop);
 
         _udpPort = int.TryParse(Environment.GetEnvironmentVariable("SETHU_UDP_PORT"), out var custom) && custom is > 0 and < 65536
             ? custom : SethuConstants.DefaultUdpPort;
@@ -499,6 +503,75 @@ public partial class MainWindow : Window
         }
     }
 
+    private void OnWindowDragOver(object? sender, DragEventArgs e)
+    {
+        e.DragEffects = e.Data.Contains(DataFormats.Files) || e.Data.Contains(DataFormats.Text)
+            ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private async void OnWindowDrop(object? sender, DragEventArgs e)
+    {
+        e.Handled = true;
+        SetPage("drop");
+        if (_node?.Link is not { IsPaired: true } link)
+        {
+            DropStatusText.Text = "Pair and connect first before dropping files or text.";
+            return;
+        }
+        var files = e.Data.GetFiles()?.ToList() ?? new List<IStorageItem>();
+        if (files.Count > 0)
+        {
+            foreach (var item in files)
+            {
+                var path = item.TryGetLocalPath();
+                if (string.IsNullOrEmpty(path) || !File.Exists(path)) continue;
+                var name = Path.GetFileName(path);
+                try
+                {
+                    DropStatusText.Text = $"Sending {name}…";
+                    await link.SendFileAsync(SethuConstants.ShareRequest,
+                        new JsonObject { ["filename"] = name, ["size"] = new FileInfo(path).Length }, path);
+                    DropStatusText.Text = $"Sent {name} to {link.PeerIdentity.DeviceName}";
+                    LogActivity($"Dropped file sent: {name}");
+                }
+                catch (Exception ex)
+                {
+                    DropStatusText.Text = $"File drop failed: {ex.Message}";
+                    LogActivity("File drop failed: " + ex.Message);
+                }
+            }
+            return;
+        }
+        var text = e.Data.GetText()?.Trim() ?? "";
+        if (text.Length > 0) await SendShareTextAsync(text);
+    }
+
+    private async Task<bool> SendShareTextAsync(string text)
+    {
+        if (_node?.Link is not { IsPaired: true } link)
+        {
+            DropStatusText.Text = "Pair and connect first before sending text or links.";
+            return false;
+        }
+        try
+        {
+            var body = new JsonObject();
+            var isUrl = text.StartsWith("http://", StringComparison.OrdinalIgnoreCase)
+                || text.StartsWith("https://", StringComparison.OrdinalIgnoreCase);
+            body[isUrl ? "url" : "text"] = text;
+            await link.SendAsync(new NetworkPacket(SethuConstants.ShareRequest, body));
+            DropStatusText.Text = $"Sent to {link.PeerIdentity.DeviceName}";
+            LogActivity($"Shared {(isUrl ? "URL" : "text")} with {link.PeerIdentity.DeviceName}");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            DropStatusText.Text = "Send failed: " + ex.Message;
+            return false;
+        }
+    }
+
     private void HandleIncomingShared(string shared, string peer, string kind)
     {
         if (string.IsNullOrWhiteSpace(shared)) return;
@@ -604,7 +677,14 @@ public partial class MainWindow : Window
             if (!string.IsNullOrWhiteSpace(text) && text != _lastClipboardText && text != _incomingSharedText && text != _otpCode)
             {
                 _lastClipboardText = text;
-                await node.SendAsync(new NetworkPacket(SethuConstants.ClipboardSync, new System.Text.Json.Nodes.JsonObject { ["text"] = text }));
+                await node.SendAsync(new NetworkPacket(SethuConstants.ClipboardSync, new JsonObject { ["text"] = text }));
+                await node.SendAsync(new NetworkPacket(SethuConstants.PasteboardHistory, new JsonObject
+                {
+                    ["id"] = Guid.NewGuid().ToString("N"),
+                    ["kind"] = text.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || text.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? "link" : "text",
+                    ["text"] = text,
+                    ["timestamp"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                }));
                 LogActivity($"Clipboard sent to {link.PeerIdentity.DeviceName}");
             }
         }
@@ -820,31 +900,13 @@ public partial class MainWindow : Window
 
     private async void OnSendTextClick(object? sender, RoutedEventArgs e)
     {
-        var link = _node?.Link;
         var text = ShareTextBox.Text?.Trim() ?? "";
-        if (link is null || !link.IsPaired)
-        {
-            DropStatusText.Text = "Pair and connect first before sending text or links.";
-            return;
-        }
         if (text.Length == 0)
         {
             DropStatusText.Text = "Enter a message or https:// link first.";
             return;
         }
-        try
-        {
-            var body = new System.Text.Json.Nodes.JsonObject();
-            if (text.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || text.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-                body["url"] = text;
-            else
-                body["text"] = text;
-            await _node!.SendAsync(new NetworkPacket(SethuConstants.ShareRequest, body));
-            ShareTextBox.Text = "";
-            DropStatusText.Text = $"Sent to {link.PeerIdentity.DeviceName}";
-            LogActivity($"Shared {(body["url"] is not null ? "URL" : "text")} with {link.PeerIdentity.DeviceName}");
-        }
-        catch (Exception ex) { DropStatusText.Text = "Send failed: " + ex.Message; }
+        if (await SendShareTextAsync(text)) ShareTextBox.Text = "";
     }
 
     private void OnClearFeedClick(object? sender, RoutedEventArgs e)
