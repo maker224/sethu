@@ -473,4 +473,57 @@ final class UpdateCheckerTests: XCTestCase {
         // The host app version is 1.0.0 in tests, so 1.10.0 is newer numerically.
         XCTAssertEqual(model.availableUpdate, release)
     }
+
+    func testReleaseListSelectsHighestStableVersionNotFirstPublished() throws {
+        let json = """
+        [
+          {"tag_name":"v0.1.2","draft":false,"prerelease":false,"html_url":"https://example.com/012","body":"old","assets":[]},
+          {"tag_name":"v0.1.3","draft":false,"prerelease":false,"html_url":"https://example.com/013","body":"new","assets":[]},
+          {"tag_name":"v0.1.4","draft":false,"prerelease":true,"html_url":"https://example.com/014","body":"pre","assets":[]}
+        ]
+        """
+        let release = try GitHubReleaseParser.parse(data: Data(json.utf8))
+        XCTAssertEqual(release.version, "0.1.3")
+        XCTAssertEqual(release.releaseURL.absoluteString, "https://example.com/013")
+        XCTAssertTrue(UpdateDecision.isUpdateAvailable(
+            currentVersion: AppVersion("0.1.2")!, currentBuild: nil, currentFingerprint: "", release: release
+        ))
+        XCTAssertFalse(UpdateDecision.isUpdateAvailable(
+            currentVersion: AppVersion("0.1.3")!, currentBuild: nil, currentFingerprint: "", release: release
+        ))
+        XCTAssertFalse(UpdateDecision.isUpdateAvailable(
+            currentVersion: AppVersion("0.1.4")!, currentBuild: nil, currentFingerprint: "", release: release
+        ))
+
+        let draftJSON = """
+        [
+          {"tag_name":"v9.9.9","draft":true,"prerelease":false,"html_url":"https://example.com/draft","body":"draft","assets":[]},
+          {"tag_name":"v0.1.2","draft":false,"prerelease":false,"html_url":"https://example.com/012","body":"old","assets":[]}
+        ]
+        """
+        XCTAssertEqual(try GitHubReleaseParser.parse(data: Data(draftJSON.utf8)).version, "0.1.2")
+    }
+
+    func testCheckerRequestsReleaseListAndSelectsHighestStable() async throws {
+        let json = """
+        [
+          {"tag_name":"v0.1.3","draft":false,"prerelease":false,"html_url":"https://example.com/013","body":"new",
+           "assets":[{"name":"Sethu-0.1.3.dmg","browser_download_url":"https://example.com/Sethu-0.1.3.dmg"}]},
+          {"tag_name":"v0.1.2","draft":false,"prerelease":false,"html_url":"https://example.com/012","body":"old","assets":[]},
+          {"tag_name":"v0.1.4","draft":false,"prerelease":true,"html_url":"https://example.com/014","body":"pre","assets":[]}
+        ]
+        """
+        XCTAssertEqual(GitHubUpdateChecker.defaultEndpoint.absoluteString,
+                       "https://api.github.com/repos/maker224/sethu/releases?per_page=100")
+        StubUpdateURLProtocol.handler = { request in
+            XCTAssertEqual(request.url?.absoluteString,
+                           "https://api.github.com/repos/maker224/sethu/releases?per_page=100")
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, Data(json.utf8))
+        }
+        let release = try await makeChecker().fetchLatestRelease()
+        XCTAssertEqual(release.version, "0.1.3")
+        XCTAssertEqual(release.releaseURL.absoluteString, "https://example.com/013")
+        XCTAssertEqual(release.downloadURL?.lastPathComponent, "Sethu-0.1.3.dmg")
+    }
 }

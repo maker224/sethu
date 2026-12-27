@@ -27,10 +27,12 @@ import java.util.regex.Pattern;
  */
 final class UpdateChecker {
     static final String RELEASES_URL =
-            "https://api.github.com/repos/maker224/sethu/releases/latest";
+            "https://api.github.com/repos/maker224/sethu/releases?per_page=100";
     static final int CONNECT_TIMEOUT_MS = 15_000;
     static final int READ_TIMEOUT_MS = 15_000;
-    static final int MAX_RESPONSE_BYTES = 1024 * 1024;
+    // GitHub returns up to 100 full release objects (notes + asset lists) for the
+    // release-list endpoint; allow enough headroom for that payload.
+    static final int MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 
     enum Status {
         UPDATE_AVAILABLE,
@@ -178,17 +180,50 @@ final class UpdateChecker {
         return Version.parse(raw).normalized;
     }
 
-    /** Parses the GitHub `releases/latest` payload and prefers an `.apk` asset. */
+    /** Parses a GitHub release list/object, selects the highest stable version, and reads its `.apk` asset. */
     static ReleaseInfo parseRelease(String json) throws UpdateException {
         if (json == null || json.trim().isEmpty()) {
             throw new UpdateException("The update information from GitHub could not be read.");
         }
+        String trimmed = json.trim();
+        if (trimmed.startsWith("[")) {
+            JSONArray array;
+            try {
+                array = new JSONArray(trimmed);
+            } catch (JSONException e) {
+                throw new UpdateException("The update information from GitHub could not be read.");
+            }
+            ReleaseInfo best = null;
+            Version bestVersion = null;
+            for (int i = 0; i < array.length(); i++) {
+                JSONObject item = array.optJSONObject(i);
+                if (item == null) continue;
+                if (item.optBoolean("draft", false) || item.optBoolean("prerelease", false)) continue;
+                try {
+                    ReleaseInfo candidate = parseReleaseObject(item);
+                    Version parsed = Version.parse(candidate.tagName);
+                    if (best == null || parsed.compareTo(bestVersion) > 0) {
+                        best = candidate;
+                        bestVersion = parsed;
+                    }
+                } catch (UpdateException ignored) {
+                }
+            }
+            if (best == null) {
+                throw new UpdateException("No stable Sethu release was found on GitHub.");
+            }
+            return best;
+        }
         JSONObject root;
         try {
-            root = new JSONObject(json);
+            root = new JSONObject(trimmed);
         } catch (JSONException e) {
             throw new UpdateException("The update information from GitHub could not be read.");
         }
+        return parseReleaseObject(root);
+    }
+
+    private static ReleaseInfo parseReleaseObject(JSONObject root) throws UpdateException {
         String tagName = optString(root, "tag_name");
         if (tagName.isEmpty()) {
             throw new UpdateException("The update information from GitHub could not be read.");

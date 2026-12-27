@@ -67,7 +67,7 @@
           </Grid>
           <TextBlock x:Name="ManualMessageText" Classes="muted" FontSize="11" TextWrapping="Wrap" MinHeight="15"/>
           <Border Height="1" Background="{DynamicResource BorderBrush}"/>
-          <TextBlock x:Name="VersionText" Classes="muted" FontSize="11" Text="Sethu 1.1.18 · Windows preview"/>
+          <TextBlock x:Name="VersionText" Classes="muted" FontSize="11" Text="Sethu · Windows preview"/>
         </StackPanel>
       </DockPanel>
     </Border>
@@ -310,7 +310,7 @@
               <StackPanel Spacing="8">
                 <TextBlock Text="GENERAL &amp; UPDATES" Classes="eyebrow"/>
                 <TextBlock x:Name="IncomingFolderText" Classes="muted" TextWrapping="Wrap" Text="Incoming files: Downloads\Sethu"/>
-                <TextBlock x:Name="SettingsVersionText" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Text="Sethu 1.1.18 · Windows preview"/>
+                <TextBlock x:Name="SettingsVersionText" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Text="Sethu · Windows preview"/>
                 <TextBlock x:Name="UpdateStatusText" Classes="muted" TextWrapping="Wrap" Text="Check GitHub for the latest Sethu Windows installer."/>
                 <WrapPanel>
                   <Button x:Name="CheckUpdatesButton" Content="Check for updates" Click="OnCheckUpdatesClick" Margin="0,0,8,4"/>

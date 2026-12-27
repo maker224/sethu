@@ -160,7 +160,8 @@ protocol UpdateChecking: Sendable {
     func fetchLatestRelease() async throws -> UpdateRelease
 }
 
-/// Parses GitHub's `releases/latest` JSON payload and chooses a macOS DMG asset.
+/// Parses GitHub's release-list (or legacy single-release) JSON payload, selects the
+/// highest stable version, and chooses its macOS DMG asset.
 enum GitHubReleaseParser {
     private struct Payload: Decodable {
         let tagName: String
@@ -236,12 +237,29 @@ enum GitHubReleaseParser {
     }
 
     static func parse(data: Data) throws -> UpdateRelease {
+        if let array = try? JSONDecoder().decode([Payload].self, from: data) {
+            let candidates = array.compactMap { payload -> (Payload, AppVersion)? in
+                guard !(payload.draft ?? false), !(payload.prerelease ?? false),
+                      let version = AppVersion(payload.tagName.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+                    return nil
+                }
+                return (payload, version)
+            }
+            guard let best = candidates.max(by: { $0.1 < $1.1 }) else {
+                throw UpdateCheckError.invalidData
+            }
+            return try parsePayload(best.0)
+        }
         let payload: Payload
         do {
             payload = try JSONDecoder().decode(Payload.self, from: data)
         } catch {
             throw UpdateCheckError.invalidData
         }
+        return try parsePayload(payload)
+    }
+
+    private static func parsePayload(_ payload: Payload) throws -> UpdateRelease {
         let tagName = payload.tagName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !tagName.isEmpty, AppVersion(tagName) != nil else {
             throw UpdateCheckError.invalidData
@@ -280,9 +298,9 @@ enum GitHubReleaseParser {
     }
 }
 
-/// Fetches the latest published release from the public GitHub repository.
+/// Fetches published releases from the public GitHub repository and selects the highest stable version.
 struct GitHubUpdateChecker: UpdateChecking {
-    static let defaultEndpoint = URL(string: "https://api.github.com/repos/maker224/sethu/releases/latest")!
+    static let defaultEndpoint = URL(string: "https://api.github.com/repos/maker224/sethu/releases?per_page=100")!
 
     private let endpoint: URL
     private let session: URLSession

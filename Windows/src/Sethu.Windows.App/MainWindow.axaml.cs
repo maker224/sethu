@@ -63,8 +63,8 @@ public partial class MainWindow : Window
         SettingsIdText.Text = _identity.DeviceId;
         DeviceNameBox.Text = _identity.DeviceName;
         IncomingFolderText.Text = $"Incoming files: {Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "Sethu")}";
-        SettingsVersionText.Text = "Sethu 1.1.18 · build 20 · Windows preview";
-        VersionText.Text = "Sethu 1.1.18 · Windows preview (Task 3 UI)";
+        SettingsVersionText.Text = $"Sethu {WindowsUpdateChecker.CurrentVersion} · Windows preview";
+        VersionText.Text = $"Sethu {WindowsUpdateChecker.CurrentVersion} · Windows preview";
         DevicesList.ItemsSource = _devices;
         ContactsList.ItemsSource = _contacts;
         SmsList.ItemsSource = _sms;
@@ -1066,7 +1066,7 @@ public partial class MainWindow : Window
                 UpdateStatusText.Text = "Could not read the latest Sethu release.";
                 return;
             }
-            if (WindowsUpdateChecker.IsUpdateAvailable(WindowsUpdateChecker.AppVersion, release.Version))
+            if (WindowsUpdateChecker.IsUpdateAvailable(WindowsUpdateChecker.CurrentVersion, release.Version))
             {
                 _availableWindowsUpdate = release;
                 UpdateStatusText.Text = $"Update available: Sethu {release.Version}." +
@@ -1076,7 +1076,7 @@ public partial class MainWindow : Window
             }
             else
             {
-                UpdateStatusText.Text = $"Sethu {WindowsUpdateChecker.AppVersion} is up to date." +
+                UpdateStatusText.Text = $"Sethu {WindowsUpdateChecker.CurrentVersion} is up to date." +
                     (release.SetupDownloadUrl is null ? "" : " Windows installer .exe is published on GitHub.");
             }
             LogActivity($"Update check: latest release {release.TagName}");

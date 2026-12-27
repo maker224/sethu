@@ -80,6 +80,33 @@ public final class UpdateCheckerTest {
     }
 
     @Test
+    public void releaseListSelectsHighestStableVersionNotFirstPublished() throws Exception {
+        String older = "{\"tag_name\":\"v0.1.2\",\"html_url\":\"https://example.com/012\",\"draft\":false,\"prerelease\":false,"
+                + "\"assets\":[{\"name\":\"Sethu-0.1.2-android.apk\",\"browser_download_url\":\"https://example.com/012.apk\"}]}";
+        String newer = "{\"tag_name\":\"v0.1.3\",\"html_url\":\"https://example.com/013\",\"draft\":false,\"prerelease\":false,"
+                + "\"body\":\"<!-- sethu-release: {\\\"android\\\":{\\\"version\\\":\\\"0.1.3\\\",\\\"build\\\":13,\\\"fingerprint\\\":\\\"fp013\\\"}} -->\","
+                + "\"assets\":[{\"name\":\"Sethu-0.1.3-android.apk\",\"browser_download_url\":\"https://example.com/013.apk\"}]}";
+        String prerelease = "{\"tag_name\":\"v0.1.4\",\"html_url\":\"https://example.com/014\",\"draft\":false,\"prerelease\":true,"
+                + "\"assets\":[{\"name\":\"Sethu-0.1.4-android.apk\",\"browser_download_url\":\"https://example.com/014.apk\"}]}";
+        for (String json : new String[] {
+                "[" + older + "," + newer + "," + prerelease + "]",
+                "[" + newer + "," + older + "," + prerelease + "]"
+        }) {
+            UpdateChecker.ReleaseInfo release = UpdateChecker.parseRelease(json);
+            assertEquals("0.1.3", release.version);
+            assertEquals("https://example.com/013.apk", release.apkUrl);
+            assertEquals(13, release.build);
+            assertEquals("fp013", release.fingerprint);
+            assertEquals(UpdateChecker.Status.UPDATE_AVAILABLE,
+                    UpdateChecker.evaluate("0.1.2", release).status);
+            assertEquals(UpdateChecker.Status.UP_TO_DATE,
+                    UpdateChecker.evaluate("0.1.3", 13L, "fp013", release).status);
+            assertEquals(UpdateChecker.Status.UP_TO_DATE,
+                    UpdateChecker.evaluate("0.1.4", 14L, "fp014", release).status);
+        }
+    }
+
+    @Test
     public void rejectsMalformedReleasesWithClearErrors() {
         String[] badPayloads = new String[] {
                 null,
