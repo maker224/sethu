@@ -70,9 +70,9 @@ jobs:
         shell: bash
         run: |
           VERSION="$(sed -n 's/^[[:space:]]*MARKETING_VERSION:[[:space:]]*"\(.*\)"/\1/p' project.yml | head -1)"
-          ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          ISCC="C:/Program Files (x86)/Inno Setup 6/ISCC.exe"
           if [ ! -x "$ISCC" ]; then choco install innosetup -y --no-progress; fi
-          "$ISCC" "/DMyAppVersion=$VERSION" "Windows/installer/sethu.iss"
+          MSYS_NO_PATHCONV=1 "$ISCC" "/DMyAppVersion=$VERSION" "Windows/installer/sethu.iss"
 
       - name: Upload Windows preview exe
         uses: actions/upload-artifact@v4
