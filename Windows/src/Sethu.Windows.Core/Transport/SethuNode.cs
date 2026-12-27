@@ -37,6 +37,7 @@ public sealed class SethuNode : IAsyncDisposable
     public TransportLink? Link { get; private set; }
     public PairingSession? Pairing { get; private set; }
     public string? LastError { get; private set; }
+    public IReadOnlyDictionary<string, string> PeerServiceModes { get; private set; } = new Dictionary<string, string>();
 
     public event Action? Changed;
     public event Action<NetworkPacket>? PacketReceived;
@@ -417,6 +418,7 @@ public sealed class SethuNode : IAsyncDisposable
             }
             Paired?.Invoke(identity);
             Changed?.Invoke();
+            _ = Task.Run(() => SendServiceStateAsync(link));
         };
         session.Unpaired += () =>
         {
@@ -430,6 +432,7 @@ public sealed class SethuNode : IAsyncDisposable
         };
         lock (_sync) Pairing = session;
         Changed?.Invoke();
+        if (link.IsPaired) _ = Task.Run(() => SendServiceStateAsync(link));
         await Task.CompletedTask;
         _ = Task.Run(() => ReadLoopAsync(link, session, _cts?.Token ?? CancellationToken.None));
     }
@@ -449,6 +452,11 @@ public sealed class SethuNode : IAsyncDisposable
                 }
                 else
                 {
+                    if (packet.Type == SethuConstants.ServiceState)
+                    {
+                        PeerServiceModes = SethuServicesCatalog.ParseAnnouncement(packet);
+                        Changed?.Invoke();
+                    }
                     PacketReceived?.Invoke(packet);
                 }
             }
@@ -483,6 +491,17 @@ public sealed class SethuNode : IAsyncDisposable
             if (shouldReconnect && token is { IsCancellationRequested: false } && _cts is not null)
                 _ = Task.Run(() => ReconnectLoopAsync(peerId, token), token);
         }
+    }
+
+    private async Task SendServiceStateAsync(TransportLink link)
+    {
+        if (!link.IsPaired || link.IsClosed) return;
+        try
+        {
+            var body = SethuServicesCatalog.BuildAnnouncement(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            await link.SendAsync(new NetworkPacket(SethuConstants.ServiceState, body)).ConfigureAwait(false);
+        }
+        catch { }
     }
 
     private async Task ReconnectLoopAsync(string deviceId, CancellationToken token)

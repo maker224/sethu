@@ -120,6 +120,8 @@
                   <Button x:Name="PingButton" Content="Send Ping" Click="OnPingClick" Margin="0,0,8,6" IsEnabled="False"/>
                   <Button x:Name="DisconnectButton" Content="Disconnect" Click="OnDisconnectClick" Margin="0,0,8,6" IsEnabled="False"/>
                   <Button x:Name="UnpairButton" Content="Unpair" Click="OnUnpairClick" Margin="0,0,8,6" IsVisible="False"/>
+                  <Button x:Name="FindPhoneButton" Content="Ring Phone" Click="OnFindPhoneClick" Margin="0,0,8,6" IsEnabled="False"/>
+                  <Button x:Name="StepAwayButton" Content="Step Away" Click="OnStepAwayClick" Margin="0,0,8,6" IsEnabled="False"/>
                 </WrapPanel>
                 <Border x:Name="PairingCard" Classes="inset" IsVisible="False">
                   <StackPanel Spacing="5">
@@ -137,10 +139,10 @@
                 <TextBlock Text="CONTEXT RULES" Classes="eyebrow"/>
                 <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="Opt-in · all off by default. Every destructive or system-level action requires explicit opt-in and is logged."/>
                 <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto">
-                  <Border Classes="inset" Margin="0,0,8,8"><Grid ColumnDefinitions="*,Auto"><StackPanel><TextBlock Text="Focus / DND mirroring" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/><TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="Suppress mirrored notifications while a paired device is in DND."/></StackPanel><ToggleSwitch Grid.Column="1" IsChecked="False" VerticalAlignment="Center"/></Grid></Border>
-                  <Border Grid.Column="1" Classes="inset" Margin="0,0,0,8"><Grid ColumnDefinitions="*,Auto"><StackPanel><TextBlock Text="Auto-mute on incoming call" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/><TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="Pause Windows media and mute audio during calls; restore after the call."/></StackPanel><ToggleSwitch Grid.Column="1" IsChecked="False" VerticalAlignment="Center"/></Grid></Border>
-                  <Border Grid.Row="1" Classes="inset" Margin="0,0,8,0"><Grid ColumnDefinitions="*,Auto"><StackPanel><TextBlock Text="Step Away Lock" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/><TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="One-tap Step Away locks Windows, pauses playback and pauses notification mirroring."/></StackPanel><ToggleSwitch Grid.Column="1" IsChecked="False" VerticalAlignment="Center"/></Grid></Border>
-                  <Border Grid.Row="1" Grid.Column="1" Classes="inset"><Grid ColumnDefinitions="*,Auto"><StackPanel><TextBlock Text="LAN-drop auto-lock" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/><TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="Lock Windows if the paired device drops off the local network for the grace period."/></StackPanel><ToggleSwitch Grid.Column="1" IsChecked="False" VerticalAlignment="Center"/></Grid></Border>
+                  <Border Classes="inset" Margin="0,0,8,8"><Grid ColumnDefinitions="*,Auto"><StackPanel><TextBlock Text="Focus / DND mirroring" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/><TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="Suppress mirrored notifications while a paired device is in DND."/></StackPanel><ToggleSwitch x:Name="DndToggle" Grid.Column="1" IsChecked="False" VerticalAlignment="Center"/></Grid></Border>
+                  <Border Grid.Column="1" Classes="inset" Margin="0,0,0,8"><Grid ColumnDefinitions="*,Auto"><StackPanel><TextBlock Text="Auto-mute on incoming call" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/><TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="Pause Windows media and mute audio during calls; restore after the call."/></StackPanel><ToggleSwitch x:Name="CallMuteToggle" Grid.Column="1" IsChecked="False" VerticalAlignment="Center"/></Grid></Border>
+                  <Border Grid.Row="1" Classes="inset" Margin="0,0,8,0"><Grid ColumnDefinitions="*,Auto"><StackPanel><TextBlock Text="Step Away Lock" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/><TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="One-tap Step Away locks Windows, pauses playback and pauses notification mirroring."/></StackPanel><ToggleSwitch x:Name="StepAwayToggle" Grid.Column="1" IsChecked="False" VerticalAlignment="Center"/></Grid></Border>
+                  <Border Grid.Row="1" Grid.Column="1" Classes="inset"><Grid ColumnDefinitions="*,Auto"><StackPanel><TextBlock Text="LAN-drop auto-lock" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/><TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="Lock Windows if the paired device drops off the local network for the grace period."/></StackPanel><ToggleSwitch x:Name="LanLockToggle" Grid.Column="1" IsChecked="False" VerticalAlignment="Center"/></Grid></Border>
                 </Grid>
               </StackPanel>
             </Border>
@@ -283,5 +285,18 @@
         </Grid>
       </ScrollViewer>
     </Grid>
-  </Grid>
+
+  <Border x:Name="OtpCard" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Top"
+          Margin="0,86,24,0" Width="330" Classes="card" IsVisible="False">
+    <StackPanel Spacing="6">
+      <TextBlock Text="VERIFICATION CODE" Classes="eyebrow"/>
+      <TextBlock x:Name="OtpCodeText" FontSize="28" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}"/>
+      <TextBlock x:Name="OtpSourceText" Classes="muted" FontSize="12" TextWrapping="Wrap"/>
+      <WrapPanel>
+        <Button Content="Copy code" Click="OnCopyOtpClick" Margin="0,0,8,4"/>
+        <Button Content="Dismiss" Click="OnDismissOtpClick" Margin="0,0,0,4"/>
+      </WrapPanel>
+    </StackPanel>
+  </Border>
+</Grid>
 </Window>

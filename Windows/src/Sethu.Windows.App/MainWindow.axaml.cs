@@ -1,9 +1,11 @@
 using System.Collections.ObjectModel;
+using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Sethu.Windows.Core;
+using Sethu.Windows.Core.Integrations;
 using Sethu.Windows.Core.Protocol;
 using Sethu.Windows.Core.Transport;
 
@@ -24,6 +26,15 @@ public partial class MainWindow : Window
     private string _category = "all";
     private string _lastPairingCode = "";
     private string _incomingSharedText = "";
+    private string _lastClipboardText = "";
+    private bool _syncingClipboard;
+    private bool _localDndSuppressed;
+    private DateTimeOffset _lastBatterySent = DateTimeOffset.MinValue;
+    private int _peerBatteryPercent = -1;
+    private bool _peerBatteryCharging;
+    private string _otpCode = "";
+    private DateTimeOffset _otpClearAt = DateTimeOffset.MinValue;
+    private DispatcherTimer? _integrationTimer;
 
     public MainWindow()
     {
@@ -63,13 +74,20 @@ public partial class MainWindow : Window
 
         RebuildThemeControls();
         RefreshFeedUi();
+        _integrationTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
+        _integrationTimer.Tick += async (_, _) => await IntegrationTickAsync();
+        _integrationTimer.Start();
 
         Opened += async (_, _) =>
         {
             await StartNodeAsync();
             RefreshNodeUi();
         };
-        Closed += async (_, _) => { if (_node is not null) await _node.DisposeAsync(); };
+        Closed += async (_, _) =>
+        {
+            _integrationTimer?.Stop();
+            if (_node is not null) await _node.DisposeAsync();
+        };
     }
 
     private async Task StartNodeAsync()
@@ -87,6 +105,8 @@ public partial class MainWindow : Window
             node.Paired += identity => Dispatcher.UIThread.Post(() =>
             {
                 LogActivity($"Paired with {identity.DeviceName}.");
+                ToastNotifier.Show("Sethu", $"Paired with {identity.DeviceName}");
+                _ = SendBatteryAsync();
                 RefreshNodeUi();
             });
             node.Unpaired += () => Dispatcher.UIThread.Post(() => LogActivity("Device unpaired."));
@@ -142,6 +162,8 @@ public partial class MainWindow : Window
             BridgePeerSub.Text = "Waiting for a paired device";
             PingButton.IsEnabled = false;
             DisconnectButton.IsEnabled = false;
+            FindPhoneButton.IsEnabled = false;
+            StepAwayButton.IsEnabled = false;
             PairButton.IsEnabled = false;
             UnpairButton.IsVisible = false;
             AcceptPairButton.IsVisible = false;
@@ -152,8 +174,12 @@ public partial class MainWindow : Window
 
         ConnectionStatusText.Text = link.IsPaired ? "Connected · Paired · TLS 1.2" : "Connected · Unpaired · TLS 1.2";
         BridgePeerName.Text = link.PeerIdentity.DeviceName;
-        BridgePeerSub.Text = $"{link.PeerIdentity.DeviceType} · {link.RemoteAddress}:{link.RemotePort}";
+        var peerBattery = _peerBatteryPercent >= 0
+            ? $" · Battery {_peerBatteryPercent}%{(_peerBatteryCharging ? "⚡" : "")}" : "";
+        BridgePeerSub.Text = $"{link.PeerIdentity.DeviceType} · {link.RemoteAddress}:{link.RemotePort}{peerBattery}";
         PingButton.IsEnabled = link.IsPaired;
+        FindPhoneButton.IsEnabled = link.IsPaired;
+        StepAwayButton.IsEnabled = link.IsPaired;
         DisconnectButton.IsEnabled = true;
         UnpairButton.IsVisible = link.IsPaired;
         var state = pair?.State ?? PairingState.Idle;
@@ -204,7 +230,9 @@ public partial class MainWindow : Window
         switch (packet.Type)
         {
             case SethuConstants.Ping:
-                LogActivity($"Ping from {peer}" + (string.IsNullOrEmpty(packet.GetString("message")) ? "" : $": {packet.GetString("message")}"));
+                var message = packet.GetString("message") ?? "";
+                LogActivity($"Ping from {peer}" + (string.IsNullOrEmpty(message) ? "" : $": {message}"));
+                ToastNotifier.Show($"Ping from {peer}", string.IsNullOrEmpty(message) ? "Ping!" : message);
                 break;
             case SethuConstants.Notification:
                 if (packet.GetBool("isCancel")) break;
@@ -229,26 +257,179 @@ public partial class MainWindow : Window
                 });
                 if (_feed.Count > 200) _feed.RemoveRange(200, _feed.Count - 200);
                 RefreshFeedUi();
+                if (!_localDndSuppressed)
+                    ToastNotifier.Show(string.IsNullOrWhiteSpace(app) ? "Sethu" : app, string.IsNullOrWhiteSpace(title) ? text : $"{title}: {text}");
                 break;
             case SethuConstants.ShareRequest:
                 var shared = packet.GetString("text") ?? packet.GetString("url") ?? "";
-                if (!string.IsNullOrWhiteSpace(shared))
-                {
-                    _incomingSharedText = shared;
-                    IncomingDropText.Text = shared;
-                    LogActivity($"Shared item received from {peer}");
-                }
+                HandleIncomingShared(shared, peer, "shared item");
                 break;
             case SethuConstants.ClipboardSync:
-                var clip = packet.GetString("text") ?? "";
-                if (!string.IsNullOrWhiteSpace(clip))
-                {
-                    _incomingSharedText = clip;
-                    IncomingDropText.Text = clip;
-                    LogActivity($"Clipboard received from {peer}");
-                }
+            case SethuConstants.PasteboardHistory:
+                HandleIncomingShared(packet.GetString("text") ?? "", peer, "clipboard");
+                break;
+            case SethuConstants.Otp:
+                if (packet.GetString("code") is { Length: > 0 } otp)
+                    ShowOtp(otp, packet.GetString("source") ?? peer);
+                break;
+            case SethuConstants.Battery:
+                var charge = packet.GetLong("currentCharge") ?? -1;
+                _peerBatteryPercent = charge < 0 ? -1 : (int)charge;
+                _peerBatteryCharging = packet.GetBool("isCharging");
+                RefreshNodeUi();
+                break;
+            case SethuConstants.BatteryRequest:
+                _ = SendBatteryAsync();
+                break;
+            case SethuConstants.ServiceState:
+                var modes = SethuServicesCatalog.ParseAnnouncement(packet);
+                LogActivity($"Sethu service directory from {peer}: {modes.Count(m => m.Value == "native")} native services");
+                break;
+            case SethuConstants.MousepadRequest:
+                var action = WindowsNative.HandleMousepadRequest(packet);
+                if (action is not null) LogActivity($"{action} from {peer}");
+                else if (!WindowsNative.IsSupported) LogActivity($"Remote input packet from {peer} ignored on non-Windows host");
+                break;
+            case SethuConstants.LockRequest:
+                if (WindowsNative.LockWorkstation()) LogActivity($"Lock requested by {peer}");
+                break;
+            case SethuConstants.AutomationEvent:
+                HandleAutomation(packet, peer);
                 break;
         }
+    }
+
+    private void HandleIncomingShared(string shared, string peer, string kind)
+    {
+        if (string.IsNullOrWhiteSpace(shared)) return;
+        _incomingSharedText = shared;
+        _lastClipboardText = shared;
+        IncomingDropText.Text = shared;
+        _ = SetClipboardAsync(shared);
+        if (DetectOtp(shared) is { } otp) ShowOtp(otp, $"{peer} {kind}");
+        LogActivity($"Received {kind} from {peer}");
+    }
+
+    private async Task SetClipboardAsync(string text)
+    {
+        try
+        {
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is not null) await clipboard.SetTextAsync(text);
+        }
+        catch { }
+    }
+
+    private static string? DetectOtp(string text)
+    {
+        var trimmed = text.Trim();
+        if (trimmed.Length is >= 4 and <= 8 && trimmed.All(char.IsDigit)) return trimmed;
+        if (!text.Contains("otp", StringComparison.OrdinalIgnoreCase) && !text.Contains("code", StringComparison.OrdinalIgnoreCase)
+            && !text.Contains("verification", StringComparison.OrdinalIgnoreCase)) return null;
+        var match = Regex.Match(text, "(?<!\\d)(\\d{4,8})(?!\\d)");
+        return match.Success ? match.Value : null;
+    }
+
+    private void ShowOtp(string code, string source)
+    {
+        _otpCode = code;
+        _otpClearAt = DateTimeOffset.UtcNow.AddSeconds(60);
+        OtpCodeText.Text = code.Length == 6 ? $"{code[..3]} {code[3..]}" : code;
+        OtpSourceText.Text = $"{source} · clears from clipboard in 60s";
+        OtpCard.IsVisible = true;
+        LogActivity($"Verification code detected from {source}");
+        ToastNotifier.Show("Sethu verification code", code);
+    }
+
+    private async void OnCopyOtpClick(object? sender, RoutedEventArgs e)
+    {
+        if (_otpCode.Length == 0) return;
+        await SetClipboardAsync(_otpCode);
+        _otpClearAt = DateTimeOffset.UtcNow.AddSeconds(60);
+        OtpSourceText.Text = "Copied · clipboard auto-clears in 60s";
+    }
+
+    private void OnDismissOtpClick(object? sender, RoutedEventArgs e)
+    {
+        _otpCode = "";
+        OtpCard.IsVisible = false;
+    }
+
+    private void HandleAutomation(NetworkPacket packet, string peer)
+    {
+        var rule = packet.GetString("rule")?.ToLowerInvariant() ?? "";
+        var active = packet.GetBool("active");
+        switch (rule)
+        {
+            case "dnd":
+                _localDndSuppressed = active;
+                LogActivity(active ? $"DND mirroring active from {peer}: local Sethu alerts suppressed" : "DND mirroring ended");
+                break;
+            case "callmute":
+                if (WindowsNative.MuteSystemAudio(active)) LogActivity(active ? "Call auto-mute: Windows audio muted" : "Call auto-mute: Windows audio restored");
+                else LogActivity($"Call auto-mute {(active ? "requested" : "ended")} from {peer}");
+                break;
+            case "stepaway":
+                if (active && WindowsNative.LockWorkstation()) LogActivity($"Step Away from {peer} locked Windows");
+                break;
+        }
+    }
+
+    private async Task IntegrationTickAsync()
+    {
+        var node = _node;
+        var link = node?.Link;
+        if (node is null || link is null || !link.IsPaired) return;
+        var now = DateTimeOffset.UtcNow;
+        if (_otpCode.Length > 0 && now >= _otpClearAt)
+        {
+            try
+            {
+                var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+                if (clipboard is not null && await clipboard.GetTextAsync() == _otpCode) await clipboard.ClearAsync();
+            }
+            catch { }
+            _otpCode = "";
+            OtpCard.IsVisible = false;
+            LogActivity("OTP clipboard auto-cleared after 60s");
+        }
+        if (now - _lastBatterySent > TimeSpan.FromSeconds(30)) await SendBatteryAsync();
+        if (_syncingClipboard) return;
+        var top = TopLevel.GetTopLevel(this);
+        if (top?.Clipboard is null) return;
+        _syncingClipboard = true;
+        try
+        {
+            var text = await top.Clipboard.GetTextAsync();
+            if (!string.IsNullOrWhiteSpace(text) && text != _lastClipboardText && text != _incomingSharedText && text != _otpCode)
+            {
+                _lastClipboardText = text;
+                await node.SendAsync(new NetworkPacket(SethuConstants.ClipboardSync, new System.Text.Json.Nodes.JsonObject { ["text"] = text }));
+                LogActivity($"Clipboard sent to {link.PeerIdentity.DeviceName}");
+            }
+        }
+        catch { }
+        finally { _syncingClipboard = false; }
+    }
+
+    private async Task SendBatteryAsync()
+    {
+        var node = _node;
+        if (node?.Link is not { IsPaired: true } link) return;
+        var battery = WindowsNative.GetBattery();
+        if (battery is null) return;
+        _lastBatterySent = DateTimeOffset.UtcNow;
+        try
+        {
+            await node.SendAsync(new NetworkPacket(SethuConstants.Battery,
+                new System.Text.Json.Nodes.JsonObject
+                {
+                    ["currentCharge"] = battery.Value.Percent,
+                    ["isCharging"] = battery.Value.Charging,
+                    ["thresholdEvent"] = ""
+                }));
+        }
+        catch { }
     }
 
     private static string ClassifyNotification(string app, string title, string text, NetworkPacket packet)
@@ -501,5 +682,32 @@ public partial class MainWindow : Window
             LogActivity("Device name saved. Restart Sethu to advertise it.");
         }
         catch (Exception ex) { ActivityText.Text = "Could not save name: " + ex.Message; }
+    }
+
+    private async void OnFindPhoneClick(object? sender, RoutedEventArgs e)
+    {
+        if (_node?.Link is not { IsPaired: true } link) { LogActivity("Pair and connect first"); return; }
+        try
+        {
+            await _node.SendAsync(new NetworkPacket(SethuConstants.FindMyPhoneRequest, new System.Text.Json.Nodes.JsonObject()));
+            LogActivity($"Asked {link.PeerIdentity.DeviceName} to ring");
+        }
+        catch (Exception ex) { LogActivity("Find phone failed: " + ex.Message); }
+    }
+
+    private void OnStepAwayClick(object? sender, RoutedEventArgs e)
+    {
+        if (StepAwayToggle.IsChecked != true)
+        {
+            LogActivity("Enable Step Away Lock in Context Rules (opt-in) first");
+            return;
+        }
+        if (!WindowsNative.IsSupported)
+        {
+            LogActivity("Step Away lock is a Windows-native action (no-op on preview host)");
+            return;
+        }
+        if (WindowsNative.LockWorkstation()) LogActivity("Step Away locked Windows");
+        else LogActivity("Step Away lock failed");
     }
 }

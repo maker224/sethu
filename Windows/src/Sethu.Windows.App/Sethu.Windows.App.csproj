@@ -25,6 +25,10 @@
   </ItemGroup>
 
   <ItemGroup>
+    <AvaloniaResource Include="Assets\**" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Sethu.Windows.Core\Sethu.Windows.Core.csproj" />
   </ItemGroup>
 </Project>
