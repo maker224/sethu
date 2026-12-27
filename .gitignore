@@ -11,3 +11,6 @@ Android/local.properties
 Android/build/
 Android/app/build/
 Android/.kotlin/
+Windows/**/bin/
+Windows/**/obj/
+Windows/.vs/

@@ -137,6 +137,38 @@ public final class FeedStoreSupportTest {
     }
 
     @Test
+    public void groupSummaryArtifactsExcludedFromCountsPreviewAndGrouping() {
+        SethuState.FeedNotificationUi summary = item(
+                "summary", DEVICE_A, "out", "Shell", "", "", 300,
+                "0|com.android.shell|g:Aggregate_AlertingSection", "");
+        summary.silent = true;
+        SethuState.FeedNotificationUi real = item(
+                "real", DEVICE_A, "out", "Shell", "QA Title 123", "QA Body 456", 200,
+                "0|com.android.shell|g:Aggregate_AlertingSection", "");
+
+        assertTrue(FeedStoreSupport.isGroupSummaryArtifact(summary));
+        assertFalse(FeedStoreSupport.isGroupSummaryArtifact(real));
+        SethuState.FeedNotificationUi blankSilent = item("blank", DEVICE_A, "out", "Shell", " ", " ", 400, "", "");
+        blankSilent.silent = true;
+        assertTrue(FeedStoreSupport.isGroupSummaryArtifact(blankSilent));
+
+        List<SethuState.FeedNotificationUi> feed =
+                new ArrayList<>(Arrays.asList(summary, real));
+        FeedStoreSupport.GroupingResult result =
+                FeedStoreSupport.group(feed, "all", "", Collections.emptySet());
+        assertEquals(Integer.valueOf(1), result.counts.get("all"));
+        assertEquals(Integer.valueOf(1), result.counts.get("apps"));
+        assertEquals(Integer.valueOf(0), result.counts.get("messages"));
+        assertEquals(1, result.totalUnread);
+        assertEquals(1, result.activeGroups.size());
+        FeedStoreSupport.Group group = result.activeGroups.get(0);
+        assertEquals("Shell", group.appName);
+        assertEquals(1, group.items.size());
+        assertEquals("real", group.latest().id);
+        assertEquals("QA Body 456", group.preview());
+    }
+
+    @Test
     public void thumbnailValidationLruEvictionAndDeviceForgetCleanup() {
         byte[] jpeg = new byte[80];
         jpeg[0] = (byte) 0xFF; jpeg[1] = (byte) 0xD8; jpeg[2] = (byte) 0xFF; jpeg[3] = (byte) 0xE0;

@@ -61,6 +61,17 @@ final class FeedStoreSupport {
         return trimmed.isEmpty() ? "Other" : trimmed;
     }
 
+    /** OS-generated auto-group summary artifacts carry no user content. */
+    static boolean isGroupSummaryArtifact(SethuState.FeedNotificationUi item) {
+        if (item == null) return false;
+        String title = item.title == null ? "" : item.title.trim();
+        String text = item.text == null ? "" : item.text.trim();
+        if (!title.isEmpty() || !text.isEmpty()) return false;
+        if (item.silent) return true;
+        String group = item.groupName == null ? "" : item.groupName.toLowerCase(Locale.US);
+        return group.startsWith("g:") || group.contains("|g:");
+    }
+
     static boolean isMessagingApp(String appName) {
         String key = appKey(appName);
         for (String app : MESSAGING_APPS) if (key.equals(app) || key.contains(app)) return true;
@@ -144,10 +155,11 @@ final class FeedStoreSupport {
         }
 
         String preview() {
-            SethuState.FeedNotificationUi latest = latest();
-            if (latest == null) return "";
-            if (latest.text != null && !latest.text.isEmpty()) return latest.text;
-            return latest.title == null ? "" : latest.title;
+            for (SethuState.FeedNotificationUi item : items) {
+                if (item.text != null && !item.text.trim().isEmpty()) return item.text;
+                if (item.title != null && !item.title.trim().isEmpty()) return item.title;
+            }
+            return "";
         }
 
         boolean hasReply() {
@@ -188,9 +200,13 @@ final class FeedStoreSupport {
         GroupingResult result = new GroupingResult();
         for (String cat : CATEGORIES) result.counts.put(cat, 0);
         if (items == null) return result;
-        result.counts.put(CATEGORY_ALL, items.size());
+        List<SethuState.FeedNotificationUi> visible = new ArrayList<>();
         for (SethuState.FeedNotificationUi item : items) {
-            if (item == null) continue;
+            if (item == null || isGroupSummaryArtifact(item)) continue;
+            visible.add(item);
+        }
+        result.counts.put(CATEGORY_ALL, visible.size());
+        for (SethuState.FeedNotificationUi item : visible) {
             String cat = categoryFor(item);
             result.counts.put(cat, result.counts.get(cat) + 1);
         }
@@ -200,8 +216,7 @@ final class FeedStoreSupport {
         }
         String activeFilter = filter == null || filter.isEmpty() ? CATEGORY_ALL : filter;
         Map<String, Group> grouped = new LinkedHashMap<>();
-        for (SethuState.FeedNotificationUi item : items) {
-            if (item == null) continue;
+        for (SethuState.FeedNotificationUi item : visible) {
             String cat = categoryFor(item);
             if (!CATEGORY_ALL.equals(activeFilter) && !cat.equals(activeFilter)) continue;
             String key = groupKey(item);

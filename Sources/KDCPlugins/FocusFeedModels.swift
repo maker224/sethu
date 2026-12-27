@@ -49,13 +49,108 @@ public enum FocusFeedClassifier {
         "battery", "storage", "com.android.settings", "com.google.android.gms"
     ]
 
+    /// Well-known legacy Android package IDs found in Focus Feed caches from
+    /// builds that forwarded `packageName` instead of a friendly app label.
+    private static let legacyPackageLabels: [String: String] = [
+        "com.heytap.themestore": "Theme Store",
+        "com.heytap.market": "App Market",
+        "com.google.android.googlequicksearchbox": "Google",
+        "com.finshell.fin": "FinShell",
+        "com.flipkart.android": "Flipkart",
+        "com.google.android.apps.photos": "Photos",
+        "com.android.shell": "Shell",
+        "com.whatsapp": "WhatsApp",
+        "org.telegram.messenger": "Telegram",
+        "com.instagram.android": "Instagram",
+        "com.google.android.gm": "Gmail",
+        "com.android.dialer": "Phone",
+        "com.google.android.dialer": "Phone",
+        "com.android.settings": "Settings",
+        "com.google.android.gms": "Google Play Services",
+        "com.android.systemui": "System UI",
+        "com.android.mms": "Messages",
+        "com.google.android.apps.messaging": "Google Messages",
+        "com.samsung.android.messaging": "Messages",
+        "com.samsung.android.dialer": "Phone",
+        "com.microsoft.office.outlook": "Outlook",
+        "com.google.android.apps.maps": "Maps",
+        "com.google.android.youtube": "YouTube",
+        "com.android.chrome": "Chrome",
+        "com.android.vending": "Play Store"
+    ]
+
+    private static let genericPackageSegments: Set<String> = [
+        "com", "org", "net", "io", "android", "apps", "app", "mobile", "client", "google"
+    ]
+
+    /// True for strings shaped like an Android application ID (`com.example.app`).
+    public static func isLegacyPackageName(_ raw: String) -> Bool {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard trimmed.count >= 3 else { return false }
+        let parts = trimmed.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count >= 2 else { return false }
+        return parts.allSatisfy { part in
+            guard let first = part.first, first.isASCII, first.isLetter else { return false }
+            return part.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_") }
+        }
+    }
+
+    /// Converts legacy raw Android package IDs into readable app names.
+    /// Normal labels (including spaces, punctuation and mixed case) pass through.
+    public static func normalizeLegacyAppName(_ raw: String) -> String {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard isLegacyPackageName(trimmed) else { return trimmed }
+        let lower = trimmed.lowercased()
+        if let known = legacyPackageLabels[lower] { return known }
+        let meaningful = trimmed.split(separator: ".").map(String.init)
+            .filter { !genericPackageSegments.contains($0.lowercased()) }
+        guard let segment = meaningful.last ?? trimmed.split(separator: ".").last.map(String.init) else {
+            return trimmed
+        }
+        let words = humanizePackageSegment(segment)
+        return words.isEmpty ? trimmed : words
+    }
+
+    private static func humanizePackageSegment(_ segment: String) -> String {
+        var words: [String] = []
+        var current = ""
+        for ch in segment {
+            if ch == "_" || ch == "-" {
+                if !current.isEmpty { words.append(current); current = "" }
+            } else if ch.isUppercase && !current.isEmpty {
+                words.append(current)
+                current = String(ch)
+            } else {
+                current.append(ch)
+            }
+        }
+        if !current.isEmpty { words.append(current) }
+        return words.map { word in
+            guard let first = word.first else { return "" }
+            return String(first).uppercased() + word.dropFirst().lowercased()
+        }.joined(separator: " ")
+    }
+
+    /// Android auto-group summary notifications have no real content and are a
+    /// transport artifact, not a user notification. Legacy caches may still
+    /// contain them as silent notifications with empty title/text and a `g:`
+    /// group key.
+    public static func isGroupSummaryArtifact(_ notification: DeviceNotification) -> Bool {
+        let title = notification.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = notification.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard title.isEmpty, text.isEmpty else { return false }
+        if notification.silent { return true }
+        let group = (notification.groupName ?? "").lowercased()
+        return group.hasPrefix("g:") || group.contains("|g:")
+    }
+
     public static func appKey(_ appName: String) -> String {
-        let trimmed = appName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let trimmed = normalizeLegacyAppName(appName).lowercased()
         return trimmed.isEmpty ? "other" : trimmed
     }
 
     public static func displayAppName(_ appName: String) -> String {
-        let trimmed = appName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = normalizeLegacyAppName(appName)
         return trimmed.isEmpty ? "Other" : trimmed
     }
 
@@ -153,9 +248,13 @@ public struct FocusFeedGroup: Identifiable, Sendable, Equatable {
     public var hasReply: Bool { notifications.contains { !($0.requestReplyId ?? "").isEmpty } }
     public var replyId: String? { notifications.compactMap(\.requestReplyId).first }
     public var preview: String {
-        guard let latest else { return "" }
-        if !latest.text.isEmpty { return latest.text }
-        return latest.title
+        let latestContent = notifications.first {
+            !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                || !$0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        } ?? notifications.first
+        guard let latestContent else { return "" }
+        if !latestContent.text.isEmpty { return latestContent.text }
+        return latestContent.title
     }
     public var latestTime: Date? {
         notifications.compactMap(\.time).max()
@@ -210,15 +309,16 @@ public enum FocusFeedGrouper {
         query: String = "",
         silencedApps: Set<String> = []
     ) -> FocusFeedResult {
+        let visibleNotifications = notifications.filter { !FocusFeedClassifier.isGroupSummaryArtifact($0) }
         var counts: [FeedCategory: Int] = [:]
         for category in FeedCategory.allCases { counts[category] = 0 }
-        counts[.all] = notifications.count
-        for n in notifications {
+        counts[.all] = visibleNotifications.count
+        for n in visibleNotifications {
             let cat = FocusFeedClassifier.category(for: n)
             counts[cat, default: 0] += 1
         }
         let normalizedSilenced = Set(silencedApps.map { FocusFeedClassifier.appKey($0) })
-        let categoryFiltered = notifications.filter { filter == .all || FocusFeedClassifier.category(for: $0) == filter }
+        let categoryFiltered = visibleNotifications.filter { filter == .all || FocusFeedClassifier.category(for: $0) == filter }
         let grouped = Dictionary(grouping: categoryFiltered) { FocusFeedClassifier.groupKey(for: $0) }
         var groups: [FocusFeedGroup] = []
         for (key, items) in grouped {
@@ -509,14 +609,36 @@ public final class FocusFeedStore: @unchecked Sendable {
 
     private func loadFromDisk() {
         let decoder = JSONDecoder()
+        var prunedSummaryKeys = Set<String>()
+        var historyChanged = false
+        var repliesChanged = false
+        var thumbnailsChanged = false
         if let data = try? Data(contentsOf: historyURL),
            let items = try? decoder.decode([DeviceNotification].self, from: data) {
-            for item in items { history[key(deviceId: item.deviceId, id: item.id)] = item }
+            for item in items {
+                let itemKey = key(deviceId: item.deviceId, id: item.id)
+                if FocusFeedClassifier.isGroupSummaryArtifact(item) {
+                    prunedSummaryKeys.insert(itemKey)
+                    historyChanged = true
+                    continue
+                }
+                var migrated = item
+                let normalized = FocusFeedClassifier.normalizeLegacyAppName(item.appName)
+                if normalized != item.appName {
+                    migrated.appName = normalized
+                    historyChanged = true
+                }
+                history[itemKey] = migrated
+            }
         }
         if let data = try? Data(contentsOf: repliesURL),
            let items = try? decoder.decode([FeedReplyEntry].self, from: data) {
             for item in items {
                 let k = key(deviceId: item.deviceId, id: item.notificationId)
+                if prunedSummaryKeys.contains(k) {
+                    repliesChanged = true
+                    continue
+                }
                 replies[k, default: []].append(item)
             }
         }
@@ -524,6 +646,11 @@ public final class FocusFeedStore: @unchecked Sendable {
            let items = try? decoder.decode([ThumbnailMeta].self, from: data) {
             for meta in items {
                 let fileURL = thumbnailsDirectoryURL.appendingPathComponent(meta.fileName, isDirectory: false)
+                if prunedSummaryKeys.contains(meta.key) {
+                    try? fileManager.removeItem(at: fileURL)
+                    thumbnailsChanged = true
+                    continue
+                }
                 if fileManager.fileExists(atPath: fileURL.path) {
                     thumbnailIndex[meta.key] = meta
                     accessTick = max(accessTick, meta.lastAccessMs)
@@ -531,7 +658,9 @@ public final class FocusFeedStore: @unchecked Sendable {
             }
         }
         let trimmed = trimHistoryLocked()
-        if trimmed { persistHistoryLocked() }
+        if historyChanged || trimmed { persistHistoryLocked() }
+        if repliesChanged { persistRepliesLocked() }
+        if thumbnailsChanged { persistThumbnailIndexLocked() }
     }
 
     private func key(deviceId: String, id: String) -> String {
@@ -588,11 +717,14 @@ public final class FocusFeedStore: @unchecked Sendable {
 
     @discardableResult
     public func saveNotification(_ notification: DeviceNotification) -> DeviceNotification {
-        lock.withLock {
-            history[key(deviceId: notification.deviceId, id: notification.id)] = notification
+        var normalized = notification
+        normalized.appName = FocusFeedClassifier.normalizeLegacyAppName(notification.appName)
+        guard !FocusFeedClassifier.isGroupSummaryArtifact(normalized) else { return normalized }
+        return lock.withLock {
+            history[key(deviceId: normalized.deviceId, id: normalized.id)] = normalized
             _ = trimHistoryLocked()
             persistHistoryLocked()
-            return notification
+            return normalized
         }
     }
 

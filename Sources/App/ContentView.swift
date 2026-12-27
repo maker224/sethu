@@ -12,12 +12,11 @@ enum SidebarSelection: Hashable {
 
 struct ContentView: View {
     @Bindable var model: AppModel
-    @State private var selection: SidebarSelection?
 
     var body: some View {
         NavigationSplitView {
             VStack(spacing: 0) {
-                List(selection: $selection) {
+                List(selection: $model.sidebarSelection) {
                     Section("Devices") {
                         if model.devices.isEmpty {
                             VStack(alignment: .leading, spacing: 4) {
@@ -31,7 +30,7 @@ struct ContentView: View {
                             .padding(.vertical, 4)
                         } else {
                             ForEach(model.devices) { device in
-                                DeviceRow(device: device, isSelected: selection == .device(device.deviceId))
+                                DeviceRow(device: device, isSelected: model.sidebarSelection == .device(device.deviceId))
                                     .tag(SidebarSelection.device(device.deviceId))
                                     .contextMenu {
                                         if device.state != .connected, device.state != .connecting,
@@ -149,11 +148,11 @@ struct ContentView: View {
                 .glassCompatibleDefaultButtons(for: model.preferences.appearance)
         }
         .onAppear {
-            if let first = model.devices.first, selection == nil || model.sidebarRouteRequest != nil {
-                selection = .device(first.deviceId)
+            if model.sidebarSelection == nil, let first = model.devices.first {
+                model.sidebarSelection = .device(first.deviceId)
             }
             applyRequestedSidebarRoute()
-            if case .device(let id) = selection {
+            if case .device(let id) = model.sidebarSelection {
                 model.selectedDeviceId = id
             }
         }
@@ -161,12 +160,12 @@ struct ContentView: View {
             applyRequestedSidebarRoute()
         }
         .onChange(of: model.devices) { _, newDevices in
-            if selection == nil, let first = newDevices.first {
-                selection = .device(first.deviceId)
+            if model.sidebarSelection == nil, let first = newDevices.first {
+                model.sidebarSelection = .device(first.deviceId)
                 model.selectedDeviceId = first.deviceId
             }
         }
-        .onChange(of: selection) { _, newSelection in
+        .onChange(of: model.sidebarSelection) { _, newSelection in
             model.clearPluginError()
             if case .device(let id) = newSelection {
                 model.selectedDeviceId = id
@@ -196,20 +195,23 @@ struct ContentView: View {
     private func applyRequestedSidebarRoute() {
         guard let route = model.sidebarRouteRequest else { return }
         switch route {
-        case "settings": selection = .settings
-        case "feed": selection = .feed
-        case "pasteboard": selection = .pasteboard
-        case "transfers": selection = .transfers
+        case "settings": model.sidebarSelection = .settings
+        case "feed": model.sidebarSelection = .feed
+        case "pasteboard": model.sidebarSelection = .pasteboard
+        case "transfers": model.sidebarSelection = .transfers
         case "bridge":
-            if let first = model.devices.first { selection = .device(first.deviceId) }
+            if let first = model.devices.first { model.sidebarSelection = .device(first.deviceId) }
         default:
             break
         }
+        // Consume the one-shot route so later view appearances do not override
+        // the user's current sidebar selection.
+        model.sidebarRouteRequest = nil
     }
 
     @ViewBuilder
     private var detailView: some View {
-        switch selection {
+        switch model.sidebarSelection {
         case .device(let deviceId):
             if model.devices.contains(where: { $0.deviceId == deviceId }) {
                 DeviceDetailView(model: model, deviceId: deviceId)
@@ -389,7 +391,7 @@ struct HelpView: View {
                         Text("• Android 10+ restricts clipboard access; use the app's Send clipboard action.")
                         Text("• Android 15+ hides sensitive notification content unless permission is granted.")
                         Text("• Automatic capture of other macOS apps' notifications requires a helper/Full Disk Access; use Send test notification or Sethu Feed.")
-                        Text("• Sharing input devices and Virtual Monitor are not supported on macOS (see research doc).")
+                        Text("• Sharing input devices and Virtual Monitor are not supported on macOS.")
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(4)
                 }
                 GroupBox("Shortcuts") {

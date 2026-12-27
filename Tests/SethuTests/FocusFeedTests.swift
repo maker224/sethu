@@ -239,6 +239,106 @@ final class FocusFeedTests: XCTestCase {
         XCTAssertTrue(fresh.allReplies().isEmpty)
         XCTAssertEqual(fresh.thumbnailCount(), 0)
     }
+
+    func testGroupSummaryArtifactsAreExcludedFromCountsAndPreview() {
+        let summary = DeviceNotification(
+            id: "summary",
+            deviceId: deviceA,
+            appName: "Shell",
+            title: "",
+            text: "",
+            ticker: "",
+            time: Date(timeIntervalSince1970: 150),
+            silent: true,
+            groupName: "0|com.android.shell|g:Aggregate_AlertingSection"
+        )
+        let real = note(
+            "real",
+            app: "Shell",
+            title: "QA Title 123",
+            text: "QA Body 456",
+            seconds: 140,
+            group: "0|com.android.shell|g:Aggregate_AlertingSection"
+        )
+        XCTAssertTrue(FocusFeedClassifier.isGroupSummaryArtifact(summary))
+        XCTAssertFalse(FocusFeedClassifier.isGroupSummaryArtifact(real))
+
+        let result = FocusFeedGrouper.group(notifications: [summary, real])
+        XCTAssertEqual(result.counts[.all], 1)
+        XCTAssertEqual(result.counts[.apps], 1)
+        XCTAssertEqual(result.totalUnread, 1)
+        XCTAssertEqual(result.activeGroups.count, 1)
+        XCTAssertEqual(result.activeGroups.first?.notifications.map(\.id), ["real"])
+        XCTAssertEqual(result.activeGroups.first?.preview, "QA Body 456")
+
+        // A malformed newest blank/silent item never blanks out a group preview.
+        let blank = DeviceNotification(
+            id: "blank", deviceId: deviceA, appName: "Shell", title: " ", text: " ",
+            time: Date(timeIntervalSince1970: 200), silent: true
+        )
+        let direct = FocusFeedGroup(
+            id: "shell|app", appKey: "shell", appName: "Shell", conversationKey: "app",
+            senderLabel: "Shell", category: .apps, notifications: [blank, real], isSilenced: false
+        )
+        XCTAssertEqual(direct.preview, "QA Body 456")
+    }
+
+    func testLegacyPackageNamesNormalizeAndMigrateFromCache() throws {
+        XCTAssertEqual(FocusFeedClassifier.normalizeLegacyAppName("com.heytap.themestore"), "Theme Store")
+        XCTAssertEqual(FocusFeedClassifier.normalizeLegacyAppName("com.heytap.market"), "App Market")
+        XCTAssertEqual(FocusFeedClassifier.normalizeLegacyAppName("com.google.android.googlequicksearchbox"), "Google")
+        XCTAssertEqual(FocusFeedClassifier.normalizeLegacyAppName("com.finshell.fin"), "FinShell")
+        XCTAssertEqual(FocusFeedClassifier.normalizeLegacyAppName("com.flipkart.android"), "Flipkart")
+        XCTAssertEqual(FocusFeedClassifier.normalizeLegacyAppName("com.google.android.apps.photos"), "Photos")
+        XCTAssertEqual(FocusFeedClassifier.normalizeLegacyAppName("com.whatsapp"), "WhatsApp")
+        XCTAssertEqual(FocusFeedClassifier.normalizeLegacyAppName("com.example.chat_app"), "Chat App")
+        XCTAssertEqual(FocusFeedClassifier.normalizeLegacyAppName("com.foo.barBaz"), "Bar Baz")
+        XCTAssertEqual(FocusFeedClassifier.normalizeLegacyAppName("Shell"), "Shell")
+        XCTAssertEqual(FocusFeedClassifier.normalizeLegacyAppName("Sethu Android"), "Sethu Android")
+        XCTAssertEqual(FocusFeedClassifier.normalizeLegacyAppName("Google Messages"), "Google Messages")
+        XCTAssertEqual(FocusFeedClassifier.normalizeLegacyAppName(""), "")
+        XCTAssertTrue(FocusFeedClassifier.isMessagingApp("com.whatsapp"))
+        XCTAssertEqual(FocusFeedClassifier.appKey("com.whatsapp"), "whatsapp")
+
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("sethu-feed-migration-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let summary = DeviceNotification(
+            id: "summary", deviceId: deviceA, appName: "Shell", title: "", text: "", ticker: "",
+            time: Date(timeIntervalSince1970: 300), silent: true,
+            groupName: "0|com.android.shell|g:Aggregate_AlertingSection"
+        )
+        let legacyFlipkart = note("old1", app: "com.flipkart.android", title: "Sale", text: "50% off", seconds: 200)
+        let legacyDialer = note("old2", app: "com.android.dialer", title: "Missed call", text: "Missed call from 555", seconds: 100)
+        let legacy = [summary, legacyFlipkart, legacyDialer]
+        try JSONEncoder().encode(legacy).write(to: dir.appendingPathComponent("notifications.json"))
+        let staleReply = FeedReplyEntry(
+            notificationId: "summary", deviceId: deviceA, message: "should be pruned", status: .sent,
+            timestamp: Date(timeIntervalSince1970: 310)
+        )
+        try JSONEncoder().encode([staleReply]).write(to: dir.appendingPathComponent("replies.json"))
+
+        let store = FocusFeedStore(directoryURL: dir)
+        XCTAssertEqual(store.cachedHistoryCount(), 2)
+        XCTAssertNil(store.notification(deviceId: deviceA, id: "summary"))
+        XCTAssertEqual(store.notification(deviceId: deviceA, id: "old1")?.appName, "Flipkart")
+        XCTAssertEqual(store.notification(deviceId: deviceA, id: "old2")?.appName, "Phone")
+        XCTAssertTrue(store.replies(forNotificationId: "summary", deviceId: deviceA).isEmpty)
+        let group = FocusFeedGrouper.group(notifications: store.notifications())
+        XCTAssertEqual(group.activeGroups.map(\.appKey).sorted(), ["flipkart", "phone"])
+        XCTAssertEqual(group.counts[.calls], 1, "Legacy dialer package normalizes to Phone and classifies as Calls")
+        XCTAssertEqual(group.counts[.apps], 1)
+
+        // Migration is persisted and idempotent across reloads.
+        let savedData = try Data(contentsOf: dir.appendingPathComponent("notifications.json"))
+        let savedText = String(decoding: savedData, as: UTF8.self)
+        XCTAssertFalse(savedText.contains("com.flipkart.android"))
+        XCTAssertFalse(savedText.contains("com.android.dialer"))
+        XCTAssertFalse(savedText.contains("\"id\":\"summary\""))
+        let reloaded = FocusFeedStore(directoryURL: dir)
+        XCTAssertEqual(reloaded.cachedHistoryCount(), 2)
+        XCTAssertEqual(reloaded.notification(deviceId: deviceA, id: "old1")?.appName, "Flipkart")
+    }
 }
 
 private final class FocusFeedPluginRecorder: @unchecked Sendable {
@@ -335,6 +435,42 @@ final class FocusFeedPluginTests: XCTestCase {
         silenced.setSilenced("WhatsApp", true)
         await plugin.withdrawSuppressedPresented()
         XCTAssertEqual(presenter.dismissed.map(\.notificationId).sorted(), ["w1", "w2", "w3"])
+    }
+
+    func testGroupSummariesIgnoredAndLegacyPackageNamesNormalizedOnReceive() async throws {
+        let recorder = FocusFeedPluginRecorder(payloadToReturn: Data())
+        let presenter = MockNotificationPresenter()
+        let plugin = NotificationPlugin(presenter: presenter, now: { Date(timeIntervalSince1970: 1_000) })
+        await plugin.activate(context: recorder.context)
+
+        let summary = DeviceNotification(
+            id: "summary", deviceId: deviceId, appName: "Shell", title: "", text: "",
+            ticker: "", time: Date(timeIntervalSince1970: 1_000), silent: true,
+            groupName: "0|com.android.shell|g:Aggregate_AlertingSection"
+        )
+        await plugin.handlePacket(try NetworkPacket(type: PacketTypes.notification, body: summary.body), from: deviceId)
+        XCTAssertTrue(plugin.activeNotifications.isEmpty)
+        XCTAssertTrue(presenter.presented.isEmpty)
+        XCTAssertFalse(recorder.published.contains { event in
+            if case .notificationReceived = event { return true }
+            return false
+        })
+
+        let legacy = DeviceNotification(
+            id: "legacy", deviceId: deviceId, appName: "com.flipkart.android",
+            title: "Sale", text: "50% off", time: Date(timeIntervalSince1970: 2_000)
+        )
+        await plugin.handlePacket(try NetworkPacket(type: PacketTypes.notification, body: legacy.body), from: deviceId)
+        XCTAssertEqual(plugin.notification(deviceId: deviceId, id: "legacy")?.appName, "Flipkart")
+        XCTAssertEqual(presenter.presented.count, 1)
+        let publishedNotifications: [DeviceNotification] = recorder.published.compactMap { event in
+            if case .notificationReceived(_, let notification) = event { return notification }
+            return nil
+        }
+        XCTAssertEqual(publishedNotifications.count, 1)
+        XCTAssertEqual(publishedNotifications.first?.appName, "Flipkart")
+        XCTAssertEqual(publishedNotifications.first?.title, "Sale")
+        XCTAssertEqual(publishedNotifications.first?.text, "50% off")
     }
 
     func testNotificationMediaPayloadIsValidatedStoredAndPublished() async throws {

@@ -221,13 +221,36 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertTrue(UpdateDecision.isUpdateAvailable(
             currentVersion: current, currentBuild: nil, currentFingerprint: "old-fingerprint", release: refreshed
         ))
-        // Older builds without an embedded fingerprint are offered the
-        // fingerprinted release rather than assuming they match it.
-        XCTAssertTrue(UpdateDecision.isUpdateAvailable(
+        // Local/dev builds without an embedded fingerprint are not treated as a
+        // refreshed downloadable at the same version/build. Real version or
+        // build increases still update through the checks above.
+        XCTAssertFalse(UpdateDecision.isUpdateAvailable(
             currentVersion: current, currentBuild: 3, currentFingerprint: "", release: refreshed
         ))
         XCTAssertFalse(UpdateDecision.isUpdateAvailable(
             currentVersion: current, currentBuild: 3, currentFingerprint: "", release: UpdateRelease(tagName: "v1.1.1", releaseURL: releaseURL)
+        ))
+    }
+
+    func testUnfingerprintedLocalBuildOnlyUpdatesForNewerVersionOrBuild() {
+        let current = AppVersion("1.1.18")!
+        let sameRelease = UpdateRelease(
+            tagName: "v1.1.18", releaseURL: releaseURL, build: 20, fingerprint: "published-fingerprint"
+        )
+        XCTAssertFalse(UpdateDecision.isUpdateAvailable(
+            currentVersion: current, currentBuild: 20, currentFingerprint: "", release: sameRelease
+        ))
+        let newerBuild = UpdateRelease(
+            tagName: "v1.1.18", releaseURL: releaseURL, build: 21, fingerprint: "published-fingerprint"
+        )
+        XCTAssertTrue(UpdateDecision.isUpdateAvailable(
+            currentVersion: current, currentBuild: 20, currentFingerprint: "", release: newerBuild
+        ))
+        let newerVersion = UpdateRelease(
+            tagName: "v1.1.19", releaseURL: releaseURL, build: 21, fingerprint: "published-fingerprint"
+        )
+        XCTAssertTrue(UpdateDecision.isUpdateAvailable(
+            currentVersion: current, currentBuild: 20, currentFingerprint: "", release: newerVersion
         ))
     }
 
