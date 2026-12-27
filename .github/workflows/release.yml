@@ -137,8 +137,31 @@ jobs:
             dist/release-metadata-android.json
           if-no-files-found: error
 
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Test and build Windows preview exe
+        shell: bash
+        run: ./Windows/scripts/build-windows.sh
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sethu-windows-artifact
+          path: |
+            dist/Sethu-*-win-x64-preview.exe
+            dist/SHA256SUMS-windows-preview.txt
+          if-no-files-found: error
+
   publish:
-    needs: [macos, android]
+    needs: [macos, android, windows]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
@@ -156,6 +179,12 @@ jobs:
           name: sethu-android-artifact
           path: artifacts/android
 
+      - name: Download Windows artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: sethu-windows-artifact
+          path: artifacts/windows
+
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -163,6 +192,7 @@ jobs:
           mkdir -p dist
           cp artifacts/macos/* dist/
           cp artifacts/android/Sethu-*-android.apk dist/
+          cp artifacts/windows/Sethu-*-win-x64-preview.exe dist/
           cp artifacts/android/release-metadata-android.json dist/ 2>/dev/null || true
           rm -f dist/SHA256SUMS.txt
           (cd dist && sha256sum Sethu-* > SHA256SUMS.txt)

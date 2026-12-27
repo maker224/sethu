@@ -1,0 +1,134 @@
+namespace Sethu.Windows.Core.Protocol;
+
+public static class SethuConstants
+{
+    public const int ProtocolVersion = 8;
+    public const int MinSupportedProtocolVersion = 7;
+    public const int DefaultUdpPort = 1716;
+    public const int DefaultTcpPort = 1716;
+    public const int TcpPortRangeStart = 1716;
+    public const int TcpPortRangeEnd = 1764;
+    public const int MaxPacketLineBytes = 65_536;
+    public const int MaxDeviceNameLength = 32;
+
+    public const string Identity = "sethu.identity";
+    public const string Pair = "sethu.pair";
+    public const string Ping = "sethu.link.ping";
+    public const string ServiceState = "sethu.service.state";
+    public const string Battery = "sethu.vitals.battery";
+    public const string BatteryRequest = "sethu.vitals.battery.request";
+    public const string Connectivity = "sethu.vitals.connectivity";
+    public const string ConnectivityRequest = "sethu.vitals.connectivity.request";
+    public const string BridgeMetrics = "sethu.bridge.metrics";
+    public const string ClipboardSync = "sethu.clipboard.sync";
+    public const string ClipboardConnect = "sethu.clipboard.connect";
+    public const string PasteboardHistory = "sethu.pasteboard.history";
+    public const string Otp = "sethu.otp";
+    public const string ShareRequest = "sethu.vault.share.request";
+    public const string ShareRequestUpdate = "sethu.vault.share.request.update";
+    public const string Sftp = "sethu.vault.sftp";
+    public const string SftpRequest = "sethu.vault.sftp.request";
+    public const string Notification = "sethu.feed.notification";
+    public const string NotificationRequest = "sethu.feed.notification.request";
+    public const string NotificationReply = "sethu.feed.notification.reply";
+    public const string NotificationAction = "sethu.feed.notification.action";
+    public const string NotificationMedia = "sethu.notification.media";
+    public const string SmsMessages = "sethu.feed.sms.messages";
+    public const string ContactsRequest = "sethu.people.contacts.request_all_uids_timestamps";
+    public const string ContactsResponse = "sethu.people.contacts.response_uids_timestamps";
+    public const string Telephony = "sethu.people.telephony";
+    public const string TelephonyMute = "sethu.people.telephony.request_mute";
+    public const string AutomationEvent = "sethu.automation.event";
+    public const string Mpris = "sethu.studio.mpris";
+    public const string MprisRequest = "sethu.studio.mpris.request";
+    public const string SystemVolume = "sethu.studio.systemvolume";
+    public const string SystemVolumeRequest = "sethu.studio.systemvolume.request";
+    public const string MousepadRequest = "sethu.studio.mousepad.request";
+    public const string MousepadEcho = "sethu.studio.mousepad.echo";
+    public const string MousepadKeyboardState = "sethu.studio.mousepad.keyboardstate";
+    public const string Presenter = "sethu.studio.presenter";
+    public const string Digitizer = "sethu.studio.digitizer";
+    public const string DigitizerSession = "sethu.studio.digitizer.session";
+    public const string RunCommand = "sethu.studio.runcommand";
+    public const string RunCommandRequest = "sethu.studio.runcommand.request";
+    public const string RunCommandOutput = "sethu.studio.runcommand.output";
+    public const string ActiveApp = "sethu.context.activeApp";
+    public const string RunCommandCancel = "sethu.runcommand.cancel";
+    public const string FindMyPhoneRequest = "sethu.sentinel.findmyphone.request";
+    public const string Lock = "sethu.sentinel.lock";
+    public const string LockRequest = "sethu.sentinel.lock.request";
+    public const string PayloadInverted = "sethu.vault.payload.inverted";
+}
+
+public static class SethuPacketTypes
+{
+    public static readonly IReadOnlyList<string> IncomingCapabilities = new[]
+    {
+        SethuConstants.Ping,
+        SethuConstants.Battery, SethuConstants.BatteryRequest,
+        SethuConstants.Connectivity, SethuConstants.ConnectivityRequest,
+        SethuConstants.BridgeMetrics,
+        SethuConstants.ClipboardSync, SethuConstants.ClipboardConnect,
+        SethuConstants.PasteboardHistory, SethuConstants.Otp,
+        SethuConstants.ShareRequest, SethuConstants.ShareRequestUpdate,
+        SethuConstants.Sftp, SethuConstants.SftpRequest,
+        SethuConstants.Notification, SethuConstants.NotificationRequest,
+        SethuConstants.NotificationReply, SethuConstants.NotificationAction,
+        SethuConstants.NotificationMedia,
+        SethuConstants.SmsMessages,
+        SethuConstants.ContactsRequest, SethuConstants.ContactsResponse,
+        SethuConstants.Telephony, SethuConstants.TelephonyMute,
+        SethuConstants.AutomationEvent,
+        SethuConstants.Mpris, SethuConstants.MprisRequest,
+        SethuConstants.SystemVolume, SethuConstants.SystemVolumeRequest,
+        SethuConstants.MousepadRequest, SethuConstants.MousepadEcho,
+        SethuConstants.MousepadKeyboardState, SethuConstants.Presenter,
+        SethuConstants.Digitizer, SethuConstants.DigitizerSession,
+        SethuConstants.RunCommand, SethuConstants.RunCommandRequest,
+        SethuConstants.RunCommandOutput,
+        SethuConstants.ActiveApp, SethuConstants.RunCommandCancel,
+        SethuConstants.FindMyPhoneRequest, SethuConstants.Lock,
+        SethuConstants.LockRequest, SethuConstants.ServiceState
+    };
+
+    public static readonly IReadOnlyList<string> OutgoingCapabilities = new[]
+    {
+        SethuConstants.Ping,
+        SethuConstants.Battery, SethuConstants.BatteryRequest,
+        SethuConstants.Connectivity, SethuConstants.ConnectivityRequest,
+        SethuConstants.BridgeMetrics,
+        SethuConstants.ClipboardSync, SethuConstants.ClipboardConnect,
+        SethuConstants.PasteboardHistory, SethuConstants.Otp,
+        SethuConstants.ShareRequest, SethuConstants.ShareRequestUpdate,
+        SethuConstants.Sftp, SethuConstants.SftpRequest,
+        SethuConstants.Notification, SethuConstants.NotificationRequest,
+        SethuConstants.NotificationReply, SethuConstants.NotificationAction,
+        SethuConstants.NotificationMedia,
+        SethuConstants.SmsMessages,
+        SethuConstants.ContactsRequest, SethuConstants.ContactsResponse,
+        SethuConstants.Telephony, SethuConstants.TelephonyMute,
+        SethuConstants.AutomationEvent,
+        SethuConstants.Mpris, SethuConstants.MprisRequest,
+        SethuConstants.SystemVolume, SethuConstants.SystemVolumeRequest,
+        SethuConstants.MousepadRequest, SethuConstants.MousepadEcho,
+        SethuConstants.MousepadKeyboardState, SethuConstants.Presenter,
+        SethuConstants.Digitizer, SethuConstants.DigitizerSession,
+        SethuConstants.RunCommand, SethuConstants.RunCommandRequest,
+        SethuConstants.RunCommandOutput,
+        SethuConstants.ActiveApp, SethuConstants.RunCommandCancel,
+        SethuConstants.FindMyPhoneRequest, SethuConstants.Lock,
+        SethuConstants.LockRequest, SethuConstants.ServiceState
+    };
+
+    public static readonly IReadOnlyList<string> UnpairedAllowedTypes = new[]
+    {
+        SethuConstants.Identity, SethuConstants.Pair
+    };
+}
+
+public sealed record Capabilities(IReadOnlyList<string> Incoming, IReadOnlyList<string> Outgoing)
+{
+    public static Capabilities Default { get; } = new(SethuPacketTypes.IncomingCapabilities, SethuPacketTypes.OutgoingCapabilities);
+    public bool CanReceive(string packetType) => Incoming.Contains(packetType, StringComparer.Ordinal);
+    public bool CanSend(string packetType) => Outgoing.Contains(packetType, StringComparer.Ordinal);
+}
