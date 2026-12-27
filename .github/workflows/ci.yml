@@ -66,11 +66,20 @@ jobs:
         shell: bash
         run: ./Windows/scripts/build-windows.sh
 
+      - name: Build Windows installer exe
+        shell: bash
+        run: |
+          VERSION="$(sed -n 's/^[[:space:]]*MARKETING_VERSION:[[:space:]]*"\(.*\)"/\1/p' project.yml | head -1)"
+          ISCC="/c/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          if [ ! -x "$ISCC" ]; then choco install innosetup -y --no-progress; fi
+          "$ISCC" "/DMyAppVersion=$VERSION" "Windows/installer/sethu.iss"
+
       - name: Upload Windows preview exe
         uses: actions/upload-artifact@v4
         with:
           name: sethu-windows-preview
           path: |
             dist/Sethu-*-win-x64-preview.exe
+            dist/Sethu-Setup-*-win-x64.exe
             dist/SHA256SUMS-windows-preview.txt
           if-no-files-found: error
