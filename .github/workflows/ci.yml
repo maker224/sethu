@@ -74,6 +74,25 @@ jobs:
           if [ ! -x "$ISCC" ]; then choco install innosetup -y --no-progress; fi
           MSYS_NO_PATHCONV=1 "$ISCC" "/DMyAppVersion=$VERSION" "Windows/installer/sethu.iss"
 
+      - name: Windows installer silent install/uninstall smoke
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem dist/Sethu-Setup-*-win-x64.exe | Select-Object -First 1
+          if (-not $setup) { throw 'Installer not found' }
+          $installDir = Join-Path $env:RUNNER_TEMP 'SethuSmoke'
+          if (Test-Path $installDir) { Remove-Item $installDir -Recurse -Force }
+          $installArgs = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', "/DIR=$installDir")
+          $p = Start-Process -FilePath $setup.FullName -ArgumentList $installArgs -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Installer exited $($p.ExitCode)" }
+          if (-not (Test-Path (Join-Path $installDir 'Sethu.exe'))) { throw 'Sethu.exe missing after install' }
+          $uninstaller = Join-Path $installDir 'unins000.exe'
+          if (-not (Test-Path $uninstaller)) { throw 'Uninstaller missing' }
+          $u = Start-Process -FilePath $uninstaller -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -PassThru -Wait
+          if ($u.ExitCode -ne 0) { throw "Uninstaller exited $($u.ExitCode)" }
+          Start-Sleep -Seconds 2
+          if (Test-Path (Join-Path $installDir 'Sethu.exe')) { throw 'Sethu.exe still present after uninstall' }
+          Write-Host 'Installer smoke test passed: install + uninstall'
+
       - name: Upload Windows preview exe
         uses: actions/upload-artifact@v4
         with:
