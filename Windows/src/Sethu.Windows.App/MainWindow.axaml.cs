@@ -1,5 +1,8 @@
+using System.Collections.ObjectModel;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Sethu.Windows.Core;
 using Sethu.Windows.Core.Protocol;
 using Sethu.Windows.Core.Transport;
@@ -8,28 +11,44 @@ namespace Sethu.Windows;
 
 public partial class MainWindow : Window
 {
+    private readonly string _dataDirectory;
+    private readonly string _preferencesPath;
+    private readonly UserPreferences _prefs;
     private readonly DeviceIdentity _identity;
     private readonly Dictionary<string, (StackPanel Panel, string Title, string Subtitle)> _pages;
+    private readonly ObservableCollection<DeviceRowUi> _devices = new();
+    private readonly List<FeedItemUi> _feed = new();
     private readonly int _udpPort;
     private SethuNode? _node;
+    private string? _selectedDeviceId;
+    private string _category = "all";
+    private string _lastPairingCode = "";
+    private string _incomingSharedText = "";
 
     public MainWindow()
     {
         InitializeComponent();
-        _identity = new LocalIdentityStore().LoadOrCreate();
+        _dataDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Sethu-Windows");
+        Directory.CreateDirectory(_dataDirectory);
+        _preferencesPath = Path.Combine(_dataDirectory, "preferences.json");
+        _prefs = UserPreferences.Load(_preferencesPath);
+        ThemeManager.Apply(Application.Current!, _prefs);
+
+        _identity = new LocalIdentityStore(_dataDirectory).LoadOrCreate();
         LocalNameText.Text = _identity.DeviceName;
         LocalIdText.Text = $"ID {_identity.DeviceId[..8]}…{_identity.DeviceId[^4..]}";
-        SettingsNameText.Text = _identity.DeviceName;
-        SettingsIdText.Text = _identity.DeviceId;
         BridgePcName.Text = _identity.DeviceName;
-        VersionText.Text = "Sethu 1.1.18 · build 20 (Windows preview)";
+        SettingsIdText.Text = _identity.DeviceId;
+        DeviceNameBox.Text = _identity.DeviceName;
+        IncomingFolderText.Text = $"Incoming files: {Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "Sethu")}";
+        SettingsVersionText.Text = "Sethu 1.1.18 · build 20 · Windows preview";
+        VersionText.Text = "Sethu 1.1.18 · Windows preview (Task 3 UI)";
+        DevicesList.ItemsSource = _devices;
 
         _udpPort = int.TryParse(Environment.GetEnvironmentVariable("SETHU_UDP_PORT"), out var custom) && custom is > 0 and < 65536
             ? custom : SethuConstants.DefaultUdpPort;
         UdpStatusText.Text = "Starting Sethu transport…";
-        PermissionNetworkText.Text = $"Discovery uses UDP {_udpPort} and mDNS _sethu._udp; connections use TCP 1716–1764.";
-        Opened += async (_, _) => await StartNodeAsync();
-        Closed += async (_, _) => { if (_node is not null) await _node.DisposeAsync(); };
+        PermissionNetworkText.Text = $"Transport binding UDP {_udpPort} and TCP 1716–1764.";
 
         _pages = new Dictionary<string, (StackPanel, string, string)>
         {
@@ -41,41 +60,265 @@ public partial class MainWindow : Window
             ["permissions"] = (PermissionsPanel, "Permissions & Onboarding", "Grant these permissions for the full Sethu experience."),
             ["help"] = (HelpPanel, "Help & About", "Windows preview build and platform notes.")
         };
+
+        RebuildThemeControls();
+        RefreshFeedUi();
+
+        Opened += async (_, _) =>
+        {
+            await StartNodeAsync();
+            RefreshNodeUi();
+        };
+        Closed += async (_, _) => { if (_node is not null) await _node.DisposeAsync(); };
     }
 
     private async Task StartNodeAsync()
     {
         try
         {
-            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Sethu-Windows");
-            var node = new SethuNode(dir, _identity.DeviceName, _udpPort);
+            var node = new SethuNode(_dataDirectory, _identity.DeviceName, _udpPort);
             _node = node;
-            node.Changed += () => Avalonia.Threading.Dispatcher.UIThread.Post(RefreshNodeUi);
+            node.Changed += () => Dispatcher.UIThread.Post(RefreshNodeUi);
+            node.PairingRequested += (name, code) => Dispatcher.UIThread.Post(() =>
+            {
+                _lastPairingCode = code;
+                LogActivity($"{name} wants to pair — code {FormatCode(code)}");
+            });
+            node.Paired += identity => Dispatcher.UIThread.Post(() =>
+            {
+                LogActivity($"Paired with {identity.DeviceName}.");
+                RefreshNodeUi();
+            });
+            node.Unpaired += () => Dispatcher.UIThread.Post(() => LogActivity("Device unpaired."));
+            node.PacketReceived += packet => Dispatcher.UIThread.Post(() => HandlePacket(packet));
             await node.StartAsync();
             RefreshNodeUi();
         }
         catch (Exception ex)
         {
-            UdpStatusText.Text = $"Transport unavailable: {ex.Message}";
-            DevicesStatusText.Text = "Transport could not start. Check UDP/TCP port availability and restart.";
+            UdpStatusText.Text = "Transport unavailable";
+            DevicesStatusText.Text = "Transport could not start. Check UDP/TCP port availability.";
+            LogActivity("Transport error: " + ex.Message);
         }
+    }
+
+    private void LogActivity(string message)
+    {
+        ActivityText.Text = $"{DateTime.Now:HH:mm:ss}  {message}";
     }
 
     private void RefreshNodeUi()
     {
         var node = _node;
         if (node is null) return;
-        UdpStatusText.Text = $"UDP {_udpPort} · TCP {node.BoundTcpPort} · protocol v8";
         var devices = node.Devices;
-        if (devices.Count == 0)
+        if (_selectedDeviceId is null && devices.FirstOrDefault(d => d.State == "connected") is { } connected)
+            _selectedDeviceId = connected.DeviceId;
+
+        _devices.Clear();
+        foreach (var d in devices)
         {
-            DevicesStatusText.Text = "Listening for Sethu peers on UDP " + _udpPort + ". Add a manual host to trigger discovery.";
+            _devices.Add(new DeviceRowUi
+            {
+                DeviceId = d.DeviceId,
+                Name = d.Name,
+                Status = (d.State == "connected" ? "Connected" : d.State == "connecting" ? "Connecting…" : d.IsPaired ? "Paired · offline" : "Discovered")
+                         + (d.IsPaired ? " · paired" : ""),
+                Detail = $"{d.Address}:{d.TcpPort}"
+            });
+        }
+        UdpStatusText.Text = $"UDP {_udpPort} · TCP {node.BoundTcpPort} · protocol v8";
+        PermissionNetworkText.Text = $"UDP {_udpPort} listening · TCP {node.BoundTcpPort} listening · mDNS _sethu._udp active";
+        DevicesStatusText.Text = devices.Count == 0
+            ? "Listening on UDP " + _udpPort + ". Add a device by IP to trigger discovery."
+            : $"{devices.Count} device(s) known";
+
+        var link = node.Link;
+        var pair = node.Pairing;
+        if (link is null)
+        {
+            ConnectionStatusText.Text = "Listening for peers";
+            BridgePeerName.Text = "No peer connected";
+            BridgePeerSub.Text = "Waiting for a paired device";
+            PingButton.IsEnabled = false;
+            DisconnectButton.IsEnabled = false;
+            PairButton.IsEnabled = false;
+            UnpairButton.IsVisible = false;
+            AcceptPairButton.IsVisible = false;
+            RejectPairButton.IsVisible = false;
+            PairingCard.IsVisible = false;
             return;
         }
-        DevicesStatusText.Text = string.Join("\n", devices.Select(d =>
-            $"{d.Name} · {d.State}{(d.IsPaired ? " · paired" : "")} · {d.Address}:{d.TcpPort}"));
-        if (devices.Count > 0 && string.IsNullOrEmpty(ManualMessageText.Text))
-            ManualMessageText.Text = $"{devices.Count} device(s) known";
+
+        ConnectionStatusText.Text = link.IsPaired ? "Connected · Paired · TLS 1.2" : "Connected · Unpaired · TLS 1.2";
+        BridgePeerName.Text = link.PeerIdentity.DeviceName;
+        BridgePeerSub.Text = $"{link.PeerIdentity.DeviceType} · {link.RemoteAddress}:{link.RemotePort}";
+        PingButton.IsEnabled = link.IsPaired;
+        DisconnectButton.IsEnabled = true;
+        UnpairButton.IsVisible = link.IsPaired;
+        var state = pair?.State ?? PairingState.Idle;
+        var requesting = state is PairingState.Requesting or PairingState.Incoming;
+        PairButton.IsEnabled = !link.IsPaired && !requesting;
+        PairButton.IsVisible = !link.IsPaired;
+        AcceptPairButton.IsVisible = state == PairingState.Incoming;
+        RejectPairButton.IsVisible = state == PairingState.Incoming;
+        PairingCard.IsVisible = requesting || state is PairingState.Rejected or PairingState.TimedOut;
+
+        if (pair is not null)
+        {
+            if (state == PairingState.Incoming && pair.PairCode != _lastPairingCode)
+            {
+                _lastPairingCode = pair.PairCode;
+                LogActivity($"{link.PeerIdentity.DeviceName} wants to pair — code {FormatCode(pair.PairCode)}");
+            }
+            PairingTitleText.Text = state switch
+            {
+                PairingState.Requesting => "PAIRING REQUEST SENT",
+                PairingState.Incoming => "PAIRING REQUEST",
+                PairingState.Rejected => "PAIRING REJECTED",
+                PairingState.TimedOut => "PAIRING TIMED OUT",
+                _ => "PAIRING"
+            };
+            PairingCodeText.Text = FormatCode(pair.PairCode);
+            PairingHelpText.Text = state switch
+            {
+                PairingState.Requesting => "Compare this code with the code shown on the other device, then accept there.",
+                PairingState.Incoming => "Check that the other device shows the same code, then tap Accept here.",
+                PairingState.Rejected => "Pairing was rejected. Tap Pair to try again.",
+                PairingState.TimedOut => "Pairing timed out. Tap Pair to try again.",
+                _ => ""
+            };
+            if (state is not PairingState.Incoming) _lastPairingCode = "";
+        }
+        else
+        {
+            PairingCard.IsVisible = false;
+        }
+    }
+
+    private static string FormatCode(string code) => code.Length == 8 ? $"{code[..4]} {code[4..]}" : code;
+
+    private void HandlePacket(NetworkPacket packet)
+    {
+        var peer = _node?.Link?.PeerIdentity.DeviceName ?? "peer";
+        switch (packet.Type)
+        {
+            case SethuConstants.Ping:
+                LogActivity($"Ping from {peer}" + (string.IsNullOrEmpty(packet.GetString("message")) ? "" : $": {packet.GetString("message")}"));
+                break;
+            case SethuConstants.Notification:
+                if (packet.GetBool("isCancel")) break;
+                var id = packet.GetString("id") ?? Guid.NewGuid().ToString("N");
+                if (_feed.Any(f => f.Id == id)) break;
+                var app = packet.GetString("appName") ?? "";
+                var title = packet.GetString("title") ?? "";
+                var text = packet.GetString("text") ?? "";
+                if (string.IsNullOrWhiteSpace(app) && string.IsNullOrWhiteSpace(title) && string.IsNullOrWhiteSpace(text)) break;
+                if (app.StartsWith("com.", StringComparison.OrdinalIgnoreCase)) app = app.Split('.').Last();
+                var category = ClassifyNotification(app, title, text, packet);
+                _feed.Insert(0, new FeedItemUi
+                {
+                    Id = id,
+                    DeviceId = _node?.Link?.PeerIdentity.DeviceId ?? "",
+                    AppName = string.IsNullOrWhiteSpace(app) ? "Other" : app,
+                    Title = title,
+                    Text = text,
+                    Sender = title,
+                    Category = category,
+                    ReceivedAt = DateTimeOffset.Now
+                });
+                if (_feed.Count > 200) _feed.RemoveRange(200, _feed.Count - 200);
+                RefreshFeedUi();
+                break;
+            case SethuConstants.ShareRequest:
+                var shared = packet.GetString("text") ?? packet.GetString("url") ?? "";
+                if (!string.IsNullOrWhiteSpace(shared))
+                {
+                    _incomingSharedText = shared;
+                    IncomingDropText.Text = shared;
+                    LogActivity($"Shared item received from {peer}");
+                }
+                break;
+            case SethuConstants.ClipboardSync:
+                var clip = packet.GetString("text") ?? "";
+                if (!string.IsNullOrWhiteSpace(clip))
+                {
+                    _incomingSharedText = clip;
+                    IncomingDropText.Text = clip;
+                    LogActivity($"Clipboard received from {peer}");
+                }
+                break;
+        }
+    }
+
+    private static string ClassifyNotification(string app, string title, string text, NetworkPacket packet)
+    {
+        var hay = $"{app} {title} {text}".ToLowerInvariant();
+        var appLower = app.ToLowerInvariant();
+        if (appLower is "phone" or "dialer" or "calls" || hay.Contains("missed call") || hay.Contains("incoming call")) return "calls";
+        if (appLower is "whatsapp" or "telegram" or "signal" or "messages" or "slack" or "discord" or "messenger"
+            || hay.Contains("sms") || !string.IsNullOrEmpty(packet.GetString("requestReplyId"))) return "messages";
+        if (appLower is "system" or "system ui" or "settings" or "android system" || hay.Contains("system update")) return "system";
+        return "apps";
+    }
+
+    private void RefreshFeedUi()
+    {
+        if (_node is null) { }
+        var query = FeedSearchBox?.Text?.Trim().ToLowerInvariant() ?? "";
+        var filtered = _feed.Where(f =>
+        {
+            if (_category != "all" && f.Category != _category) return false;
+            if (query.Length == 0) return true;
+            return f.AppName.ToLowerInvariant().Contains(query) || f.Title.ToLowerInvariant().Contains(query)
+                || f.Text.ToLowerInvariant().Contains(query) || f.Sender.ToLowerInvariant().Contains(query);
+        }).ToList();
+        if (FeedList is not null) FeedList.ItemsSource = filtered;
+        if (FeedSummaryText is not null) FeedSummaryText.Text = $"{filtered.Count} of {_feed.Count} notifications" +
+            (string.IsNullOrEmpty(_category) || _category == "all" ? "" : $" · {_category}");
+        if (FeedEmptyText is not null) FeedEmptyText.IsVisible = filtered.Count == 0;
+        if (NavFeedText is not null) NavFeedText.Text = $"▤  Feed · Focus Feed" + (_feed.Count > 0 ? $"  ({_feed.Count})" : "");
+    }
+
+    private void RebuildThemeControls()
+    {
+        if (ThemesPanel is null || AccentsPanel is null) return;
+        ThemesPanel.Children.Clear();
+        foreach (var theme in UserPreferences.Themes)
+        {
+            var button = new Button { Content = (theme == _prefs.Theme ? "✓ " : "") + theme, Tag = theme };
+            button.Classes.Add("chip");
+            if (theme == _prefs.Theme) button.Classes.Add("active");
+            button.Click += OnThemeClick;
+            ThemesPanel.Children.Add(button);
+        }
+        AccentsPanel.Children.Clear();
+        foreach (var accent in UserPreferences.Accents)
+        {
+            var button = new Button { Content = (accent == _prefs.Accent ? "✓ " : "") + accent, Tag = accent };
+            button.Classes.Add("chip");
+            button.Click += OnAccentClick;
+            AccentsPanel.Children.Add(button);
+        }
+        ThemeSummaryText.Text = $"Theme {_prefs.Theme} · {_prefs.Accent} accent";
+    }
+
+    private void OnThemeClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string theme }) return;
+        _prefs.Theme = theme;
+        _prefs.Save(_preferencesPath);
+        ThemeManager.Apply(Application.Current!, _prefs);
+        RebuildThemeControls();
+    }
+
+    private void OnAccentClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string accent }) return;
+        _prefs.Accent = accent;
+        _prefs.Save(_preferencesPath);
+        ThemeManager.Apply(Application.Current!, _prefs);
+        RebuildThemeControls();
     }
 
     private void OnNavClick(object? sender, RoutedEventArgs e)
@@ -85,28 +328,178 @@ public partial class MainWindow : Window
         page.Panel.IsVisible = true;
         PageTitleText.Text = page.Title;
         PageSubtitleText.Text = page.Subtitle;
-
         foreach (var nav in new[] { NavBridge, NavDrop, NavRemote, NavFeed, NavSettings, NavPermissions, NavHelp })
             nav.Classes.Remove("active");
         button.Classes.Add("active");
+        if (key == "feed") RefreshFeedUi();
+    }
+
+    private void OnDeviceClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string deviceId }) return;
+        _selectedDeviceId = deviceId;
+        SetPage("bridge");
+        RefreshNodeUi();
+    }
+
+    private void SetPage(string key)
+    {
+        if (!_pages.TryGetValue(key, out var page)) return;
+        foreach (var item in _pages.Values) item.Panel.IsVisible = false;
+        page.Panel.IsVisible = true;
+        PageTitleText.Text = page.Title;
+        PageSubtitleText.Text = page.Subtitle;
+        var navs = new Dictionary<string, Button>
+        {
+            ["bridge"] = NavBridge, ["drop"] = NavDrop, ["remote"] = NavRemote, ["feed"] = NavFeed,
+            ["settings"] = NavSettings, ["permissions"] = NavPermissions, ["help"] = NavHelp
+        };
+        foreach (var nav in navs.Values) nav.Classes.Remove("active");
+        if (navs.TryGetValue(key, out var active)) active.Classes.Add("active");
+        if (key == "feed") RefreshFeedUi();
     }
 
     private async void OnAddHostClick(object? sender, RoutedEventArgs e)
     {
         try
         {
-            var endpoint = ManualEndpoint.Parse(ManualHostBox.Text);
+            var endpoint = ManualEndpoint.Parse(ManualHostBox.Text ?? string.Empty);
             if (_node is null) { ManualMessageText.Text = "Transport is still starting"; return; }
             await _node.AddManualEndpointAsync(ManualHostBox.Text ?? string.Empty);
             ManualMessageText.Text = $"Sent Sethu discovery trigger to {endpoint.Host}:{endpoint.Port}";
+            ManualHostBox.Text = "";
         }
-        catch (FormatException ex)
+        catch (FormatException ex) { ManualMessageText.Text = ex.Message; }
+        catch (Exception ex) { ManualMessageText.Text = "Discovery failed: " + ex.Message; }
+    }
+
+    private async void OnPairClick(object? sender, RoutedEventArgs e)
+    {
+        if (_node?.Link is null) return;
+        try
         {
-            ManualMessageText.Text = ex.Message;
+            await _node.RequestPairingAsync();
+            LogActivity("Pairing requested — compare the code on both devices.");
+            RefreshNodeUi();
         }
-        catch (Exception ex)
+        catch (Exception ex) { LogActivity("Pairing failed: " + ex.Message); }
+    }
+
+    private async void OnAcceptPairClick(object? sender, RoutedEventArgs e)
+    {
+        try
         {
-            ManualMessageText.Text = "Discovery failed: " + ex.Message;
+            if (_node is null) return;
+            await _node.AcceptPairingAsync();
+            RefreshNodeUi();
         }
+        catch (Exception ex) { LogActivity("Pair accept failed: " + ex.Message); }
+    }
+
+    private async void OnRejectPairClick(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (_node is null) return;
+            await _node.RejectPairingAsync();
+            RefreshNodeUi();
+        }
+        catch (Exception ex) { LogActivity("Pair reject failed: " + ex.Message); }
+    }
+
+    private async void OnPingClick(object? sender, RoutedEventArgs e)
+    {
+        var link = _node?.Link;
+        if (link is null) return;
+        try
+        {
+            await _node!.SendAsync(new NetworkPacket(SethuConstants.Ping, new() { ["message"] = "Ping from Windows" }));
+            LogActivity($"Ping sent to {link.PeerIdentity.DeviceName}");
+        }
+        catch (Exception ex) { LogActivity("Ping failed: " + ex.Message); }
+    }
+
+    private void OnDisconnectClick(object? sender, RoutedEventArgs e)
+    {
+        _node?.Disconnect();
+        LogActivity("Disconnected");
+    }
+
+    private async void OnUnpairClick(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (_node is null) return;
+            await _node.UnpairAsync();
+            LogActivity("Unpaired");
+            RefreshNodeUi();
+        }
+        catch (Exception ex) { LogActivity("Unpair failed: " + ex.Message); }
+    }
+
+    private async void OnSendTextClick(object? sender, RoutedEventArgs e)
+    {
+        var link = _node?.Link;
+        var text = ShareTextBox.Text?.Trim() ?? "";
+        if (link is null || !link.IsPaired)
+        {
+            DropStatusText.Text = "Pair and connect first before sending text or links.";
+            return;
+        }
+        if (text.Length == 0)
+        {
+            DropStatusText.Text = "Enter a message or https:// link first.";
+            return;
+        }
+        try
+        {
+            var body = new System.Text.Json.Nodes.JsonObject();
+            if (text.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || text.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                body["url"] = text;
+            else
+                body["text"] = text;
+            await _node!.SendAsync(new NetworkPacket(SethuConstants.ShareRequest, body));
+            ShareTextBox.Text = "";
+            DropStatusText.Text = $"Sent to {link.PeerIdentity.DeviceName}";
+            LogActivity($"Shared {(body["url"] is not null ? "URL" : "text")} with {link.PeerIdentity.DeviceName}");
+        }
+        catch (Exception ex) { DropStatusText.Text = "Send failed: " + ex.Message; }
+    }
+
+    private void OnClearFeedClick(object? sender, RoutedEventArgs e)
+    {
+        _feed.Clear();
+        RefreshFeedUi();
+    }
+
+    private void OnFeedFilterChanged(object? sender, TextChangedEventArgs e) => RefreshFeedUi();
+
+    private void OnFeedCategoryClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is Button { Tag: string category })
+        {
+            _category = category;
+            RefreshFeedUi();
+        }
+    }
+
+    private void OnSaveNameClick(object? sender, RoutedEventArgs e)
+    {
+        var raw = DeviceNameBox.Text ?? "";
+        if (!DeviceNames.IsValid(raw))
+        {
+            ActivityText.Text = "Name must be 1–32 characters and not contain \"',;:.!?()[]<>";
+            return;
+        }
+        try
+        {
+            var updated = DeviceIdentity.Create(_identity.DeviceId, raw, _identity.DeviceType);
+            new LocalIdentityStore(_dataDirectory).Save(updated);
+            LocalNameText.Text = updated.DeviceName;
+            BridgePcName.Text = updated.DeviceName;
+            SaveNameButton.Content = "Saved · restart";
+            LogActivity("Device name saved. Restart Sethu to advertise it.");
+        }
+        catch (Exception ex) { ActivityText.Text = "Could not save name: " + ex.Message; }
     }
 }

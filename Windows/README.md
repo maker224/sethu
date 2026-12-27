@@ -5,25 +5,27 @@ same Sethu-owned protocol v8 and eight-service catalog as the macOS and Android
 apps. This folder is intentionally isolated from the SwiftUI/Xcode macOS app
 and the Android Gradle project.
 
-## Current milestone — Foundation Preview
+## Current milestone — UI Parity Preview (Task 3)
 
-Implemented in Windows Task 1:
+Implemented through Windows Tasks 1–3:
 
-- Avalonia shell with Sethu sidebar, Bridge, Drop, Remote, Feed, Settings,
-  Permissions and Help surfaces.
-- Protocol primitives in `Sethu.Windows.Core`:
-  - `NetworkPacket` codec (newline JSON, unknown field preservation,
-    `sethu.*` validation, payload metadata).
-  - Device identity models, sanitization, broadcast/targeted identities and
-    pair packets.
-  - Pairing verification code (SPKI bytes larger-first + timestamp + SHA-256).
-  - Manual endpoint parsing (`host`, `host:port`, `[ipv6]:port`).
-  - Local identity persistence and UDP port status check.
-- 29 xUnit tests for protocol primitives.
+- Avalonia shell with themed sidebar, Bridge, Drop & Vault, Adaptive Studio
+  Remote, Grouped Focus Feed, Settings, Permissions and Help surfaces.
+- 10 themes + 8 accent colors persisted in local preferences; Ocean/Teal theme
+  verified via UI screenshot.
+- Live `SethuNode` integration: UDP/mDNS/manual discovery, TCP listener,
+  pinned mutual TLS 1.2, pairing code/accept/reject/unpair, reconnect, Ping,
+  text/link sharing to a paired peer, and remote notifications in Focus Feed.
+- Protocol primitives and transport: packet codec, identities, broadcast /
+  targeted identities, pair packets, pairing verification code, manual
+  endpoints, RSA-2048 certificates, pin store, `PairingSession`, `SethuNode`,
+  mDNS `_sethu._udp.local` codec/advertiser/browser.
+- 33 xUnit tests.
 
-Not yet implemented (tracked in Flowlist `Sethu / Windows` Tasks 2–6):
-transport/TLS/pairing, full UI parity, Windows service integrations, QA and
-installer/auto-update.
+Not yet implemented (tracked in Flowlist `Sethu / Windows` Tasks 4–6):
+Windows-native service integrations (tray/toasts/notification listener/SFTP/
+SendInput/SMTC/CoreAudio/Step Away), live Android verification, final
+installer/auto-update and code signing.
 
 ## Build preview `.exe`
 

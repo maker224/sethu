@@ -9,6 +9,7 @@ public partial class App : Application
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
+        ThemeManager.Apply(this, new UserPreferences());
     }
 
     public override void OnFrameworkInitializationCompleted()
