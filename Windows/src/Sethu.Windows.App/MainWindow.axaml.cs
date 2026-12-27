@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Sethu.Windows.Core;
 using Sethu.Windows.Core.Protocol;
+using Sethu.Windows.Core.Transport;
 
 namespace Sethu.Windows;
 
@@ -9,6 +10,8 @@ public partial class MainWindow : Window
 {
     private readonly DeviceIdentity _identity;
     private readonly Dictionary<string, (StackPanel Panel, string Title, string Subtitle)> _pages;
+    private readonly int _udpPort;
+    private SethuNode? _node;
 
     public MainWindow()
     {
@@ -21,10 +24,12 @@ public partial class MainWindow : Window
         BridgePcName.Text = _identity.DeviceName;
         VersionText.Text = "Sethu 1.1.18 · build 20 (Windows preview)";
 
-        var port = int.TryParse(Environment.GetEnvironmentVariable("SETHU_UDP_PORT"), out var custom) && custom is > 0 and < 65536
+        _udpPort = int.TryParse(Environment.GetEnvironmentVariable("SETHU_UDP_PORT"), out var custom) && custom is > 0 and < 65536
             ? custom : SethuConstants.DefaultUdpPort;
-        UdpStatusText.Text = NetworkStatus.DescribeUdpPort(port);
-        PermissionNetworkText.Text = $"Discovery uses UDP {port} and mDNS _sethu._udp; connections use TCP 1716–1764.";
+        UdpStatusText.Text = "Starting Sethu transport…";
+        PermissionNetworkText.Text = $"Discovery uses UDP {_udpPort} and mDNS _sethu._udp; connections use TCP 1716–1764.";
+        Opened += async (_, _) => await StartNodeAsync();
+        Closed += async (_, _) => { if (_node is not null) await _node.DisposeAsync(); };
 
         _pages = new Dictionary<string, (StackPanel, string, string)>
         {
@@ -36,6 +41,41 @@ public partial class MainWindow : Window
             ["permissions"] = (PermissionsPanel, "Permissions & Onboarding", "Grant these permissions for the full Sethu experience."),
             ["help"] = (HelpPanel, "Help & About", "Windows preview build and platform notes.")
         };
+    }
+
+    private async Task StartNodeAsync()
+    {
+        try
+        {
+            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Sethu-Windows");
+            var node = new SethuNode(dir, _identity.DeviceName, _udpPort);
+            _node = node;
+            node.Changed += () => Avalonia.Threading.Dispatcher.UIThread.Post(RefreshNodeUi);
+            await node.StartAsync();
+            RefreshNodeUi();
+        }
+        catch (Exception ex)
+        {
+            UdpStatusText.Text = $"Transport unavailable: {ex.Message}";
+            DevicesStatusText.Text = "Transport could not start. Check UDP/TCP port availability and restart.";
+        }
+    }
+
+    private void RefreshNodeUi()
+    {
+        var node = _node;
+        if (node is null) return;
+        UdpStatusText.Text = $"UDP {_udpPort} · TCP {node.BoundTcpPort} · protocol v8";
+        var devices = node.Devices;
+        if (devices.Count == 0)
+        {
+            DevicesStatusText.Text = "Listening for Sethu peers on UDP " + _udpPort + ". Add a manual host to trigger discovery.";
+            return;
+        }
+        DevicesStatusText.Text = string.Join("\n", devices.Select(d =>
+            $"{d.Name} · {d.State}{(d.IsPaired ? " · paired" : "")} · {d.Address}:{d.TcpPort}"));
+        if (devices.Count > 0 && string.IsNullOrEmpty(ManualMessageText.Text))
+            ManualMessageText.Text = $"{devices.Count} device(s) known";
     }
 
     private void OnNavClick(object? sender, RoutedEventArgs e)
@@ -51,16 +91,22 @@ public partial class MainWindow : Window
         button.Classes.Add("active");
     }
 
-    private void OnAddHostClick(object? sender, RoutedEventArgs e)
+    private async void OnAddHostClick(object? sender, RoutedEventArgs e)
     {
         try
         {
             var endpoint = ManualEndpoint.Parse(ManualHostBox.Text);
-            ManualMessageText.Text = $"Endpoint {endpoint} parsed · connection transport arrives in Task 2";
+            if (_node is null) { ManualMessageText.Text = "Transport is still starting"; return; }
+            await _node.AddManualEndpointAsync(ManualHostBox.Text ?? string.Empty);
+            ManualMessageText.Text = $"Sent Sethu discovery trigger to {endpoint.Host}:{endpoint.Port}";
         }
         catch (FormatException ex)
         {
             ManualMessageText.Text = ex.Message;
+        }
+        catch (Exception ex)
+        {
+            ManualMessageText.Text = "Discovery failed: " + ex.Message;
         }
     }
 }
