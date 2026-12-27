@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Diagnostics;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Avalonia;
@@ -42,6 +43,8 @@ public partial class MainWindow : Window
     private string _otpCode = "";
     private DateTimeOffset _otpClearAt = DateTimeOffset.MinValue;
     private DispatcherTimer? _integrationTimer;
+    private WindowsReleaseInfo? _availableWindowsUpdate;
+    private bool _checkingUpdate;
 
     public MainWindow()
     {
@@ -1003,6 +1006,61 @@ public partial class MainWindow : Window
                 var target = Math.Clamp(current + (action == "VolUp" ? 5 : -5), 0, 100);
                 RemoteActionStatusText.Text = WindowsNative.SetSystemVolumePercent(target) ? $"System volume {target}%" : "Volume change failed";
                 break;
+        }
+    }
+
+    private async void OnCheckUpdatesClick(object? sender, RoutedEventArgs e)
+    {
+        if (_checkingUpdate) return;
+        _checkingUpdate = true;
+        _availableWindowsUpdate = null;
+        DownloadUpdateButton.IsVisible = false;
+        UpdateStatusText.Text = "Checking GitHub for the latest Sethu release…";
+        try
+        {
+            var release = await WindowsUpdateChecker.FetchLatestAsync();
+            if (release is null)
+            {
+                UpdateStatusText.Text = "Could not read the latest Sethu release.";
+                return;
+            }
+            if (WindowsUpdateChecker.IsUpdateAvailable(WindowsUpdateChecker.AppVersion, release.Version))
+            {
+                _availableWindowsUpdate = release;
+                UpdateStatusText.Text = $"Update available: Sethu {release.Version}." +
+                    (release.SetupDownloadUrl is null ? " No Windows installer asset found yet." : " Windows installer .exe is ready.");
+                DownloadUpdateButton.IsVisible = release.SetupDownloadUrl is not null;
+                DownloadUpdateButton.IsEnabled = release.SetupDownloadUrl is not null;
+            }
+            else
+            {
+                UpdateStatusText.Text = $"Sethu {WindowsUpdateChecker.AppVersion} is up to date." +
+                    (release.SetupDownloadUrl is null ? "" : " Windows installer .exe is published on GitHub.");
+            }
+            LogActivity($"Update check: latest release {release.TagName}");
+        }
+        catch (Exception ex)
+        {
+            UpdateStatusText.Text = "Could not check for updates: " + ex.Message;
+        }
+        finally
+        {
+            _checkingUpdate = false;
+        }
+    }
+
+    private void OnDownloadUpdateClick(object? sender, RoutedEventArgs e)
+    {
+        var url = _availableWindowsUpdate?.SetupDownloadUrl ?? _availableWindowsUpdate?.ReleaseUrl;
+        if (string.IsNullOrEmpty(url)) return;
+        try
+        {
+            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            UpdateStatusText.Text = $"Opened download in browser: {_availableWindowsUpdate?.SetupAssetName ?? "release page"}";
+        }
+        catch (Exception ex)
+        {
+            UpdateStatusText.Text = "Could not open download: " + ex.Message;
         }
     }
 }

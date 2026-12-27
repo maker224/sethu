@@ -311,7 +311,11 @@
                 <TextBlock Text="GENERAL &amp; UPDATES" Classes="eyebrow"/>
                 <TextBlock x:Name="IncomingFolderText" Classes="muted" TextWrapping="Wrap" Text="Incoming files: Downloads\Sethu"/>
                 <TextBlock x:Name="SettingsVersionText" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Text="Sethu 1.1.18 · Windows preview"/>
-                <TextBlock Classes="muted" TextWrapping="Wrap" Text="GitHub Releases include Sethu-Setup-&lt;version&gt;-win-x64.exe; in-app update checking is finalized in Task 6."/>
+                <TextBlock x:Name="UpdateStatusText" Classes="muted" TextWrapping="Wrap" Text="Check GitHub for the latest Sethu Windows installer."/>
+                <WrapPanel>
+                  <Button x:Name="CheckUpdatesButton" Content="Check for updates" Click="OnCheckUpdatesClick" Margin="0,0,8,4"/>
+                  <Button x:Name="DownloadUpdateButton" Content="Download installer .exe" Click="OnDownloadUpdateClick" IsVisible="False" Margin="0,0,8,4"/>
+                </WrapPanel>
               </StackPanel>
             </Border>
           </StackPanel>
