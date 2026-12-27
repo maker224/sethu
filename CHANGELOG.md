@@ -2,7 +2,38 @@
 
 All notable changes to Sethu are documented here.
 
-## [1.1.18] - 2026-12-24
+## [1.1.18] - 2026-12-24 (refreshed 2026-12-27)
+
+### Fixed — 2026-12-27 refresh
+
+- **In-app update checks select the newest stable release on Windows, macOS
+  and Android:** all three clients now read GitHub's release list
+  (`releases?per_page=100`), skip drafts and prereleases, compare numeric
+  versions, and choose the highest stable version instead of trusting
+  `releases/latest` (which is ordered by creation time, so `0.1.2` could be
+  offered while `0.1.3` existed). An installed newer version is never offered
+  an older release.
+- **Windows current version display:** Settings and sidebar read `1.1.18` from
+  the running app assembly at runtime instead of a hardcoded version string.
+- **Regression tests:** Windows Core 39/39, macOS 216/216, and Android
+  `UpdateCheckerTest` 9/9 plus CI `build-android.sh` cover release-list
+  selection, draft/prerelease filtering, HTTP endpoint/header checks, and
+  no-downgrade behavior.
+- **Live verification:** Windows and Android checkers against the real GitHub
+  API selected `v1.1.18`; `1.1.17` reported update available and `1.1.18` /
+  `1.1.19` reported up to date with no downgrade.
+- **Refreshed release assets (same version/build 20, fingerprint
+  `1fd2a156f965ff157502`):** `Sethu-1.1.18-unsigned.dmg` (3,342,960 bytes,
+  SHA-256 `9e41e8546e88e3e267e5c925630175130553fcf1dcefd70d8a6ce5e23c645568`),
+  `Sethu-1.1.18-android.apk` (1,035,835 bytes, SHA-256
+  `a11f1f2df07528b1eb9db230c9ac8a76ed199b40d2197810fd32494d91957dec`),
+  `Sethu-1.1.18-win-x64-preview.exe` (45,308,889 bytes, SHA-256
+  `2b91026f5ccf15d8a2ee84819436383a15180cb5218e45054c1ad28b83f83f94`) and
+  `Sethu-Setup-1.1.18-win-x64.exe` (40,528,872 bytes, SHA-256
+  `637d0fd303346a25fbf516ce8fe267ef387ad8ea4385b3d23d2cbcd359c1d241`)
+  uploaded to GitHub release `v1.1.18` with refreshed combined
+  `SHA256SUMS.txt` and release notes metadata. The refreshed macOS/Android
+  fingerprint lets installed 1.1.18 builds detect the refreshed download.
 
 ### Fixed
 
@@ -22,12 +53,15 @@ All notable changes to Sethu are documented here.
 - Emulator: empty-fingerprint 1.1.17 debug build reports up to date; 1.1.16
   build downloads 1.1.17 once, then shows "already downloaded — ready to
   install" + Install Update and opens installer with cache mtime unchanged.
-- Release `v1.1.18` artifacts: `Sethu-1.1.18-unsigned.dmg` (2,608,044 bytes,
-  SHA-256 `0b2e385005938e4d3b4f272c879e270207d771d651b269e2632b15e1592851ca`)
-  and `Sethu-1.1.18-android.apk` (954,371 bytes, SHA-256
-  `bf80058324eec8f95aa76da9ebc4ca58bbac8694f0f6e5e3e3b50605a7d0c157`); both
-  carry fingerprint `ea3c7de38a16ad0fbec0` (macOS 1.1.18 build 20, Android
-  versionName 1.1.18 versionCode 20).
+- Release `v1.1.18` refreshed artifacts (fingerprint
+  `1fd2a156f965ff157502`): `Sethu-1.1.18-unsigned.dmg` (3,342,960 bytes,
+  SHA-256 `9e41e8546e88e3e267e5c925630175130553fcf1dcefd70d8a6ce5e23c645568`),
+  `Sethu-1.1.18-android.apk` (1,035,835 bytes, SHA-256
+  `a11f1f2df07528b1eb9db230c9ac8a76ed199b40d2197810fd32494d91957dec`),
+  `Sethu-1.1.18-win-x64-preview.exe` (45,308,889 bytes, SHA-256
+  `2b91026f5ccf15d8a2ee84819436383a15180cb5218e45054c1ad28b83f83f94`) and
+  `Sethu-Setup-1.1.18-win-x64.exe` (40,528,872 bytes, SHA-256
+  `637d0fd303346a25fbf516ce8fe267ef387ad8ea4385b3d23d2cbcd359c1d241`).
 
 ## [1.1.17] - 2026-12-24
 

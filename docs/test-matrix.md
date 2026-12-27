@@ -1217,3 +1217,29 @@ error response (no bundled SFTP server).
 | Android updater cache | emulator debug old→new then relaunch | **PASS** — one download, cached Install Update, installer opened |
 | Android empty fingerprint | emulator debug 1.1.17 | **PASS** — up to date, no update offered |
 | Artifacts | checksum/DMG/aapt2 | **PASS** — v1.1.18 build 20/code 20, fp `ea3c7de38a16ad0fbec0` |
+
+## v1.1.18 refresh — in-app update checker selects newest stable release (2026-12-27)
+
+- Bug: in-app update check on Windows, macOS and Android could offer `0.1.2`
+  when `0.1.3` also existed because each client queried GitHub
+  `releases/latest` (most recent by `created_at`, not highest version).
+- Fix (`f22cb11`): all three clients now fetch `releases?per_page=100`, filter
+  out drafts/prereleases, parse every valid tag version, and select the highest
+  stable version before comparing with the installed version. Windows reads
+  the installed version from the running assembly (`1.1.18`) instead of a
+  hardcoded constant; Android response limit raised to 8 MB for release lists.
+- Added regression tests for 0.1.2 / 0.1.3 / 0.1.4-prerelease in both list
+  orders, draft filtering, HTTP endpoint/headers and no-downgrade decisions.
+
+| Check | Fixture | Result |
+|---|---|---|
+| Windows Core tests | `dotnet test tests/Sethu.Windows.Core.Tests/...` | **PASS** — 39/39 |
+| Windows live GitHub API | `WindowsUpdateChecker.FetchLatestAsync()` | **PASS** — selected v1.1.18 + installer asset; 1.1.17 update, 1.1.18/1.1.19 no update |
+| Windows version display | loaded built `Sethu.dll` | **PASS** — `CurrentVersion` = 1.1.18 from informational version |
+| macOS tests | `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` | **PASS** — 216/216 |
+| Android pure JVM tests | standalone `javac` + JUnit 4 `UpdateCheckerTest` (Temurin 17, org.json) | **PASS** — 9/9 |
+| Android live GitHub API | `UpdateChecker.checkForUpdate(...)` from 1.1.17 / 1.1.18 | **PASS** — selected v1.1.18 + APK; 1.1.17 update available, 1.1.18 up to date |
+| CI push run | [52107593573](https://github.com/maker224/sethu/actions/runs/52107593573) on f22cb11 | **PASS** — macOS build/tests, Android `build-android.sh` (unit tests + APK), windows-latest 39 tests + installer silent install/uninstall |
+| Release artifact jobs | [52107612471](https://github.com/maker224/sethu/actions/runs/52107612471) android/windows jobs | **PASS** — APK + Windows preview/installer artifacts built from f22cb11 with fp `1fd2a156f965ff157502` |
+| macOS DMG package | local `package-release.sh 1.1.18` from clean f22cb11 | **PASS** — mounted, Info.plist 1.1.18 build 20, fp `1fd2a156f965ff157502`, codesign OK |
+| Refreshed assets | checksum verify | **PASS** — DMG 3,342,960 B `9e41e854…c645568`; APK 1,035,835 B `a11f1f2d…57dec`; preview 45,308,889 B `2b91026f…3f94`; setup 40,528,872 B `637d0fd3…d241` |

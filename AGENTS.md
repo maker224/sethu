@@ -787,3 +787,20 @@ project. Re-read it at the start of every session and after any context compacti
   SHA-256 0b2e385005938e4d3b4f272c879e270207d771d651b269e2632b15e1592851ca,
   APK 954,371 bytes SHA-256
   bf80058324eec8f95aa76da9ebc4ca58bbac8694f0f6e5e3e3b50605a7d0c157.
+
+- v1.1.18 updater selection refresh (2026-12-27, Flowlist bug
+  01MAVQ2FH64ERMSN62WJZMV4VA): fixed all three update checkers to fetch
+  `releases?per_page=100`, skip draft/prerelease entries and select the highest
+  stable numeric version instead of trusting `releases/latest` (which could
+  offer 0.1.2 while 0.1.3 exists); Windows now reads installed version from
+  the assembly at runtime. Commit f22cb11; Windows Core 39/39, macOS 216/216,
+  Android UpdateCheckerTest 9/9 + CI build-android.sh; live GitHub API checks
+  selected v1.1.18 with no downgrade. Refreshed v1.1.18 assets with fp
+  1fd2a156f965ff157502: DMG 3,342,960 B SHA-256
+  9e41e8546e88e3e267e5c925630175130553fcf1dcefd70d8a6ce5e23c645568, APK
+  1,035,835 B SHA-256
+  a11f1f2df07528b1eb9db230c9ac8a76ed199b40d2197810fd32494d91957dec, preview
+  45,308,889 B SHA-256
+  2b91026f5ccf15d8a2ee84819436383a15180cb5218e45054c1ad28b83f83f94, setup
+  40,528,872 B SHA-256
+  637d0fd303346a25fbf516ce8fe267ef387ad8ea4385b3d23d2cbcd359c1d241.
