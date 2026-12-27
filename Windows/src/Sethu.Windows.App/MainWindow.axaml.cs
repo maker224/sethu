@@ -45,6 +45,7 @@ public partial class MainWindow : Window
     private DispatcherTimer? _integrationTimer;
     private WindowsReleaseInfo? _availableWindowsUpdate;
     private bool _checkingUpdate;
+    private WindowsNotificationBridge? _notificationBridge;
 
     public MainWindow()
     {
@@ -101,6 +102,7 @@ public partial class MainWindow : Window
         Closed += async (_, _) =>
         {
             _integrationTimer?.Stop();
+            _notificationBridge?.Dispose();
             if (_node is not null) await _node.DisposeAsync();
         };
     }
@@ -127,6 +129,13 @@ public partial class MainWindow : Window
             node.Unpaired += () => Dispatcher.UIThread.Post(() => LogActivity("Device unpaired."));
             node.PacketReceived += packet => Dispatcher.UIThread.Post(() => HandlePacket(packet));
             await node.StartAsync();
+            if (OperatingSystem.IsWindows())
+            {
+                _notificationBridge = new WindowsNotificationBridge();
+                _notificationBridge.Status += message => Dispatcher.UIThread.Post(() => LogActivity(message));
+                _notificationBridge.NotificationCaptured += obj => Dispatcher.UIThread.Post(() => HandleCapturedWindowsNotification(obj));
+                _notificationBridge.Start();
+            }
             RefreshNodeUi();
         }
         catch (Exception ex)
@@ -1007,6 +1016,39 @@ public partial class MainWindow : Window
                 RemoteActionStatusText.Text = WindowsNative.SetSystemVolumePercent(target) ? $"System volume {target}%" : "Volume change failed";
                 break;
         }
+    }
+
+
+    private static string GetStringField(JsonObject node, string field)
+    {
+        try { return node[field]?.GetValue<string>() ?? ""; } catch { return ""; }
+    }
+
+    private void HandleCapturedWindowsNotification(JsonObject node)
+    {
+        var id = GetStringField(node, "id");
+        if (id.Length == 0) id = "win-" + Guid.NewGuid().ToString("N");
+        if (_feed.Any(f => f.Id == id)) return;
+        var app = GetStringField(node, "appName");
+        var title = GetStringField(node, "title");
+        var text = GetStringField(node, "text");
+        if (string.IsNullOrWhiteSpace(title) && string.IsNullOrWhiteSpace(text)) return;
+        if (app.StartsWith("com.", StringComparison.OrdinalIgnoreCase)) app = app.Split('.').Last();
+        var category = ClassifyNotification(app, title, text, new NetworkPacket(SethuConstants.Notification, new JsonObject()));
+        _feed.Insert(0, new FeedItemUi
+        {
+            Id = id,
+            DeviceId = "windows-local",
+            AppName = string.IsNullOrWhiteSpace(app) ? "Windows" : app,
+            Title = title,
+            Text = text,
+            Sender = title,
+            Category = category,
+            ReceivedAt = DateTimeOffset.Now
+        });
+        if (_feed.Count > 200) _feed.RemoveRange(200, _feed.Count - 200);
+        RefreshFeedUi();
+        LogActivity($"Captured local Windows notification from {(string.IsNullOrWhiteSpace(app) ? "Windows" : app)}");
     }
 
     private async void OnCheckUpdatesClick(object? sender, RoutedEventArgs e)

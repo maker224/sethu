@@ -151,6 +151,12 @@ jobs:
         shell: bash
         run: ./Windows/scripts/build-windows.sh
 
+      - name: Validate Windows notification listener helper syntax
+        shell: pwsh
+        run: |
+          $null = [scriptblock]::Create((Get-Content 'Windows/scripts/windows-notification-listener.ps1' -Raw))
+          Write-Host 'PowerShell notification listener syntax OK'
+
       - name: Build Windows installer exe
         shell: bash
         run: |

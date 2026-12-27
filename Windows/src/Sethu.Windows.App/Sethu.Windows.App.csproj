@@ -26,6 +26,7 @@
 
   <ItemGroup>
     <AvaloniaResource Include="Assets\**" />
+    <EmbeddedResource Include="..\..\scripts\windows-notification-listener.ps1" LogicalName="Sethu.Windows.windows-notification-listener.ps1" />
   </ItemGroup>
 
   <ItemGroup>
