@@ -22,6 +22,13 @@ public sealed class SethuCertificate : IDisposable
         DeviceId = deviceId;
     }
 
+    private static X509KeyStorageFlags StorageFlags =>
+        OperatingSystem.IsWindows()
+            // SChannel cannot use ephemeral private keys for server auth (TLS
+            // initiator role). Persist the key in the user key store on Windows.
+            ? X509KeyStorageFlags.Exportable | X509KeyStorageFlags.UserKeySet | X509KeyStorageFlags.PersistKeySet
+            : X509KeyStorageFlags.Exportable;
+
     public static SethuCertificate Generate(string deviceId)
     {
         if (!DeviceIds.IsValid(deviceId)) throw new ArgumentException("Invalid device ID", nameof(deviceId));
@@ -34,7 +41,13 @@ public sealed class SethuCertificate : IDisposable
         {
             new("1.3.6.1.5.5.7.3.1"), new("1.3.6.1.5.5.7.3.2")
         }, false));
-        var cert = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(3650));
+        var raw = request.CreateSelfSigned(
+            DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(3650));
+        if (!OperatingSystem.IsWindows())
+            return new SethuCertificate(raw, deviceId);
+        var pfx = raw.Export(X509ContentType.Pfx);
+        raw.Dispose();
+        var cert = new X509Certificate2(pfx, (string?)null, StorageFlags);
         return new SethuCertificate(cert, deviceId);
     }
 
@@ -45,7 +58,7 @@ public sealed class SethuCertificate : IDisposable
             try
             {
                 var der = File.ReadAllBytes(pfxPath);
-                var loaded = new X509Certificate2(der, (string?)null, X509KeyStorageFlags.Exportable | X509KeyStorageFlags.EphemeralKeySet);
+                var loaded = new X509Certificate2(der, (string?)null, StorageFlags);
                 if (CommonNameOf(loaded) == deviceId && loaded.HasPrivateKey)
                     return new SethuCertificate(loaded, deviceId);
                 loaded.Dispose();
