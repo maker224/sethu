@@ -69,7 +69,7 @@ public class NodeTests
             await WaitForAsync(() => nodeA.Link.IsPaired && nodeB.Link.IsPaired, "pair completion");
             Assert.True(nodeA.PairedStore.IsPaired(nodeB.Identity.DeviceId));
             Assert.True(nodeB.PairedStore.IsPaired(nodeA.Identity.DeviceId));
-            Assert.True(new PairedDeviceStore(Path.Combine(dirA, "paired-devices.json")).IsPaired(nodeB.Identity.DeviceId));
+            await WaitForAsync(() => new PairedDeviceStore(Path.Combine(dirA, "paired-devices.json")).IsPaired(nodeB.Identity.DeviceId), "pairing persisted before reload");
 
             // Ping works after pairing.
             var pingReceived = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
