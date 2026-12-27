@@ -34,8 +34,12 @@ public static class SethuConstants
     public const string NotificationAction = "sethu.feed.notification.action";
     public const string NotificationMedia = "sethu.notification.media";
     public const string SmsMessages = "sethu.feed.sms.messages";
+    public const string SmsRequest = "sethu.feed.sms.request";
+    public const string SmsRequestConversations = "sethu.feed.sms.request_conversations";
     public const string ContactsRequest = "sethu.people.contacts.request_all_uids_timestamps";
     public const string ContactsResponse = "sethu.people.contacts.response_uids_timestamps";
+    public const string ContactsRequestVCards = "sethu.people.contacts.request_vcards_by_uid";
+    public const string ContactsResponseVCards = "sethu.people.contacts.response_vcards";
     public const string Telephony = "sethu.people.telephony";
     public const string TelephonyMute = "sethu.people.telephony.request_mute";
     public const string AutomationEvent = "sethu.automation.event";
@@ -75,8 +79,8 @@ public static class SethuPacketTypes
         SethuConstants.Notification, SethuConstants.NotificationRequest,
         SethuConstants.NotificationReply, SethuConstants.NotificationAction,
         SethuConstants.NotificationMedia,
-        SethuConstants.SmsMessages,
-        SethuConstants.ContactsRequest, SethuConstants.ContactsResponse,
+        SethuConstants.SmsMessages, SethuConstants.SmsRequest, SethuConstants.SmsRequestConversations,
+        SethuConstants.ContactsRequest, SethuConstants.ContactsResponse, SethuConstants.ContactsRequestVCards, SethuConstants.ContactsResponseVCards,
         SethuConstants.Telephony, SethuConstants.TelephonyMute,
         SethuConstants.AutomationEvent,
         SethuConstants.Mpris, SethuConstants.MprisRequest,
@@ -104,8 +108,8 @@ public static class SethuPacketTypes
         SethuConstants.Notification, SethuConstants.NotificationRequest,
         SethuConstants.NotificationReply, SethuConstants.NotificationAction,
         SethuConstants.NotificationMedia,
-        SethuConstants.SmsMessages,
-        SethuConstants.ContactsRequest, SethuConstants.ContactsResponse,
+        SethuConstants.SmsMessages, SethuConstants.SmsRequest, SethuConstants.SmsRequestConversations,
+        SethuConstants.ContactsRequest, SethuConstants.ContactsResponse, SethuConstants.ContactsRequestVCards, SethuConstants.ContactsResponseVCards,
         SethuConstants.Telephony, SethuConstants.TelephonyMute,
         SethuConstants.AutomationEvent,
         SethuConstants.Mpris, SethuConstants.MprisRequest,

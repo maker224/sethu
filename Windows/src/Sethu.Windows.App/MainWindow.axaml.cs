@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
@@ -20,6 +21,9 @@ public partial class MainWindow : Window
     private readonly Dictionary<string, (StackPanel Panel, string Title, string Subtitle)> _pages;
     private readonly ObservableCollection<DeviceRowUi> _devices = new();
     private readonly List<FeedItemUi> _feed = new();
+    private readonly ObservableCollection<ContactRowUi> _contacts = new();
+    private readonly ObservableCollection<SmsRowUi> _sms = new();
+    private string _requestedPeerDataDevice = "";
     private readonly int _udpPort;
     private SethuNode? _node;
     private string? _selectedDeviceId;
@@ -56,6 +60,8 @@ public partial class MainWindow : Window
         SettingsVersionText.Text = "Sethu 1.1.18 · build 20 · Windows preview";
         VersionText.Text = "Sethu 1.1.18 · Windows preview (Task 3 UI)";
         DevicesList.ItemsSource = _devices;
+        ContactsList.ItemsSource = _contacts;
+        SmsList.ItemsSource = _sms;
 
         _udpPort = int.TryParse(Environment.GetEnvironmentVariable("SETHU_UDP_PORT"), out var custom) && custom is > 0 and < 65536
             ? custom : SethuConstants.DefaultUdpPort;
@@ -156,8 +162,14 @@ public partial class MainWindow : Window
 
         var link = node.Link;
         var pair = node.Pairing;
+        if (link is not null && link.IsPaired && _requestedPeerDataDevice != link.PeerIdentity.DeviceId)
+        {
+            _requestedPeerDataDevice = link.PeerIdentity.DeviceId;
+            _ = RequestPeerPeopleAndMessagesAsync(link);
+        }
         if (link is null)
         {
+            _requestedPeerDataDevice = "";
             ConnectionStatusText.Text = "Listening for peers";
             BridgePeerName.Text = "No peer connected";
             BridgePeerSub.Text = "Waiting for a paired device";
@@ -282,6 +294,21 @@ public partial class MainWindow : Window
                 if (packet.GetString("code") is { Length: > 0 } otp)
                     ShowOtp(otp, packet.GetString("source") ?? peer);
                 break;
+            case SethuConstants.ContactsResponse:
+                var uids = packet.GetStringArray("uids").Take(200).ToList();
+                if (uids.Count > 0)
+                {
+                    var arr = new JsonArray();
+                    foreach (var uid in uids) arr.Add(uid);
+                    _ = SendPacketSafeAsync(new NetworkPacket(SethuConstants.ContactsRequestVCards, new JsonObject { ["uids"] = arr }));
+                }
+                break;
+            case SethuConstants.ContactsResponseVCards:
+                HandleContactsVCards(packet, peer);
+                break;
+            case SethuConstants.SmsMessages:
+                HandleSmsMessages(packet, peer);
+                break;
             case SethuConstants.Battery:
                 var charge = packet.GetLong("currentCharge") ?? -1;
                 _peerBatteryPercent = charge < 0 ? -1 : (int)charge;
@@ -338,6 +365,74 @@ public partial class MainWindow : Window
                 HandleAutomation(packet, peer);
                 break;
         }
+    }
+
+    private async Task RequestPeerPeopleAndMessagesAsync(TransportLink link)
+    {
+        try
+        {
+            await link.SendAsync(new NetworkPacket(SethuConstants.ContactsRequest, new JsonObject()));
+            await link.SendAsync(new NetworkPacket(SethuConstants.SmsRequestConversations, new JsonObject()));
+            LogActivity($"Requested contacts and SMS conversations from {link.PeerIdentity.DeviceName}");
+        }
+        catch { }
+    }
+
+    private async Task SendPacketSafeAsync(NetworkPacket packet)
+    {
+        try { if (_node?.Link is { IsPaired: true } link) await link.SendAsync(packet); } catch { }
+    }
+
+    private void HandleContactsVCards(NetworkPacket packet, string peer)
+    {
+        _contacts.Clear();
+        foreach (var property in packet.Body)
+        {
+            if (property.Key == "uids" || property.Value is not JsonValue value) continue;
+            if (!value.TryGetValue<string>(out var vcard) || string.IsNullOrWhiteSpace(vcard)) continue;
+            var name = Regex.Match(vcard, "(?im)^FN[^:]*:(.+)$").Groups[1].Value.Trim();
+            if (string.IsNullOrEmpty(name)) name = property.Key;
+            var tel = Regex.Match(vcard, "(?im)^TEL[^:]*:(.+)$").Groups[1].Value.Trim();
+            _contacts.Add(new ContactRowUi { Name = name, Detail = string.IsNullOrEmpty(tel) ? peer : tel });
+            if (_contacts.Count >= 200) break;
+        }
+        RefreshPeopleUi();
+        LogActivity($"Contacts synced from {peer} ({_contacts.Count})");
+    }
+
+    private void HandleSmsMessages(NetworkPacket packet, string peer)
+    {
+        if (packet.Body["messages"] is not JsonArray messages) return;
+        var seen = new HashSet<string>(_sms.Select(s => $"{s.Address}|{s.TimeText}|{s.Body}"));
+        var added = 0;
+        foreach (var node in messages)
+        {
+            if (node is not JsonObject message) continue;
+            var address = "";
+            if (message["addresses"] is JsonArray addresses && addresses.FirstOrDefault() is JsonObject first)
+                address = first["address"]?.GetValue<string>() ?? "";
+            var body = message["body"]?.GetValue<string>() ?? "";
+            var date = message["date"] is JsonValue dv && dv.TryGetValue<long>(out var millis) ? millis : 0L;
+            var type = message["type"] is JsonValue tv && tv.TryGetValue<long>(out var t) ? t : 2L;
+            var time = date > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(date).ToLocalTime().ToString("g") : "";
+            var direction = type == 1 ? "received" : "sent";
+            var key = $"{address}|{time}|{body}";
+            if (body.Length == 0 || !seen.Add(key)) continue;
+            _sms.Insert(0, new SmsRowUi { Address = string.IsNullOrEmpty(address) ? peer : address, Body = body, TimeText = time, Direction = direction });
+            added++;
+        }
+        while (_sms.Count > 60) _sms.RemoveAt(_sms.Count - 1);
+        RefreshPeopleUi();
+        if (added > 0) LogActivity($"SMS conversations synced from {peer} ({added} messages)");
+    }
+
+    private void RefreshPeopleUi()
+    {
+        ContactsEmptyText.IsVisible = _contacts.Count == 0;
+        SmsEmptyText.IsVisible = _sms.Count == 0;
+        PeopleSummaryText.Text = _contacts.Count == 0 && _sms.Count == 0
+            ? "Pair a phone to sync contacts and SMS conversations."
+            : $"{_contacts.Count} contact(s) · {_sms.Count} message(s)";
     }
 
     private void HandleIncomingShared(string shared, string peer, string kind)

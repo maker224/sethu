@@ -145,3 +145,19 @@ public sealed class FeedItemUi
     public string TimeText => ReceivedAt.ToLocalTime().ToString("HH:mm");
     public string Meta => string.IsNullOrWhiteSpace(Sender) ? AppName : $"{AppName} · {Sender}";
 }
+
+public sealed class ContactRowUi
+{
+    public string Name { get; init; } = "";
+    public string Detail { get; init; } = "";
+    public string Initial => string.IsNullOrWhiteSpace(Name) ? "?" : Name.Trim()[..1].ToUpperInvariant();
+}
+
+public sealed class SmsRowUi
+{
+    public string Address { get; init; } = "";
+    public string Body { get; init; } = "";
+    public string TimeText { get; init; } = "";
+    public string Direction { get; init; } = "";
+    public string Header => $"{Address} · {Direction} · {TimeText}";
+}

@@ -250,6 +250,36 @@
                 </ItemsControl>
               </StackPanel>
             </Border>
+            <Border Classes="card">
+              <StackPanel Spacing="10">
+                <TextBlock Text="PEOPLE &amp; MESSAGES" Classes="eyebrow"/>
+                <TextBlock x:Name="PeopleSummaryText" Classes="muted" FontSize="12" Text="Pair a phone to sync contacts and SMS conversations."/>
+                <Grid ColumnDefinitions="*,*">
+                  <StackPanel Spacing="6" Margin="0,0,10,0">
+                    <TextBlock Text="CONTACTS" Classes="eyebrow"/>
+                    <TextBlock x:Name="ContactsEmptyText" Classes="muted" FontSize="12" Text="No contacts synced yet."/>
+                    <ItemsControl x:Name="ContactsList">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                          <Border Classes="inset" Margin="0,0,0,6"><Grid ColumnDefinitions="34,*"><Border Width="28" Height="28" CornerRadius="9" Background="{DynamicResource AccentSoft}"><TextBlock Text="{Binding Initial}" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><StackPanel Grid.Column="1" Margin="8,0,0,0"><TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/><TextBlock Text="{Binding Detail}" Classes="muted" FontSize="11"/></StackPanel></Grid></Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                  <StackPanel Grid.Column="1" Spacing="6">
+                    <TextBlock Text="MESSAGES" Classes="eyebrow"/>
+                    <TextBlock x:Name="SmsEmptyText" Classes="muted" FontSize="12" Text="No SMS conversations yet."/>
+                    <ItemsControl x:Name="SmsList">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                          <Border Classes="inset" Margin="0,0,0,6"><StackPanel Spacing="2"><TextBlock Text="{Binding Header}" Classes="muted" FontSize="11"/><TextBlock Text="{Binding Body}" Foreground="{DynamicResource TextPrimary}" TextWrapping="Wrap"/></StackPanel></Border>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+                </Grid>
+              </StackPanel>
+            </Border>
           </StackPanel>
 
           <!-- SETTINGS -->
