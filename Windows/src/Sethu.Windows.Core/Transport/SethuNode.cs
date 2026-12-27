@@ -52,6 +52,7 @@ public sealed class SethuNode : IAsyncDisposable
     private readonly int _tcpPortEnd;
     private CancellationTokenSource? _cts;
     private Socket? _udp;
+    private MdnsDiscovery? _mdns;
     private TcpListener? _tcpListener;
     private Task? _udpTask;
     private Task? _broadcastTask;
@@ -134,6 +135,17 @@ public sealed class SethuNode : IAsyncDisposable
         _udpTask = Task.Run(() => UdpReceiveLoopAsync(token), token);
         _broadcastTask = Task.Run(() => BroadcastLoopAsync(token), token);
         _acceptTask = Task.Run(() => AcceptLoopAsync(token), token);
+        try
+        {
+            _mdns = new MdnsDiscovery(Identity.DeviceId, UdpPort,
+                peer => { _ = Task.Run(() => BroadcastIdentityAsync(token), token); });
+            await _mdns.StartAsync(token).ConfigureAwait(false);
+        }
+        catch
+        {
+            // UDP broadcast/unicast discovery remains available if mDNS cannot bind.
+            _mdns = null;
+        }
         await BroadcastIdentityAsync(token).ConfigureAwait(false);
     }
 
@@ -490,6 +502,7 @@ public sealed class SethuNode : IAsyncDisposable
         try { _cts?.Cancel(); } catch { }
         try { _udp?.Close(); } catch { }
         try { _tcpListener?.Stop(); } catch { }
+        if (_mdns is not null) { try { await _mdns.DisposeAsync().ConfigureAwait(false); } catch { } }
         Link?.Close();
         var tasks = new[] { _udpTask, _broadcastTask, _acceptTask }.Where(t => t is not null).Cast<Task>().ToArray();
         try { if (tasks.Length > 0) await Task.WhenAll(tasks).WaitAsync(TimeSpan.FromSeconds(2)).ConfigureAwait(false); } catch { }
