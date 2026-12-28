@@ -834,3 +834,17 @@ project. Re-read it at the start of every session and after any context compacti
   236/236 (20 Handoff tests), Android 87/87 (6 Handoff tests), Windows Core
   39/39, macOS Release build OK, Android release APK built/signed/verified via
   scripts/build-android.sh 1.1.18.
+
+- v1.1.18 all-downloads refresh (2026-12-28, commit 548a10e): rebuilt every
+  platform download from current main with fingerprint `0c1b7c1dd8d3bf8100d1`
+  (same version/build 20) and uploaded to GitHub release v1.1.18:
+  DMG 3,563,502 B SHA-256
+  cc7bdeb354e035370a4f9be4ada00a3d62c622d3e91e48834be7f314c005c07f,
+  APK 1,056,279 B SHA-256
+  e273e4f69a50a5bbc2807167a2aa7b73f61e05d075eeb5bc7b38f86618614f10,
+  Windows preview 45,308,888 B SHA-256
+  ef32f1a32842bb5f38b9935ccd6d582b14b37a38d59479106a7b1d6d624750bf,
+  installer 40,529,362 B SHA-256
+  1ff63f67dea8e3d68e3a2240e8bbd51e1f5d0c71dafd0cb520544ca149fb3e30.
+  macOS/Android artifacts verified (DMG mount/Info.plist/codesign, APK
+  version/aapt2/dex fingerprint); combined SHA256SUMS and release notes updated.

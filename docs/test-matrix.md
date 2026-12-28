@@ -1285,3 +1285,24 @@ error response (no bundled SFTP server).
 | Android release APK | `scripts/build-android.sh 1.1.18` (JDK 17 + SDK 35) | **PASS** — built/signed/verified versionName 1.1.18 versionCode 20 |
 | Hardening & performance | ack/source binding, size caps, corrupt queue backup, single-pass checksum + concurrent OCR, cached thumbnails, Android unchanged-list rebuild skips, compact queue JSON | **PASS** — covered by Swift 236/236 + Android 87/87; macOS Release build OK |
 | Audit bug fixes | Android share URI grant lifetime, DISPLAY_NAME filenames/kinds, localized screenshot names, async Flowlist CLI, async Android text send, accurate Sent/Queued toast, Copy OCR Text label | **PASS** — Swift 236/236 + Android 87/87, release APK verified versionName 1.1.18 versionCode 20; Android share target code paths compile/static-audited (no emulator image on host) |
+
+## v1.1.18 all-downloads refresh — commit 548a10e (2026-12-28)
+
+- Rebuilt every download from clean main `548a10e`; source fingerprint
+  `0c1b7c1dd8d3bf8100d1`; version/build unchanged 1.1.18 / 20.
+- Local builds: macOS `scripts/package-release.sh 1.1.18`; Android
+  `scripts/build-android.sh 1.1.18`; Windows preview + Inno Setup installer from
+  GitHub Actions CI run 52240050291 (windows job SUCCESS at 548a10e, silent
+  install/uninstall smoke passed).
+- Verification:
+  - DMG mounted read-only; Info.plist 1.1.18 build 20, fingerprint
+    `0c1b7c1dd8d3bf8100d1`; codesign valid.
+  - APK `aapt2 dump badging`: versionName 1.1.18 versionCode 20; dex contains
+    fingerprint `0c1b7c1dd8d3bf8100d1`.
+  - Windows preview/installer checksums verified; combined SHA256SUMS verifies
+    all four files.
+- Uploaded to GitHub release v1.1.18 with refreshed release notes:
+  - DMG — 3,563,502 B — `cc7bdeb354e035370a4f9be4ada00a3d62c622d3e91e48834be7f314c005c07f`
+  - APK — 1,056,279 B — `e273e4f69a50a5bbc2807167a2aa7b73f61e05d075eeb5bc7b38f86618614f10`
+  - Windows preview — 45,308,888 B — `ef32f1a32842bb5f38b9935ccd6d582b14b37a38d59479106a7b1d6d624750bf`
+  - Setup — 40,529,362 B — `1ff63f67dea8e3d68e3a2240e8bbd51e1f5d0c71dafd0cb520544ca149fb3e30`
