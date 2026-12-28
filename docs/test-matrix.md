@@ -1337,21 +1337,21 @@ error response (no bundled SFTP server).
 | Windows Core tests | `dotnet test tests/Sethu.Windows.Core.Tests` | **PASS** — 39/39 |
 | Windows theme catalog | reflection check of built Sethu.dll | **PASS** — six themes, six palettes, legacy mapping (rose→Rose Pine, ocean→Nord, etc.) |
 
-## Final v1.1.18 themes refresh & all-downloads sync — commit 7857007 (2026-12-28)
+## Final v1.1.18 themes + White accent refresh & all-downloads sync — commit 3d1d413 (2026-12-28)
 
-- Source fingerprint `e99c99976facf57572af`; version/build remains 1.1.18 / 20.
+- Source fingerprint `b3bc68a690a7b0b85ec3`; version/build remains 1.1.18 / 20.
 - Local builds: macOS `scripts/package-release.sh 1.1.18`; Android
   `scripts/build-android.sh 1.1.18`; Windows preview + installer from CI run
-  52332133843 windows job SUCCESS at 7857007 (silent install/uninstall smoke).
+  52334615437 windows job SUCCESS at 3d1d413 (silent install/uninstall smoke).
 - Verification: DMG mount/Info.plist 1.1.18 build 20/fingerprint/codesign OK;
   APK `aapt2` versionName 1.1.18 versionCode 20 + dex fingerprint OK; all four
   remote downloads re-fetched and verified against `SHA256SUMS.txt` and
   `SHA256SUMS-windows-preview.txt`; release marker updated.
 - Final assets uploaded to GitHub release v1.1.18:
-  - DMG 3,548,429 B `72cc322ff384b71387c5176fd4a28840b5c13fed090d34b8e329fff9f3696490`
-  - APK 1,056,971 B `1f504871e42dbf93ba920c815eb4f6f3364d19eac3063376e37292c23807d44e`
-  - Windows preview 45,308,890 B `4652a9a698f028567558df52dea32f69740e3e9c567b1a293c2142a19fa66634`
-  - Setup 40,529,473 B `8ac7b9758bf0371c14354b8bac2a84e570dec2b1b75bb055ff87d4c5ad7425df`
+  - DMG 3,548,699 B `8625a74a52c748ea83aa242a43224113eaaa2cb7740033a0e5e55a6408117ccb`
+  - APK 1,056,991 B `11946a3aad099cde00b92cc3d412713d9f8655020c073537b5e6919608f2a84f`
+  - Windows preview 45,308,888 B `85c2d4e41b5c7151125870c5595081148954e512ba699b40926a3edf34373492`
+  - Setup 40,529,453 B `9f853943a09552cc62f888313f9002f2d2ee3be309c62cdb0dc4d72ca169ef34`
 
 ## White accent default (2026-12-28)
 

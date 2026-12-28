@@ -860,18 +860,18 @@ project. Re-read it at the start of every session and after any context compacti
   release unit tests + APK build), Windows app Debug build + 39/39 Core tests
   + Windows ThemeManager palette/migration check.
 
-- v1.1.18 themes + all-downloads refresh (2026-12-28, commit 7857007): replaced
+- v1.1.18 themes + all-downloads refresh (2026-12-28, commit 3d1d413): replaced
   themes on macOS/Android/Windows with Catppuccin, Nord, Gruvbox, Everforest,
   Tokyo Night and Rose Pine (official dark palettes, legacy theme key
-  normalization, 8 accents retained). Rebuilt/uploaded all v1.1.18 downloads
-  with fingerprint `e99c99976facf57572af`: DMG 3,548,429 B SHA-256
-  `72cc322ff384b71387c5176fd4a28840b5c13fed090d34b8e329fff9f3696490`, APK
-  1,056,971 B SHA-256
-  `1f504871e42dbf93ba920c815eb4f6f3364d19eac3063376e37292c23807d44e`,
-  Windows preview 45,308,890 B SHA-256
-  `4652a9a698f028567558df52dea32f69740e3e9c567b1a293c2142a19fa66634`,
-  installer 40,529,473 B SHA-256
-  `8ac7b9758bf0371c14354b8bac2a84e570dec2b1b75bb055ff87d4c5ad7425df`.
+  normalization, 9 accents with White default). Rebuilt/uploaded all v1.1.18 downloads
+  including the White default accent with fingerprint `b3bc68a690a7b0b85ec3`: DMG 3,548,699 B SHA-256
+  `8625a74a52c748ea83aa242a43224113eaaa2cb7740033a0e5e55a6408117ccb`, APK
+  1,056,991 B SHA-256
+  `11946a3aad099cde00b92cc3d412713d9f8655020c073537b5e6919608f2a84f`,
+  Windows preview 45,308,888 B SHA-256
+  `85c2d4e41b5c7151125870c5595081148954e512ba699b40926a3edf34373492`,
+  installer 40,529,453 B SHA-256
+  `9f853943a09552cc62f888313f9002f2d2ee3be309c62cdb0dc4d72ca169ef34`.
   Verified macOS 236/236 + Release DMG mount/codesign, Android 90/90 + APK
   version/fingerprint, Windows CI build/39 Core tests, remote checksums.
 
