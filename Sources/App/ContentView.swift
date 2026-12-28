@@ -134,6 +134,7 @@ struct ContentView: View {
             detailView
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(ThemeBackground(theme: model.preferences.appearance))
+                .toolbar { refreshToolbarItem }
         }
         .sheet(item: $model.pendingPairing) { pending in
             PairingSheet(model: model, pending: pending)
@@ -177,25 +178,6 @@ struct ContentView: View {
             MacWindowHeaderBackdrop(theme: model.preferences.appearance)
         }
         .overlay(alignment: .topTrailing) {
-            Button {
-                Task { await model.refresh() }
-            } label: {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color.white.opacity(0.92))
-                    .frame(width: 28, height: 28)
-                    .background(.ultraThinMaterial, in: Circle())
-                    .overlay(
-                        Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
-                    )
-            }
-            .buttonStyle(.plain)
-            .help("Refresh device list and status")
-            .accessibilityLabel("Refresh device list")
-            .padding(.top, 11)
-            .padding(.trailing, 20)
-        }
-        .overlay(alignment: .topTrailing) {
             OTPGlassHUD(model: model)
         }
     }
@@ -215,6 +197,26 @@ struct ContentView: View {
         // Consume the one-shot route so later view appearances do not override
         // the user's current sidebar selection.
         model.sidebarRouteRequest = nil
+    }
+
+    /// Refresh lives in the detail column's toolbar so macOS places it in the
+    /// window title bar on the trailing edge, aligned with the sidebar toggle.
+    @ToolbarContentBuilder
+    private var refreshToolbarItem: some ToolbarContent {
+        if #available(macOS 26.0, *) {
+            ToolbarSpacer(.flexible)
+            ToolbarItem(placement: .primaryAction) {
+                HeaderRefreshButton {
+                    Task { await model.refresh() }
+                }
+            }
+        } else {
+            ToolbarItem(placement: .secondaryAction) {
+                HeaderRefreshButton {
+                    Task { await model.refresh() }
+                }
+            }
+        }
     }
 
     @ViewBuilder
@@ -241,6 +243,50 @@ struct ContentView: View {
         case nil:
             WelcomeView(model: model)
         }
+    }
+}
+
+/// Circular frosted-glass toolbar button that matches the native macOS sidebar
+/// toggle size/alignment while keeping the refresh action on the trailing side.
+private struct HeaderRefreshButton: View {
+    let action: () -> Void
+    @State private var isHovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "arrow.clockwise")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Color.white.opacity(0.94))
+                .frame(width: 28, height: 28)
+                .background {
+                    ZStack {
+                        Circle().fill(.ultraThinMaterial)
+                        Circle().fill(Color.white.opacity(isHovering ? 0.10 : 0))
+                    }
+                }
+                .overlay(
+                    Circle().strokeBorder(
+                        Color.white.opacity(isHovering ? 0.32 : 0.18),
+                        lineWidth: 1
+                    )
+                )
+                .scaleEffect(isHovering ? 1.035 : 1.0)
+        }
+        .buttonStyle(HeaderRefreshButtonStyle())
+        .onHover { hovering in
+            withAnimation(.easeOut(duration: 0.14)) { isHovering = hovering }
+        }
+        .help("Refresh device list and status")
+        .accessibilityLabel("Refresh device list")
+    }
+}
+
+private struct HeaderRefreshButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.93 : 1.0)
+            .opacity(configuration.isPressed ? 0.78 : 1.0)
+            .animation(.easeOut(duration: 0.10), value: configuration.isPressed)
     }
 }
 
