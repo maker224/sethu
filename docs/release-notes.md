@@ -1,7 +1,7 @@
 # Sethu 1.1.18 — Release Notes
 
 **Release date:** 2026-12-24
-**Refreshed:** 2026-12-28 (same version 1.1.18 / build 20; all downloads rebuilt from main commit `0f0d789`)
+**Refreshed:** 2026-12-28 (same version 1.1.18 / build 20; all downloads rebuilt from main commit `c955466`)
 **Requires:** macOS 14 or newer (Apple silicon or Intel); Android 8.0+ (API 26+) for the Android companion; Windows 10/11 x64 for the Windows preview
 **Version:** macOS 1.1.18 (build 20) · Android 1.1.18 (versionCode 20) · Windows 1.1.18 (build 20)
 
@@ -10,15 +10,30 @@ update again on every click or offers a re-download of the version already
 installed.
 
 **2026-12-28 refresh:** all platform artifacts were rebuilt from the same main
-commit (`0f0d789`) with source fingerprint `1d4b779459e375d1c1bf` and include:
+commit (`c955466`) with source fingerprint `4cce15ba9ee401e70a97` and include:
 
-- **New developer themes (macOS, Android, Windows):** all previous themes were
-  replaced with six official dark palettes — **Catppuccin** (Mocha), **Nord**,
-  **Gruvbox** (Dark Medium), **Everforest** (Dark Medium), **Tokyo Night**
-  (Night), and **Rose Pine** — with 9 accent colors (**White** default), live
-  app-wide re-theme, swatch/button pickers, and automatic legacy preference
-  migration (old theme names map to the closest new theme without resetting
-  other settings).
+- **New developer themes (macOS, Android, Windows) + Liquid Glass flagship
+  (macOS, Android):** all previous themes were replaced with six official dark
+  palettes — **Catppuccin** (Mocha), **Nord**, **Gruvbox** (Dark Medium),
+  **Everforest** (Dark Medium), **Tokyo Night** (Night), and **Rose Pine** —
+  with 9 accent colors (**White** default), live app-wide re-theme,
+  swatch/button pickers, and automatic legacy preference migration (old theme
+  names map to the closest new theme without resetting other settings).
+  **Liquid Glass** ("Frosted prism & deep translucency") is now the seventh
+  flagship theme on macOS and Android (Windows preview retains the six
+  palettes): macOS enables behind-window `NSVisualEffectView` `.hudWindow`
+  vibrancy under a 72% `#0A0F1A` tint plus subtle midnight radial/cyan/indigo
+  glow, `.ultraThinMaterial` + 7% white glass cards, sidebar, Menu Bar Popover
+  and OTP HUD with directional 1px `#FFFFFF` 26%→5% specular rims, fixed cyan
+  `#38BDF8` accent + `#6366F1` indigo highlight, `#F8FAFC`/`#CBD5E1`/`#94A3B8`
+  text tokens, and a prism-gradient picker card (`#0B101B`→`#1E3A5F`→`#38BDF8`
+  35%) with gloss sheen, 1px 28% white border, luminous cyan dot and
+  cyan-white selected glow/checkmark. Android draws a deep radial midnight
+  canvas (`#080D18`→`#0F172A`) with ambient cyan/indigo glows + `RenderEffect`
+  blur on Android 12+, 8% white glass surfaces (`#14FFFFFF`) with 1dp
+  top-left→bottom-right specular gradient rims across the header, cards,
+  bottom bar, Bridge, Drop Vault and Remote surfaces, and a matching custom
+  Liquid Glass swatch/subtitle card with luminous selected state.
 - **Sethu Handoff** — private, local-first unified inbox across paired macOS
   and Android devices over LAN, manual IP, or Tailscale (`100.64.0.0/10`):
   `sethu.handoff.item` / `.ack` / `.sync` capabilities, unified `HandoffItem`
@@ -46,24 +61,24 @@ commit (`0f0d789`) with source fingerprint `1d4b779459e375d1c1bf` and include:
   stable numeric version (never offering `0.1.2` when `0.1.3` exists or a
   downgrade), plus Android/Windows updater fixes from 1.1.18.
 - Refreshed macOS/Android builds keep version/build `1.1.18` / `20` with new
-  fingerprint `1d4b779459e375d1c1bf`, so installed 1.1.18 macOS/Android builds
+  fingerprint `4cce15ba9ee401e70a97`, so installed 1.1.18 macOS/Android builds
   detect the refreshed downloadable as an in-app update.
 
 ## Downloadables
 
 - `Sethu-1.1.18-unsigned.dmg` — macOS app, ad-hoc signed, not Developer ID
-  notarized. 3,554,216 bytes. SHA-256
-  `852496681e5bf7f891840773b3e404b4dc9e47663909108703703b814738f0ee`
+  notarized. 3,654,996 bytes. SHA-256
+  `3c1ff977585a0b754e8ee8c1d98cedf86f1c9fb76ed24f16b262878ab9488a8b`
 - `Sethu-1.1.18-android.apk` — Android companion, debug-signed for sideloading
-  (APK Signature Scheme v2, same signing key as previous releases). 1,056,979 bytes.
+  (APK Signature Scheme v2, same signing key as previous releases). 1,061,875 bytes.
   SHA-256
-  `4503e7128fff502e9c41cbad04584256693b0960f67b14f53331797e2d8d349a`
+  `4e3c0f9847f3ca420b71503dfbe82aa22efa7f10d033063526fbc13574c7e348`
 - `Sethu-1.1.18-win-x64-preview.exe` — Windows preview app (self-contained
-  single-file x64). 45,308,887 bytes. SHA-256
-  `7ba8248c0ec208bb9c0fca58ae2778f346273dbdad7763882b5b1f816d075dc1`
+  single-file x64). 45,308,897 bytes. SHA-256
+  `0e46a7e4a6f679017d0229a89e1c0bceda752cbae9ed9bc460d14e4219896acf`
 - `Sethu-Setup-1.1.18-win-x64.exe` — Windows Inno Setup installer.
-  40,530,008 bytes. SHA-256
-  `dfc60d34d8778a2518de3a0cfdfb28536672c12dc5209833749e38f6c7d7c5ca`
+  40,530,234 bytes. SHA-256
+  `429aa9e0dc1160c8110990c6027ec78e51a3d213c336aa1f3334082ca151f040`
 - `SHA256SUMS.txt` — combined checksums for all four files.
 
 Verify with `shasum -a 256 -c SHA256SUMS.txt`.
@@ -116,18 +131,19 @@ Verify with `shasum -a 256 -c SHA256SUMS.txt`.
 
 ## Tests
 
-- macOS: **236/236** XCTest tests pass (including 20 Handoff tests, theme
-  round-trip + legacy theme-name migration, plus all existing suites); Release
-  build succeeds.
-- Android: **90/90** JVM unit tests pass (including 6 Handoff tests and 3
-  `ThemeSupportTest` catalog/migration/contrast tests); release APK builds,
-  signs, and verifies as `versionName 1.1.18`, `versionCode 20`.
+- macOS: **236/236** XCTest tests pass (including 20 Handoff tests, seven-theme
+  enumeration/subtitles, Liquid Glass round-trip/migration + legacy
+  theme-name migration, plus all existing suites); Release build succeeds.
+- Android: **91/91** JVM unit tests pass (including 6 Handoff tests and 4
+  `ThemeSupportTest` catalog/migration/contrast/Liquid-Glass-token tests);
+  release APK builds, signs, and verifies as `versionName 1.1.18`,
+  `versionCode 20`.
 - Windows: **39/39** Core xUnit tests pass; Windows app Debug build succeeds;
   CI silently installs/uninstalls the installer. Windows artifacts were rebuilt
-  from commit `0f0d789` in CI run `52346188483`.
+  from commit `c955466` in CI run `52350049728`.
 - Artifacts verified: DMG Info.plist 1.1.18 build 20, fingerprint
-  `1d4b779459e375d1c1bf`, codesign OK, checksums OK; APK versionName 1.1.18,
-  versionCode 20, BuildConfig/dex fingerprint `1d4b779459e375d1c1bf`, checksum
+  `4cce15ba9ee401e70a97`, codesign OK, checksums OK; APK versionName 1.1.18,
+  versionCode 20, BuildConfig/dex fingerprint `4cce15ba9ee401e70a97`, checksum
   OK; Windows preview/installer checksums OK; combined `SHA256SUMS.txt`
   verifies.
 
@@ -165,4 +181,4 @@ Verify with `shasum -a 256 -c SHA256SUMS.txt`.
   providers may vary. No support for share-input-devices, virtual monitor, or
   ModemManager telephony.
 
-<!-- sethu-release: {"android":{"build":20,"fingerprint":"1d4b779459e375d1c1bf","version":"1.1.18"},"macos":{"build":20,"fingerprint":"1d4b779459e375d1c1bf","version":"1.1.18"}} -->
+<!-- sethu-release: {"android":{"build":20,"fingerprint":"4cce15ba9ee401e70a97","version":"1.1.18"},"macos":{"build":20,"fingerprint":"4cce15ba9ee401e70a97","version":"1.1.18"}} -->

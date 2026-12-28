@@ -1337,21 +1337,21 @@ error response (no bundled SFTP server).
 | Windows Core tests | `dotnet test tests/Sethu.Windows.Core.Tests` | **PASS** — 39/39 |
 | Windows theme catalog | reflection check of built Sethu.dll | **PASS** — six themes, six palettes, legacy mapping (rose→Rose Pine, ocean→Nord, etc.) |
 
-## Final v1.1.18 themes + White accent + native trailing refresh & all-downloads sync — commit 0f0d789 (2026-12-28)
+## Final v1.1.18 Liquid Glass + themes + native trailing refresh & all-downloads sync — commit c955466 (2026-12-28)
 
-- Source fingerprint `1d4b779459e375d1c1bf`; version/build remains 1.1.18 / 20.
+- Source fingerprint `4cce15ba9ee401e70a97`; version/build remains 1.1.18 / 20.
 - Local builds: macOS `scripts/package-release.sh 1.1.18`; Android
   `scripts/build-android.sh 1.1.18`; Windows preview + installer from CI run
-  52346188483 windows job SUCCESS at 0f0d789 (silent install/uninstall smoke).
+  52350049728 windows job SUCCESS at c955466 (silent install/uninstall smoke).
 - Verification: DMG mount/Info.plist 1.1.18 build 20/fingerprint/codesign OK;
-  APK `aapt2` versionName 1.1.18 versionCode 20 + dex fingerprint OK; all four
-  remote downloads re-fetched and verified against `SHA256SUMS.txt` and
+  APK `aapt2` versionName 1.1.18 versionCode 20 + dex fingerprint/liquidGlass OK;
+  all four remote downloads re-fetched and verified against `SHA256SUMS.txt` and
   `SHA256SUMS-windows-preview.txt`; release marker updated.
 - Final assets uploaded to GitHub release v1.1.18:
-  - DMG 3,554,216 B `852496681e5bf7f891840773b3e404b4dc9e47663909108703703b814738f0ee`
-  - APK 1,056,979 B `4503e7128fff502e9c41cbad04584256693b0960f67b14f53331797e2d8d349a`
-  - Windows preview 45,308,887 B `7ba8248c0ec208bb9c0fca58ae2778f346273dbdad7763882b5b1f816d075dc1`
-  - Setup 40,530,008 B `dfc60d34d8778a2518de3a0cfdfb28536672c12dc5209833749e38f6c7d7c5ca`
+  - DMG 3,654,996 B `3c1ff977585a0b754e8ee8c1d98cedf86f1c9fb76ed24f16b262878ab9488a8b`
+  - APK 1,061,875 B `4e3c0f9847f3ca420b71503dfbe82aa22efa7f10d033063526fbc13574c7e348`
+  - Windows preview 45,308,897 B `0e46a7e4a6f679017d0229a89e1c0bceda752cbae9ed9bc460d14e4219896acf`
+  - Setup 40,530,234 B `429aa9e0dc1160c8110990c6027ec78e51a3d213c336aa1f3334082ca151f040`
 
 ## White accent default (2026-12-28)
 
@@ -1373,5 +1373,17 @@ error response (no bundled SFTP server).
 
 - macOS ContentView: removed the floating `.overlay(alignment: .topTrailing)` refresh button from the content pane and attached Refresh to the detail column's `.toolbar` so it renders in the window title bar at the trailing (right) edge. Uses `ToolbarSpacer(.flexible)` + `ToolbarItem(placement: .primaryAction)` on macOS 26+ (`.secondaryAction` trailing fallback on macOS 14–15).
 - Native chrome fix: removed the custom `HeaderRefreshButton` custom circle (fixed frame, `.ultraThinMaterial` background, stroke overlay, hover scale, custom `ButtonStyle`) that caused a double-ring/oval look inside the system toolbar capsule. The toolbar item is now a plain `Button` using `Label("Refresh", systemImage: "arrow.clockwise")` with `.help("Refresh")`, letting macOS render native toolbar button chrome. No custom background/overlay/clip shape/fixed frame/padding/button style remains.
-- Verified via rebuilt local `/Applications/Sethu.app` (fingerprint `1d4b779459e375d1c1bf`) screenshot: single native glass circle at far right of title bar, vertically aligned with the sidebar toggle/traffic lights, no double-ring, no card overlap; 236/236 macOS tests pass.
+- Verified via rebuilt local `/Applications/Sethu.app` (fingerprint `4cce15ba9ee401e70a97`) screenshot: single native glass circle at far right of title bar, vertically aligned with the sidebar toggle/traffic lights, no double-ring, no card overlap; 236/236 macOS tests pass.
 - Android header already lays out History then Refresh as rightmost controls.
+
+## Liquid Glass flagship theme verification (2026-12-28)
+
+| Check | Method | Result |
+|---|---|---|
+| macOS theme enum/serialization | `PersistenceTests` (XCTest) | **PASS** — 7 themes with "Liquid Glass" / "Frosted prism & deep translucency"; normalize `liquidGlass`/`liquid glass`/`LIQUID_GLASS`; PreferencesStore round-trip + persisted JSON decode; legacy `glass` still Catppuccin; 236/236 total |
+| macOS Liquid Glass UI | rebuilt `/Applications/Sethu.app` (Release, fingerprint `4cce15ba9ee401e70a97`) screenshots | **PASS** — behind-window desktop blur visible through sidebar/canvas; glass cards/sidebar with directional rims; Settings theme picker shows Liquid Glass card with prism swatch, gloss, cyan dot, luminous cyan-white selected border/glow + cyan filled check; Pasteboard/Bridge screens readable |
+| macOS release build | `scripts/package-release.sh 1.1.18` | **PASS** — DMG 3,654,996 B, codesign OK |
+| Android theme tokens/catalogue | `ThemeSupportTest` (4 tests) | **PASS** — 7 keys/names/subtitles/swatches; legacy + Liquid Glass aliases; exact tokens (#0A0F1A, #14FFFFFF 8% white, #47FFFFFF, #F8FAFC/#CBD5E1/#94A3B8, #38BDF8, #6366F1); translucent header alpha; glass-card composite AA contrast; 91/91 tests |
+| Android release build | `scripts/build-android.sh 1.1.18` | **PASS** — APK 1,061,875 B, versionName 1.1.18 versionCode 20, dex fingerprint + `liquidGlass` strings verified |
+| Android Liquid Glass UI | static audit/build (no AVD/emulator on host) | **PASS (build/static)** — backdrop radial midnight + cyan/indigo glows with RenderEffect blur API 31+, glass header/cards/bottom bar/Remote surfaces, custom Liquid Glass swatch + selected glow card; runtime emulator screenshot not available |
+| Windows preview | CI run 52350049728 windows job | **PASS** — unchanged six themes; silent install/uninstall smoke; Windows Core 39/39 |

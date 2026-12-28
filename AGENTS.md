@@ -860,25 +860,31 @@ project. Re-read it at the start of every session and after any context compacti
   release unit tests + APK build), Windows app Debug build + 39/39 Core tests
   + Windows ThemeManager palette/migration check.
 
-- v1.1.18 themes + White accent + native trailing toolbar refresh
-  (2026-12-28, commit 0f0d789): replaced themes on macOS/Android/Windows with
+- v1.1.18 themes + Liquid Glass flagship + native trailing toolbar refresh
+  (2026-12-28, commit c955466): replaced themes on macOS/Android/Windows with
   Catppuccin, Nord, Gruvbox, Everforest, Tokyo Night and Rose Pine (official
   dark palettes, legacy theme key normalization, 9 accents with White
-  default), moved macOS Refresh into the window title bar as a plain native
-  trailing toolbar button (`Label("Refresh", systemImage: "arrow.clockwise")`
-  + `.help("Refresh")`, native system capsule chrome, no custom circle), and
-  rebuilt/uploaded all v1.1.18 downloads with fingerprint
-  `1d4b779459e375d1c1bf`: DMG 3,554,216 B SHA-256
-  `852496681e5bf7f891840773b3e404b4dc9e47663909108703703b814738f0ee`, APK
-  1,056,979 B SHA-256
-  `4503e7128fff502e9c41cbad04584256693b0960f67b14f53331797e2d8d349a`,
-  Windows preview 45,308,887 B SHA-256
-  `7ba8248c0ec208bb9c0fca58ae2778f346273dbdad7763882b5b1f816d075dc1`,
-  installer 40,530,008 B SHA-256
-  `dfc60d34d8778a2518de3a0cfdfb28536672c12dc5209833749e38f6c7d7c5ca`.
-  Verified macOS 236/236 + Release DMG mount/codesign, Android 90/90 + APK
+  default), added **Liquid Glass** ("Frosted prism & deep translucency") as the
+  seventh theme on macOS/Android (true layered translucency, behind-window
+  NSVisualEffectView `.hudWindow` vibrancy + 72% `#0A0F1A` tint on macOS,
+  Android radial midnight backdrop + RenderEffect blur API 31+; `.ultraThinMaterial`
+  / frosted glass surfaces with directional 1px white 26%→5% specular rims,
+  cyan `#38BDF8` accent + `#6366F1` secondary highlight, text tokens
+  `#F8FAFC`/`#CBD5E1`/`#94A3B8`, prism-gradient picker swatch + luminous
+  selected state; Windows preview retains six themes), moved macOS Refresh
+  into the window title bar as a plain native trailing toolbar button
+  (`Label("Refresh", systemImage: "arrow.clockwise")` + `.help("Refresh")`,
+  native system capsule chrome, no custom circle), and rebuilt/uploaded all
+  v1.1.18 downloads with fingerprint `4cce15ba9ee401e70a97`: DMG 3,654,996 B SHA-256
+  `3c1ff977585a0b754e8ee8c1d98cedf86f1c9fb76ed24f16b262878ab9488a8b`, APK
+  1,061,875 B SHA-256
+  `4e3c0f9847f3ca420b71503dfbe82aa22efa7f10d033063526fbc13574c7e348`,
+  Windows preview 45,308,897 B SHA-256
+  `0e46a7e4a6f679017d0229a89e1c0bceda752cbae9ed9bc460d14e4219896acf`,
+  installer 40,530,234 B SHA-256
+  `429aa9e0dc1160c8110990c6027ec78e51a3d213c336aa1f3334082ca151f040`.
+  Verified macOS 236/236 + Release DMG mount/codesign, Android 91/91 + APK
   version/fingerprint, Windows CI build/39 Core tests, remote checksums.
-
 - White accent default (2026-12-28): added White to macOS/Windows accent
   palettes (9 total, White first) and made it default for new/reset
   preferences; macOS schema v5 migrates legacy default Blue -> White while
@@ -897,3 +903,29 @@ project. Re-read it at the start of every session and after any context compacti
   top-right content overlay (which could overlap cards below the header) was
   removed. Verified on rebuilt local /Applications/Sethu.app via screenshot;
   236/236 macOS tests; Android header keeps History then Refresh rightmost.
+
+- Liquid Glass flagship theme (2026-12-28): added seventh theme on macOS and
+  Android (`AppearanceMode.liquidGlass` / `ThemeSupport` key `liquidGlass`,
+  displayName "Liquid Glass", subtitle "Frosted prism & deep translucency");
+  Windows preview retains six themes. macOS: schema unchanged v5; legacy key
+  `glass` still maps to Catppuccin; aliases liquidGlass/liquid glass/liquid_glass/
+  liquid-glass accepted; 9 accents unchanged with Liquid Glass forcing cyan
+  `#38BDF8` accent + `#6366F1` secondary highlight. Added NSVisualEffectView
+  `.hudWindow` behindWindow vibrancy (window non-opaque + clear background),
+  `ThemeBackground` 72% `#0A0F1A` tint + radial midnight/cyan/indigo glows,
+  `ThemedGroupBoxStyle` glass material + 7% white + directional 1px white
+  26%→5% specular rim, sidebar material + rim, MenuBarPopover / OTPGlassHUD /
+  SpatialBridgeView / ContextRulesCard / Feed / Pasteboard / Handoff / Drop
+  Shelf / Services / Vault thumbnail glass overlays, prism-gradient picker
+  swatch with gloss/rim/cyan dot and cyan-white selected border/glow/checkmark.
+  Android: `LiquidGlassBackdropView` radial `#080D18`→`#0F172A` + cyan/indigo
+  glows with RenderEffect blur on API 31+; `GlassSurfaceDrawable` translucent
+  frosted cards with 1dp top-left→bottom-right gradient rim; `LiquidGlassSwatchView`;
+  `rounded()`/`smoothButtonBackground()`/`blendColor()` made glass-aware;
+  `ThemeSupport.Palette` adds `secondary` + `secondaryAccent` + `SUBTITLES`;
+  theme grid shows subtitles and selected luminous cyan badge. Verified macOS
+  236/236 tests; Android 91/91 tests (ThemeSupportTest 4 tests incl. tokens +
+  glass-card contrast); release builds compile; local macOS app screenshot
+  verified Liquid Glass Bridge/Pasteboard/Settings screens; Android runtime UI
+  not emulator-tested (no AVD on host). Local `/Applications/Sethu.app`
+  fingerprint `4cce15ba9ee401e70a97`; all v1.1.18 downloads refreshed.
