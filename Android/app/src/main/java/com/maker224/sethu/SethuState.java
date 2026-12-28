@@ -38,6 +38,7 @@ public final class SethuState {
         public boolean peerSupportsNotifications = false;
         public boolean peerSupportsMousepad = false;
         public boolean peerSupportsShare = false;
+        public boolean peerSupportsHandoff = false;
         public boolean peerSupportsPresenter = false;
         public boolean peerSupportsDigitizer = false;
         public List<String> peerCapabilities = new ArrayList<>();
@@ -63,6 +64,25 @@ public final class SethuState {
         public String error = "";
         public String path = "";
         public boolean fileExists = false;
+    }
+
+    public static final class HandoffItemUi {
+        public String id = "";
+        public String kind = "text";
+        public long createdAtMs = 0L;
+        public String sourceDeviceId = "";
+        public String title = "";
+        public String textContent = "";
+        public String ocrText = "";
+        public String attachmentFilename = "";
+        public long attachmentByteSize = 0L;
+        public String attachmentMimeType = "";
+        public String attachmentSha256 = "";
+        public String attachmentCrc32 = "";
+        public String status = "queued";
+        public String targetDeviceId = "";
+        public String localPath = "";
+        public String errorMessage = "";
     }
 
     public static final class FeedReplyUi {
@@ -172,6 +192,7 @@ public final class SethuState {
         public List<EventItem> events = new ArrayList<>();
         public List<TransferUi> transfers = new ArrayList<>();
         public List<PasteboardItemUi> pasteboardHistory = new ArrayList<>();
+        public List<HandoffItemUi> handoffItems = new ArrayList<>();
         public String otpCode = "";
         public String otpSource = "";
         public long otpTimestampMs = 0;

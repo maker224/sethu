@@ -518,6 +518,8 @@ public actor DeviceManager {
                 break
             case .sethuServiceStateUpdated(_, let modes):
                 device.pluginState.remoteSethuServices = modes
+            case .handoffItemUpdated:
+                break
             }
             devices[deviceId] = device
         }

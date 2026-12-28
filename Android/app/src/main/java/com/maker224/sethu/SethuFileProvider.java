@@ -50,6 +50,11 @@ public final class SethuFileProvider extends ContentProvider {
                 } catch (Exception ignored) {
                 }
             }
+            try {
+                File outbox = new File(context.getFilesDir(), "handoff-outbox").getCanonicalFile();
+                if (outbox.equals(parent)) return requested;
+            } catch (Exception ignored) {
+            }
         } catch (FileNotFoundException e) {
             throw e;
         } catch (Exception ignored) {

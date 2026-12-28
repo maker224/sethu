@@ -64,6 +64,9 @@ public final class NetworkPacket {
     public static final String TYPE_SETHU_NOTIFICATION_MEDIA = "sethu.notification.media";
     public static final String TYPE_SETHU_SERVICE_STATE = "sethu.service.state";
     public static final String TYPE_SETHU_RUN_COMMAND_CANCEL = "sethu.runcommand.cancel";
+    public static final String TYPE_HANDOFF_ITEM = "sethu.handoff.item";
+    public static final String TYPE_HANDOFF_ACK = "sethu.handoff.ack";
+    public static final String TYPE_HANDOFF_SYNC = "sethu.handoff.sync";
 
     public long id;
     public String type;

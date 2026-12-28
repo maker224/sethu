@@ -44,6 +44,7 @@ import android.telephony.PhoneStateListener;
 import android.telephony.TelephonyCallback;
 import android.telephony.TelephonyManager;
 import android.util.Base64;
+import android.widget.Toast;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -189,6 +190,8 @@ public final class SethuCore {
     private int feedFocusQueuedCount = 0;
     private boolean feedFocusSummaryPending = false;
     private final LinkedHashMap<String, ActiveTransferJob> activeTransfers = new LinkedHashMap<>();
+    private final HandoffSupport.QueueStore handoffStore;
+    private final Set<String> handoffFlushingPeers = new HashSet<>();
     private volatile String otpCode = "";
     private volatile String otpSource = "";
     private volatile long otpTimestampMs = 0L;
@@ -277,6 +280,8 @@ public final class SethuCore {
         this.contacts = new ContactsSupport(app);
         this.sms = new SmsSupport(app);
         this.mpris = new MprisSupport(app, this::log);
+        this.handoffStore = new HandoffSupport.QueueStore(
+                new File(app.getFilesDir(), "handoff-queue.json"));
     }
 
     private static ThreadFactory daemonFactory(final String prefix) {
@@ -1356,6 +1361,7 @@ public final class SethuCore {
             stopSftpForPeer(connection.deviceId, "SFTP session closed (disconnected)");
         }
         if (wasActive) {
+            List<HandoffSupport.Item> requeued = handoffStore.markPeerDisconnected(connection.deviceId);
             boolean clearedStepAway = false;
             if (stepAwayRequested || macStepAwayActive) {
                 stepAwayRequested = false;
@@ -1366,6 +1372,9 @@ public final class SethuCore {
                 log("Disconnected from " + connection.name);
             } else {
                 notifyChanged();
+            }
+            if (!requeued.isEmpty()) {
+                log("Handoff: " + requeued.size() + " item(s) queued for retry");
             }
             if (clearedStepAway) {
                 log("Automation: Step Away cleared — device disconnected");
@@ -1701,6 +1710,7 @@ public final class SethuCore {
             sendCurrentAutomationConfig(connection);
             sendSethuServiceState(connection);
         });
+        workers.execute(() -> onHandoffPairedConnected(connection));
     }
 
     private void sendSethuServiceState(Connection connection) {
@@ -1850,6 +1860,17 @@ public final class SethuCore {
                 break;
             case NetworkPacket.TYPE_SFTP_REQUEST:
                 handleSftpRequest(connection, packet.body);
+                break;
+            case NetworkPacket.TYPE_HANDOFF_ITEM:
+                handleHandoffItem(connection, packet);
+                break;
+            case NetworkPacket.TYPE_HANDOFF_ACK:
+                handleHandoffAck(packet.body);
+                break;
+            case NetworkPacket.TYPE_HANDOFF_SYNC:
+                // Both peers exchange known ids on reconnect; delivery still
+                // requires an explicit sethu.handoff.ack.
+                HandoffSupport.parseSyncIds(packet.body);
                 break;
             default:
                 break;
@@ -4875,7 +4896,8 @@ public final class SethuCore {
         Socket accepted = null;
         TlsConnection payloadTls = null;
         try {
-            boolean inverted = NetworkPacket.TYPE_SHARE_REQUEST.equals(packetType)
+            boolean inverted = (NetworkPacket.TYPE_SHARE_REQUEST.equals(packetType)
+                    || NetworkPacket.TYPE_HANDOFF_ITEM.equals(packetType))
                     && connection.peerIncoming != null
                     && connection.peerIncoming.contains(SETHU_PAYLOAD_CAPABILITY);
             if (inverted) {
@@ -5321,6 +5343,420 @@ public final class SethuCore {
         });
     }
 
+    // MARK: - Sethu Handoff
+
+    private boolean peerCanReceiveHandoff(Connection connection) {
+        return connection != null && !connection.closed && connection.isPaired
+                && HandoffSupport.peerCanReceiveItems(connection.peerIncoming, connection.peerOutgoing);
+    }
+
+    /** Prefers a connected paired Handoff-capable Mac; falls back to an offline paired Mac. */
+    public String handoffTargetPeerId() {
+        synchronized (lock) {
+            String fallback = "";
+            for (Connection connection : connections.values()) {
+                if (connection == null || connection.closed || !connection.isPaired) continue;
+                if (HandoffSupport.peerCanReceiveItems(connection.peerIncoming, connection.peerOutgoing)) {
+                    return connection.deviceId;
+                }
+                if (fallback.isEmpty()) fallback = connection.deviceId;
+            }
+            if (!fallback.isEmpty()) return fallback;
+            for (String peerId : paired.keySet()) return peerId;
+            return "";
+        }
+    }
+
+    public String handoffPeerName(String peerId) {
+        if (peerId == null) peerId = "";
+        synchronized (lock) {
+            Connection connection = connections.get(peerId);
+            if (connection != null && connection.name != null && !connection.name.isEmpty()) return connection.name;
+            PairedRecord record = paired.get(peerId);
+            if (record != null && record.name != null && !record.name.isEmpty()) return record.name;
+        }
+        if (peerId.isEmpty()) return "Mac";
+        return peerId.substring(0, Math.min(8, peerId.length())) + "…";
+    }
+
+    public boolean isHandoffPeerReady(String peerId) {
+        return peerCanReceiveHandoff(activeConnection(peerId));
+    }
+
+    private void awaitDeviceIdentityForHandoff() {
+        long deadline = System.currentTimeMillis() + 3000L;
+        while ((deviceId == null || deviceId.isEmpty()) && System.currentTimeMillis() < deadline) {
+            if (initError != null && !initError.isEmpty()) break;
+            try {
+                Thread.sleep(25L);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+    }
+
+    private void postHandoffToast(String message) {
+        if (message == null || message.isEmpty()) return;
+        mainHandler.post(() -> {
+            try {
+                Toast.makeText(app, message, Toast.LENGTH_SHORT).show();
+            } catch (Exception ignored) {}
+        });
+    }
+
+    private String enqueueHandoffOutgoing(HandoffSupport.Item item) {
+        awaitDeviceIdentityForHandoff();
+        if (item.id == null || item.id.isEmpty()) item.id = UUID.randomUUID().toString();
+        if (item.sourceDeviceId == null || item.sourceDeviceId.isEmpty()) {
+            item.sourceDeviceId = deviceId == null || deviceId.isEmpty() ? "android" : deviceId;
+        }
+        item.createdAtMs = item.createdAtMs > 0L ? item.createdAtMs : System.currentTimeMillis();
+        item.status = HandoffSupport.STATUS_QUEUED;
+        String target = handoffTargetPeerId();
+        boolean ready = isHandoffPeerReady(target);
+        handoffStore.enqueueOutgoing(item, target);
+        log("Handoff queued: " + item.title + (ready ? " for " + handoffPeerName(target) : " (offline)"));
+        if (ready) {
+            final Connection connection = activeConnection(target);
+            if (connection != null) workers.execute(() -> flushHandoff(connection));
+        }
+        notifyChanged();
+        return ready ? "sent" : "queued";
+    }
+
+    /** Queues text/link into Handoff immediately; returns "sent" or "queued". */
+    public String sendHandoffText(String text) {
+        if (text == null || text.trim().isEmpty()) return "";
+        String cleaned = text.trim();
+        HandoffSupport.Item item = new HandoffSupport.Item();
+        item.id = UUID.randomUUID().toString();
+        item.kind = HandoffSupport.classifyText(cleaned);
+        item.createdAtMs = System.currentTimeMillis();
+        item.title = HandoffSupport.titleForText(cleaned, 80);
+        item.textContent = cleaned;
+        return enqueueHandoffOutgoing(item);
+    }
+
+    /**
+     * Handles an Android Share Sheet payload without opening the full UI:
+     * copies file streams into private outbox storage, queues Handoff items
+     * immediately even when the Mac is offline, and posts a subtle confirmation.
+     */
+    public void enqueueHandoffFromShare(final HandoffSupport.ShareIntentPayload payload) {
+        if (payload == null) return;
+        workers.execute(() -> {
+            awaitDeviceIdentityForHandoff();
+            List<HandoffSupport.ShareDraft> drafts = HandoffSupport.parseShareIntent(payload);
+            if (drafts.isEmpty()) {
+                postHandoffToast("Nothing to hand off");
+                return;
+            }
+            String target = handoffTargetPeerId();
+            boolean ready = isHandoffPeerReady(target);
+            int queued = 0;
+            int failed = 0;
+            for (HandoffSupport.ShareDraft draft : drafts) {
+                try {
+                    HandoffSupport.Item item = new HandoffSupport.Item();
+                    item.id = UUID.randomUUID().toString();
+                    item.createdAtMs = System.currentTimeMillis();
+                    item.kind = draft.kind;
+                    item.sourceDeviceId = deviceId == null || deviceId.isEmpty() ? "android" : deviceId;
+                    if (draft.isFile()) {
+                        Uri uri = Uri.parse(draft.uri);
+                        UriPayload prepared = prepareUriPayload(uri, HandoffSupport.MAX_FILE_SIZE);
+                        File outbox = new File(app.getFilesDir(), "handoff-outbox");
+                        if (!outbox.exists() && !outbox.mkdirs()) {
+                            throw new IOException("Could not create Handoff outbox");
+                        }
+                        File persistent = new File(outbox,
+                                UUID.randomUUID().toString() + "-" + ShareSupport.sanitizeFilename(prepared.displayName));
+                        if (!prepared.file.renameTo(persistent)) {
+                            try (InputStream in = new FileInputStream(prepared.file);
+                                 OutputStream out = new FileOutputStream(persistent)) {
+                                byte[] buffer = new byte[64 * 1024];
+                                int read;
+                                while ((read = in.read(buffer)) >= 0) {
+                                    if (read > 0) out.write(buffer, 0, read);
+                                }
+                            }
+                        }
+                        try { prepared.file.delete(); } catch (Exception ignored) {}
+                        HandoffSupport.Attachment attachment =
+                                HandoffSupport.Checksums.attachmentFor(persistent, draft.title);
+                        item.kind = HandoffSupport.isScreenshotFilename(attachment.filename)
+                                ? HandoffSupport.KIND_SCREENSHOT : HandoffSupport.KIND_FILE;
+                        item.title = attachment.filename;
+                        item.attachment = attachment;
+                        item.localPath = persistent.getAbsolutePath();
+                    } else {
+                        item.title = draft.title;
+                        item.textContent = draft.textContent;
+                    }
+                    enqueueHandoffOutgoing(item);
+                    queued++;
+                } catch (Exception e) {
+                    failed++;
+                    log("Handoff share failed: " + friendlyMessage(e));
+                }
+            }
+            if (queued > 0) {
+                postHandoffToast(ready ? "Sent to Mac" : "Queued for Mac");
+            } else if (failed > 0) {
+                postHandoffToast("Couldn't queue Handoff item");
+            }
+            notifyChanged();
+        });
+    }
+
+    private void onHandoffPairedConnected(Connection connection) {
+        if (!peerCanReceiveHandoff(connection)) return;
+        List<HandoffSupport.Item> adopted = handoffStore.adoptOrphanOutbox(connection.deviceId);
+        if (!adopted.isEmpty()) notifyChanged();
+        sendHandoffSync(connection);
+        flushHandoff(connection);
+    }
+
+    private void sendHandoffSync(Connection connection) {
+        if (connection == null || connection.closed || !connection.isPaired) return;
+        if (!peerCanReceive(connection, NetworkPacket.TYPE_HANDOFF_SYNC)) return;
+        try {
+            List<String> ids = new ArrayList<>();
+            for (HandoffSupport.Item item : handoffStore.allItems()) {
+                ids.add(item.id);
+                if (ids.size() >= 100) break;
+            }
+            sendToPaired(connection, packet(NetworkPacket.TYPE_HANDOFF_SYNC, HandoffSupport.syncBody(ids)), false);
+        } catch (Exception ignored) {}
+    }
+
+    private void flushHandoff(Connection connection) {
+        if (!peerCanReceiveHandoff(connection)) return;
+        final String peerId = connection.deviceId;
+        synchronized (lock) {
+            if (!handoffFlushingPeers.add(peerId)) return;
+        }
+        try {
+            while (true) {
+                Connection active = activeConnection(peerId);
+                if (active != connection || !peerCanReceiveHandoff(active)) break;
+                HandoffSupport.Item next = handoffStore.nextQueuedOutgoing(peerId);
+                if (next == null) break;
+                handoffStore.markTransferring(next.id);
+                notifyChanged();
+                String error = sendHandoffItem(active, next);
+                if (error != null) {
+                    boolean missing = next.attachment != null && (next.localPath == null
+                            || next.localPath.isEmpty() || !new File(next.localPath).isFile());
+                    if (missing) handoffStore.markFailed(next.id, error);
+                    else handoffStore.markQueued(next.id, error);
+                    log("Handoff send failed: " + error);
+                    notifyChanged();
+                    break;
+                }
+                long deadline = System.currentTimeMillis() + 15_000L;
+                boolean acked = false;
+                while (System.currentTimeMillis() < deadline) {
+                    HandoffSupport.Item current = handoffStore.item(next.id);
+                    if (current != null && (HandoffSupport.STATUS_DELIVERED.equals(current.status)
+                            || HandoffSupport.STATUS_CONSUMED.equals(current.status))) {
+                        acked = true;
+                        break;
+                    }
+                    if (connection.closed || activeConnection(peerId) != connection) break;
+                    try {
+                        Thread.sleep(40L);
+                    } catch (InterruptedException e) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+                if (!acked) {
+                    if (connection.closed || activeConnection(peerId) != connection) break;
+                    HandoffSupport.Item current = handoffStore.item(next.id);
+                    if (current != null && HandoffSupport.STATUS_TRANSFERRING.equals(current.status)) {
+                        handoffStore.markQueued(next.id, "Waiting for delivery acknowledgement");
+                        notifyChanged();
+                    }
+                    break;
+                }
+            }
+        } finally {
+            synchronized (lock) {
+                handoffFlushingPeers.remove(peerId);
+            }
+            Connection current = activeConnection(peerId);
+            if (current != null && current != connection
+                    && peerCanReceiveHandoff(current)
+                    && handoffStore.nextQueuedOutgoing(peerId) != null) {
+                workers.execute(() -> flushHandoff(current));
+            }
+        }
+    }
+
+    private String sendHandoffItem(Connection connection, HandoffSupport.Item item) {
+        try {
+            JSONObject body = item.toWireJson();
+            body.put("status", HandoffSupport.STATUS_TRANSFERRING);
+            if (item.attachment != null) {
+                if (item.localPath == null || item.localPath.isEmpty()) return "Attachment file is unavailable";
+                File file = new File(item.localPath);
+                if (!file.isFile()) return "Attachment file is missing";
+                if (file.length() > HandoffSupport.MAX_FILE_SIZE) return "Attachment exceeds maximum size";
+                return sendFilePayloadResult(connection, NetworkPacket.TYPE_HANDOFF_ITEM,
+                        body, file, file.length(), "Handoff sent to ");
+            }
+            if (!sendToPaired(connection, packet(NetworkPacket.TYPE_HANDOFF_ITEM, body), true)) {
+                return "Send failed to " + connection.name;
+            }
+            return null;
+        } catch (Exception e) {
+            return friendlyMessage(e);
+        }
+    }
+
+    private void handleHandoffItem(Connection connection, NetworkPacket packet) {
+        HandoffSupport.Item item = HandoffSupport.Item.fromWireJson(packet.body, connection.deviceId);
+        if (item == null) return;
+        if (item.attachment != null) {
+            if (!ShareSupport.isValidPayload(packet, HandoffSupport.MAX_FILE_SIZE)) {
+                log("Handoff file rejected: invalid payload metadata");
+                return;
+            }
+            final Connection conn = connection;
+            final NetworkPacket filePacket = packet;
+            final HandoffSupport.Item incoming = item;
+            workers.execute(() -> receiveHandoffFile(conn, filePacket, incoming));
+            return;
+        }
+        item.status = HandoffSupport.STATUS_DELIVERED;
+        item.errorMessage = "";
+        HandoffSupport.QueueStore.InsertResult result = handoffStore.insertIncomingIfNew(item);
+        sendHandoffAck(connection, item.id, !result.inserted, item.ocrText);
+        if (result.inserted) {
+            log("Handoff received from " + connection.name + ": " + item.title);
+            notifyChanged();
+        }
+    }
+
+    private void handleHandoffAck(JSONObject body) {
+        String id = body.optString("id", "");
+        if (id.isEmpty()) return;
+        String ocrText = body.has("ocrText") && !body.isNull("ocrText")
+                ? body.optString("ocrText", "") : null;
+        HandoffSupport.Item updated = handoffStore.applyAck(id, ocrText);
+        if (updated != null) {
+            log("Handoff delivered: " + updated.title);
+            notifyChanged();
+        }
+    }
+
+    private void sendHandoffAck(Connection connection, String itemId, boolean duplicate, String ocrText) {
+        try {
+            JSONObject body = new JSONObject();
+            body.put("id", itemId);
+            body.put("status", HandoffSupport.STATUS_DELIVERED);
+            body.put("duplicate", duplicate);
+            if (ocrText != null && !ocrText.trim().isEmpty()) body.put("ocrText", ocrText.trim());
+            sendToPaired(connection, packet(NetworkPacket.TYPE_HANDOFF_ACK, body), true);
+        } catch (Exception ignored) {}
+    }
+
+    private static final class DiscardOutputStream extends OutputStream {
+        @Override public void write(int b) {}
+        @Override public void write(byte[] b, int off, int len) {}
+    }
+
+    private void receiveHandoffFile(Connection connection, NetworkPacket packet, HandoffSupport.Item item) {
+        long size = packet.payloadSize == null ? 0L : packet.payloadSize;
+        int port = ShareSupport.parsePayloadPort(packet);
+        boolean duplicateAtStart = handoffStore.contains(item.id);
+        Socket socket = null;
+        TlsConnection payloadTls = null;
+        File target = null;
+        OutputStream output = null;
+        boolean received = false;
+        String failure = null;
+        try {
+            socket = connectPayloadSocket(connection, port);
+            payloadTls = new TlsConnection(socket, crypto.sslContext, true);
+            verifyPayloadPeer(payloadTls, connection);
+            if (duplicateAtStart) {
+                payloadTls.readPayload(size, new DiscardOutputStream());
+                received = true;
+            } else {
+                for (File directory : SethuStorage.receiveDirectories(app)) {
+                    File candidate = null;
+                    try {
+                        if (!directory.exists() && !directory.mkdirs()) continue;
+                        candidate = ShareSupport.createUniqueFile(directory, item.attachment.filename);
+                        output = new BufferedOutputStream(new FileOutputStream(candidate));
+                        target = candidate;
+                        break;
+                    } catch (Exception e) {
+                        if (candidate != null) {
+                            try { candidate.delete(); } catch (Exception ignored) {}
+                        }
+                    }
+                }
+                if (output == null) throw new IOException("Could not create destination file");
+                try (OutputStream out = output) {
+                    payloadTls.readPayload(size, out);
+                }
+                output = null;
+                if (target.length() != item.attachment.byteSize) {
+                    throw new IOException("Handoff file size mismatch");
+                }
+                if (item.attachment.checksumSha256 != null && !item.attachment.checksumSha256.isEmpty()) {
+                    String actual = HandoffSupport.Checksums.sha256Hex(target);
+                    if (!item.attachment.checksumSha256.equalsIgnoreCase(actual)) {
+                        throw new IOException("Handoff file checksum mismatch");
+                    }
+                }
+                if (item.attachment.checksumCrc32 != null && !item.attachment.checksumCrc32.isEmpty()) {
+                    String actual = HandoffSupport.Checksums.crc32Hex(target);
+                    if (!item.attachment.checksumCrc32.equalsIgnoreCase(actual)) {
+                        throw new IOException("Handoff file checksum mismatch");
+                    }
+                }
+                received = true;
+            }
+        } catch (Exception e) {
+            failure = friendlyMessage(e);
+        } finally {
+            if (output != null) {
+                try { output.close(); } catch (Exception ignored) {}
+            }
+            if (payloadTls != null) payloadTls.close();
+            closeQuietly(socket);
+        }
+        if (!received) {
+            if (target != null) {
+                try { target.delete(); } catch (Exception ignored) {}
+            }
+            log("Handoff receive failed: " + (failure == null ? "Unknown error" : failure));
+            return;
+        }
+        if (duplicateAtStart) {
+            sendHandoffAck(connection, item.id, true, item.ocrText);
+            return;
+        }
+        item.localPath = target.getAbsolutePath();
+        item.attachment.payloadTransferInfo = packet.payloadTransferInfo;
+        item.attachment.byteSize = size;
+        item.status = HandoffSupport.STATUS_DELIVERED;
+        item.errorMessage = "";
+        HandoffSupport.QueueStore.InsertResult result = handoffStore.insertIncomingIfNew(item);
+        sendHandoffAck(connection, item.id, !result.inserted, item.ocrText);
+        if (result.inserted) {
+            log("Handoff file received from " + connection.name + ": " + item.title);
+        } else if (target != null) {
+            try { target.delete(); } catch (Exception ignored) {}
+        }
+        notifyChanged();
+    }
+
     // MARK: - SFTP server
 
     /** True when full shared storage is available for the SFTP root. */
@@ -5728,6 +6164,29 @@ public final class SethuCore {
                 copy.source = item.source;
                 snapshot.pasteboardHistory.add(copy);
             }
+            for (HandoffSupport.Item item : handoffStore.visibleItems()) {
+                if (snapshot.handoffItems.size() >= 60) break;
+                SethuState.HandoffItemUi copy = new SethuState.HandoffItemUi();
+                copy.id = item.id;
+                copy.kind = item.kind;
+                copy.createdAtMs = item.createdAtMs;
+                copy.sourceDeviceId = item.sourceDeviceId;
+                copy.title = item.title;
+                copy.textContent = item.textContent == null ? "" : item.textContent;
+                copy.ocrText = item.ocrText == null ? "" : item.ocrText;
+                if (item.attachment != null) {
+                    copy.attachmentFilename = item.attachment.filename;
+                    copy.attachmentByteSize = item.attachment.byteSize;
+                    copy.attachmentMimeType = item.attachment.mimeType;
+                    copy.attachmentSha256 = item.attachment.checksumSha256;
+                    copy.attachmentCrc32 = item.attachment.checksumCrc32;
+                }
+                copy.status = item.status;
+                copy.targetDeviceId = item.targetDeviceId == null ? "" : item.targetDeviceId;
+                copy.localPath = item.localPath == null ? "" : item.localPath;
+                copy.errorMessage = item.errorMessage == null ? "" : item.errorMessage;
+                snapshot.handoffItems.add(copy);
+            }
             for (SethuState.FeedNotificationUi item : feedNotifications) {
                 SethuState.FeedNotificationUi copy = new SethuState.FeedNotificationUi();
                 copy.id = item.id;
@@ -5877,6 +6336,7 @@ public final class SethuCore {
                 ui.peerSupportsNotifications = c.peerIncoming.contains(NetworkPacket.TYPE_NOTIFICATION);
                 ui.peerSupportsMousepad = c.peerIncoming.contains(NetworkPacket.TYPE_MOUSEPAD_REQUEST);
                 ui.peerSupportsShare = c.peerIncoming.contains(NetworkPacket.TYPE_SHARE_REQUEST);
+                ui.peerSupportsHandoff = HandoffSupport.peerAdvertisesHandoff(c.peerIncoming, c.peerOutgoing);
                 ui.peerSupportsPresenter = c.peerIncoming.contains(NetworkPacket.TYPE_PRESENTER);
                 ui.peerSupportsDigitizer = c.peerIncoming.contains(NetworkPacket.TYPE_DIGITIZER_SESSION)
                         && c.peerIncoming.contains(NetworkPacket.TYPE_DIGITIZER);

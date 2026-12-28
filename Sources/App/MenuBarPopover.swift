@@ -21,12 +21,13 @@ struct MenuBarPopoverView: View {
                 header(viewModel.header)
                 priorityStrip(viewModel.priority)
                 transferBar(viewModel.transfer)
+                HandoffShelfView(model: model)
                 recentFeed(viewModel.recentGroups)
                 footer(viewModel.header)
             }
             .padding(14)
         }
-        .frame(width: 340, height: estimatedHeight(viewModel))
+        .frame(width: 380, height: estimatedHeight(viewModel))
         .background(.ultraThinMaterial)
         .overlay(
             RoundedRectangle(cornerRadius: 0, style: .continuous)
@@ -58,8 +59,9 @@ struct MenuBarPopoverView: View {
                 height += (group.requestReplyId?.isEmpty == false) ? 92 : 60
             }
         }
+        height += 128 + CGFloat(min(4, model.handoffItems.count)) * 86
         if model.manualMessage?.isEmpty == false { height += 26 }
-        return min(560, max(240, height + 40))
+        return min(700, max(300, height + 40))
     }
 
     // MARK: Header
@@ -651,7 +653,7 @@ final class StatusBarController: NSObject {
         let hosting = NSHostingController(rootView: root)
         hosting.sizingOptions = [.preferredContentSize]
         popover.contentViewController = hosting
-        popover.contentSize = NSSize(width: 340, height: 480)
+        popover.contentSize = NSSize(width: 380, height: 600)
     }
 
     private func togglePopover() {

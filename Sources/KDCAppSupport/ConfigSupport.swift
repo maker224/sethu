@@ -310,22 +310,34 @@ public enum AppAccentColor: String, Codable, Sendable, CaseIterable {
 }
 
 public struct AppPreferences: Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 2
+    public static let currentSchemaVersion = 3
     public var schemaVersion: Int
     public var downloadDirectoryPath: String?
     public var appearance: AppearanceMode
     public var accentColor: AppAccentColor
+    /// Opt-in FSEvents watcher for newly taken macOS screenshots.
+    public var handoffAutoScreenshots: Bool
+    /// Optional Flowlist URL scheme template; `{text}` is replaced with encoded item text.
+    public var handoffFlowlistURLTemplate: String?
+    /// Optional JSONL file hook for external Flowlist automation.
+    public var handoffFlowlistHookPath: String?
 
     public init(
         schemaVersion: Int = AppPreferences.currentSchemaVersion,
         downloadDirectoryPath: String? = nil,
         appearance: AppearanceMode = .system,
-        accentColor: AppAccentColor = .blue
+        accentColor: AppAccentColor = .blue,
+        handoffAutoScreenshots: Bool = false,
+        handoffFlowlistURLTemplate: String? = nil,
+        handoffFlowlistHookPath: String? = nil
     ) {
         self.schemaVersion = schemaVersion
         self.downloadDirectoryPath = downloadDirectoryPath
         self.appearance = appearance
         self.accentColor = accentColor
+        self.handoffAutoScreenshots = handoffAutoScreenshots
+        self.handoffFlowlistURLTemplate = handoffFlowlistURLTemplate
+        self.handoffFlowlistHookPath = handoffFlowlistHookPath
     }
 
     enum CodingKeys: String, CodingKey {
@@ -333,6 +345,9 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         case downloadDirectoryPath
         case appearance
         case accentColor
+        case handoffAutoScreenshots
+        case handoffFlowlistURLTemplate
+        case handoffFlowlistHookPath
     }
 
     public init(from decoder: Decoder) throws {
@@ -342,6 +357,9 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         self.downloadDirectoryPath = try container.decodeIfPresent(String.self, forKey: .downloadDirectoryPath)
         self.appearance = try container.decodeIfPresent(AppearanceMode.self, forKey: .appearance) ?? .system
         self.accentColor = try container.decodeIfPresent(AppAccentColor.self, forKey: .accentColor) ?? .blue
+        self.handoffAutoScreenshots = try container.decodeIfPresent(Bool.self, forKey: .handoffAutoScreenshots) ?? false
+        self.handoffFlowlistURLTemplate = try container.decodeIfPresent(String.self, forKey: .handoffFlowlistURLTemplate)
+        self.handoffFlowlistHookPath = try container.decodeIfPresent(String.self, forKey: .handoffFlowlistHookPath)
     }
 }
 

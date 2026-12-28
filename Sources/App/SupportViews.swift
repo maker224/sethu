@@ -218,6 +218,49 @@ struct SettingsView: View {
                     .padding(4)
                 }
 
+                GroupBox("Handoff") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Toggle("Auto-handoff new screenshots", isOn: Binding(
+                            get: { model.preferences.handoffAutoScreenshots },
+                            set: { model.setHandoffAutoScreenshots($0) }
+                        ))
+                        .accessibilityLabel("Auto-handoff new screenshots")
+                        Text("Watches the macOS screenshot folder with FSEvents, runs on-device Vision OCR, and queues new screenshots for the paired device.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 8) {
+                            Text("Flowlist URL template")
+                                .font(.caption)
+                                .frame(width: 138, alignment: .leading)
+                            TextField("shortcuts://run-shortcut?name=Handoff&input=text&text={text}", text: Binding(
+                                get: { model.preferences.handoffFlowlistURLTemplate ?? "" },
+                                set: { model.setHandoffFlowlistURLTemplate($0) }
+                            ))
+                            .textFieldStyle(.roundedBorder)
+                            .font(.caption)
+                            .accessibilityLabel("Flowlist URL template")
+                        }
+                        HStack(spacing: 8) {
+                            Text("Flowlist hook file")
+                                .font(.caption)
+                                .frame(width: 138, alignment: .leading)
+                            TextField("Optional JSONL file path", text: Binding(
+                                get: { model.preferences.handoffFlowlistHookPath ?? "" },
+                                set: { model.setHandoffFlowlistHookPath($0) }
+                            ))
+                            .textFieldStyle(.roundedBorder)
+                            .font(.caption)
+                            .accessibilityLabel("Flowlist hook file")
+                        }
+                        Text("Send to Flowlist tries your URL template, the installed Flowlist CLI, your hook file, then a clipboard-formatted task.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(4)
+                }
+
                 GroupBox("General") {
                     VStack(alignment: .leading, spacing: 8) {
                         Toggle("Launch at login", isOn: Binding(

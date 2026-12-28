@@ -2,6 +2,42 @@
 
 All notable changes to Sethu are documented here.
 
+## [Unreleased] - 2026-12-28
+
+### Added — Sethu Handoff
+
+- **Protocol:** `sethu.handoff.item`, `sethu.handoff.ack` and
+  `sethu.handoff.sync` advertised in post-TLS `sethu.identity` capabilities on
+  macOS and Android; standard Sethu fallback channels untouched. Unified
+  `HandoffItem` schema (`id`, `kind`, `createdAtMs`, `sourceDeviceId`, `title`,
+  `textContent`, optional `ocrText`, `attachment` with filename/size/MIME/
+  SHA-256/CRC32/payload info, `status`).
+- **Offline queue & delivery:** persistent FIFO queue
+  (`~/Library/Application Support/Sethu/handoff-queue.json`, 0600, on macOS;
+  internal `handoff-queue.json` on Android), offline `queued` state, automatic
+  FIFO flush on reconnect, delivery only after `sethu.handoff.ack`, disconnect
+  requeue and id-based deduplication with duplicate acks. Direct peer-IP /
+  Tailscale `100.64.0.0/10` endpoints reuse manual discovery/reconnect.
+- **macOS:** menu-bar **Handoff Shelf** dropzone for files, folders, images and
+  URLs plus Cmd+V paste; unified Inbox timeline with thumbnails, Copy, Open,
+  Reveal in Finder, Dismiss, **Copy Text (OCR)** and **Send to Flowlist**
+  (configurable URL template → installed Flowlist CLI `add --stdin` → JSONL hook
+  → clipboard-formatted task); opt-in FSEvents screenshot watcher; on-device
+  Vision `VNRecognizeTextRequest` OCR for incoming and outgoing images.
+- **Android:** exported **Send to Sethu Handoff** translucent Share Sheet target
+  (`ACTION_SEND` / `ACTION_SEND_MULTIPLE` text, URLs, screenshots, photos and
+  files) that queues immediately and toasts `Queued for Mac` / `Sent to Mac`;
+  **Handoff Inbox** in the Drop tab with inline image/link previews and Copy,
+  Copy OCR Text, Open and Share actions; OCR text from macOS acks updates
+  Android items.
+- **Verification:** macOS **232/232** XCTest tests (16 Handoff tests covering
+  schema, capability gating, queue FIFO/dedupe/ack, reconnect flush, file
+  payload/checksum, Vision OCR and live FSEvents filtering, Flowlist exporter);
+  Android **86/86** JVM tests (5 Handoff tests for schema, capability gating,
+  queue persistence/FIFO/dedupe/ack, ACTION_SEND parsing and checksums); release
+  APK built, signed and verified via `scripts/build-android.sh 1.1.18`
+  (versionName 1.1.18, versionCode 20).
+
 ## [1.1.18] - 2026-12-24 (refreshed 2026-12-27)
 
 ### Fixed — 2026-12-27 refresh

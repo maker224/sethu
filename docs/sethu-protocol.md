@@ -43,6 +43,50 @@ TLS side-channel advertised via `payloadSize` + `payloadTransferInfo.port`.
   `sethu.runcommand.cancel`
 - **Sentinel:** `sethu.sentinel.findmyphone.request`, `sethu.sentinel.lock`,
   `sethu.sentinel.lock.request`, `sethu.automation.event`
+- **Handoff:** `sethu.handoff.item`, `sethu.handoff.ack`, `sethu.handoff.sync`
+
+## Sethu Handoff
+
+Handoff is a local-first unified inbox negotiated only when both peers
+advertise the three `sethu.handoff.*` capabilities in the post-TLS identity
+exchange. Standard `sethu.vault.share.request` / clipboard channels remain
+untouched as fallback.
+
+`sethu.handoff.item` carries a `HandoffItem` body (and an optional file payload
+using the existing TLS side channel):
+
+```json
+{
+  "id": "UUID",
+  "kind": "file | screenshot | link | text",
+  "createdAtMs": 1800000000000,
+  "sourceDeviceId": "device-id",
+  "title": "Screenshot 2026-12-28 at 10.00.00.png",
+  "textContent": "optional text/link",
+  "ocrText": "optional on-device OCR text",
+  "attachment": {
+    "filename": "Screenshot.png",
+    "byteSize": 12345,
+    "mimeType": "image/png",
+    "checksumSHA256": "hex",
+    "checksumCRC32": "hex",
+    "payloadTransferInfo": {"port": 1739}
+  },
+  "status": "queued | transferring | delivered | consumed | failed"
+}
+```
+
+- `sethu.handoff.ack` contains `id`, `status`, optional `duplicate` and optional
+  `ocrText` (so a desktop OCR result can update an Android sender). A sender
+  marks an item `delivered` only after this ack.
+- `sethu.handoff.sync` exchanges known item ids on reconnect; it never replaces
+  an explicit ack for delivery.
+- Outbound items persist in a FIFO queue (`handoff-queue.json`, 0600 on macOS;
+  internal app storage on Android). Disconnects revert in-flight items to
+  `queued`; reconnects flush FIFO, and receivers deduplicate by `id` while still
+  re-acking duplicates so retries complete.
+- Manual peer-IP endpoints (including Tailscale `100.64.0.0/10`) reuse the
+  existing discovery/reconnect path; no cloud relay or account is involved.
 
 ## Capability Negotiation
 

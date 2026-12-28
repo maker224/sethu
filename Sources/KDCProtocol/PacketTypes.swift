@@ -60,4 +60,9 @@ public enum PacketTypes {
     public static let sethuNotificationMedia = "sethu.notification.media"
     public static let sethuServiceState = "sethu.service.state"
     public static let sethuRunCommandCancel = "sethu.runcommand.cancel"
+
+    // Sethu Handoff: private local-first unified inbox item exchange.
+    public static let handoffItem = "sethu.handoff.item"
+    public static let handoffAck = "sethu.handoff.ack"
+    public static let handoffSync = "sethu.handoff.sync"
 }

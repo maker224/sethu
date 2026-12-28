@@ -1243,3 +1243,42 @@ error response (no bundled SFTP server).
 | Release artifact jobs | [52107612471](https://github.com/maker224/sethu/actions/runs/52107612471) android/windows jobs | **PASS** — APK + Windows preview/installer artifacts built from f22cb11 with fp `1fd2a156f965ff157502` |
 | macOS DMG package | local `package-release.sh 1.1.18` from clean f22cb11 | **PASS** — mounted, Info.plist 1.1.18 build 20, fp `1fd2a156f965ff157502`, codesign OK |
 | Refreshed assets | checksum verify | **PASS** — DMG 3,342,960 B `9e41e854…c645568`; APK 1,035,835 B `a11f1f2d…57dec`; preview 45,308,889 B `2b91026f…3f94`; setup 40,528,872 B `637d0fd3…d241` |
+
+## Sethu Handoff — local-first unified inbox across macOS + Android (2026-12-28)
+
+- Added `sethu.handoff.item` / `.ack` / `.sync`, advertised in post-TLS
+  identity capabilities on both platforms. Unified `HandoffItem` schema covers
+  file/screenshot/link/text, optional OCR text, attachment SHA-256 + CRC32 +
+  payload transfer info, and queued/transferring/delivered/consumed/failed
+  states.
+- Persistent offline FIFO queue: macOS
+  `~/Library/Application Support/Sethu/handoff-queue.json` (0600 file / 0700
+  dir), Android internal `handoff-queue.json`. Disconnect reverts in-flight
+  items to queued; reconnect flushes FIFO; `delivered` only after explicit
+  `sethu.handoff.ack`; receivers dedupe by id and re-ack duplicates; crash
+  reload requeues transferring items. Tailscale `100.64.0.0/10` peer endpoints
+  reuse the existing manual-IP/reconnect path.
+- macOS: menu-bar Handoff Shelf dropzone (files/folders/images/URLs), Cmd+V
+  paste, Handoff Inbox timeline (newest first) with thumbnails, Copy, Open,
+  Reveal in Finder, Dismiss, Copy Text (OCR), Send to Flowlist; Settings →
+  Handoff opt-in auto-screenshot FSEvents watcher; Vision
+  `VNRecognizeTextRequest` OCR for incoming/outgoing images; Flowlist exporter
+  tries URL template → installed Flowlist CLI (`add --stdin`) → JSONL hook →
+  clipboard-formatted task.
+- Android: exported translucent `HandoffShareActivity` labeled **Send to Sethu
+  Handoff** for `ACTION_SEND` / `ACTION_SEND_MULTIPLE` text, URLs, screenshots,
+  photos and files; copies file streams into private outbox, queues offline,
+  posts `Queued for Mac` / `Sent to Mac`; Drop-tab **Handoff Inbox** with inline
+  image/link previews and Copy, Copy OCR Text, Open, Share; MAC OCR returned in
+  acks populates Android OCR text.
+
+| Check | Fixture | Result |
+|---|---|---|
+| macOS full suite | `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` | **PASS** — 232/232 incl. 16 HandoffTests |
+| macOS Handoff core | schema/capability/queue/FIFO/ack/dedupe/file payload/checksum | **PASS** — 16/16 |
+| macOS Vision OCR | rendered image text extraction + collate confidence filter | **PASS** — recognized `HANDOFF OCR 2026` |
+| macOS FSEvents | temp screenshot dir watcher + screenshot-only filter | **PASS** — new screenshot detected, photo/notes ignored |
+| Flowlist exporter | text/link/OCR, URL template encoding, CLI args/stdin, JSONL hook, clipboard fallback | **PASS** |
+| Android full JVM suite | `:app:testReleaseUnitTest` / `scripts/build-android.sh 1.1.18` | **PASS** — 86/86 incl. 5 HandoffSupportTest |
+| Android Handoff core | wire schema, crash-reload requeue, FIFO/ack/dedupe, capability gating, ACTION_SEND text/URL/single/multiple, checksums | **PASS** — 5/5 |
+| Android release APK | `scripts/build-android.sh 1.1.18` (JDK 17 + SDK 35) | **PASS** — built/signed/verified versionName 1.1.18 versionCode 20 |

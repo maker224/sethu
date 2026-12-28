@@ -72,6 +72,7 @@ public enum PluginEvent: Sendable, Equatable {
     case automationLog(deviceId: String, entry: AutomationActivityEntry)
     case notificationMediaReceived(deviceId: String, notificationId: String, data: Data)
     case sethuServiceStateUpdated(deviceId: String, modes: [String: String])
+    case handoffItemUpdated(deviceId: String, item: HandoffItem)
 
     public var deviceId: String {
         switch self {
@@ -122,7 +123,8 @@ public enum PluginEvent: Sendable, Equatable {
              .automationRuntimeUpdated(let deviceId, _),
              .automationLog(let deviceId, _),
              .notificationMediaReceived(let deviceId, _, _),
-             .sethuServiceStateUpdated(let deviceId, _):
+             .sethuServiceStateUpdated(let deviceId, _),
+             .handoffItemUpdated(let deviceId, _):
             return deviceId
         }
     }

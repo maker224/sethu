@@ -35,6 +35,12 @@ are negotiated on top of the Sethu core service channels.
 
 ## Highlights
 
+- **Sethu Handoff (macOS + Android):** private, local-first unified inbox
+  across paired devices over LAN or Tailscale (100.x) — drag files/folders/
+  images/links or paste text with Cmd+V in the menu-bar Handoff Shelf, share
+  from any Android app to the **Send to Sethu Handoff** target, queue offline
+  in FIFO order until acknowledged, and run on-device Vision OCR on macOS
+  screenshots/images with one-tap **Copy Text (OCR)** and **Send to Flowlist**.
 - **macOS:** native `NSStatusItem` popover with live status icon and
   drag-and-drop targeting, spatial Bridge header, Context Rules, Live Drop &
   Vault, Adaptive Studio Remote controls, Grouped Focus Feed with inline media

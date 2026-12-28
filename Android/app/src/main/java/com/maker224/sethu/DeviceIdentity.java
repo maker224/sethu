@@ -57,7 +57,10 @@ public final class DeviceIdentity {
             "sethu.vault.sftp",
             "sethu.vault.sftp.request",
             "sethu.vitals.connectivity",
-            "sethu.vitals.connectivity.request"
+            "sethu.vitals.connectivity.request",
+            "sethu.handoff.item",
+            "sethu.handoff.ack",
+            "sethu.handoff.sync"
     };
 
     public static final String[] OUTGOING_CAPABILITIES = new String[] {
@@ -109,7 +112,10 @@ public final class DeviceIdentity {
             "sethu.vault.sftp",
             "sethu.vault.sftp.request",
             "sethu.vitals.connectivity",
-            "sethu.vitals.connectivity.request"
+            "sethu.vitals.connectivity.request",
+            "sethu.handoff.item",
+            "sethu.handoff.ack",
+            "sethu.handoff.sync"
     };
 
     public String deviceId;

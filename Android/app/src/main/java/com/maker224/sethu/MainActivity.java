@@ -152,6 +152,7 @@ public final class MainActivity extends Activity {
     private LinearLayout activeTransfersContainer;
     private final Map<String, List<Float>> activeSpeedSamples = new LinkedHashMap<>();
     private LinearLayout pasteboardContainer;
+    private LinearLayout handoffContainer;
     private TextView pasteboardCountText;
     private TextView macContextText;
     private String lastOtpHudKey = "";
@@ -2082,6 +2083,23 @@ public final class MainActivity extends Activity {
         transferCard.addView(transferActions);
         content.addView(transferCard);
 
+        LinearLayout handoffCard = cardContainer();
+        handoffCard.addView(textView("HANDOFF INBOX", 11f, COLOR_MUTED, true));
+        TextView handoffHint = textView(
+                "Private unified inbox synced with your Mac. Share text, links, screenshots or files from any app to \"Send to Sethu Handoff\" — items queue offline and deliver in order with acknowledgement.",
+                12f, COLOR_MUTED, false);
+        LinearLayout.LayoutParams handoffHintParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        handoffHintParams.topMargin = dp(2);
+        handoffCard.addView(handoffHint, handoffHintParams);
+        handoffContainer = new LinearLayout(this);
+        handoffContainer.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams handoffParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        handoffParams.topMargin = dp(6);
+        handoffCard.addView(handoffContainer, handoffParams);
+        content.addView(handoffCard);
+
         LinearLayout contextCard = cardContainer();
         contextCard.addView(textView("ADAPTIVE STUDIO CONTEXT", 11f, COLOR_MUTED, true));
         macContextText = textView("Waiting for Mac active-app context…", 13f, COLOR_TEXT, false);
@@ -3364,21 +3382,16 @@ public final class MainActivity extends Activity {
             Toast.makeText(this, "Enter text or a link to send", Toast.LENGTH_SHORT).show();
             return;
         }
-        String peerId = currentTransferPeerId();
-        if (peerId.isEmpty()) {
-            Toast.makeText(this, "Connect and pair a Mac first", Toast.LENGTH_SHORT).show();
+        String status = core == null ? "" : core.sendHandoffText(value);
+        if (status.isEmpty()) {
+            Toast.makeText(this, "Enter text or a link to send", Toast.LENGTH_SHORT).show();
             return;
-        }
-        String lower = value.toLowerCase(Locale.US);
-        if (lower.startsWith("http://") || lower.startsWith("https://")) {
-            core.sendShareUrl(peerId, value);
-        } else {
-            core.sendShareText(peerId, value);
         }
         transferInput.setText("");
         transferInput.clearFocus();
         hideKeyboard(transferInput);
-        Toast.makeText(this, "Sent to Mac", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "sent".equals(status) ? "Sent to Mac" : "Queued for Mac",
+                Toast.LENGTH_SHORT).show();
     }
 
     private void requestContactsPermissionNow() {
@@ -3545,6 +3558,7 @@ public final class MainActivity extends Activity {
         updateReceivedFiles(snapshot.transfers);
         updateTransferHistory(snapshot);
         updatePasteboardTimeline(snapshot.pasteboardHistory);
+        updateHandoffInbox(snapshot);
         updateAdaptiveContext(snapshot);
         handleOtpHud(snapshot);
         updateRemoteSurface(snapshot);
@@ -3588,31 +3602,295 @@ public final class MainActivity extends Activity {
         }
         if (transferTargetText != null) {
             boolean canShare = connectedPaired != null && connectedPaired.peerSupportsShare;
-            if (canShare) {
+            boolean handoff = connectedPaired != null && connectedPaired.peerSupportsHandoff;
+            boolean anyPaired = offlinePaired != null || connectedPaired != null;
+            for (SethuState.DeviceUi device : snapshot.devices) {
+                if (device.paired || device.connectedPaired) { anyPaired = true; break; }
+            }
+            if (handoff) {
+                transferTargetText.setText("Handoff ready → " + connectedPaired.name);
+                transferTargetText.setTextColor(COLOR_GREEN);
+            } else if (canShare) {
                 transferTargetText.setText("Ready to send to " + connectedPaired.name);
                 transferTargetText.setTextColor(COLOR_GREEN);
             } else if (connectedPaired != null) {
-                transferTargetText.setText(connectedPaired.name + " is connected but doesn't advertise Share");
-                transferTargetText.setTextColor(COLOR_RED);
+                transferTargetText.setText(connectedPaired.name + " is connected (no Handoff/Share capability advertised)");
+                transferTargetText.setTextColor(COLOR_MUTED);
             } else if (offlinePaired != null) {
-                transferTargetText.setText(offlinePaired.name + " is offline — reconnect on Devices");
+                transferTargetText.setText(offlinePaired.name + " is offline — Handoff queues until reconnect");
+                transferTargetText.setTextColor(COLOR_MUTED);
+            } else if (anyPaired) {
+                transferTargetText.setText("Paired Mac offline — Handoff queues until reconnect");
                 transferTargetText.setTextColor(COLOR_MUTED);
             } else {
-                transferTargetText.setText("No paired Mac connected");
+                transferTargetText.setText("Waiting for a paired Mac — Handoff still queues locally");
                 transferTargetText.setTextColor(COLOR_MUTED);
             }
-            boolean enabled = canShare;
-            if (transferSendBtn != null) transferSendBtn.setEnabled(enabled);
-            if (transferFileBtn != null) transferFileBtn.setEnabled(enabled);
-            if (transferClipboardBtn != null) transferClipboardBtn.setEnabled(enabled);
-            if (transferSendBtn != null) transferSendBtn.setAlpha(enabled ? 1f : 0.55f);
-            if (transferFileBtn != null) transferFileBtn.setAlpha(enabled ? 1f : 0.55f);
-            if (transferClipboardBtn != null) transferClipboardBtn.setAlpha(enabled ? 1f : 0.55f);
+            boolean textEnabled = handoff || canShare || anyPaired || connectedPaired != null;
+            if (transferSendBtn != null) transferSendBtn.setEnabled(textEnabled);
+            if (transferSendBtn != null) transferSendBtn.setAlpha(textEnabled ? 1f : 0.55f);
+            boolean legacyEnabled = canShare;
+            if (transferFileBtn != null) transferFileBtn.setEnabled(legacyEnabled);
+            if (transferClipboardBtn != null) transferClipboardBtn.setEnabled(legacyEnabled);
+            if (transferFileBtn != null) transferFileBtn.setAlpha(legacyEnabled ? 1f : 0.55f);
+            if (transferClipboardBtn != null) transferClipboardBtn.setAlpha(legacyEnabled ? 1f : 0.55f);
         }
         if (transferReceivedText != null) {
             transferReceivedText.setText("Incoming files are saved to Sethu Downloads (internal app storage is used as fallback):\n"
                     + core.getShareDownloadDirectoryPath());
         }
+    }
+
+    private void updateHandoffInbox(SethuState.UiSnapshot snapshot) {
+        if (handoffContainer == null) return;
+        handoffContainer.removeAllViews();
+        List<SethuState.HandoffItemUi> items = snapshot == null || snapshot.handoffItems == null
+                ? new ArrayList<>() : snapshot.handoffItems;
+        if (items.isEmpty()) {
+            handoffContainer.addView(textView(
+                    "No Handoff items yet. Share from any app to \"Send to Sethu Handoff\" or drop on the Mac Handoff Shelf.",
+                    12f, COLOR_MUTED, false));
+            return;
+        }
+        int shown = 0;
+        for (final SethuState.HandoffItemUi item : items) {
+            if (item == null || item.id == null || item.id.isEmpty()) continue;
+            if (shown >= 24) break;
+            shown++;
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(dp(10), dp(9), dp(10), dp(8));
+            card.setBackground(rounded(COLOR_BG, COLOR_BORDER, 14));
+            LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            cardParams.topMargin = dp(6);
+            card.setLayoutParams(cardParams);
+
+            LinearLayout top = new LinearLayout(this);
+            top.setOrientation(LinearLayout.HORIZONTAL);
+            top.setGravity(Gravity.TOP);
+
+            File localFile = item.localPath == null || item.localPath.isEmpty() ? null : new File(item.localPath);
+            boolean hasFile = localFile != null && localFile.isFile();
+            boolean isImage = (item.attachmentMimeType != null && item.attachmentMimeType.toLowerCase(Locale.US).startsWith("image/"))
+                    || HandoffSupport.isImageFilename(item.attachmentFilename != null && !item.attachmentFilename.isEmpty()
+                    ? item.attachmentFilename : (hasFile ? localFile.getName() : ""));
+            boolean bitmapShown = false;
+            if (hasFile && isImage) {
+                try {
+                    android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
+                    bounds.inJustDecodeBounds = true;
+                    android.graphics.BitmapFactory.decodeFile(localFile.getAbsolutePath(), bounds);
+                    if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                        int sample = 1;
+                        while (bounds.outWidth / sample > 512 || bounds.outHeight / sample > 512) sample *= 2;
+                        android.graphics.BitmapFactory.Options options = new android.graphics.BitmapFactory.Options();
+                        options.inSampleSize = sample;
+                        android.graphics.Bitmap bitmap = android.graphics.BitmapFactory.decodeFile(localFile.getAbsolutePath(), options);
+                        if (bitmap != null) {
+                            ImageView preview = new ImageView(this);
+                            preview.setImageBitmap(bitmap);
+                            preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                            preview.setBackground(rounded(COLOR_CARD, COLOR_BORDER, 10));
+                            top.addView(preview, new LinearLayout.LayoutParams(dp(56), dp(56)));
+                            bitmapShown = true;
+                        }
+                    }
+                } catch (Exception ignored) {}
+            }
+            if (!bitmapShown) {
+                TextView badge = textView(kindBadge(item.kind), 11f, COLOR_BLUE, true);
+                badge.setGravity(Gravity.CENTER);
+                badge.setBackground(rounded(COLOR_CARD, COLOR_BORDER, 12));
+                top.addView(badge, new LinearLayout.LayoutParams(dp(48), dp(48)));
+            }
+
+            LinearLayout textCol = new LinearLayout(this);
+            textCol.setOrientation(LinearLayout.VERTICAL);
+            LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            textParams.leftMargin = dp(10);
+            String title = item.title == null || item.title.trim().isEmpty() ? "Handoff item" : item.title.trim();
+            TextView titleView = textView(title, 13f, COLOR_TEXT, true);
+            titleView.setMaxLines(2);
+            titleView.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+            textCol.addView(titleView);
+
+            boolean outgoing = snapshot != null && item.sourceDeviceId != null
+                    && item.sourceDeviceId.equals(snapshot.deviceId);
+            String peerName = outgoing
+                    ? (core == null ? "Mac" : core.handoffPeerName(item.targetDeviceId))
+                    : (core == null ? "Mac" : core.handoffPeerName(item.sourceDeviceId));
+            String statusText = handoffStatusLabel(item.status);
+            String meta = (outgoing ? "Sent to " : "From ") + peerName + " · " + statusText;
+            if (item.createdAtMs > 0L) meta += " · " + transferDateFormat.format(new Date(item.createdAtMs));
+            TextView metaView = textView(meta, 10f, handoffStatusColor(item.status), false);
+            LinearLayout.LayoutParams metaParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            metaParams.topMargin = dp(2);
+            textCol.addView(metaView, metaParams);
+
+            String preview = handoffPreviewText(item);
+            if (!preview.isEmpty()) {
+                TextView previewView = textView(shorten(preview, 180), 11f, COLOR_MUTED, false);
+                previewView.setMaxLines(2);
+                LinearLayout.LayoutParams previewParams = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                previewParams.topMargin = dp(3);
+                textCol.addView(previewView, previewParams);
+            }
+            if (item.errorMessage != null && !item.errorMessage.isEmpty()) {
+                TextView errorView = textView(shorten(item.errorMessage, 140), 10f, COLOR_RED, false);
+                LinearLayout.LayoutParams errorParams = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                errorParams.topMargin = dp(2);
+                textCol.addView(errorView, errorParams);
+            }
+            top.addView(textCol, textParams);
+            card.addView(top);
+
+            LinearLayout actions = row();
+            LinearLayout.LayoutParams actionsParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            actionsParams.topMargin = dp(7);
+            actions.setLayoutParams(actionsParams);
+            boolean hasOcr = item.ocrText != null && !item.ocrText.trim().isEmpty();
+            boolean canOpen = (HandoffSupport.isHttpUrl(item.textContent)) || hasFile;
+            Button copy = handoffActionButton("Copy", "Copy Handoff item", v -> {
+                String value = item.textContent != null && !item.textContent.trim().isEmpty()
+                        ? item.textContent.trim()
+                        : (hasOcr ? item.ocrText.trim()
+                        : (hasFile ? localFile.getAbsolutePath() : (item.attachmentFilename == null ? "" : item.attachmentFilename)));
+                if (value.isEmpty()) {
+                    Toast.makeText(MainActivity.this, "Nothing to copy", Toast.LENGTH_SHORT).show();
+                } else {
+                    copyTextToClipboard(value, false);
+                }
+            });
+            actions.addView(copy, weighted());
+            if (hasOcr) {
+                actions.addView(handoffActionButton("Copy OCR", "Copy OCR text", v ->
+                        copyTextToClipboard(item.ocrText.trim(), false)), weighted());
+            }
+            Button open = handoffActionButton("Open", "Open Handoff item", v -> openHandoffItem(item));
+            open.setEnabled(canOpen);
+            open.setAlpha(canOpen ? 1f : 0.5f);
+            actions.addView(open, weighted());
+            actions.addView(handoffActionButton("Share", "Share Handoff item", v -> shareHandoffItem(item)), weighted());
+            card.addView(actions);
+            handoffContainer.addView(card);
+        }
+    }
+
+    private Button handoffActionButton(String label, String description, View.OnClickListener listener) {
+        Button button = button(label, false, false);
+        button.setTextSize(11f);
+        button.setPadding(dp(4), dp(6), dp(4), dp(6));
+        button.setContentDescription(description);
+        button.setOnClickListener(listener);
+        return button;
+    }
+
+    private static String kindBadge(String kind) {
+        if ("screenshot".equals(kind)) return "SHOT";
+        if ("link".equals(kind)) return "LINK";
+        if ("file".equals(kind)) return "FILE";
+        return "TEXT";
+    }
+
+    private static String handoffStatusLabel(String status) {
+        if ("queued".equals(status)) return "Queued";
+        if ("transferring".equals(status)) return "Sending…";
+        if ("delivered".equals(status)) return "Delivered";
+        if ("consumed".equals(status)) return "Consumed";
+        if ("failed".equals(status)) return "Failed";
+        return status == null ? "" : status;
+    }
+
+    private int handoffStatusColor(String status) {
+        if ("queued".equals(status)) return 0xFFEA580C;
+        if ("transferring".equals(status)) return COLOR_BLUE;
+        if ("delivered".equals(status)) return COLOR_GREEN;
+        if ("failed".equals(status)) return COLOR_RED;
+        return COLOR_MUTED;
+    }
+
+    private static String handoffPreviewText(SethuState.HandoffItemUi item) {
+        if (item.textContent != null && !item.textContent.trim().isEmpty()) {
+            return item.textContent.trim();
+        }
+        if (item.ocrText != null && !item.ocrText.trim().isEmpty()) {
+            return "OCR: " + item.ocrText.trim();
+        }
+        if (item.attachmentFilename != null && !item.attachmentFilename.isEmpty()) {
+            return item.attachmentFilename + " · " + formatByteCount(item.attachmentByteSize);
+        }
+        return "";
+    }
+
+    private void openHandoffItem(SethuState.HandoffItemUi item) {
+        if (item == null) return;
+        String text = item.textContent == null ? "" : item.textContent.trim();
+        if ("link".equals(item.kind) && HandoffSupport.isHttpUrl(text)) {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(text)));
+            } catch (Exception e) {
+                Toast.makeText(this, "Could not open link", Toast.LENGTH_SHORT).show();
+            }
+            return;
+        }
+        if (item.localPath != null && !item.localPath.isEmpty()) {
+            File file = new File(item.localPath);
+            if (file.isFile()) {
+                try {
+                    Uri uri = SethuFileProvider.uriFor(this, file);
+                    String mime = item.attachmentMimeType == null || item.attachmentMimeType.isEmpty()
+                            ? "*/*" : item.attachmentMimeType;
+                    Intent view = new Intent(Intent.ACTION_VIEW);
+                    view.setDataAndType(uri, mime);
+                    view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(Intent.createChooser(view, "Open " + file.getName()));
+                } catch (Exception e) {
+                    Toast.makeText(this, "Could not open file", Toast.LENGTH_SHORT).show();
+                }
+                return;
+            }
+        }
+        Toast.makeText(this, "No local file to open for this Handoff item", Toast.LENGTH_SHORT).show();
+    }
+
+    private void shareHandoffItem(SethuState.HandoffItemUi item) {
+        if (item == null) return;
+        try {
+            if (item.localPath != null && !item.localPath.isEmpty()) {
+                File file = new File(item.localPath);
+                if (file.isFile()) {
+                    Uri uri = SethuFileProvider.uriFor(this, file);
+                    String mime = item.attachmentMimeType == null || item.attachmentMimeType.isEmpty()
+                            ? "*/*" : item.attachmentMimeType;
+                    Intent send = new Intent(Intent.ACTION_SEND);
+                    send.setType(mime);
+                    send.putExtra(Intent.EXTRA_STREAM, uri);
+                    send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    startActivity(Intent.createChooser(send, "Share " + file.getName()));
+                    return;
+                }
+            }
+            String text = item.textContent != null && !item.textContent.trim().isEmpty()
+                    ? item.textContent.trim()
+                    : (item.ocrText == null ? "" : item.ocrText.trim());
+            if (!text.isEmpty()) {
+                Intent send = new Intent(Intent.ACTION_SEND);
+                send.setType("text/plain");
+                send.putExtra(Intent.EXTRA_TEXT, text);
+                startActivity(Intent.createChooser(send, "Share Handoff item"));
+                return;
+            }
+        } catch (Exception e) {
+            Toast.makeText(this, "Could not open Share Sheet", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Toast.makeText(this, "Nothing to share from this Handoff item", Toast.LENGTH_SHORT).show();
     }
 
     private void updateAdaptiveContext(SethuState.UiSnapshot snapshot) {

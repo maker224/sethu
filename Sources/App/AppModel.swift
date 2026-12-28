@@ -56,6 +56,7 @@ final class AppModel {
     var availableUpdate: UpdateRelease?
     var showOnboardingGuide: Bool = false
     var pasteboardHistory: [PasteboardHistoryItem] = []
+    var handoffItems: [HandoffItem] = []
     var otpBanner: OTPBanner?
     var activeMacAppName: String = ""
     var activeMacContext: String = "desktop"
@@ -77,6 +78,8 @@ final class AppModel {
     @ObservationIgnored private var manager: DeviceManager?
     @ObservationIgnored private var discovery: DiscoveryService?
     @ObservationIgnored private var sharePlugin: SharePlugin?
+    @ObservationIgnored private var handoffPlugin: HandoffPlugin?
+    @ObservationIgnored private var handoffScreenshotWatcher: HandoffScreenshotWatcher?
     @ObservationIgnored private var clipboardPlugin: ClipboardPlugin?
     @ObservationIgnored private var contextBridgePlugin: ContextBridgePlugin?
     @ObservationIgnored private var notificationPlugin: NotificationPlugin?
@@ -173,6 +176,14 @@ final class AppModel {
                 await manager.registerPlugin(contextBridge)
                 await manager.registerPlugin(ConnectivityReportPlugin())
                 await manager.registerPlugin(share)
+                let handoff = HandoffPlugin(
+                    queueURL: IdentityStore.defaultDirectoryURL.appendingPathComponent("handoff-queue.json", isDirectory: false),
+                    destinationDirectory: URL(fileURLWithPath: self.downloadDirectoryPath, isDirectory: true)
+                        .appendingPathComponent("Sethu Handoff", isDirectory: true)
+                )
+                self.handoffPlugin = handoff
+                self.handoffItems = handoff.visibleItems
+                await manager.registerPlugin(handoff)
                 let historyStore = FocusFeedStore()
                 self.feedStore = historyStore
                 self.reloadFeedFromStore()
@@ -218,6 +229,7 @@ final class AppModel {
                 } catch {
                     self.setError("Device manager failed to start: \(error)")
                 }
+                self.configureHandoffScreenshotWatcher()
             }
             contextObserver = NotificationCenter.default.addObserver(
                 forName: NSWorkspace.didActivateApplicationNotification,
@@ -254,6 +266,10 @@ final class AppModel {
         clipboardClearTask = nil
         eventTask?.cancel()
         eventTask = nil
+        handoffScreenshotWatcher?.stop()
+        handoffScreenshotWatcher = nil
+        handoffPlugin = nil
+        handoffItems = []
         let currentManager = manager
         manager = nil
         discovery = nil
@@ -352,6 +368,11 @@ final class AppModel {
                 removeFeedNotification(deviceId: deviceId, notificationId: notificationId)
             case .notificationMediaReceived(_, let notificationId, let data):
                 feedThumbnails[notificationId] = data
+            case .handoffItemUpdated(_, let item):
+                reloadHandoffItems()
+                if item.status == .delivered, item.sourceDeviceId != localIdentity?.deviceId {
+                    manualMessage = "Handoff received: \(item.title)"
+                }
             default:
                 break
             }
@@ -1021,6 +1042,329 @@ final class AppModel {
         return true
     }
 
+    // MARK: - Sethu Handoff
+
+    var handoffTargetDevice: ManagedDevice? {
+        activePairedDevice ?? devices.first(where: { $0.isPaired })
+    }
+
+    func reloadHandoffItems() {
+        handoffItems = handoffPlugin?.visibleItems ?? []
+    }
+
+    func deviceNameForHandoff(_ deviceId: String) -> String {
+        if deviceId.isEmpty { return "Mac" }
+        if deviceId == localIdentity?.deviceId { return "This Mac" }
+        if let device = devices.first(where: { $0.deviceId == deviceId }) { return device.name }
+        return String(deviceId.prefix(8)) + "…"
+    }
+
+    func isHandoffOutgoing(_ item: HandoffItem) -> Bool {
+        item.sourceDeviceId == localIdentity?.deviceId
+    }
+
+    func handoffImageURL(for item: HandoffItem) -> URL? {
+        guard let url = item.localFileURL, FileManager.default.fileExists(atPath: url.path) else { return nil }
+        let mime = item.attachment?.mimeType.lowercased() ?? ""
+        if mime.hasPrefix("image/") || HandoffScreenshotFilter.isImageFilename(url.lastPathComponent) {
+            return url
+        }
+        return nil
+    }
+
+    @discardableResult
+    func handleHandoffDrop(_ urls: [URL]) -> Bool {
+        guard !urls.isEmpty else { return false }
+        Task { [weak self] in
+            await self?.submitHandoffURLs(urls)
+        }
+        return true
+    }
+
+    private func submitHandoffURLs(_ urls: [URL]) async {
+        guard let handoffPlugin else { return }
+        let fm = FileManager.default
+        var files: [URL] = []
+        var links: [URL] = []
+        for url in urls {
+            let scheme = url.scheme?.lowercased() ?? ""
+            if (scheme == "http" || scheme == "https"), !fm.fileExists(atPath: url.path) {
+                links.append(url)
+                continue
+            }
+            var isDir: ObjCBool = false
+            guard fm.fileExists(atPath: url.path, isDirectory: &isDir) else { continue }
+            if isDir.boolValue {
+                files.append(contentsOf: MenuBarDropRouter.route([url], maxFiles: 20))
+            } else {
+                files.append(url)
+            }
+        }
+        guard !files.isEmpty || !links.isEmpty else {
+            manualMessage = "Drop files, folders, images or links for Handoff."
+            return
+        }
+        let target = handoffTargetDevice
+        let targetId = target?.deviceId ?? ""
+        let targetName = target?.name ?? "paired device"
+        var lastItem: HandoffItem?
+        var failures = 0
+        for file in files {
+            do {
+                lastItem = try await handoffPlugin.submitFile(at: file, targetDeviceId: targetId)
+            } catch {
+                failures += 1
+            }
+        }
+        for link in links {
+            do {
+                lastItem = try await handoffPlugin.submitText(link.absoluteString, kind: .link, targetDeviceId: targetId)
+            } catch {
+                failures += 1
+            }
+        }
+        reloadHandoffItems()
+        let total = files.count + links.count - failures
+        if total <= 0 {
+            manualMessage = "Handoff failed: \(failures) item(s) could not be queued."
+        } else if lastItem?.status == .delivered {
+            manualMessage = "Sent \(total) Handoff item\(total == 1 ? "" : "s") to \(targetName)"
+        } else {
+            manualMessage = "Queued \(total) Handoff item\(total == 1 ? "" : "s") for \(targetName)"
+        }
+    }
+
+    func submitHandoffText(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return }
+        Task { [weak self] in
+            guard let self, let handoffPlugin = self.handoffPlugin else { return }
+            let target = self.handoffTargetDevice
+            do {
+                let item = try await handoffPlugin.submitText(trimmed, targetDeviceId: target?.deviceId ?? "")
+                self.reloadHandoffItems()
+                let targetName = target?.name ?? "paired device"
+                self.manualMessage = item.status == .delivered
+                    ? "Sent Handoff item to \(targetName)"
+                    : "Queued Handoff item for \(targetName)"
+            } catch {
+                self.manualMessage = "Handoff failed: \(error)"
+            }
+        }
+    }
+
+    func submitHandoffFile(_ url: URL, kind: HandoffKind? = nil) {
+        Task { [weak self] in
+            guard let self, let handoffPlugin = self.handoffPlugin else { return }
+            let target = self.handoffTargetDevice
+            do {
+                let item = try await handoffPlugin.submitFile(at: url, kind: kind, targetDeviceId: target?.deviceId ?? "")
+                self.reloadHandoffItems()
+                let targetName = target?.name ?? "paired device"
+                self.manualMessage = item.status == .delivered
+                    ? "Sent \(item.title) to \(targetName)"
+                    : "Queued \(item.title) for \(targetName)"
+            } catch {
+                self.manualMessage = "Handoff failed: \(error)"
+            }
+        }
+    }
+
+    func pasteHandoffFromClipboard() {
+        Task { [weak self] in
+            await self?.performHandoffPaste()
+        }
+    }
+
+    private func performHandoffPaste() async {
+        guard let handoffPlugin else { return }
+        let pasteboard = NSPasteboard.general
+        if let urls = pasteboard.readObjects(
+            forClasses: [NSURL.self],
+            options: [.urlReadingFileURLsOnly: true]
+        ) as? [URL], !urls.isEmpty {
+            await submitHandoffURLs(urls)
+            return
+        }
+        if let text = pasteboard.string(forType: .string),
+           !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let target = handoffTargetDevice
+            do {
+                let item = try await handoffPlugin.submitText(
+                    text,
+                    kind: HandoffTextClassifier.classify(text),
+                    targetDeviceId: target?.deviceId ?? ""
+                )
+                reloadHandoffItems()
+                let targetName = target?.name ?? "paired device"
+                manualMessage = item.status == .delivered
+                    ? "Sent Handoff item to \(targetName)"
+                    : "Queued Handoff item for \(targetName)"
+            } catch {
+                manualMessage = "Handoff paste failed: \(error)"
+            }
+            return
+        }
+        if let image = NSImage(pasteboard: pasteboard),
+           let tiff = image.tiffRepresentation,
+           let bitmap = NSBitmapImageRep(data: tiff),
+           let png = bitmap.representation(using: .png, properties: [:]) {
+            let directory = IdentityStore.defaultDirectoryURL.appendingPathComponent("handoff-attachments", isDirectory: true)
+            do {
+                try FileManager.default.createDirectory(
+                    at: directory,
+                    withIntermediateDirectories: true,
+                    attributes: [.posixPermissions: 0o700]
+                )
+                let url = directory.appendingPathComponent("Clipboard-\(UUID().uuidString).png")
+                try png.write(to: url, options: [.atomic])
+                try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+                let target = handoffTargetDevice
+                let item = try await handoffPlugin.submitFile(
+                    at: url,
+                    kind: .screenshot,
+                    targetDeviceId: target?.deviceId ?? ""
+                )
+                reloadHandoffItems()
+                let targetName = target?.name ?? "paired device"
+                manualMessage = item.status == .delivered
+                    ? "Sent clipboard image to \(targetName)"
+                    : "Queued clipboard image for \(targetName)"
+            } catch {
+                manualMessage = "Handoff paste failed: \(error)"
+            }
+            return
+        }
+        manualMessage = "Clipboard has nothing to hand off."
+    }
+
+    func copyHandoffItem(_ item: HandoffItem) {
+        let text = item.copyableText ?? item.localFileURL?.path
+        guard let text, !text.isEmpty else {
+            manualMessage = "Nothing to copy from this Handoff item."
+            return
+        }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+        manualMessage = "Copied Handoff item"
+    }
+
+    func copyHandoffOCR(_ item: HandoffItem) {
+        guard let ocr = item.ocrText?.trimmingCharacters(in: .whitespacesAndNewlines), !ocr.isEmpty else {
+            manualMessage = "No OCR text on this Handoff item."
+            return
+        }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(ocr, forType: .string)
+        manualMessage = "Copied OCR text"
+    }
+
+    func openHandoffItem(_ item: HandoffItem) {
+        if let url = item.linkURL {
+            NSWorkspace.shared.open(url)
+            return
+        }
+        if let fileURL = item.localFileURL, FileManager.default.fileExists(atPath: fileURL.path) {
+            NSWorkspace.shared.open(fileURL)
+            return
+        }
+        manualMessage = "No local file to open for this Handoff item."
+    }
+
+    func revealHandoffItem(_ item: HandoffItem) {
+        guard let fileURL = item.localFileURL, FileManager.default.fileExists(atPath: fileURL.path) else {
+            manualMessage = "No local file to reveal for this Handoff item."
+            return
+        }
+        NSWorkspace.shared.activateFileViewerSelecting([fileURL])
+    }
+
+    func dismissHandoffItem(_ item: HandoffItem) {
+        Task { [weak self] in
+            guard let self, let handoffPlugin = self.handoffPlugin else { return }
+            _ = await handoffPlugin.markConsumed(id: item.id)
+            self.reloadHandoffItems()
+            self.manualMessage = "Dismissed Handoff item"
+        }
+    }
+
+    func sendHandoffToFlowlist(_ item: HandoffItem) {
+        let config = HandoffFlowlistConfiguration(
+            urlTemplate: preferences.handoffFlowlistURLTemplate,
+            cliPath: nil,
+            hookFilePath: preferences.handoffFlowlistHookPath
+        )
+        let result = HandoffFlowlistExporter(configuration: config).send(item: item)
+        switch result {
+        case .openedURL:
+            manualMessage = "Opening Flowlist…"
+        case .ranCLI:
+            manualMessage = "Sent to Flowlist"
+        case .wroteHook(let url):
+            manualMessage = "Wrote Handoff task to \(url.lastPathComponent)"
+        case .copiedClipboard:
+            manualMessage = "Copied Flowlist task to clipboard"
+        case .failed(let message):
+            manualMessage = message
+        }
+    }
+
+    func setHandoffAutoScreenshots(_ enabled: Bool) {
+        preferences.handoffAutoScreenshots = enabled
+        try? preferencesStore.save(preferences)
+        configureHandoffScreenshotWatcher()
+        manualMessage = enabled ? "Screenshot auto-handoff enabled" : "Screenshot auto-handoff disabled"
+    }
+
+    func setHandoffFlowlistURLTemplate(_ template: String) {
+        let trimmed = template.trimmingCharacters(in: .whitespacesAndNewlines)
+        preferences.handoffFlowlistURLTemplate = trimmed.isEmpty ? nil : trimmed
+        try? preferencesStore.save(preferences)
+    }
+
+    func setHandoffFlowlistHookPath(_ path: String) {
+        let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
+        preferences.handoffFlowlistHookPath = trimmed.isEmpty ? nil : trimmed
+        try? preferencesStore.save(preferences)
+    }
+
+    private func configureHandoffScreenshotWatcher() {
+        handoffScreenshotWatcher?.stop()
+        handoffScreenshotWatcher = nil
+        guard preferences.handoffAutoScreenshots, handoffPlugin != nil else { return }
+        let watcher = HandoffScreenshotWatcher { [weak self] url in
+            Task { @MainActor [weak self] in
+                await self?.handleCapturedScreenshot(url)
+            }
+        }
+        if watcher.start() {
+            handoffScreenshotWatcher = watcher
+        } else {
+            manualMessage = "Could not watch the screenshot folder for Handoff."
+        }
+    }
+
+    private func handleCapturedScreenshot(_ url: URL) async {
+        guard let handoffPlugin else { return }
+        let target = handoffTargetDevice
+        do {
+            let item = try await handoffPlugin.submitFile(
+                at: url,
+                kind: .screenshot,
+                targetDeviceId: target?.deviceId ?? ""
+            )
+            reloadHandoffItems()
+            let targetName = target?.name ?? "paired device"
+            manualMessage = item.status == .delivered
+                ? "Screenshot sent to \(targetName)"
+                : "Screenshot queued for \(targetName)"
+        } catch {
+            manualMessage = "Screenshot handoff failed: \(error)"
+        }
+    }
+
     // MARK: - Notifications
 
     private func feedReplyKey(deviceId: String, notificationId: String) -> String {
@@ -1515,6 +1859,7 @@ final class AppModel {
         try? preferencesStore.save(preferences)
         defaults.set(url.path, forKey: "kdc.downloadDirectory")
         sharePlugin?.setDestinationDirectory(url)
+        handoffPlugin?.setDestinationDirectory(url.appendingPathComponent("Sethu Handoff", isDirectory: true))
     }
 
     func setAppearance(_ appearance: AppearanceMode) {
@@ -1603,6 +1948,9 @@ final class AppModel {
             applyAppAppearance()
             downloadDirectoryPath = preferences.downloadDirectoryPath ?? defaultDownloads.path
             sharePlugin?.setDestinationDirectory(URL(fileURLWithPath: downloadDirectoryPath, isDirectory: true))
+            handoffPlugin?.clearAll()
+            reloadHandoffItems()
+            try? FileManager.default.removeItem(at: IdentityStore.defaultDirectoryURL.appendingPathComponent("handoff-attachments", isDirectory: true))
             defaults.removeObject(forKey: "kdc.downloadDirectory")
             localCommands = []
             pendingPairing = nil

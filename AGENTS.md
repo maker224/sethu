@@ -804,3 +804,19 @@ project. Re-read it at the start of every session and after any context compacti
   2b91026f5ccf15d8a2ee84819436383a15180cb5218e45054c1ad28b83f83f94, setup
   40,528,872 B SHA-256
   637d0fd303346a25fbf516ce8fe267ef387ad8ea4385b3d23d2cbcd359c1d241.
+
+- Sethu Handoff (2026-12-28, Flowlist project Sethu/Handoff): added
+  `sethu.handoff.item` / `.ack` / `.sync` protocol + unified `HandoffItem`
+  schema and capability negotiation on macOS/Android; persistent offline FIFO
+  queue (0600 `handoff-queue.json` macOS, internal storage Android) with
+  reconnect flush, explicit ack delivery, disconnect requeue and id dedupe.
+  macOS menu-bar Handoff Shelf dropzone + Cmd+V paste, inbox timeline with
+  thumbnails/actions, opt-in FSEvents screenshot watcher, on-device Vision OCR,
+  Copy Text (OCR) and Send to Flowlist (URL template → Flowlist CLI `add
+  --stdin` → JSONL hook → clipboard). Android translucent Share Sheet target
+  "Send to Sethu Handoff" (ACTION_SEND / SEND_MULTIPLE text/URL/images/files,
+  offline toast Queued/Sent to Mac) and Drop-tab Handoff Inbox with previews,
+  Copy, Copy OCR, Open and Share. Tests: macOS 232/232 (16 Handoff tests incl.
+  Vision OCR + live FSEvents), Android 86/86 (5 Handoff tests), release APK
+  built/signed/verified via `scripts/build-android.sh 1.1.18`. Tags/version
+  unchanged (1.1.18 build 20).
