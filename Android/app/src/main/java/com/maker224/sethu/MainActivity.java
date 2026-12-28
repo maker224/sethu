@@ -153,6 +153,17 @@ public final class MainActivity extends Activity {
     private final Map<String, List<Float>> activeSpeedSamples = new LinkedHashMap<>();
     private LinearLayout pasteboardContainer;
     private LinearLayout handoffContainer;
+    private String handoffRenderedSignature = "";
+    private String pasteboardRenderedSignature = "";
+    private String receivedFilesRenderedSignature = "";
+    private String manualHostsRenderedSignature = "";
+    private final Map<String, Bitmap> handoffThumbnailCache =
+            new LinkedHashMap<String, Bitmap>(16, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, Bitmap> eldest) {
+                    return size() > 24;
+                }
+            };
     private TextView pasteboardCountText;
     private TextView macContextText;
     private String lastOtpHudKey = "";
@@ -3423,6 +3434,9 @@ public final class MainActivity extends Activity {
 
     private void rebuildManualHostsList(List<String> hosts) {
         if (manualHostsContainer == null) return;
+        String signature = hosts == null ? "" : String.join("\n", hosts);
+        if (signature.equals(manualHostsRenderedSignature) && manualHostsContainer.getChildCount() > 0) return;
+        manualHostsRenderedSignature = signature;
         manualHostsContainer.removeAllViews();
         if (hosts == null || hosts.isEmpty()) {
             TextView none = textView("No manual hosts", 12f, COLOR_MUTED, false);
@@ -3643,9 +3657,21 @@ public final class MainActivity extends Activity {
 
     private void updateHandoffInbox(SethuState.UiSnapshot snapshot) {
         if (handoffContainer == null) return;
-        handoffContainer.removeAllViews();
         List<SethuState.HandoffItemUi> items = snapshot == null || snapshot.handoffItems == null
                 ? new ArrayList<>() : snapshot.handoffItems;
+        StringBuilder sig = new StringBuilder();
+        sig.append(snapshot == null ? "" : snapshot.deviceId).append('|').append(items.size());
+        for (SethuState.HandoffItemUi item : items) {
+            if (item == null) { sig.append("|null"); continue; }
+            sig.append('|').append(item.id).append(',').append(item.status)
+                    .append(',').append(item.localPath).append(',').append(item.title)
+                    .append(',').append(item.ocrText == null ? 0 : item.ocrText.hashCode())
+                    .append(',').append(item.errorMessage);
+        }
+        String signature = sig.toString();
+        if (signature.equals(handoffRenderedSignature) && handoffContainer.getChildCount() > 0) return;
+        handoffRenderedSignature = signature;
+        handoffContainer.removeAllViews();
         if (items.isEmpty()) {
             handoffContainer.addView(textView(
                     "No Handoff items yet. Share from any app to \"Send to Sethu Handoff\" or drop on the Mac Handoff Shelf.",
@@ -3678,23 +3704,28 @@ public final class MainActivity extends Activity {
             boolean bitmapShown = false;
             if (hasFile && isImage) {
                 try {
-                    android.graphics.BitmapFactory.Options bounds = new android.graphics.BitmapFactory.Options();
-                    bounds.inJustDecodeBounds = true;
-                    android.graphics.BitmapFactory.decodeFile(localFile.getAbsolutePath(), bounds);
-                    if (bounds.outWidth > 0 && bounds.outHeight > 0) {
-                        int sample = 1;
-                        while (bounds.outWidth / sample > 512 || bounds.outHeight / sample > 512) sample *= 2;
-                        android.graphics.BitmapFactory.Options options = new android.graphics.BitmapFactory.Options();
-                        options.inSampleSize = sample;
-                        android.graphics.Bitmap bitmap = android.graphics.BitmapFactory.decodeFile(localFile.getAbsolutePath(), options);
-                        if (bitmap != null) {
-                            ImageView preview = new ImageView(this);
-                            preview.setImageBitmap(bitmap);
-                            preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                            preview.setBackground(rounded(COLOR_CARD, COLOR_BORDER, 10));
-                            top.addView(preview, new LinearLayout.LayoutParams(dp(56), dp(56)));
-                            bitmapShown = true;
+                    String cacheKey = localFile.getAbsolutePath() + "|" + localFile.lastModified() + "|" + localFile.length();
+                    Bitmap bitmap = handoffThumbnailCache.get(cacheKey);
+                    if (bitmap == null) {
+                        BitmapFactory.Options bounds = new BitmapFactory.Options();
+                        bounds.inJustDecodeBounds = true;
+                        BitmapFactory.decodeFile(localFile.getAbsolutePath(), bounds);
+                        if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                            int sample = 1;
+                            while (bounds.outWidth / sample > 256 || bounds.outHeight / sample > 256) sample *= 2;
+                            BitmapFactory.Options options = new BitmapFactory.Options();
+                            options.inSampleSize = sample;
+                            bitmap = BitmapFactory.decodeFile(localFile.getAbsolutePath(), options);
+                            if (bitmap != null) handoffThumbnailCache.put(cacheKey, bitmap);
                         }
+                    }
+                    if (bitmap != null) {
+                        ImageView preview = new ImageView(this);
+                        preview.setImageBitmap(bitmap);
+                        preview.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                        preview.setBackground(rounded(COLOR_CARD, COLOR_BORDER, 10));
+                        top.addView(preview, new LinearLayout.LayoutParams(dp(56), dp(56)));
+                        bitmapShown = true;
                     }
                 } catch (Exception ignored) {}
             }
@@ -3913,6 +3944,19 @@ public final class MainActivity extends Activity {
 
     private void updatePasteboardTimeline(List<SethuState.PasteboardItemUi> items) {
         if (pasteboardContainer == null) return;
+        int count = items == null ? 0 : items.size();
+        StringBuilder sig = new StringBuilder().append(count);
+        if (items != null) {
+            for (SethuState.PasteboardItemUi item : items) {
+                if (item == null) { sig.append("|null"); continue; }
+                sig.append('|').append(item.id).append(',').append(item.kind)
+                        .append(',').append(item.timestampMs).append(',')
+                        .append(item.text == null ? 0 : item.text.hashCode());
+            }
+        }
+        String signature = sig.toString();
+        if (signature.equals(pasteboardRenderedSignature) && pasteboardContainer.getChildCount() > 0) return;
+        pasteboardRenderedSignature = signature;
         pasteboardContainer.removeAllViews();
         if (pasteboardCountText != null) {
             pasteboardCountText.setText((items == null ? 0 : items.size()) + "/20");
@@ -4317,6 +4361,19 @@ public final class MainActivity extends Activity {
 
     private void updateReceivedFiles(List<SethuState.TransferUi> items) {
         if (receivedFilesContainer == null) return;
+        StringBuilder sig = new StringBuilder();
+        if (items != null) {
+            for (SethuState.TransferUi item : items) {
+                if (item == null || !"incoming".equals(item.direction)
+                        || !"completed".equals(item.state) || !item.fileExists) continue;
+                sig.append(item.id).append('|').append(item.filename).append('|')
+                        .append(item.bytes).append('|').append(item.timestampMs).append('|')
+                        .append(item.peerName).append('|').append(item.path).append(';');
+            }
+        }
+        String signature = sig.toString();
+        if (signature.equals(receivedFilesRenderedSignature) && receivedFilesContainer.getChildCount() > 0) return;
+        receivedFilesRenderedSignature = signature;
         receivedFilesContainer.removeAllViews();
         int shown = 0;
         if (items != null) {

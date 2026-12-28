@@ -820,3 +820,12 @@ project. Re-read it at the start of every session and after any context compacti
   Vision OCR + live FSEvents), Android 86/86 (5 Handoff tests), release APK
   built/signed/verified via `scripts/build-android.sh 1.1.18`. Tags/version
   unchanged (1.1.18 build 20).
+- Handoff hardening/performance audit (2026-12-28): ack sender binding and
+  authenticated source id override; attachment size/payload mismatch rejection
+  before receive; corrupt queue backup; 20-item Android share cap and 500-item
+  stored history cap; single-pass SHA-256+CRC32 with concurrent Vision OCR on
+  macOS; cached bounded-size thumbnails on macOS/Android; Android signature
+  skips for unchanged Handoff/pasteboard/manual-host/received-file lists;
+  compact queue JSON. Full verification: macOS 235/235 (19 Handoff tests),
+  Android 87/87 (6 Handoff tests), Windows Core 39/39, macOS Release build OK,
+  Android release APK built/signed/verified via scripts/build-android.sh 1.1.18.

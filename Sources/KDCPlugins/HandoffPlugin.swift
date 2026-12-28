@@ -182,11 +182,19 @@ public final class HandoffPlugin: PacketPlugin, @unchecked Sendable {
         guard fileManager.fileExists(atPath: fileURL.path) else {
             throw HandoffPluginError.fileNotFound(fileURL.path)
         }
-        let attachment = try HandoffChecksums.attachment(forFileAt: fileURL, fileManager: fileManager)
         let resolvedKind = kind ?? (HandoffScreenshotFilter.isScreenshotFile(fileURL) ? .screenshot : .file)
+        let looksLikeImage = resolvedKind == .screenshot
+            || HandoffChecksums.mimeType(forFilename: fileURL.lastPathComponent).hasPrefix("image/")
+        // Start Vision OCR before hashing so large images hash on disk while
+        // the on-device recognizer runs, instead of adding their latencies.
+        let ocrTask: Task<String?, Never>? = looksLikeImage
+            ? Task { await ocrProvider(fileURL) }
+            : nil
+        defer { ocrTask?.cancel() }
+        let attachment = try HandoffChecksums.attachment(forFileAt: fileURL, fileManager: fileManager)
         var ocrText: String?
-        if resolvedKind == .screenshot || attachment.isImage {
-            if let recognized = await ocrProvider(fileURL)?.trimmingCharacters(in: .whitespacesAndNewlines),
+        if let ocrTask {
+            if let recognized = await ocrTask.value?.trimmingCharacters(in: .whitespacesAndNewlines),
                !recognized.isEmpty {
                 ocrText = recognized
             }
@@ -235,7 +243,7 @@ public final class HandoffPlugin: PacketPlugin, @unchecked Sendable {
         case PacketTypes.handoffItem:
             await handleIncomingItem(packet, from: deviceId)
         case PacketTypes.handoffAck:
-            await handleAck(packet)
+            await handleAck(packet, from: deviceId)
         case PacketTypes.handoffSync:
             // Both peers send their known ids on reconnect. Items ourselves
             // still need an explicit ack before being marked delivered.
@@ -248,11 +256,15 @@ public final class HandoffPlugin: PacketPlugin, @unchecked Sendable {
     private func handleIncomingItem(_ packet: NetworkPacket, from deviceId: String) async {
         guard let currentContext = lock.withLock({ context }) else { return }
         guard var item = HandoffItem(body: packet.body, sourceDeviceId: deviceId) else { return }
+        // Trust the authenticated TLS peer id rather than a claimed body field.
+        item.sourceDeviceId = deviceId
         let duplicate = queue.contains(id: item.id)
         let hasPayload = packet.payloadSize != nil && packet.payloadTransferInfo != nil
 
         if let attachment = item.attachment {
-            guard hasPayload else { return }
+            guard hasPayload,
+                  attachment.byteSize <= Self.maxFileSize,
+                  packet.payloadSize == attachment.byteSize else { return }
             do {
                 let data = try await currentContext.receivePayload(packet, deviceId, nil, nil)
                 guard Int64(data.count) == attachment.byteSize else { return }
@@ -301,14 +313,19 @@ public final class HandoffPlugin: PacketPlugin, @unchecked Sendable {
         await sendAck(id: item.id, duplicate: !result.inserted, ocrText: item.ocrText, to: deviceId, context: currentContext)
     }
 
-    private func handleAck(_ packet: NetworkPacket) async {
+    private func handleAck(_ packet: NetworkPacket, from deviceId: String) async {
         guard let id = packet.body["id"]?.stringValue, !id.isEmpty else { return }
-        guard let updated = queue.applyAck(id: id) else {
-            resolveAckWaiter(id: id, value: true)
-            return
+        guard let existing = queue.item(id: id) else { return }
+        let target = existing.targetDeviceId ?? ""
+        // Only the peer an item was queued for may acknowledge it.
+        guard target.isEmpty || target == deviceId else { return }
+        guard let updated = queue.applyAck(id: id) else { return }
+        if let ocrText = packet.body["ocrText"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !ocrText.isEmpty, updated.ocrText != ocrText {
+            _ = queue.update(id: id) { item in item.ocrText = ocrText }
         }
         resolveAckWaiter(id: id, value: true)
-        await publish(updated)
+        await publish(queue.item(id: id) ?? updated)
     }
 
     // MARK: - Delivery / acknowledgement

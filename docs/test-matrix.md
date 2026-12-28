@@ -1274,11 +1274,13 @@ error response (no bundled SFTP server).
 
 | Check | Fixture | Result |
 |---|---|---|
-| macOS full suite | `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` | **PASS** — 232/232 incl. 16 HandoffTests |
-| macOS Handoff core | schema/capability/queue/FIFO/ack/dedupe/file payload/checksum | **PASS** — 16/16 |
+| macOS full suite | `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` | **PASS** — 235/235 incl. 19 HandoffTests |
+| macOS Handoff core | schema/capability/queue/FIFO/ack/dedupe/file payload/checksum/ack binding/corrupt backup/thumbnails | **PASS** — 19/19 |
 | macOS Vision OCR | rendered image text extraction + collate confidence filter | **PASS** — recognized `HANDOFF OCR 2026` |
 | macOS FSEvents | temp screenshot dir watcher + screenshot-only filter | **PASS** — new screenshot detected, photo/notes ignored |
 | Flowlist exporter | text/link/OCR, URL template encoding, CLI args/stdin, JSONL hook, clipboard fallback | **PASS** |
-| Android full JVM suite | `:app:testReleaseUnitTest` / `scripts/build-android.sh 1.1.18` | **PASS** — 86/86 incl. 5 HandoffSupportTest |
-| Android Handoff core | wire schema, crash-reload requeue, FIFO/ack/dedupe, capability gating, ACTION_SEND text/URL/single/multiple, checksums | **PASS** — 5/5 |
+| Android full JVM suite | `:app:testReleaseUnitTest` / `scripts/build-android.sh 1.1.18` | **PASS** — 87/87 incl. 6 HandoffSupportTest |
+| Android Handoff core | wire schema, crash-reload requeue, FIFO/ack/dedupe, capability gating, ACTION_SEND text/URL/single/multiple + 20-item cap, corrupt queue backup, checksums | **PASS** — 6/6 |
+| Windows Core regression | `dotnet test tests/Sethu.Windows.Core.Tests` | **PASS** — 39/39 |
 | Android release APK | `scripts/build-android.sh 1.1.18` (JDK 17 + SDK 35) | **PASS** — built/signed/verified versionName 1.1.18 versionCode 20 |
+| Hardening & performance | ack/source binding, size caps, corrupt queue backup, single-pass checksum + concurrent OCR, cached thumbnails, Android unchanged-list rebuild skips, compact queue JSON | **PASS** — covered by Swift 235/235 + Android 87/87; macOS Release build OK |

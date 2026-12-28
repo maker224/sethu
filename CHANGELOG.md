@@ -30,13 +30,27 @@ All notable changes to Sethu are documented here.
   **Handoff Inbox** in the Drop tab with inline image/link previews and Copy,
   Copy OCR Text, Open and Share actions; OCR text from macOS acks updates
   Android items.
-- **Verification:** macOS **232/232** XCTest tests (16 Handoff tests covering
+- **Security & reliability hardening:** handoff acks are bound to the peer an
+  item was queued for; incoming sourceDeviceId is trusted from the
+  authenticated TLS peer rather than the packet body; attachment byteSize must
+  match the advertised payload and stay within 2 GiB before receiving; corrupt
+  queue files are backed up (`.corrupt-*`) before recovery; Android Share Sheet
+  inputs are capped at 20 items; stored queue history is capped at 500 with
+  queued/transferring items preserved.
+- **Performance:** macOS computes SHA-256 + CRC32 in one file pass and starts
+  Vision OCR concurrently with hashing; both platforms use bounded-size cached
+  image thumbnails (no full-resolution decode in the inbox); Android skips
+  rebuilding unchanged Handoff Inbox, pasteboard, manual-host and received-file
+  lists; queue JSON writes are compact.
+- **Verification:** macOS **235/235** XCTest tests (19 Handoff tests covering
   schema, capability gating, queue FIFO/dedupe/ack, reconnect flush, file
-  payload/checksum, Vision OCR and live FSEvents filtering, Flowlist exporter);
-  Android **86/86** JVM tests (5 Handoff tests for schema, capability gating,
-  queue persistence/FIFO/dedupe/ack, ACTION_SEND parsing and checksums); release
-  APK built, signed and verified via `scripts/build-android.sh 1.1.18`
-  (versionName 1.1.18, versionCode 20).
+  payload/checksum, ack-source binding and spoofed-source rejection, corrupt
+  queue backup, thumbnail downsampling, Vision OCR and live FSEvents filtering,
+  Flowlist exporter); Android **87/87** JVM tests (6 Handoff tests for schema,
+  capability gating, queue persistence/FIFO/dedupe/ack/crash recovery,
+  ACTION_SEND parsing/cap and checksums); Windows Core **39/39**; macOS Release
+  build succeeds; release APK built, signed and verified via
+  `scripts/build-android.sh 1.1.18` (versionName 1.1.18, versionCode 20).
 
 ## [1.1.18] - 2026-12-24 (refreshed 2026-12-27)
 

@@ -256,6 +256,35 @@ public final class HandoffSupportTest {
     }
 
     @Test
+    public void capsShareItemsAndBacksUpCorruptQueueFile() throws Exception {
+        HandoffSupport.ShareIntentPayload payload = new HandoffSupport.ShareIntentPayload();
+        payload.action = HandoffSupport.ACTION_SEND_MULTIPLE;
+        payload.mimeType = "image/png";
+        for (int i = 0; i < 35; i++) {
+            payload.streamUris.add("content://media/Screenshot%20" + i + ".png");
+        }
+        List<HandoffSupport.ShareDraft> drafts = HandoffSupport.parseShareIntent(payload);
+        assertEquals(HandoffSupport.MAX_SHARE_ITEMS, drafts.size());
+
+        File dir = tempDir("handoff-corrupt");
+        File queue = new File(dir, "handoff-queue.json");
+        try (FileOutputStream out = new FileOutputStream(queue)) {
+            out.write("{broken".getBytes(StandardCharsets.UTF_8));
+        }
+        HandoffSupport.QueueStore store = new HandoffSupport.QueueStore(queue);
+        assertTrue(store.allItems().isEmpty());
+        assertFalse(queue.exists());
+        boolean backedUp = false;
+        File[] files = dir.listFiles();
+        if (files != null) {
+            for (File child : files) {
+                if (child.getName().startsWith("handoff-queue.json.corrupt-")) backedUp = true;
+            }
+        }
+        assertTrue(backedUp);
+    }
+
+    @Test
     public void syncPayloadRoundTripAndTailscaleManualHost() throws Exception {
         List<String> ids = new ArrayList<>(Arrays.asList("a", "b", "a"));
         JSONObject body = HandoffSupport.syncBody(ids);

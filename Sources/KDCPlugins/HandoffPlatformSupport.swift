@@ -1,6 +1,7 @@
 import AppKit
 import CoreServices
 import Foundation
+import ImageIO
 import Vision
 
 // MARK: - On-device OCR (macOS Vision)
@@ -46,6 +47,50 @@ public enum HandoffOCR {
             }
             return collate(lines)
         }.value
+    }
+}
+
+// MARK: - Downsampled thumbnail cache (keeps menu-bar inbox responsive)
+
+public final class HandoffThumbnailCache: @unchecked Sendable {
+    public static let shared = HandoffThumbnailCache()
+
+    private let cache = NSCache<NSString, NSImage>()
+    private let lock = NSLock()
+
+    public init(countLimit: Int = 96) {
+        cache.countLimit = max(1, countLimit)
+    }
+
+    /// Returns a cached downsampled thumbnail, decoding only a bounded-size
+    /// thumbnail (never a full-resolution image) for the menu-bar inbox.
+    public func thumbnail(for url: URL, maxPixelSize: CGFloat = 120) -> NSImage? {
+        let attrs = try? FileManager.default.attributesOfItem(atPath: url.path)
+        let modified = (attrs?[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        let size = (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+        let key = "\(url.standardizedFileURL.path)|\(modified)|\(size)|\(Int(maxPixelSize))" as NSString
+        if let cached = cache.object(forKey: key) { return cached }
+        guard let image = Self.downsample(url: url, maxPixelSize: maxPixelSize) else { return nil }
+        cache.setObject(image, forKey: key)
+        return image
+    }
+
+    public func removeAll() {
+        cache.removeAllObjects()
+    }
+
+    public static func downsample(url: URL, maxPixelSize: CGFloat) -> NSImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let options: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceThumbnailMaxPixelSize: max(1, maxPixelSize),
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true
+        ]
+        guard let cgImage = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else {
+            return nil
+        }
+        return NSImage(cgImage: cgImage, size: NSSize(width: cgImage.width, height: cgImage.height))
     }
 }
 
@@ -330,7 +375,7 @@ public struct HandoffFlowlistExporter: Sendable {
     public static func url(for item: HandoffItem, template: String) -> URL? {
         guard let text = taskText(for: item) else { return nil }
         var allowed = CharacterSet.urlQueryAllowed
-        allowed.remove(charactersIn: "&=?#+")
+        allowed.remove(charactersIn: "&=?#+%")
         let encoded = text.addingPercentEncoding(withAllowedCharacters: allowed) ?? text
         let replaced = template.contains("{text}")
             ? template.replacingOccurrences(of: "{text}", with: encoded)

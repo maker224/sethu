@@ -1865,7 +1865,7 @@ public final class SethuCore {
                 handleHandoffItem(connection, packet);
                 break;
             case NetworkPacket.TYPE_HANDOFF_ACK:
-                handleHandoffAck(packet.body);
+                handleHandoffAck(connection, packet.body);
                 break;
             case NetworkPacket.TYPE_HANDOFF_SYNC:
                 // Both peers exchange known ids on reconnect; delivery still
@@ -5619,8 +5619,13 @@ public final class SethuCore {
     private void handleHandoffItem(Connection connection, NetworkPacket packet) {
         HandoffSupport.Item item = HandoffSupport.Item.fromWireJson(packet.body, connection.deviceId);
         if (item == null) return;
+        // Trust the authenticated TLS peer id instead of the body's claim.
+        item.sourceDeviceId = connection.deviceId;
         if (item.attachment != null) {
-            if (!ShareSupport.isValidPayload(packet, HandoffSupport.MAX_FILE_SIZE)) {
+            if (item.attachment.byteSize > HandoffSupport.MAX_FILE_SIZE
+                    || packet.payloadSize == null
+                    || packet.payloadSize.longValue() != item.attachment.byteSize
+                    || !ShareSupport.isValidPayload(packet, HandoffSupport.MAX_FILE_SIZE)) {
                 log("Handoff file rejected: invalid payload metadata");
                 return;
             }
@@ -5640,9 +5645,14 @@ public final class SethuCore {
         }
     }
 
-    private void handleHandoffAck(JSONObject body) {
+    private void handleHandoffAck(Connection connection, JSONObject body) {
         String id = body.optString("id", "");
-        if (id.isEmpty()) return;
+        if (id.isEmpty() || connection == null) return;
+        HandoffSupport.Item existing = handoffStore.item(id);
+        if (existing == null) return;
+        String target = existing.targetDeviceId == null ? "" : existing.targetDeviceId;
+        // Only the authenticated peer the item was queued for may acknowledge it.
+        if (!target.isEmpty() && !target.equals(connection.deviceId)) return;
         String ocrText = body.has("ocrText") && !body.isNull("ocrText")
                 ? body.optString("ocrText", "") : null;
         HandoffSupport.Item updated = handoffStore.applyAck(id, ocrText);

@@ -59,7 +59,8 @@ public struct HandoffAttachment: Codable, Equatable, Sendable {
     public init?(wireBody: [String: JSONValue]) {
         guard let rawName = wireBody["filename"]?.stringValue else { return nil }
         let filename = ShareFilenameSanitizer.sanitize(rawName)
-        guard !filename.isEmpty, let size = wireBody["byteSize"]?.intValue, size >= 0 else { return nil }
+        guard !filename.isEmpty, let size = wireBody["byteSize"]?.intValue,
+              size >= 0, size <= HandoffPlugin.maxFileSize else { return nil }
         let rawMime = wireBody["mimeType"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let mime = rawMime.isEmpty ? "application/octet-stream" : rawMime
         let sha = wireBody["checksumSHA256"]?.stringValue
@@ -294,25 +295,29 @@ public enum HandoffChecksums {
     }
 
     public static func sha256Hex(ofFileAt url: URL) throws -> String {
-        let handle = try FileHandle(forReadingFrom: url)
-        defer { try? handle.close() }
-        var hasher = SHA256()
-        while let chunk = try handle.read(upToCount: 64 * 1024), !chunk.isEmpty {
-            hasher.update(data: chunk)
-        }
-        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
+        try fileChecksums(at: url).sha256
     }
 
     public static func crc32Hex(ofFileAt url: URL) throws -> String {
+        try fileChecksums(at: url).crc32
+    }
+
+    /// Computes SHA-256 and CRC32 together in one streaming pass over the file.
+    public static func fileChecksums(at url: URL) throws -> (sha256: String, crc32: String) {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
+        var hasher = SHA256()
         var crc: UInt32 = 0xFFFFFFFF
         while let chunk = try handle.read(upToCount: 64 * 1024), !chunk.isEmpty {
+            hasher.update(data: chunk)
             for byte in chunk {
                 crc = crcTable[Int((crc ^ UInt32(byte)) & 0xFF)] ^ (crc >> 8)
             }
         }
-        return String(format: "%08x", crc ^ 0xFFFFFFFF)
+        return (
+            hasher.finalize().map { String(format: "%02x", $0) }.joined(),
+            String(format: "%08x", crc ^ 0xFFFFFFFF)
+        )
     }
 
     public static func mimeType(forFilename filename: String) -> String {
@@ -337,12 +342,13 @@ public enum HandoffChecksums {
             throw HandoffPluginError.fileTooLarge(url.lastPathComponent, size)
         }
         let filename = ShareFilenameSanitizer.sanitize(url.lastPathComponent)
+        let checksums = try fileChecksums(at: url)
         return HandoffAttachment(
             filename: filename,
             byteSize: size,
             mimeType: mimeType(forFilename: filename),
-            checksumSHA256: try sha256Hex(ofFileAt: url),
-            checksumCRC32: try crc32Hex(ofFileAt: url)
+            checksumSHA256: checksums.sha256,
+            checksumCRC32: checksums.crc32
         )
     }
 }
@@ -357,6 +363,8 @@ public final class HandoffQueueStore: @unchecked Sendable {
         var items: [HandoffItem] = []
         var outboxOrder: [String] = []
     }
+
+    public static let maxStoredItems = 500
 
     public let fileURL: URL
     private let fileManager: FileManager
@@ -416,6 +424,7 @@ public final class HandoffQueueStore: @unchecked Sendable {
             if !state.outboxOrder.contains(updated.id) {
                 state.outboxOrder.append(updated.id)
             }
+            pruneLockedIfNeeded()
             saveLocked()
             return updated
         }
@@ -431,6 +440,7 @@ public final class HandoffQueueStore: @unchecked Sendable {
             var stored = item
             stored.updatedAtMs = Int64((Date().timeIntervalSince1970 * 1000).rounded())
             state.items.append(stored)
+            pruneLockedIfNeeded()
             saveLocked()
             return (true, stored)
         }
@@ -539,10 +549,30 @@ public final class HandoffQueueStore: @unchecked Sendable {
 
     // MARK: Persistence
 
+    private func pruneLockedIfNeeded() {
+        guard state.items.count > Self.maxStoredItems else { return }
+        let excess = state.items.count - Self.maxStoredItems
+        let candidates = state.items
+            .filter { item in
+                item.status == .delivered || item.status == .consumed || item.status == .failed
+            }
+            .sorted { $0.createdAtMs < $1.createdAtMs }
+        guard !candidates.isEmpty else { return }
+        let removeIds = Set(candidates.prefix(excess).map(\.id))
+        state.items.removeAll { removeIds.contains($0.id) }
+        state.outboxOrder.removeAll { removeIds.contains($0) }
+    }
+
     private func loadLocked() {
         guard fileManager.fileExists(atPath: fileURL.path),
               let data = try? Data(contentsOf: fileURL) else { return }
-        guard let decoded = try? JSONDecoder().decode(Persisted.self, from: data) else { return }
+        let decoded: Persisted
+        do {
+            decoded = try JSONDecoder().decode(Persisted.self, from: data)
+        } catch {
+            _ = ConfigRecovery.backupCorruptFile(at: fileURL)
+            return
+        }
         var seen = Set<String>()
         var items: [HandoffItem] = []
         for var item in decoded.items where seen.insert(item.id).inserted {
@@ -571,7 +601,7 @@ public final class HandoffQueueStore: @unchecked Sendable {
             )
             try? fileManager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
             let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+            encoder.outputFormatting = [.sortedKeys]
             let data = try encoder.encode(state)
             try data.write(to: fileURL, options: [.atomic])
             try fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)

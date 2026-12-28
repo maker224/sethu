@@ -571,6 +571,81 @@ final class HandoffTests: XCTestCase {
         XCTAssertFalse(names.contains("notes.txt"))
     }
 
+    func testAckFromWrongDeviceIgnoredAndIncomingSourceTrustedFromPeer() async throws {
+        let dir = tempDir("acksec")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let plugin = HandoffPlugin(queueURL: dir.appendingPathComponent("queue.json"))
+        let recorder = HandoffContextRecorder()
+        await plugin.activate(context: recorder.context)
+        let item = try await plugin.submitText("Protected ack", targetDeviceId: peerDevice)
+        let caps = Capabilities(incoming: Array(HandoffCapabilities.packetTypes), outgoing: Array(HandoffCapabilities.packetTypes))
+        await plugin.deviceConnected(deviceId: peerDevice, peerCapabilities: caps)
+        let sent = await waitUntil { plugin.item(id: item.id)?.status == .transferring }
+        XCTAssertTrue(sent)
+        let wrongPeer = "other-device-id-000000000000000"
+        await plugin.handlePacket(try NetworkPacket(type: PacketTypes.handoffAck, body: ["id": .string(item.id)]), from: wrongPeer)
+        XCTAssertEqual(plugin.item(id: item.id)?.status, .transferring, "wrong device must not acknowledge another peer's item")
+        await plugin.handlePacket(try NetworkPacket(type: PacketTypes.handoffAck, body: ["id": .string(item.id), "ocrText": .string("OCR from ack")]), from: peerDevice)
+        XCTAssertEqual(plugin.item(id: item.id)?.status, .delivered)
+        XCTAssertEqual(plugin.item(id: item.id)?.ocrText, "OCR from ack")
+        await plugin.deactivate()
+
+        // Incoming items cannot spoof another source device id.
+        let receiver = HandoffPlugin(queueURL: dir.appendingPathComponent("receiver.json"))
+        let receiverRecorder = HandoffContextRecorder()
+        await receiver.activate(context: receiverRecorder.context)
+        let spoofed = HandoffItem(
+            kind: .text, createdAtMs: 10, sourceDeviceId: "spoofed-device",
+            title: "spoof", textContent: "hello", status: .delivered
+        )
+        await receiver.handlePacket(try NetworkPacket(type: PacketTypes.handoffItem, body: spoofed.wireBody), from: peerDevice)
+        XCTAssertEqual(receiver.item(id: spoofed.id)?.sourceDeviceId, peerDevice)
+        await receiver.deactivate()
+    }
+
+    func testOversizedAttachmentRejectedBeforePayloadReceive() throws {
+        let body: [String: JSONValue] = [
+            "id": .string(UUID().uuidString),
+            "kind": .string("file"),
+            "createdAtMs": .number(1),
+            "sourceDeviceId": .string("peer"),
+            "title": .string("huge.bin"),
+            "status": .string("transferring"),
+            "attachment": .object([
+                "filename": .string("huge.bin"),
+                "byteSize": .number(Double(HandoffPlugin.maxFileSize + 1)),
+                "mimeType": .string("application/octet-stream")
+            ])
+        ]
+        XCTAssertNil(HandoffItem(body: body, sourceDeviceId: peerDevice))
+    }
+
+    func testCorruptQueueIsBackedUpAndDownsampleThumbnailIsBounded() throws {
+        let dir = tempDir("corrupt")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let queueURL = dir.appendingPathComponent("handoff-queue.json")
+        try Data("{not valid json".utf8).write(to: queueURL)
+        let store = HandoffQueueStore(fileURL: queueURL)
+        XCTAssertTrue(store.allItems.isEmpty)
+        let files = try FileManager.default.contentsOfDirectory(atPath: dir.path)
+        XCTAssertTrue(files.contains(where: { $0.hasPrefix("handoff-queue.json.corrupt-") }))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: queueURL.path))
+
+        let imageURL = dir.appendingPathComponent("big.png")
+        let image = NSImage(size: NSSize(width: 640, height: 360))
+        image.lockFocus()
+        NSColor.systemTeal.setFill()
+        NSBezierPath(rect: NSRect(x: 0, y: 0, width: 640, height: 360)).fill()
+        image.unlockFocus()
+        let tiff = try XCTUnwrap(image.tiffRepresentation)
+        let bitmap = try XCTUnwrap(NSBitmapImageRep(data: tiff))
+        try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: imageURL)
+        let thumbnail = try XCTUnwrap(HandoffThumbnailCache.shared.thumbnail(for: imageURL, maxPixelSize: 120))
+        XCTAssertLessThanOrEqual(max(thumbnail.size.width, thumbnail.size.height), 120.01)
+        let cached = HandoffThumbnailCache.shared.thumbnail(for: imageURL, maxPixelSize: 120)
+        XCTAssertTrue(cached === thumbnail, "thumbnail should be served from cache")
+    }
+
     // MARK: - Flowlist exporter
 
     func testFlowlistExporterTaskTextURLTemplateCLIHookAndClipboardFallback() async throws {

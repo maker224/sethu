@@ -232,7 +232,8 @@ struct HandoffItemCard: View {
 
     @ViewBuilder
     private var thumbnail: some View {
-        if let url = model.handoffImageURL(for: item), let image = NSImage(contentsOf: url) {
+        if let url = model.handoffImageURL(for: item),
+           let image = HandoffThumbnailCache.shared.thumbnail(for: url, maxPixelSize: 120) {
             Image(nsImage: image)
                 .resizable()
                 .aspectRatio(contentMode: .fill)

@@ -1179,11 +1179,16 @@ final class AppModel {
     private func performHandoffPaste() async {
         guard let handoffPlugin else { return }
         let pasteboard = NSPasteboard.general
-        if let urls = pasteboard.readObjects(
+        let pastedFileURLs: [URL] = (pasteboard.readObjects(
             forClasses: [NSURL.self],
             options: [.urlReadingFileURLsOnly: true]
-        ) as? [URL], !urls.isEmpty {
-            await submitHandoffURLs(urls)
+        ) ?? []).compactMap { object in
+            if let url = object as? URL { return url }
+            if let nsURL = object as? NSURL { return nsURL as URL }
+            return nil
+        }
+        if !pastedFileURLs.isEmpty {
+            await submitHandoffURLs(pastedFileURLs)
             return
         }
         if let text = pasteboard.string(forType: .string),

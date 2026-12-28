@@ -33,6 +33,8 @@ import java.util.zip.CRC32;
  */
 public final class HandoffSupport {
     public static final long MAX_FILE_SIZE = 2L * 1024 * 1024 * 1024;
+    public static final int MAX_SHARE_ITEMS = 20;
+    public static final int MAX_STORED_ITEMS = 500;
     public static final String KIND_FILE = "file";
     public static final String KIND_SCREENSHOT = "screenshot";
     public static final String KIND_LINK = "link";
@@ -84,7 +86,7 @@ public final class HandoffSupport {
             String rawName = body.optString("filename", "");
             if (rawName.trim().isEmpty()) return null;
             long size = body.optLong("byteSize", -1L);
-            if (size < 0L) return null;
+            if (size < 0L || size > MAX_FILE_SIZE) return null;
             Attachment attachment = new Attachment();
             attachment.filename = ShareSupport.sanitizeFilename(rawName);
             attachment.byteSize = size;
@@ -464,6 +466,7 @@ public final class HandoffSupport {
                 return drafts;
             }
             for (String clipText : payload.clipTexts) {
+                if (drafts.size() >= MAX_SHARE_ITEMS) break;
                 if (clipText == null || clipText.trim().isEmpty()) continue;
                 String candidate = clipText.trim();
                 boolean duplicate = false;
@@ -476,6 +479,7 @@ public final class HandoffSupport {
         }
         String payloadMime = payload.mimeType == null ? "" : payload.mimeType.trim();
         for (String uri : uris) {
+            if (drafts.size() >= MAX_SHARE_ITEMS) break;
             String name = filenameFromUri(uri);
             if (name.isEmpty()) name = "Shared file";
             String mime = payloadMime;
@@ -581,6 +585,7 @@ public final class HandoffSupport {
             item.updatedAtMs = System.currentTimeMillis();
             items.put(item.id, item);
             if (!outboxOrder.contains(item.id)) outboxOrder.add(item.id);
+            pruneLocked();
             save();
             return item;
         }
@@ -591,6 +596,7 @@ public final class HandoffSupport {
             if (existing != null) return new InsertResult(false, existing);
             item.updatedAtMs = System.currentTimeMillis();
             items.put(item.id, item);
+            pruneLocked();
             save();
             return new InsertResult(true, item);
         }
@@ -702,6 +708,29 @@ public final class HandoffSupport {
             save();
         }
 
+        private void pruneLocked() {
+            if (items.size() <= MAX_STORED_ITEMS) return;
+            int excess = items.size() - MAX_STORED_ITEMS;
+            List<Item> candidates = new ArrayList<>();
+            for (Item item : items.values()) {
+                if (STATUS_DELIVERED.equals(item.status)
+                        || STATUS_CONSUMED.equals(item.status)
+                        || STATUS_FAILED.equals(item.status)) {
+                    candidates.add(item);
+                }
+            }
+            Collections.sort(candidates, new Comparator<Item>() {
+                @Override public int compare(Item a, Item b) {
+                    return Long.compare(a.createdAtMs, b.createdAtMs);
+                }
+            });
+            for (int i = 0; i < candidates.size() && i < excess; i++) {
+                String id = candidates.get(i).id;
+                items.remove(id);
+                outboxOrder.remove(id);
+            }
+        }
+
         private static boolean eq(String a, String b) {
             if (a == null) a = "";
             if (b == null) b = "";
@@ -741,6 +770,15 @@ public final class HandoffSupport {
             } catch (Exception ignored) {
                 items.clear();
                 outboxOrder.clear();
+                try {
+                    if (file != null && file.isFile()) {
+                        File backup = new File(file.getParentFile(),
+                                file.getName() + ".corrupt-" + System.currentTimeMillis());
+                        //noinspection ResultOfMethodCallIgnored
+                        file.renameTo(backup);
+                    }
+                } catch (Exception ignoredBackup) {
+                }
             }
         }
 
@@ -757,7 +795,7 @@ public final class HandoffSupport {
                 JSONArray order = new JSONArray();
                 for (String id : outboxOrder) order.put(id);
                 root.put("outboxOrder", order);
-                byte[] bytes = root.toString(2).getBytes(StandardCharsets.UTF_8);
+                byte[] bytes = root.toString().getBytes(StandardCharsets.UTF_8);
                 File temp = new File(parent, file.getName() + ".tmp");
                 try (FileOutputStream out = new FileOutputStream(temp)) {
                     out.write(bytes);
