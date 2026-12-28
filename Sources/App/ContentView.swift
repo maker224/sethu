@@ -173,19 +173,27 @@ struct ContentView: View {
                 model.selectedDeviceId = nil
             }
         }
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button {
-                    Task { await model.refresh() }
-                } label: {
-                    Label("Refresh", systemImage: "arrow.clockwise")
-                }
-                .help("Refresh device list and status")
-                .accessibilityLabel("Refresh device list")
-            }
-        }
         .overlay(alignment: .top) {
             MacWindowHeaderBackdrop(theme: model.preferences.appearance)
+        }
+        .overlay(alignment: .topTrailing) {
+            Button {
+                Task { await model.refresh() }
+            } label: {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.92))
+                    .frame(width: 28, height: 28)
+                    .background(.ultraThinMaterial, in: Circle())
+                    .overlay(
+                        Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
+                    )
+            }
+            .buttonStyle(.plain)
+            .help("Refresh device list and status")
+            .accessibilityLabel("Refresh device list")
+            .padding(.top, 11)
+            .padding(.trailing, 20)
         }
         .overlay(alignment: .topTrailing) {
             OTPGlassHUD(model: model)

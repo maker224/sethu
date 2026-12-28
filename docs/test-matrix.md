@@ -1368,3 +1368,9 @@ error response (no bundled SFTP server).
   reflection/load-save check (accents list starts White, default White, legacy
   Blue→White, explicit v2 Blue preserved, White round-trip); Android unchanged
   `90/90` (no Android accent selector).
+
+## Header refresh moved to right side (2026-12-28)
+
+- macOS ContentView: removed toolbar primaryAction Refresh (left side beside sidebar toggle) and added circular `arrow.clockwise` button at topTrailing of the header bar (`padding top 11 / trailing 20`), with accessibility label/help preserved.
+- Rebuilt local `/Applications/Sethu.app` and verified via screenshot: refresh icon sits at far top-right of header bar; 236/236 macOS tests pass.
+- Android header already lays out History then Refresh as rightmost controls.

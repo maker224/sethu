@@ -882,3 +882,5 @@ project. Re-read it at the start of every session and after any context compacti
   swatch; Windows preferences v2 migrates legacy Blue -> White while preserving
   explicit v2 Blue. Verified macOS 236/236 tests, Windows build + 39/39 Core
   tests + prefs migration check, Android unchanged 90/90.
+
+- Header refresh placement (2026-12-28): macOS ContentView refresh button moved from left toolbar to circular glass button at top-right of the header bar (verified on rebuilt local /Applications/Sethu.app; 236/236 macOS tests); Android header keeps History then Refresh rightmost.
