@@ -17,13 +17,20 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorFilter;
 import android.graphics.LinearGradient;
+import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.PixelFormat;
+import android.graphics.RadialGradient;
+import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.pdf.PdfRenderer;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
@@ -98,9 +105,12 @@ public final class MainActivity extends Activity {
     private int COLOR_GREEN = 0xFFA6E3A1;
     private int COLOR_RED = 0xFFF38BA8;
     private int COLOR_RED_SOFT = 0xFF3F2430;
+    private int COLOR_SECONDARY = 0xFFCBD5E1;
+    private int COLOR_ACCENT_2 = 0xFF6366F1;
     private int COLOR_HEADER_GLASS = 0xCC1E1E2E;
     private int COLOR_HEADER_BORDER = 0x80CBA6F7;
     private int[] COLOR_HEADER_GRADIENT = new int[] {0xFF1E1E2E, 0xFF313244, 0xFFCBA6F7};
+    private boolean liquidGlass = false;
     private String currentTheme = ThemeSupport.DEFAULT_KEY;
     private int activeTab = 0;
 
@@ -549,9 +559,12 @@ public final class MainActivity extends Activity {
         COLOR_GREEN = p.green;
         COLOR_RED = p.red;
         COLOR_RED_SOFT = p.redSoft;
+        COLOR_SECONDARY = p.secondary;
+        COLOR_ACCENT_2 = p.secondaryAccent;
         COLOR_HEADER_GLASS = p.headerGlass;
         COLOR_HEADER_BORDER = p.headerBorder;
         COLOR_HEADER_GRADIENT = p.headerGradient;
+        liquidGlass = "liquidGlass".equals(ThemeSupport.normalizeKey(palette));
     }
 
     private void selectTheme(String theme) {
@@ -584,12 +597,142 @@ public final class MainActivity extends Activity {
         return statusBarHeightPx() + dp(56);
     }
 
-    private GradientDrawable rounded(int color, int strokeColor, int radiusDp) {
+    private Drawable rounded(int color, int strokeColor, int radiusDp) {
+        if (liquidGlass && strokeColor != 0 && Color.alpha(strokeColor) < 0xFF) {
+            int fill = color;
+            boolean addFrostBase = true;
+            if (color == COLOR_BG) {
+                fill = 0x80080D18;
+                addFrostBase = false;
+            } else if (Color.alpha(color) > 0x80) {
+                addFrostBase = false;
+            }
+            return new GlassSurfaceDrawable(fill, dp(radiusDp), dp(1), false, addFrostBase);
+        }
         GradientDrawable drawable = new GradientDrawable();
         drawable.setColor(color);
         drawable.setCornerRadius(dp(radiusDp));
         if (strokeColor != 0) drawable.setStroke(dp(1), strokeColor);
         return drawable;
+    }
+
+    /**
+     * Liquid Glass surface: translucent frosted fill with an optional
+     * directional 1dp specular rim (#FFFFFF 26% top-left -> 5% bottom-right).
+     * Selected/highlighted surfaces use a luminous cyan-white rim and outer
+     * glow instead.
+     */
+    private final class GlassSurfaceDrawable extends Drawable {
+        private final int fillColor;
+        private final float radius;
+        private final float strokeWidth;
+        private final boolean highlighted;
+        private final boolean addFrostBase;
+        private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        GlassSurfaceDrawable(int fillColor, float radius, float strokeWidth,
+                             boolean highlighted, boolean addFrostBase) {
+            this.fillColor = fillColor;
+            this.radius = radius;
+            this.strokeWidth = strokeWidth;
+            this.highlighted = highlighted;
+            this.addFrostBase = addFrostBase;
+            rimPaint.setStyle(Paint.Style.STROKE);
+            glowPaint.setStyle(Paint.Style.STROKE);
+        }
+
+        @Override
+        public void draw(Canvas canvas) {
+            Rect bounds = getBounds();
+            if (bounds.isEmpty()) return;
+            float inset = strokeWidth * 0.5f;
+            RectF rect = new RectF(bounds.left + inset, bounds.top + inset,
+                    bounds.right - inset, bounds.bottom - inset);
+            float r = Math.max(0f, radius - inset);
+            if (addFrostBase) {
+                // Frosted tint fallback behind the translucent white fill; keeps
+                // text high-contrast on Android versions without a blur effect.
+                fillPaint.setShader(null);
+                fillPaint.setColor(0x660A0F1A);
+                canvas.drawRoundRect(rect, r, r, fillPaint);
+            }
+            fillPaint.setShader(null);
+            fillPaint.setColor(fillColor);
+            canvas.drawRoundRect(rect, r, r, fillPaint);
+            if (highlighted) {
+                // Subtle inner cyan glow rings (kept inside the bounds so they
+                // are never clipped by the parent view).
+                int[] glowAlphas = new int[] {0x2E, 0x20, 0x14, 0x0A};
+                for (int i = 0; i < glowAlphas.length; i++) {
+                    float gi = strokeWidth * (i + 0.5f) + dp(i);
+                    RectF g = new RectF(rect.left + gi, rect.top + gi,
+                            rect.right - gi, rect.bottom - gi);
+                    if (g.width() <= 0 || g.height() <= 0) continue;
+                    float gr = Math.max(0f, r - gi);
+                    glowPaint.setStrokeWidth(dp(1));
+                    glowPaint.setColor((glowAlphas[i] << 24) | (COLOR_BLUE & 0x00FFFFFF));
+                    canvas.drawRoundRect(g, gr, gr, glowPaint);
+                }
+            }
+            rimPaint.setStrokeWidth(strokeWidth);
+            int[] rimColors = highlighted
+                    ? new int[] {0xFFF0F9FF, 0xFF7DD3FC, 0xFF38BDF8}
+                    : new int[] {0x42FFFFFF, 0x0DFFFFFF}; // 26% -> 5% white
+            float[] rimPositions = highlighted ? new float[] {0f, 0.55f, 1f} : new float[] {0f, 1f};
+            rimPaint.setShader(new LinearGradient(bounds.left, bounds.top, bounds.right, bounds.bottom,
+                    rimColors, rimPositions, Shader.TileMode.CLAMP));
+            canvas.drawRoundRect(rect, r, r, rimPaint);
+        }
+
+        @Override
+        public void setAlpha(int alpha) {}
+
+        @Override
+        public void setColorFilter(ColorFilter colorFilter) {}
+
+        @Override
+        public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+
+        @Override
+        public void getOutline(Outline outline) {
+            Rect b = getBounds();
+            outline.setRoundRect(b.left, b.top, b.right, b.bottom, radius);
+        }
+    }
+
+    /** Deep obsidian-blue canvas with radial midnight gradient and ambient glows. */
+    private final class LiquidGlassBackdropView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        LiquidGlassBackdropView() {
+            super(MainActivity.this);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float w = Math.max(1f, getWidth());
+            float h = Math.max(1f, getHeight());
+            paint.setShader(new RadialGradient(w * 0.5f, h * 0.30f, Math.max(w, h) * 0.95f,
+                    new int[] {0xFF0F172A, 0xFF080D18}, new float[] {0f, 1f}, Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, w, h, paint);
+            // Ambient cyan prism glow top-right.
+            paint.setShader(new RadialGradient(w * 0.86f, h * 0.12f, w * 0.62f,
+                    new int[] {0x3038BDF8, 0x1438BDF8, 0x0038BDF8},
+                    new float[] {0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, w, h, paint);
+            // Ambient indigo prism glow bottom-left.
+            paint.setShader(new RadialGradient(w * 0.10f, h * 0.78f, w * 0.68f,
+                    new int[] {0x336366F1, 0x146366F1, 0x006366F1},
+                    new float[] {0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, w, h, paint);
+            // Soft cyan haze near the bottom edge.
+            paint.setShader(new RadialGradient(w * 0.70f, h * 0.92f, w * 0.50f,
+                    new int[] {0x1F38BDF8, 0x0038BDF8}, new float[] {0f, 1f}, Shader.TileMode.CLAMP));
+            canvas.drawRect(0, 0, w, h, paint);
+            paint.setShader(null);
+        }
     }
 
     private LinearLayout cardContainer() {
@@ -616,6 +759,21 @@ public final class MainActivity extends Activity {
         protected void onDraw(Canvas canvas) {
             float w = Math.max(1f, getWidth());
             float h = Math.max(1f, getHeight());
+            if (liquidGlass) {
+                // Frosted obsidian header with subtle cyan/indigo prism glow.
+                paint.setAlpha(255);
+                paint.setShader(new LinearGradient(0f, 0f, w, h,
+                        new int[] {0xE60B101B, 0xCC1E3A5F, 0x2E38BDF8},
+                        new float[] {0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+                canvas.drawRect(0f, 0f, w, h, paint);
+                paint.setShader(null);
+                paint.setColor(0x3338BDF8);
+                canvas.drawCircle(w * 0.84f, h * 0.16f, w * 0.34f, paint);
+                paint.setColor(0x2E6366F1);
+                canvas.drawCircle(w * 0.14f, h * 0.94f, w * 0.30f, paint);
+                return;
+            }
+            paint.setAlpha(255);
             paint.setShader(new LinearGradient(0f, 0f, w, h,
                     COLOR_HEADER_GRADIENT, null, Shader.TileMode.CLAMP));
             canvas.drawRect(0f, 0f, w, h, paint);
@@ -665,6 +823,29 @@ public final class MainActivity extends Activity {
     }
 
     private RippleDrawable smoothButtonBackground(boolean primary, boolean danger) {
+        if (liquidGlass) {
+            Drawable content;
+            int rippleColor;
+            if (primary) {
+                // Cyan -> indigo primary action, darkened just enough for AA
+                // contrast with the white button label.
+                GradientDrawable gradient = new GradientDrawable(
+                        GradientDrawable.Orientation.TL_BR,
+                        new int[] {0xFF0A6FA8, 0xFF4F46E5});
+                gradient.setCornerRadius(dp(20));
+                gradient.setPadding(dp(10), dp(6), dp(10), dp(6));
+                gradient.setStroke(dp(1), 0x66E0F2FE);
+                content = gradient;
+                rippleColor = 0x44FFFFFF;
+            } else if (danger) {
+                content = new GlassSurfaceDrawable(0x33FB7185, dp(20), dp(1), false, true);
+                rippleColor = 0x33FB7185;
+            } else {
+                content = new GlassSurfaceDrawable(COLOR_BLUE_SOFT, dp(20), dp(1), false, true);
+                rippleColor = (COLOR_BLUE & 0x00FFFFFF) | 0x44000000;
+            }
+            return new RippleDrawable(ColorStateList.valueOf(rippleColor), content, null);
+        }
         GradientDrawable content = new GradientDrawable();
         content.setCornerRadius(dp(20));
         content.setPadding(dp(10), dp(6), dp(10), dp(6));
@@ -685,10 +866,13 @@ public final class MainActivity extends Activity {
 
     private int blendColor(int colorA, int colorB, float amountB) {
         float a = Math.max(0f, Math.min(1f, amountB));
+        float alphaA = Color.alpha(colorA) / 255f;
+        float alphaB = Color.alpha(colorB) / 255f;
+        int alpha = Math.round((alphaA * (1f - a) + alphaB * a) * 255f);
         int r = Math.round(Color.red(colorA) * (1f - a) + Color.red(colorB) * a);
         int g = Math.round(Color.green(colorA) * (1f - a) + Color.green(colorB) * a);
         int b = Math.round(Color.blue(colorA) * (1f - a) + Color.blue(colorB) * a);
-        return Color.rgb(r, g, b);
+        return Color.argb(alpha, r, g, b);
     }
 
     private LinearLayout row() {
@@ -711,7 +895,7 @@ public final class MainActivity extends Activity {
     private ScrollView wrapPage(LinearLayout content) {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(COLOR_BG);
+        scroll.setBackgroundColor(liquidGlass ? Color.TRANSPARENT : COLOR_BG);
         scroll.setLayoutParams(new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
         scroll.setVerticalScrollBarEnabled(false);
@@ -748,11 +932,23 @@ public final class MainActivity extends Activity {
 
     private View buildRoot() {
         FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(COLOR_BG);
+        if (liquidGlass) {
+            View backdrop = new LiquidGlassBackdropView();
+            root.addView(backdrop, new FrameLayout.LayoutParams(
+                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+            if (Build.VERSION.SDK_INT >= 31) {
+                try {
+                    backdrop.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(
+                            26f, 26f, Shader.TileMode.CLAMP));
+                } catch (Exception ignored) {}
+            }
+        } else {
+            root.setBackgroundColor(COLOR_BG);
+        }
 
         LinearLayout shell = new LinearLayout(this);
         shell.setOrientation(LinearLayout.VERTICAL);
-        shell.setBackgroundColor(COLOR_BG);
+        shell.setBackgroundColor(liquidGlass ? Color.TRANSPARENT : COLOR_BG);
         shell.setLayoutParams(new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         root.addView(shell);
@@ -808,12 +1004,16 @@ public final class MainActivity extends Activity {
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
         View glass = new View(this);
-        GradientDrawable glassDrawable = new GradientDrawable();
-        glassDrawable.setColor(COLOR_HEADER_GLASS);
         float radius = dp(24);
-        glassDrawable.setCornerRadius(radius);
-        glassDrawable.setStroke(dp(1), COLOR_HEADER_BORDER);
-        glass.setBackground(glassDrawable);
+        if (liquidGlass) {
+            glass.setBackground(new GlassSurfaceDrawable(COLOR_HEADER_GLASS, radius, dp(1), false, false));
+        } else {
+            GradientDrawable glassDrawable = new GradientDrawable();
+            glassDrawable.setColor(COLOR_HEADER_GLASS);
+            glassDrawable.setCornerRadius(radius);
+            glassDrawable.setStroke(dp(1), COLOR_HEADER_BORDER);
+            glass.setBackground(glassDrawable);
+        }
         header.addView(glass, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
@@ -2427,24 +2627,120 @@ public final class MainActivity extends Activity {
         }
     }
 
+    /** Custom Liquid Glass preview tile: prism gradient, gloss sheen, rim and cyan dot. */
+    private final class LiquidGlassSwatchView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path clip = new Path();
+        private final RectF rect = new RectF();
+        private final Path band = new Path();
+
+        LiquidGlassSwatchView() {
+            super(MainActivity.this);
+            setContentDescription("Liquid Glass preview");
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float w = Math.max(1f, getWidth());
+            float h = Math.max(1f, getHeight());
+            float r = Math.min(w, h) * 0.30f;
+            rect.set(0, 0, w, h);
+            clip.reset();
+            clip.addRoundRect(rect, r, r, Path.Direction.CW);
+            canvas.save();
+            canvas.clipPath(clip);
+            // Diagonal #0B101B -> #1E3A5F -> #38BDF8 (35% alpha).
+            paint.setStyle(Paint.Style.FILL);
+            paint.setShader(new LinearGradient(0f, 0f, w, h,
+                    new int[] {0xFF0B101B, 0xFF1E3A5F, 0x5938BDF8},
+                    new float[] {0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+            canvas.drawRect(0f, 0f, w, h, paint);
+            // Subtle diagonal white gloss sheen.
+            paint.setShader(new LinearGradient(0f, 0f, w, h,
+                    new int[] {0x4DFFFFFF, 0x14FFFFFF, 0x00FFFFFF},
+                    new float[] {0f, 0.42f, 0.72f}, Shader.TileMode.CLAMP));
+            canvas.drawRect(0f, 0f, w, h, paint);
+            band.reset();
+            band.moveTo(w * 0.05f, h);
+            band.lineTo(w * 0.50f, 0f);
+            band.lineTo(w * 0.74f, 0f);
+            band.lineTo(w * 0.29f, h);
+            band.close();
+            paint.setShader(new LinearGradient(0f, 0f, w, h,
+                    new int[] {0x33FFFFFF, 0x05FFFFFF}, null, Shader.TileMode.CLAMP));
+            canvas.drawPath(band, paint);
+            // Luminous #38BDF8 accent dot in the bottom-right corner.
+            float cx = w - Math.max(dp(4), w * 0.17f);
+            float cy = h - Math.max(dp(4), h * 0.22f);
+            float dotR = Math.max(dp(2), w * 0.105f);
+            paint.setShader(new RadialGradient(cx, cy, dotR * 2.5f,
+                    new int[] {0xCC38BDF8, 0x3338BDF8, 0x0038BDF8},
+                    new float[] {0f, 0.45f, 1f}, Shader.TileMode.CLAMP));
+            canvas.drawCircle(cx, cy, dotR * 2.5f, paint);
+            paint.setShader(null);
+            paint.setColor(0xFF38BDF8);
+            canvas.drawCircle(cx, cy, dotR, paint);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(1f, dp(1) * 0.5f));
+            paint.setColor(0x80000000);
+            canvas.drawCircle(cx, cy, dotR, paint);
+            canvas.restore();
+            // 1px rgba(255,255,255,0.28) border.
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(1f, dp(1)));
+            paint.setColor(0x47FFFFFF);
+            float ins = Math.max(1f, dp(1)) * 0.5f;
+            rect.set(ins, ins, w - ins, h - ins);
+            canvas.drawRoundRect(rect, Math.max(0f, r - ins), Math.max(0f, r - ins), paint);
+            paint.setStyle(Paint.Style.FILL);
+        }
+    }
+
     private LinearLayout buildThemeOption(int index) {
         final String key = THEME_KEYS[index];
         boolean selected = key.equals(currentTheme);
+        boolean glassSwatch = "liquidGlass".equals(key);
         LinearLayout cell = new LinearLayout(this);
         cell.setOrientation(LinearLayout.VERTICAL);
         cell.setPadding(dp(12), dp(10), dp(12), dp(10));
-        cell.setBackground(rounded(selected ? COLOR_BLUE_SOFT : COLOR_CARD,
-                selected ? COLOR_BLUE : COLOR_BORDER, 18));
-        cell.setElevation(selected ? dp(1) : 0);
+        if (liquidGlass) {
+            if (selected) {
+                cell.setBackground(new GlassSurfaceDrawable(0x2E38BDF8, dp(18), dp(1) * 1.5f, true, true));
+                cell.setElevation(dp(4));
+                if (Build.VERSION.SDK_INT >= 28) {
+                    cell.setOutlineSpotShadowColor(COLOR_BLUE);
+                    cell.setOutlineAmbientShadowColor(COLOR_BLUE);
+                }
+            } else {
+                cell.setBackground(new GlassSurfaceDrawable(COLOR_CARD, dp(18), dp(1), false, true));
+            }
+        } else {
+            cell.setBackground(rounded(selected ? COLOR_BLUE_SOFT : COLOR_CARD,
+                    selected ? COLOR_BLUE : COLOR_BORDER, 18));
+            cell.setElevation(selected ? dp(1) : 0);
+        }
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        View swatch = new View(this);
-        swatch.setBackground(rounded(THEME_SWATCHES[index], 0, 20));
-        top.addView(swatch, new LinearLayout.LayoutParams(dp(28), dp(28)));
+        View swatch;
+        if (glassSwatch) {
+            swatch = new LiquidGlassSwatchView();
+            top.addView(swatch, new LinearLayout.LayoutParams(dp(36), dp(28)));
+        } else {
+            swatch = new View(this);
+            swatch.setBackground(rounded(THEME_SWATCHES[index], 0, 20));
+            top.addView(swatch, new LinearLayout.LayoutParams(dp(28), dp(28)));
+        }
         View spacer = new View(this);
         top.addView(spacer, new LinearLayout.LayoutParams(0, dp(1), 1f));
-        TextView check = textView(selected ? "✓" : "", 15f, COLOR_BLUE, true);
+        TextView check = textView(selected ? "✓" : "", 14f, COLOR_BLUE, true);
+        if (liquidGlass && selected) {
+            check.setTextColor(0xFF06121F);
+            check.setGravity(Gravity.CENTER);
+            check.setMinWidth(dp(19));
+            check.setMinHeight(dp(19));
+            check.setBackground(rounded(COLOR_BLUE, 0, 10));
+        }
         top.addView(check);
         cell.addView(top);
         TextView name = textView(THEME_NAMES[index], 14f, COLOR_TEXT, true);
@@ -2452,6 +2748,13 @@ public final class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         nameParams.topMargin = dp(8);
         cell.addView(name, nameParams);
+        TextView subtitle = textView(ThemeSupport.SUBTITLES[index], 10f,
+                liquidGlass ? COLOR_SECONDARY : COLOR_MUTED, false);
+        subtitle.setLineSpacing(dp(1), 1.05f);
+        LinearLayout.LayoutParams subtitleParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        subtitleParams.topMargin = dp(2);
+        cell.addView(subtitle, subtitleParams);
         cell.setOnClickListener(v -> selectTheme(key));
         return cell;
     }

@@ -105,50 +105,119 @@ struct SettingsView: View {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 165), spacing: 10)], alignment: .leading, spacing: 10) {
                             ForEach(AppearanceMode.allCases, id: \.self) { mode in
                                 let selected = model.preferences.appearance == mode
+                                let isGlass = mode.isLiquidGlass
+                                let accent = model.effectiveAccentColor
+                                let cyan = Color(red: 0.22, green: 0.74, blue: 0.97)
                                 Button {
                                     model.setAppearance(mode)
                                 } label: {
                                     HStack(spacing: 9) {
-                                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                            .fill(
-                                                LinearGradient(colors: mode.previewColors, startPoint: .topLeading, endPoint: .bottomTrailing)
-                                            )
-                                            .frame(width: 42, height: 32)
-                                            .overlay(
+                                        ZStack {
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .fill(
+                                                    LinearGradient(colors: mode.previewColors, startPoint: .topLeading, endPoint: .bottomTrailing)
+                                                )
+                                            if isGlass {
+                                                // Subtle diagonal white gloss sheen.
                                                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                                    .strokeBorder(Color.white.opacity(selected ? 0.65 : 0.22), lineWidth: 1)
-                                            )
-                                            .overlay(alignment: .bottomTrailing) {
-                                                Circle()
-                                                    .fill(mode.previewColors.last ?? .white)
-                                                    .frame(width: 10, height: 10)
-                                                    .overlay(Circle().strokeBorder(Color.black.opacity(0.25), lineWidth: 1))
-                                                    .padding(3)
+                                                    .fill(
+                                                        LinearGradient(
+                                                            stops: [
+                                                                .init(color: Color.white.opacity(0.30), location: 0.0),
+                                                                .init(color: Color.white.opacity(0.05), location: 0.42),
+                                                                .init(color: Color.clear, location: 0.64)
+                                                            ],
+                                                            startPoint: .topLeading,
+                                                            endPoint: .bottomTrailing
+                                                        )
+                                                    )
+                                                GeometryReader { geo in
+                                                    Path { path in
+                                                        path.move(to: CGPoint(x: geo.size.width * 0.16, y: geo.size.height))
+                                                        path.addLine(to: CGPoint(x: geo.size.width * 0.60, y: 0))
+                                                        path.addLine(to: CGPoint(x: geo.size.width * 0.82, y: 0))
+                                                        path.addLine(to: CGPoint(x: geo.size.width * 0.38, y: geo.size.height))
+                                                        path.closeSubpath()
+                                                    }
+                                                    .fill(
+                                                        LinearGradient(
+                                                            colors: [Color.white.opacity(0.22), Color.white.opacity(0.02)],
+                                                            startPoint: .topLeading,
+                                                            endPoint: .bottomTrailing
+                                                        )
+                                                    )
+                                                    .blur(radius: 1.5)
+                                                }
+                                                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                                             }
+                                        }
+                                        .frame(width: 42, height: 32)
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .strokeBorder(
+                                                    Color.white.opacity(isGlass ? (selected ? 0.55 : 0.28) : (selected ? 0.65 : 0.22)),
+                                                    lineWidth: 1
+                                                )
+                                        )
+                                        .overlay(alignment: .bottomTrailing) {
+                                            Circle()
+                                                .fill(mode.previewDotColor)
+                                                .frame(width: 10, height: 10)
+                                                .overlay(Circle().strokeBorder(Color.black.opacity(isGlass ? 0.15 : 0.25), lineWidth: 1))
+                                                .shadow(color: isGlass ? mode.previewDotColor.opacity(0.9) : .clear, radius: isGlass ? 4 : 0)
+                                                .padding(3)
+                                        }
                                         VStack(alignment: .leading, spacing: 1) {
                                             Text(mode.displayName)
                                                 .font(.callout.weight(.medium))
                                             Text(mode.subtitle)
                                                 .font(.caption2)
                                                 .foregroundStyle(.secondary)
-                                                .lineLimit(1)
+                                                .lineLimit(isGlass ? 2 : 1)
+                                                .fixedSize(horizontal: false, vertical: true)
                                         }
                                         Spacer(minLength: 0)
                                         if selected {
                                             Image(systemName: "checkmark.circle.fill")
-                                                .foregroundStyle(model.effectiveAccentColor)
+                                                .font(.system(size: 15, weight: .semibold))
+                                                .foregroundStyle(isGlass ? cyan : accent)
+                                                .shadow(color: isGlass ? cyan.opacity(0.8) : .clear, radius: 4)
                                         }
                                     }
                                     .padding(8)
                                     .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(
-                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                            .fill(selected ? model.effectiveAccentColor.opacity(0.16) : Color(nsColor: .controlBackgroundColor).opacity(0.55))
-                                    )
-                                    .overlay(
-                                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                            .strokeBorder(selected ? model.effectiveAccentColor : Color.secondary.opacity(0.22), lineWidth: selected ? 1.5 : 1)
-                                    )
+                                    .background {
+                                        if isGlass && selected {
+                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                .fill(
+                                                    LinearGradient(
+                                                        colors: [cyan.opacity(0.22), Color(red: 0.39, green: 0.40, blue: 0.95).opacity(0.16)],
+                                                        startPoint: .topLeading,
+                                                        endPoint: .bottomTrailing
+                                                    )
+                                                )
+                                        } else {
+                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                .fill(selected ? accent.opacity(0.16) : Color(nsColor: .controlBackgroundColor).opacity(0.55))
+                                        }
+                                    }
+                                    .overlay {
+                                        if isGlass && selected {
+                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                .strokeBorder(
+                                                    LinearGradient(
+                                                        colors: [Color(red: 0.94, green: 0.98, blue: 1.0), cyan],
+                                                        startPoint: .topLeading,
+                                                        endPoint: .bottomTrailing
+                                                    ),
+                                                    lineWidth: 1.5
+                                                )
+                                        } else {
+                                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                                .strokeBorder(selected ? accent : Color.secondary.opacity(0.22), lineWidth: selected ? 1.5 : 1)
+                                        }
+                                    }
+                                    .shadow(color: isGlass && selected ? cyan.opacity(0.45) : .clear, radius: 9, x: 0, y: 0)
                                 }
                                 .buttonStyle(.plain)
                                 .accessibilityLabel("Theme \(mode.displayName)")
@@ -191,7 +260,9 @@ struct SettingsView: View {
                         HStack(spacing: 8) {
                             Image(systemName: "paintpalette.fill")
                                 .foregroundStyle(model.effectiveAccentColor)
-                            Text("Theme \(model.preferences.appearance.displayName) · \(model.preferences.accentColor.displayName) accent — changes apply immediately to the whole app.")
+                            Text(model.preferences.appearance.isLiquidGlass
+                                 ? "Theme Liquid Glass · Cyan (#38BDF8) accent — changes apply immediately to the whole app."
+                                 : "Theme \(model.preferences.appearance.displayName) · \(model.preferences.accentColor.displayName) accent — changes apply immediately to the whole app.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }

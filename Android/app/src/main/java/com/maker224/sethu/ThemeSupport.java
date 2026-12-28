@@ -1,22 +1,32 @@
 package com.maker224.sethu;
 
 /**
- * Pure-Java theme catalogue and palettes for the six developer themes:
+ * Pure-Java theme catalogue and palettes for the seven developer themes:
  * Catppuccin (Mocha), Nord, Gruvbox (Dark), Everforest (Dark), Tokyo Night
- * (Night) and Rose Pine. Kept free of Android framework classes so palette
- * completeness and legacy preference migration can be unit-tested on the JVM.
+ * (Night), Rose Pine and Liquid Glass. Kept free of Android framework classes
+ * so palette completeness and legacy preference migration can be unit-tested
+ * on the JVM.
  */
 public final class ThemeSupport {
     public static final String DEFAULT_KEY = "catppuccin";
 
     public static final String[] KEYS = new String[] {
-            "catppuccin", "nord", "gruvbox", "everforest", "tokyoNight", "rosePine"
+            "catppuccin", "nord", "gruvbox", "everforest", "tokyoNight", "rosePine", "liquidGlass"
     };
     public static final String[] NAMES = new String[] {
-            "Catppuccin", "Nord", "Gruvbox", "Everforest", "Tokyo Night", "Rose Pine"
+            "Catppuccin", "Nord", "Gruvbox", "Everforest", "Tokyo Night", "Rose Pine", "Liquid Glass"
+    };
+    public static final String[] SUBTITLES = new String[] {
+            "Soothing pastel mocha",
+            "Arctic north-bluish dark",
+            "Retro warm dark palette",
+            "Calm forest green dark",
+            "Neon city night blue",
+            "Muted rose, pine & iris",
+            "Frosted prism & deep translucency"
     };
     public static final int[] SWATCHES = new int[] {
-            0xFFCBA6F7, 0xFF88C0D0, 0xFFFE8019, 0xFFA7C080, 0xFF7AA2F7, 0xFFC4A7E7
+            0xFFCBA6F7, 0xFF88C0D0, 0xFFFE8019, 0xFFA7C080, 0xFF7AA2F7, 0xFFC4A7E7, 0xFF38BDF8
     };
 
     private ThemeSupport() {}
@@ -35,10 +45,22 @@ public final class ThemeSupport {
         public final int headerGlass;
         public final int headerBorder;
         public final int[] headerGradient;
+        /** Secondary text color (Liquid Glass: #CBD5E1). */
+        public final int secondary;
+        /** Secondary highlight color (Liquid Glass: #6366F1 indigo). */
+        public final int secondaryAccent;
 
         Palette(int bg, int card, int border, int text, int muted,
                 int blue, int blueSoft, int green, int red, int redSoft,
                 int headerGlass, int headerBorder, int[] headerGradient) {
+            this(bg, card, border, text, muted, blue, blueSoft, green, red, redSoft,
+                    headerGlass, headerBorder, headerGradient, muted, blue);
+        }
+
+        Palette(int bg, int card, int border, int text, int muted,
+                int blue, int blueSoft, int green, int red, int redSoft,
+                int headerGlass, int headerBorder, int[] headerGradient,
+                int secondary, int secondaryAccent) {
             this.bg = bg;
             this.card = card;
             this.border = border;
@@ -52,13 +74,28 @@ public final class ThemeSupport {
             this.headerGlass = headerGlass;
             this.headerBorder = headerBorder;
             this.headerGradient = headerGradient;
+            this.secondary = secondary;
+            this.secondaryAccent = secondaryAccent;
         }
+    }
+
+    /** True when the normalized theme key is the Liquid Glass theme. */
+    public static boolean isLiquidGlass(String raw) {
+        return "liquidGlass".equals(normalizeKey(raw));
+    }
+
+    public static String subtitle(String raw) {
+        String key = normalizeKey(raw);
+        for (int i = 0; i < KEYS.length; i++) {
+            if (KEYS[i].equals(key)) return SUBTITLES[i];
+        }
+        return SUBTITLES[0];
     }
 
     /** Maps legacy saved keys to the closest new theme (never crashes/resets separately). */
     public static String normalizeKey(String raw) {
         if (raw == null) return DEFAULT_KEY;
-        String key = raw.trim().toLowerCase(java.util.Locale.US).replace("_", "").replace(" ", "");
+        String key = raw.trim().toLowerCase(java.util.Locale.US).replace("_", "").replace(" ", "").replace("-", "");
         switch (key) {
             case "catppuccin":
                 return "catppuccin";
@@ -77,6 +114,8 @@ public final class ThemeSupport {
             case "rosepine":
             case "rose":
                 return "rosePine";
+            case "liquidglass":
+                return "liquidGlass";
             case "system":
             case "light":
             case "dark":
@@ -133,6 +172,17 @@ public final class ThemeSupport {
                         0xFFC4A7E7, 0xFF26233A, 0xFF9CCFD8, 0xFFEB6F92, 0xFF3A2330,
                         0xCC1F1D2E, 0x80C4A7E7,
                         new int[] {0xFF191724, 0xFF26233A, 0xFF31748F});
+            case "liquidGlass":
+                // Liquid Glass — frosted prism & deep translucency. bg is the
+                // #0A0F1A canvas; card is #FFFFFF at 8% alpha; border is the
+                // 28% specular rim tone; text tokens are #F8FAFC / #CBD5E1 /
+                // #94A3B8; accent is #38BDF8 with #6366F1 indigo highlight.
+                return new Palette(
+                        0xFF0A0F1A, 0x14FFFFFF, 0x47FFFFFF, 0xFFF8FAFC, 0xFF94A3B8,
+                        0xFF38BDF8, 0x336366F1, 0xFF4ADE80, 0xFFFB7185, 0x33FB7185,
+                        0xB30A0F1A, 0x4738BDF8,
+                        new int[] {0xFF0B101B, 0xFF1E3A5F, 0xFF38BDF8},
+                        0xFFCBD5E1, 0xFF6366F1);
             case "catppuccin":
             default:
                 // Catppuccin Mocha (catppuccin.com)

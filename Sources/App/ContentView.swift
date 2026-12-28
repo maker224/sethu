@@ -128,12 +128,37 @@ struct ContentView: View {
                 }
                 .padding(10)
             }
-            .background(ThemeBackground(theme: model.preferences.appearance))
+            .background {
+                if model.preferences.appearance.isLiquidGlass {
+                    ZStack {
+                        Rectangle().fill(.ultraThinMaterial)
+                        ThemeBackground(theme: model.preferences.appearance)
+                    }
+                } else {
+                    ThemeBackground(theme: model.preferences.appearance)
+                }
+            }
+            .overlay {
+                if model.preferences.appearance.isLiquidGlass {
+                    Rectangle()
+                        .strokeBorder(model.preferences.appearance.glassRimGradient, lineWidth: 1)
+                        .allowsHitTesting(false)
+                }
+            }
             .navigationSplitViewColumnWidth(min: 280, ideal: 310)
         } detail: {
             detailView
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(ThemeBackground(theme: model.preferences.appearance))
+                .background {
+                    if model.preferences.appearance.isLiquidGlass {
+                        ZStack {
+                            Rectangle().fill(.ultraThinMaterial)
+                            ThemeBackground(theme: model.preferences.appearance)
+                        }
+                    } else {
+                        ThemeBackground(theme: model.preferences.appearance)
+                    }
+                }
                 .toolbar { refreshToolbarItem }
         }
         .sheet(item: $model.pendingPairing) { pending in
@@ -142,7 +167,16 @@ struct ContentView: View {
         .sheet(isPresented: $model.showOnboardingGuide, onDismiss: { model.completeOnboarding() }) {
             OnboardingView(model: model, showContinueButton: true)
                 .frame(minWidth: 760, minHeight: 620)
-                .background(ThemeBackground(theme: model.preferences.appearance))
+                .background {
+                    if model.preferences.appearance.isLiquidGlass {
+                        ZStack {
+                            Rectangle().fill(.ultraThinMaterial)
+                            ThemeBackground(theme: model.preferences.appearance)
+                        }
+                    } else {
+                        ThemeBackground(theme: model.preferences.appearance)
+                    }
+                }
                 .tint(model.effectiveAccentColor)
                 .groupBoxStyle(ThemedGroupBoxStyle(theme: model.preferences.appearance, accent: model.effectiveAccentColor))
                 .buttonBorderShape(.roundedRectangle(radius: 10))
@@ -260,18 +294,43 @@ struct MacWindowHeaderBackdrop: View {
         ZStack(alignment: .bottom) {
             Rectangle()
                 .fill(.ultraThinMaterial)
-            LinearGradient(
-                colors: [
-                    Color.white.opacity(theme.isDarkLike ? 0.10 : 0.24),
-                    Color.white.opacity(theme.isDarkLike ? 0.02 : 0.06)
-                ],
-                startPoint: .top,
-                endPoint: .bottom
-            )
-            Rectangle()
-                .fill(Color.black.opacity(theme.isDarkLike ? 0.20 : 0.02))
-            Divider()
-                .opacity(0.45)
+            if theme.isLiquidGlass {
+                LinearGradient(
+                    colors: [
+                        Color(red: 0.039, green: 0.059, blue: 0.102).opacity(0.55),
+                        Color(red: 0.039, green: 0.059, blue: 0.102).opacity(0.72)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                LinearGradient(
+                    colors: [Color.white.opacity(0.08), Color.white.opacity(0.015)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                Rectangle()
+                    .fill(
+                        LinearGradient(
+                            colors: [Color(red: 0.22, green: 0.74, blue: 0.97).opacity(0.35), Color.white.opacity(0.05)],
+                            startPoint: .leading,
+                            endPoint: .trailing
+                        )
+                    )
+                    .frame(height: 1)
+            } else {
+                LinearGradient(
+                    colors: [
+                        Color.white.opacity(theme.isDarkLike ? 0.10 : 0.24),
+                        Color.white.opacity(theme.isDarkLike ? 0.02 : 0.06)
+                    ],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+                Rectangle()
+                    .fill(Color.black.opacity(theme.isDarkLike ? 0.20 : 0.02))
+                Divider()
+                    .opacity(0.45)
+            }
         }
         .frame(height: 54)
         .ignoresSafeArea(edges: .top)

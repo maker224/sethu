@@ -6,6 +6,7 @@ import UniformTypeIdentifiers
 /// dragged over it and sends them to the active paired device in one drop.
 struct DropShelfView: View {
     @Bindable var model: AppModel
+    @Environment(\.appTheme) private var theme
     @State private var isTargeted = false
     @State private var message: String?
 
@@ -63,6 +64,7 @@ struct DropShelfView: View {
                 .padding(18)
             }
             .frame(maxWidth: .infinity, minHeight: isTargeted ? 150 : 108, maxHeight: isTargeted ? 180 : 130)
+            .glassCardOverlay(theme, cornerRadius: 18)
             .animation(.spring(response: 0.34, dampingFraction: 0.78), value: isTargeted)
             .dropDestination(for: URL.self) { urls, _ in
                 guard let target = targetDevice, !urls.isEmpty else {

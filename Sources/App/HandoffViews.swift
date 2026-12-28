@@ -6,6 +6,7 @@ import SwiftUI
 /// images from the clipboard.
 struct HandoffShelfView: View {
     @Bindable var model: AppModel
+    @Environment(\.appTheme) private var theme
     @State private var isTargeted = false
 
     private var items: [HandoffItem] {
@@ -64,6 +65,7 @@ struct HandoffShelfView: View {
                 .padding(.horizontal, 10)
             }
             .frame(minHeight: 62, maxHeight: 72)
+            .glassCardOverlay(theme, cornerRadius: 12)
             .dropDestination(for: URL.self) { urls, _ in
                 model.handleHandoffDrop(urls)
             } isTargeted: { targeted in
@@ -88,6 +90,7 @@ struct HandoffShelfView: View {
 
 struct HandoffItemCard: View {
     @Bindable var model: AppModel
+    @Environment(\.appTheme) private var theme
     let item: HandoffItem
 
     private var sourceLabel: String {
@@ -224,6 +227,7 @@ struct HandoffItemCard: View {
         }
         .padding(8)
         .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .glassCardOverlay(theme, cornerRadius: 12)
     }
 
     private func pieceError(_ message: String?) -> Bool {

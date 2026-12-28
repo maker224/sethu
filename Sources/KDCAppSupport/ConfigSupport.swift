@@ -251,6 +251,7 @@ public enum AppearanceMode: String, Codable, Sendable, CaseIterable {
     case everforest
     case tokyoNight
     case rosePine
+    case liquidGlass
 
     public static let defaultValue: AppearanceMode = .catppuccin
 
@@ -262,6 +263,7 @@ public enum AppearanceMode: String, Codable, Sendable, CaseIterable {
         case .everforest: return "Everforest"
         case .tokyoNight: return "Tokyo Night"
         case .rosePine: return "Rose Pine"
+        case .liquidGlass: return "Liquid Glass"
         }
     }
 
@@ -273,6 +275,7 @@ public enum AppearanceMode: String, Codable, Sendable, CaseIterable {
         case .everforest: return "Calm forest green dark"
         case .tokyoNight: return "Neon city night blue"
         case .rosePine: return "Muted rose, pine & iris"
+        case .liquidGlass: return "Frosted prism & deep translucency"
         }
     }
 
@@ -288,6 +291,7 @@ public enum AppearanceMode: String, Codable, Sendable, CaseIterable {
         case "everforest", "forest": return .everforest
         case "tokyonight", "tokyo night", "tokyo_night", "aurora": return .tokyoNight
         case "rosepine", "rose pine", "rose_pine", "rose": return .rosePine
+        case "liquidglass", "liquid glass", "liquid_glass", "liquid-glass": return .liquidGlass
         case "system", "light", "dark", "glass", "midnight": return .catppuccin
         default: return .defaultValue
         }

@@ -61,6 +61,7 @@ struct SpatialLinkBeam: View {
 struct SpatialBridgeView: View {
     @Bindable var model: AppModel
     let device: ManagedDevice
+    @Environment(\.appTheme) private var theme
 
     private var connected: Bool { device.state == .connected }
     private var paired: Bool { device.isPaired }
@@ -209,6 +210,7 @@ struct SpatialBridgeView: View {
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .strokeBorder(.white.opacity(0.16), lineWidth: 1)
         )
+        .glassCardOverlay(theme, cornerRadius: 22)
     }
 
     private func deviceBadge(icon: String, title: String, subtitle: String, tint: Color) -> some View {
@@ -260,6 +262,7 @@ struct SpatialBridgeView: View {
 struct ContextRulesCard: View {
     @Bindable var model: AppModel
     let device: ManagedDevice
+    @Environment(\.appTheme) private var theme
 
     private var runtime: AutomationRuntimeState { device.pluginState.automationRuntime }
 
@@ -363,6 +366,7 @@ struct ContextRulesCard: View {
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .strokeBorder(.white.opacity(0.16), lineWidth: 1)
         )
+        .glassCardOverlay(theme, cornerRadius: 22)
     }
 
     private func ruleRow(title: String, detail: String, isOn: Binding<Bool>) -> some View {

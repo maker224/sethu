@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PasteboardTimelineView: View {
     @Bindable var model: AppModel
+    @Environment(\.appTheme) private var theme
     @State private var query = ""
 
     private var filtered: [PasteboardHistoryItem] {
@@ -42,6 +43,7 @@ struct PasteboardTimelineView: View {
                 .padding(10)
                 .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.16), lineWidth: 1))
+                .glassCardOverlay(theme, cornerRadius: 14)
 
                 if filtered.isEmpty {
                     GroupBox {
@@ -89,6 +91,7 @@ struct PasteboardTimelineView: View {
 private struct PasteboardTimelineRow: View {
     let item: PasteboardHistoryItem
     let onCopy: () -> Void
+    @Environment(\.appTheme) private var theme
 
     private var icon: String {
         switch item.kind {
@@ -143,6 +146,7 @@ private struct PasteboardTimelineRow: View {
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .strokeBorder(item.kind == .otp ? accent.opacity(0.45) : Color.white.opacity(0.12), lineWidth: 1)
         )
+        .glassCardOverlay(theme, cornerRadius: 14)
     }
 }
 
@@ -191,11 +195,30 @@ struct OTPGlassHUD: View {
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 10)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.22), lineWidth: 1)
-            )
+            .background {
+                if model.preferences.appearance.isLiquidGlass {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .fill(.ultraThinMaterial)
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .fill(Color(red: 0.039, green: 0.059, blue: 0.102).opacity(0.32))
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .fill(Color.white.opacity(0.07))
+                    }
+                } else {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(.ultraThinMaterial)
+                }
+            }
+            .overlay {
+                if model.preferences.appearance.isLiquidGlass {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(model.preferences.appearance.glassRimGradient, lineWidth: 1)
+                } else {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.22), lineWidth: 1)
+                }
+            }
             .shadow(color: .black.opacity(0.22), radius: 18, y: 8)
             .padding(.top, 62)
             .padding(.trailing, 22)

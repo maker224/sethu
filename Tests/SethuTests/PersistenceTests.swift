@@ -85,10 +85,20 @@ final class PersistenceTests: XCTestCase {
         try store.save(nord)
         XCTAssertEqual(store.load(), nord)
         XCTAssertEqual(store.load().appearance, .nord)
-        XCTAssertEqual(AppearanceMode.allCases.count, 6)
+        XCTAssertEqual(AppearanceMode.allCases.count, 7)
         XCTAssertEqual(AppearanceMode.allCases.map(\.displayName), [
-            "Catppuccin", "Nord", "Gruvbox", "Everforest", "Tokyo Night", "Rose Pine"
+            "Catppuccin", "Nord", "Gruvbox", "Everforest", "Tokyo Night", "Rose Pine", "Liquid Glass"
         ])
+        XCTAssertEqual(AppearanceMode.liquidGlass.subtitle, "Frosted prism & deep translucency")
+        XCTAssertEqual(AppearanceMode.normalize("liquidGlass"), .liquidGlass)
+        XCTAssertEqual(AppearanceMode.normalize("liquid glass"), .liquidGlass)
+        XCTAssertEqual(AppearanceMode.normalize("LIQUID_GLASS"), .liquidGlass)
+        let liquidGlass = AppPreferences(downloadDirectoryPath: "/tmp/downloads", appearance: .liquidGlass, accentColor: .white)
+        try store.save(liquidGlass)
+        XCTAssertEqual(store.load(), liquidGlass)
+        XCTAssertEqual(store.load().appearance, .liquidGlass)
+        try Data(#"{"schemaVersion":5,"appearance":"liquidGlass","accentColor":"white"}"#.utf8).write(to: store.fileURL)
+        XCTAssertEqual(store.load().appearance, .liquidGlass)
         XCTAssertEqual(AppAccentColor.allCases.count, 9)
         XCTAssertTrue(AppAccentColor.allCases.contains(.white))
         XCTAssertEqual(AppAccentColor.white.displayName, "White")

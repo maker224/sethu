@@ -33,6 +33,7 @@ final class QuickLookPreviewController: NSObject, QLPreviewPanelDataSource, QLPr
 struct VaultThumbnailView: View {
     let url: URL
     var size: CGFloat = 46
+    @Environment(\.appTheme) private var theme
     @State private var image: NSImage?
 
     var body: some View {
@@ -55,6 +56,7 @@ struct VaultThumbnailView: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(.white.opacity(0.16), lineWidth: 1)
         )
+        .glassCardOverlay(theme, cornerRadius: 10)
         .task(id: url) {
             image = await generateThumbnail()
         }

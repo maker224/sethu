@@ -6,6 +6,7 @@ import SwiftUI
 /// threaded optimistic replies, per-app silence and Focus/DND queue summaries.
 struct FocusFeedView: View {
     @Bindable var model: AppModel
+    @Environment(\.appTheme) private var theme
     @State private var category: FeedCategory = .all
     @State private var searchText = ""
     @State private var showSilenced = false
@@ -58,6 +59,7 @@ struct FocusFeedView: View {
                         }
                         .padding(12)
                         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .glassCardOverlay(theme, cornerRadius: 16)
                     }
                 }
             }
@@ -191,12 +193,14 @@ struct FocusFeedView: View {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 44)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .glassCardOverlay(theme, cornerRadius: 18)
     }
 }
 
 struct FocusFeedGroupCard: View {
     @Bindable var model: AppModel
     let group: FocusFeedGroup
+    @Environment(\.appTheme) private var theme
     @State private var expanded = false
     @State private var replyDrafts: [String: String] = [:]
 
@@ -233,6 +237,7 @@ struct FocusFeedGroupCard: View {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
                 .strokeBorder(.white.opacity(0.16), lineWidth: 1)
         )
+        .glassCardOverlay(theme, cornerRadius: 18)
         .animation(.spring(response: 0.36, dampingFraction: 0.78), value: expanded)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(group.appName) group, \(group.unreadCount) notification\(group.unreadCount == 1 ? "" : "s")")

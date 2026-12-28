@@ -5,6 +5,7 @@ import SwiftUI
 struct SethuServicesView: View {
     @Bindable var model: AppModel
     let device: ManagedDevice
+    @Environment(\.appTheme) private var theme
 
     private var statuses: [SethuServiceStatus] {
         model.sethuServiceStatuses(for: device)
@@ -61,6 +62,7 @@ struct SethuServicesView: View {
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .strokeBorder(.white.opacity(0.16), lineWidth: 1)
         )
+        .glassCardOverlay(theme, cornerRadius: 22)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }

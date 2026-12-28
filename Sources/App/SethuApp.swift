@@ -41,6 +41,10 @@ struct MainWindowRoot: View {
             .glassCompatibleDefaultButtons(for: model.preferences.appearance)
             .toolbarBackground(.hidden, for: .windowToolbar)
             .background(WindowChromeConfigurator(theme: model.preferences.appearance))
+            .background {
+                WindowVibrancyBackdrop(theme: model.preferences.appearance)
+                    .ignoresSafeArea()
+            }
             .task {
                 model.start()
             }
@@ -81,11 +85,49 @@ struct SethuApp: App {
 
         Window("Drop Shelf", id: "drop-shelf") {
             DropShelfView(model: appDelegate.model)
-                .background(ThemeBackground(theme: appDelegate.model.preferences.appearance))
+                .background {
+                    ThemeBackground(theme: appDelegate.model.preferences.appearance)
+                        .background {
+                            WindowVibrancyBackdrop(theme: appDelegate.model.preferences.appearance)
+                                .ignoresSafeArea()
+                        }
+                }
+                .background(WindowChromeConfigurator(theme: appDelegate.model.preferences.appearance))
                 .tint(appDelegate.model.effectiveAccentColor)
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 400, height: 360)
+    }
+}
+
+/// Native behind-window vibrancy used by Liquid Glass. The view samples and
+/// blurs the desktop behind the window; the app's 72% dark tint layer sits on
+/// top so text stays readable against bright wallpapers.
+struct WindowVibrancyBackdrop: NSViewRepresentable {
+    let theme: AppearanceMode
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.blendingMode = .behindWindow
+        view.material = .hudWindow
+        view.state = .active
+        view.isEmphasized = false
+        view.appearance = NSAppearance(named: .darkAqua)
+        view.wantsLayer = true
+        view.autoresizingMask = [.width, .height]
+        update(view)
+        return view
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {
+        update(view)
+    }
+
+    private func update(_ view: NSVisualEffectView) {
+        view.material = theme.isLiquidGlass ? .hudWindow : .underWindowBackground
+        view.blendingMode = .behindWindow
+        view.state = theme.isLiquidGlass ? .active : .inactive
+        view.isHidden = !theme.isLiquidGlass
     }
 }
 
@@ -111,9 +153,16 @@ private struct WindowChromeConfigurator: NSViewRepresentable {
         window.styleMask.insert(.fullSizeContentView)
         window.isMovableByWindowBackground = true
         window.isReleasedWhenClosed = false
-        window.backgroundColor = theme.isDarkLike
-            ? NSColor(calibratedRed: 0.05, green: 0.07, blue: 0.12, alpha: 1)
-            : NSColor(calibratedRed: 0.93, green: 0.95, blue: 0.99, alpha: 1)
+        if theme.isLiquidGlass {
+            // Let the behind-window NSVisualEffectView sample the desktop.
+            window.isOpaque = false
+            window.backgroundColor = .clear
+        } else {
+            window.isOpaque = true
+            window.backgroundColor = theme.isDarkLike
+                ? NSColor(calibratedRed: 0.05, green: 0.07, blue: 0.12, alpha: 1)
+                : NSColor(calibratedRed: 0.93, green: 0.95, blue: 0.99, alpha: 1)
+        }
         Task { @MainActor in
             SystemWindowRegistry.shared.register(window)
         }

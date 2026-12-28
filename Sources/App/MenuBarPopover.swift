@@ -10,6 +10,8 @@ struct MenuBarPopoverView: View {
     @State private var replyDrafts: [String: String] = [:]
     @State private var isDropTargeted = false
 
+    private var theme: AppearanceMode { model.preferences.appearance }
+
     private var projection: MenuBarPopoverProjection {
         model.menuBarProjection()
     }
@@ -28,11 +30,34 @@ struct MenuBarPopoverView: View {
             .padding(14)
         }
         .frame(width: 380, height: estimatedHeight(viewModel))
-        .background(.ultraThinMaterial)
-        .overlay(
-            RoundedRectangle(cornerRadius: 0, style: .continuous)
-                .strokeBorder(isDropTargeted ? Color.accentColor : Color.clear, lineWidth: 2)
-        )
+        .background {
+            if theme.isLiquidGlass {
+                ZStack {
+                    Rectangle().fill(.ultraThinMaterial)
+                    Color(red: 0.039, green: 0.059, blue: 0.102).opacity(0.72)
+                    LinearGradient(
+                        colors: [
+                            Color(red: 0.22, green: 0.74, blue: 0.97).opacity(0.10),
+                            Color(red: 0.39, green: 0.40, blue: 0.95).opacity(0.08)
+                        ],
+                        startPoint: .topTrailing,
+                        endPoint: .bottomLeading
+                    )
+                }
+            } else {
+                Rectangle().fill(.ultraThinMaterial)
+            }
+        }
+        .overlay {
+            if isDropTargeted {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(Color.accentColor, lineWidth: 2)
+            } else if theme.isLiquidGlass {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(theme.glassRimGradient, lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+        }
         .dropDestination(for: URL.self) { urls, _ in
             model.handleMenuBarDrop(urls)
         } isTargeted: { targeted in
@@ -218,6 +243,7 @@ struct MenuBarPopoverView: View {
             }
             .padding(10)
             .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .glassCardOverlay(theme, cornerRadius: 14)
         case .none:
             HStack(spacing: 6) {
                 Image(systemName: "doc.on.clipboard")
@@ -229,6 +255,7 @@ struct MenuBarPopoverView: View {
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .glassCardOverlay(theme, cornerRadius: 14)
         }
     }
 
@@ -287,6 +314,7 @@ struct MenuBarPopoverView: View {
             }
             .padding(10)
             .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .glassCardOverlay(theme, cornerRadius: 14)
         case .idle:
             HStack(spacing: 8) {
                 Image(systemName: isDropTargeted ? "arrow.down.circle.fill" : "arrow.down.doc")
@@ -307,6 +335,7 @@ struct MenuBarPopoverView: View {
             }
             .padding(10)
             .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .glassCardOverlay(theme, cornerRadius: 14)
             .overlay(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(
@@ -400,6 +429,7 @@ struct MenuBarPopoverView: View {
                     }
                     .padding(8)
                     .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .glassCardOverlay(theme, cornerRadius: 12)
                 }
             }
         }
@@ -650,6 +680,8 @@ final class StatusBarController: NSObject {
                 SystemWindowRegistry.shared.showMainWindow(model: self.model, route: route)
             }
         }
+        .environment(\.appTheme, model.preferences.appearance)
+        .environment(\.appAccent, model.effectiveAccentColor)
         let hosting = NSHostingController(rootView: root)
         hosting.sizingOptions = [.preferredContentSize]
         popover.contentViewController = hosting
