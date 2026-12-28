@@ -785,6 +785,6 @@ final class HandoffTests: XCTestCase {
         XCTAssertFalse(loaded.handoffAutoScreenshots)
         XCTAssertNil(loaded.handoffFlowlistURLTemplate)
         XCTAssertNil(loaded.handoffFlowlistHookPath)
-        XCTAssertEqual(loaded.appearance, .dark)
+        XCTAssertEqual(loaded.appearance, .catppuccin)
     }
 }

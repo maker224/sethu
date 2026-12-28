@@ -88,20 +88,20 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_INSTALL_UNKNOWN_SOURCES = 104;
     private static final int REQUEST_CONTACTS_SYNC = 105;
     static final String EXTRA_REQUEST_CONTACTS_PERMISSION = "request_contacts_permission";
-    private int COLOR_BG = 0xFFF4F7FB;
-    private int COLOR_CARD = 0xFFFFFFFF;
-    private int COLOR_BORDER = 0xFFDDE6F2;
-    private int COLOR_TEXT = 0xFF0F172A;
-    private int COLOR_MUTED = 0xFF64748B;
-    private int COLOR_BLUE = 0xFF2563EB;
-    private int COLOR_BLUE_SOFT = 0xFFEAF2FF;
-    private int COLOR_GREEN = 0xFF15803D;
-    private int COLOR_RED = 0xFFDC2626;
-    private int COLOR_RED_SOFT = 0xFFFEF2F2;
-    private int COLOR_HEADER_GLASS = 0x99FFFFFF;
-    private int COLOR_HEADER_BORDER = 0x80FFFFFF;
-    private int[] COLOR_HEADER_GRADIENT = new int[] {0xFF93C5FD, 0xFFA5B4FC, 0xFF67E8F9};
-    private String currentTheme = "light";
+    private int COLOR_BG = 0xFF11111B;
+    private int COLOR_CARD = 0xFF1E1E2E;
+    private int COLOR_BORDER = 0xFF313244;
+    private int COLOR_TEXT = 0xFFCDD6F4;
+    private int COLOR_MUTED = 0xFFA6ADC8;
+    private int COLOR_BLUE = 0xFFCBA6F7;
+    private int COLOR_BLUE_SOFT = 0xFF313244;
+    private int COLOR_GREEN = 0xFFA6E3A1;
+    private int COLOR_RED = 0xFFF38BA8;
+    private int COLOR_RED_SOFT = 0xFF3F2430;
+    private int COLOR_HEADER_GLASS = 0xCC1E1E2E;
+    private int COLOR_HEADER_BORDER = 0x80CBA6F7;
+    private int[] COLOR_HEADER_GRADIENT = new int[] {0xFF1E1E2E, 0xFF313244, 0xFFCBA6F7};
+    private String currentTheme = ThemeSupport.DEFAULT_KEY;
     private int activeTab = 0;
 
     private LinearLayout pageHost;
@@ -527,120 +527,43 @@ public final class MainActivity extends Activity {
         }
     }
 
-    private static final String[] THEME_KEYS = new String[] {
-            "system", "light", "dark", "glass", "midnight", "ocean", "sunset", "forest", "aurora", "rose"
-    };
-    private static final String[] THEME_NAMES = new String[] {
-            "System", "Light", "Dark", "Glass", "Midnight", "Ocean", "Sunset", "Forest", "Aurora", "Rose"
-    };
-    private static final int[] THEME_SWATCHES = new int[] {
-            0xFF64748B, 0xFF2563EB, 0xFF60A5FA, 0xFF818CF8, 0xFF6366F1,
-            0xFF22D3EE, 0xFFFB7185, 0xFF34D399, 0xFF2DD4BF, 0xFFF472B6
-    };
+    private static final String[] THEME_KEYS = ThemeSupport.KEYS;
+    private static final String[] THEME_NAMES = ThemeSupport.NAMES;
+    private static final int[] THEME_SWATCHES = ThemeSupport.SWATCHES;
 
     private void applyTheme() {
         SharedPreferences prefs = getSharedPreferences("sethu_ui", MODE_PRIVATE);
-        currentTheme = prefs.getString("theme", "light");
-        if ("system".equals(currentTheme)) {
-            boolean night = (getResources().getConfiguration().uiMode
-                    & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
-                    == android.content.res.Configuration.UI_MODE_NIGHT_YES;
-            applyPalette(night ? "dark" : "light");
-        } else {
-            applyPalette(currentTheme);
-        }
+        currentTheme = ThemeSupport.normalizeKey(prefs.getString("theme", ThemeSupport.DEFAULT_KEY));
+        applyPalette(currentTheme);
     }
 
     private void applyPalette(String palette) {
-        switch (palette) {
-            case "dark":
-                COLOR_BG = 0xFF0B1220; COLOR_CARD = 0xFF131C2E; COLOR_BORDER = 0xFF263349;
-                COLOR_TEXT = 0xFFF8FAFC; COLOR_MUTED = 0xFF94A3B8;
-                COLOR_BLUE = 0xFF60A5FA; COLOR_BLUE_SOFT = 0xFF172554;
-                COLOR_GREEN = 0xFF4ADE80; COLOR_RED = 0xFFF87171; COLOR_RED_SOFT = 0xFF3B1D24;
-                COLOR_HEADER_GLASS = 0x66111A2B; COLOR_HEADER_BORDER = 0x66FFFFFF;
-                COLOR_HEADER_GRADIENT = new int[] {0xFF1D4ED8, 0xFF4338CA, 0xFF0E7490};
-                break;
-            case "glass":
-                COLOR_BG = 0xFFEEF4FF; COLOR_CARD = 0xFFF8FAFF; COLOR_BORDER = 0xFFC7D7FE;
-                COLOR_TEXT = 0xFF0F172A; COLOR_MUTED = 0xFF5B6B8C;
-                COLOR_BLUE = 0xFF4F46E5; COLOR_BLUE_SOFT = 0xFFE0E7FF;
-                COLOR_GREEN = 0xFF15803D; COLOR_RED = 0xFFDC2626; COLOR_RED_SOFT = 0xFFFEF2F2;
-                COLOR_HEADER_GLASS = 0x73FFFFFF; COLOR_HEADER_BORDER = 0xA6FFFFFF;
-                COLOR_HEADER_GRADIENT = new int[] {0xFFA5B4FC, 0xFFC4B5FD, 0xFF67E8F9};
-                break;
-            case "midnight":
-                COLOR_BG = 0xFF090B1F; COLOR_CARD = 0xFF141633; COLOR_BORDER = 0xFF2D3166;
-                COLOR_TEXT = 0xFFEEF2FF; COLOR_MUTED = 0xFFA5B4FC;
-                COLOR_BLUE = 0xFF818CF8; COLOR_BLUE_SOFT = 0xFF1E1B4B;
-                COLOR_GREEN = 0xFF5EEAD4; COLOR_RED = 0xFFFDA4AF; COLOR_RED_SOFT = 0xFF4C1D24;
-                COLOR_HEADER_GLASS = 0x66090B1F; COLOR_HEADER_BORDER = 0x66A5B4FC;
-                COLOR_HEADER_GRADIENT = new int[] {0xFF312E81, 0xFF1E1B4B, 0xFF4C1D95};
-                break;
-            case "ocean":
-                COLOR_BG = 0xFF062235; COLOR_CARD = 0xFF0B3147; COLOR_BORDER = 0xFF155E75;
-                COLOR_TEXT = 0xFFECFEFF; COLOR_MUTED = 0xFF7DD3FC;
-                COLOR_BLUE = 0xFF22D3EE; COLOR_BLUE_SOFT = 0xFF164E63;
-                COLOR_GREEN = 0xFF34D399; COLOR_RED = 0xFFFB7185; COLOR_RED_SOFT = 0xFF4C1D24;
-                COLOR_HEADER_GLASS = 0x6610334A; COLOR_HEADER_BORDER = 0x66FFFFFF;
-                COLOR_HEADER_GRADIENT = new int[] {0xFF0E7490, 0xFF1D4ED8, 0xFF2DD4BF};
-                break;
-            case "sunset":
-                COLOR_BG = 0xFF24111C; COLOR_CARD = 0xFF351B29; COLOR_BORDER = 0xFF6B3A4A;
-                COLOR_TEXT = 0xFFFFF1F2; COLOR_MUTED = 0xFFFBCFE8;
-                COLOR_BLUE = 0xFFFB7185; COLOR_BLUE_SOFT = 0xFF5B2435;
-                COLOR_GREEN = 0xFF86EFAC; COLOR_RED = 0xFFFCA5A5; COLOR_RED_SOFT = 0xFF5B1B26;
-                COLOR_HEADER_GLASS = 0x66351B29; COLOR_HEADER_BORDER = 0x66FFFFFF;
-                COLOR_HEADER_GRADIENT = new int[] {0xFFF97316, 0xFFDB2777, 0xFF7C3AED};
-                break;
-            case "forest":
-                COLOR_BG = 0xFF071C14; COLOR_CARD = 0xFF0D2A20; COLOR_BORDER = 0xFF1E4D3A;
-                COLOR_TEXT = 0xFFECFDF5; COLOR_MUTED = 0xFF86EFAC;
-                COLOR_BLUE = 0xFF34D399; COLOR_BLUE_SOFT = 0xFF123B2A;
-                COLOR_GREEN = 0xFF4ADE80; COLOR_RED = 0xFFFB7185; COLOR_RED_SOFT = 0xFF4C1D24;
-                COLOR_HEADER_GLASS = 0x660D2A20; COLOR_HEADER_BORDER = 0x66FFFFFF;
-                COLOR_HEADER_GRADIENT = new int[] {0xFF059669, 0xFF0F766E, 0xFF65A30D};
-                break;
-            case "aurora":
-                COLOR_BG = 0xFF051C22; COLOR_CARD = 0xFF0A2D32; COLOR_BORDER = 0xFF1B5E5A;
-                COLOR_TEXT = 0xFFECFEFF; COLOR_MUTED = 0xFF7DD3FC;
-                COLOR_BLUE = 0xFF2DD4BF; COLOR_BLUE_SOFT = 0xFF134E4A;
-                COLOR_GREEN = 0xFF6EE7B7; COLOR_RED = 0xFFFDA4AF; COLOR_RED_SOFT = 0xFF4C1D24;
-                COLOR_HEADER_GLASS = 0x660A2D32; COLOR_HEADER_BORDER = 0x66CFFAFE;
-                COLOR_HEADER_GRADIENT = new int[] {0xFF14B8A6, 0xFF22C55E, 0xFF8B5CF6};
-                break;
-            case "rose":
-                COLOR_BG = 0xFFFFF5F7; COLOR_CARD = 0xFFFFFFFF; COLOR_BORDER = 0xFFFBCFE8;
-                COLOR_TEXT = 0xFF4C0519; COLOR_MUTED = 0xFF9D174D;
-                COLOR_BLUE = 0xFFE11D48; COLOR_BLUE_SOFT = 0xFFFFE4E6;
-                COLOR_GREEN = 0xFF15803D; COLOR_RED = 0xFFBE123C; COLOR_RED_SOFT = 0xFFFFF1F2;
-                COLOR_HEADER_GLASS = 0x66FFFFFF; COLOR_HEADER_BORDER = 0x99FFFFFF;
-                COLOR_HEADER_GRADIENT = new int[] {0xFFFDA4AF, 0xFFF9A8D4, 0xFFC4B5FD};
-                break;
-            case "light":
-            default:
-                COLOR_BG = 0xFFF4F7FB; COLOR_CARD = 0xFFFFFFFF; COLOR_BORDER = 0xFFDDE6F2;
-                COLOR_TEXT = 0xFF0F172A; COLOR_MUTED = 0xFF64748B;
-                COLOR_BLUE = 0xFF2563EB; COLOR_BLUE_SOFT = 0xFFEAF2FF;
-                COLOR_GREEN = 0xFF15803D; COLOR_RED = 0xFFDC2626; COLOR_RED_SOFT = 0xFFFEF2F2;
-                COLOR_HEADER_GLASS = 0x66FFFFFF; COLOR_HEADER_BORDER = 0x99FFFFFF;
-                COLOR_HEADER_GRADIENT = new int[] {0xFF93C5FD, 0xFFA5B4FC, 0xFF67E8F9};
-                break;
-        }
+        ThemeSupport.Palette p = ThemeSupport.palette(palette);
+        COLOR_BG = p.bg;
+        COLOR_CARD = p.card;
+        COLOR_BORDER = p.border;
+        COLOR_TEXT = p.text;
+        COLOR_MUTED = p.muted;
+        COLOR_BLUE = p.blue;
+        COLOR_BLUE_SOFT = p.blueSoft;
+        COLOR_GREEN = p.green;
+        COLOR_RED = p.red;
+        COLOR_RED_SOFT = p.redSoft;
+        COLOR_HEADER_GLASS = p.headerGlass;
+        COLOR_HEADER_BORDER = p.headerBorder;
+        COLOR_HEADER_GRADIENT = p.headerGradient;
     }
 
     private void selectTheme(String theme) {
-        getSharedPreferences("sethu_ui", MODE_PRIVATE).edit().putString("theme", theme).apply();
-        currentTheme = theme;
-        Toast.makeText(this, "Theme changed to " + themeDisplayName(theme), Toast.LENGTH_SHORT).show();
+        String normalized = ThemeSupport.normalizeKey(theme);
+        getSharedPreferences("sethu_ui", MODE_PRIVATE).edit().putString("theme", normalized).apply();
+        currentTheme = normalized;
+        Toast.makeText(this, "Theme changed to " + themeDisplayName(normalized), Toast.LENGTH_SHORT).show();
         recreate();
     }
 
     private static String themeDisplayName(String key) {
-        for (int i = 0; i < THEME_KEYS.length; i++) {
-            if (THEME_KEYS[i].equals(key)) return THEME_NAMES[i];
-        }
-        return "Light";
+        return ThemeSupport.displayName(key);
     }
 
     private int dp(int value) {
@@ -3286,7 +3209,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout lookCard = cardContainer();
         lookCard.addView(textView("THEMES & PERSONALIZATION", 11f, COLOR_MUTED, true));
-        lookCard.addView(helpText("• Open Settings → Appearance to choose System, Light, Dark, Glass, Midnight, Ocean, Sunset, Forest, Aurora or Rose."));
+        lookCard.addView(helpText("• Open Settings → Appearance to choose Catppuccin, Nord, Gruvbox, Everforest, Tokyo Night or Rose Pine."));
         lookCard.addView(helpText("• The whole app updates immediately with smooth glass headers and buttons."));
         content.addView(lookCard);
 

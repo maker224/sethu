@@ -44,16 +44,16 @@ All notable changes to Sethu are documented here.
   lists; queue JSON writes are compact.
 - **Audit bug fixes:** Android Share Target now stays alive until URI streams are copied and queued (temporary read grants remain valid); shared files use resolved `OpenableColumns.DISPLAY_NAME` for filenames and screenshot classification; macOS screenshot filtering recognizes localized screenshot names (German, French, Spanish, Italian, Japanese, Russian, etc.); Send to Flowlist runs CLI/hook work off the main actor; Android Drop-tab text/link send runs on a worker thread; Android Handoff toasts wait for the actual flush/ack outcome before saying Sent to Mac; Android label is now **Copy OCR Text**.
 - **Release refresh (2026-12-28, fingerprint `0c1b7c1dd8d3bf8100d1`, same 1.1.18/build 20):** rebuilt and uploaded all platform downloads from main commit `548a10e` so every download contains the Handoff, hardening and audit fixes: `Sethu-1.1.18-unsigned.dmg` (3,563,502 B, SHA-256 `cc7bdeb354e035370a4f9be4ada00a3d62c622d3e91e48834be7f314c005c07f`), `Sethu-1.1.18-android.apk` (1,056,279 B, SHA-256 `e273e4f69a50a5bbc2807167a2aa7b73f61e05d075eeb5bc7b38f86618614f10`), `Sethu-1.1.18-win-x64-preview.exe` (45,308,888 B, SHA-256 `ef32f1a32842bb5f38b9935ccd6d582b14b37a38d59479106a7b1d6d624750bf`) and `Sethu-Setup-1.1.18-win-x64.exe` (40,529,362 B, SHA-256 `1ff63f67dea8e3d68e3a2240e8bbd51e1f5d0c71dafd0cb520544ca149fb3e30`), with refreshed `SHA256SUMS.txt`, `SHA256SUMS-windows-preview.txt` and release-notes metadata marker.
+- **Themes refresh (2026-12-28):** replaced all previous themes with six developer themes and official dark palettes: **Catppuccin** (Mocha), **Nord**, **Gruvbox** (Dark Medium), **Everforest** (Dark Medium), **Tokyo Night** (Night) and **Rose Pine**. macOS `AppearanceMode` (schema v4), Android `ThemeSupport` palette catalog and Windows `ThemeManager`/preferences now use these six themes; old saved theme names migrate to the closest new theme (e.g. `rose→Rose Pine`, `ocean→Nord`, `ocean/sunset/forest/aurora` mapping) without resetting other preferences. Appearance cards/buttons show the new names and gradients; all three platforms keep 8 accent colors. Added Android `ThemeSupportTest` (catalog, legacy migration, dark/contrast checks); macOS preferences round-trip + legacy decoding tests updated.
 - **Verification:** macOS **236/236** XCTest tests (20 Handoff tests covering
   schema, capability gating, queue FIFO/dedupe/ack, reconnect flush, file
   payload/checksum, ack-source binding and spoofed-source rejection, corrupt
   queue backup, thumbnail downsampling, Vision OCR and live FSEvents filtering,
   localized screenshot names, off-main Flowlist exporter); Android **87/87**
-  JVM tests (6 Handoff tests for schema, capability gating, queue
-  persistence/FIFO/dedupe/ack/crash recovery, ACTION_SEND parsing/cap and
-  checksums); Windows Core **39/39**; macOS Release build succeeds; release APK
-  built, signed and verified via `scripts/build-android.sh 1.1.18`
-  (versionName 1.1.18, versionCode 20).
+  JVM tests (6 Handoff tests + 3 `ThemeSupportTest` theme/palette tests);
+  Windows Core **39/39**; Windows app Debug build succeeds; macOS Release build
+  succeeds; release APK built, signed and verified via
+  `scripts/build-android.sh 1.1.18` (versionName 1.1.18, versionCode 20).
 
 ## [1.1.18] - 2026-12-24 (refreshed 2026-12-27)
 

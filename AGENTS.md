@@ -848,3 +848,14 @@ project. Re-read it at the start of every session and after any context compacti
   1ff63f67dea8e3d68e3a2240e8bbd51e1f5d0c71dafd0cb520544ca149fb3e30.
   macOS/Android artifacts verified (DMG mount/Info.plist/codesign, APK
   version/aapt2/dex fingerprint); combined SHA256SUMS and release notes updated.
+
+- Themes refresh (2026-12-28): replaced all old themes on macOS, Android and
+  Windows with six developer themes and official dark palettes: Catppuccin
+  (Mocha), Nord, Gruvbox (Dark Medium), Everforest (Dark Medium), Tokyo Night
+  (Night), Rose Pine. macOS AppearanceMode schema v4 with legacy decode
+  mapping; Android ThemeSupport + ThemeSupportTest (3 tests: catalog, legacy
+  migration, palette contrast); Windows UserPreferences/ThemeManager updated
+  with legacy mapping and palettes; settings cards/buttons updated; 8 accent
+  colors retained. Verified macOS 236/236 tests, Android 90/90 tests (Gradle
+  release unit tests + APK build), Windows app Debug build + 39/39 Core tests
+  + Windows ThemeManager palette/migration check.

@@ -1279,7 +1279,7 @@ error response (no bundled SFTP server).
 | macOS Vision OCR | rendered image text extraction + collate confidence filter | **PASS** — recognized `HANDOFF OCR 2026` |
 | macOS FSEvents | temp screenshot dir watcher + screenshot-only filter | **PASS** — new screenshot detected, photo/notes ignored |
 | Flowlist exporter | text/link/OCR, URL template encoding, CLI args/stdin, JSONL hook, clipboard fallback | **PASS** |
-| Android full JVM suite | `:app:testReleaseUnitTest` / `scripts/build-android.sh 1.1.18` | **PASS** — 87/87 incl. 6 HandoffSupportTest |
+| Android full JVM suite | `:app:testReleaseUnitTest` / `scripts/build-android.sh 1.1.18` | **PASS** — 90/90 incl. 6 HandoffSupportTest + 3 ThemeSupportTest |
 | Android Handoff core | wire schema, crash-reload requeue, FIFO/ack/dedupe, capability gating, ACTION_SEND text/URL/single/multiple + 20-item cap, corrupt queue backup, checksums | **PASS** — 6/6 |
 | Windows Core regression | `dotnet test tests/Sethu.Windows.Core.Tests` | **PASS** — 39/39 |
 | Android release APK | `scripts/build-android.sh 1.1.18` (JDK 17 + SDK 35) | **PASS** — built/signed/verified versionName 1.1.18 versionCode 20 |
@@ -1306,3 +1306,33 @@ error response (no bundled SFTP server).
   - APK — 1,056,279 B — `e273e4f69a50a5bbc2807167a2aa7b73f61e05d075eeb5bc7b38f86618614f10`
   - Windows preview — 45,308,888 B — `ef32f1a32842bb5f38b9935ccd6d582b14b37a38d59479106a7b1d6d624750bf`
   - Setup — 40,529,362 B — `1ff63f67dea8e3d68e3a2240e8bbd51e1f5d0c71dafd0cb520544ca149fb3e30`
+
+## Developer themes refresh — Catppuccin, Nord, Gruvbox, Everforest, Tokyo Night, Rose Pine (2026-12-28)
+
+- Replaced every previous theme with six official dark developer palettes:
+  - Catppuccin (Mocha), Nord (Polar Night/Frost), Gruvbox (Dark Medium),
+    Everforest (Dark Medium), Tokyo Night (Night), Rose Pine (main dark).
+- macOS: `AppearanceMode` now has the six cases with schema v4 preferences;
+  legacy saved names map to closest new theme (`glass/system/light/dark/midnight`
+  → Catppuccin, `ocean` → Nord, `sunset` → Gruvbox, `forest` → Everforest,
+  `aurora` → Tokyo Night, `rose` → Rose Pine); `AppTheme` palette/backdrop/card
+  colors updated; Settings Appearance grid shows six swatch cards; all six use
+  dark appearance/backdrops.
+- Android: new pure-Java `ThemeSupport` catalog/palettes + legacy key
+  normalization; `MainActivity` delegates theme keys/names/swatches/palettes to
+  it; Help/Settings theme list updated; all six palettes are dark with distinct
+  backgrounds/accents and readable contrast.
+- Windows: `UserPreferences.Themes` / `ThemeManager` palettes updated to the six
+  themes; legacy prefs normalized on load; default Catppuccin; settings theme
+  chips and summary updated.
+- Verification:
+
+| Check | Fixture | Result |
+|---|---|---|
+| macOS full suite | `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` | **PASS** — 236/236 (preferences new themes + legacy decode + existing tests) |
+| macOS Release build | `xcodebuild -configuration Release` | **PASS** |
+| Android full suite | `:app:testReleaseUnitTest :app:assembleRelease` | **PASS** — 90/90 incl. ThemeSupportTest 3/3 |
+| Android theme palettes | `ThemeSupportTest` | **PASS** — six keys/names unique, legacy mappings, dark luminance + contrast (text ≥7, muted/primary/green ≥4.5, red ≥3.0), distinct palettes |
+| Windows app build | `dotnet build src/Sethu.Windows.App` | **PASS** — 0 errors |
+| Windows Core tests | `dotnet test tests/Sethu.Windows.Core.Tests` | **PASS** — 39/39 |
+| Windows theme catalog | reflection check of built Sethu.dll | **PASS** — six themes, six palettes, legacy mapping (rose→Rose Pine, ocean→Nord, etc.) |

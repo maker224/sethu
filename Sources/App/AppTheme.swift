@@ -1,97 +1,95 @@
 import AppKit
 import SwiftUI
 
-// MARK: - Theme palette
+// MARK: - Theme palettes
+
+private func themeColor(_ hex: UInt32, opacity: Double = 1) -> Color {
+    Color(
+        red: Double((hex >> 16) & 0xFF) / 255.0,
+        green: Double((hex >> 8) & 0xFF) / 255.0,
+        blue: Double(hex & 0xFF) / 255.0,
+        opacity: opacity
+    )
+}
+
+private struct ThemePalette {
+    let base: UInt32
+    let surface: UInt32
+    let overlay: UInt32
+    let text: UInt32
+    let muted: UInt32
+    let accent: UInt32
+}
 
 extension AppearanceMode {
-    var colorScheme: ColorScheme? {
+    private var palette: ThemePalette {
         switch self {
-        case .system: return nil
-        case .light, .sunset, .rose: return .light
-        case .dark, .glass, .midnight, .ocean, .forest, .aurora: return .dark
+        case .catppuccin:
+            // Catppuccin Mocha (catppuccin.com)
+            return ThemePalette(
+                base: 0x11111B, surface: 0x1E1E2E, overlay: 0x313244,
+                text: 0xCDD6F4, muted: 0xA6ADC8, accent: 0xCBA6F7
+            )
+        case .nord:
+            // Nord Polar Night + Frost (nordtheme.com)
+            return ThemePalette(
+                base: 0x2E3440, surface: 0x3B4252, overlay: 0x434C5E,
+                text: 0xECEFF4, muted: 0xD8DEE9, accent: 0x88C0D0
+            )
+        case .gruvbox:
+            // Gruvbox Dark Medium (gruvbox.org)
+            return ThemePalette(
+                base: 0x282828, surface: 0x3C3836, overlay: 0x504945,
+                text: 0xEBDBB2, muted: 0xA89984, accent: 0xFE8019
+            )
+        case .everforest:
+            // Everforest Dark Medium (everforest.vercel.app)
+            return ThemePalette(
+                base: 0x272E33, surface: 0x2E383C, overlay: 0x414B50,
+                text: 0xD3C6AA, muted: 0x9DA9A0, accent: 0xA7C080
+            )
+        case .tokyoNight:
+            // Tokyo Night — Night (tokyonight.nvim)
+            return ThemePalette(
+                base: 0x1A1B26, surface: 0x24283B, overlay: 0x3B4261,
+                text: 0xC0CAF5, muted: 0x9AA5CE, accent: 0x7AA2F7
+            )
+        case .rosePine:
+            // Rosé Pine main dark (rosepinetheme.com)
+            return ThemePalette(
+                base: 0x191724, surface: 0x1F1D2E, overlay: 0x26233A,
+                text: 0xE0DEF4, muted: 0x908CAA, accent: 0xC4A7E7
+            )
         }
     }
+
+    var colorScheme: ColorScheme? { .dark }
 
     var previewColors: [Color] {
-        switch self {
-        case .system:
-            return [Color(red: 0.92, green: 0.94, blue: 0.98), Color(red: 0.70, green: 0.76, blue: 0.88)]
-        case .light:
-            return [Color(red: 0.98, green: 0.98, blue: 0.99), Color(red: 0.86, green: 0.89, blue: 0.95)]
-        case .dark:
-            return [Color(red: 0.14, green: 0.15, blue: 0.18), Color(red: 0.05, green: 0.06, blue: 0.08)]
-        case .glass:
-            return [Color(red: 0.20, green: 0.42, blue: 0.82), Color(red: 0.34, green: 0.24, blue: 0.68), Color(red: 0.12, green: 0.55, blue: 0.62)]
-        case .midnight:
-            return [Color(red: 0.12, green: 0.10, blue: 0.34), Color(red: 0.04, green: 0.05, blue: 0.16)]
-        case .ocean:
-            return [Color(red: 0.05, green: 0.32, blue: 0.48), Color(red: 0.02, green: 0.12, blue: 0.26)]
-        case .sunset:
-            return [Color(red: 1.0, green: 0.74, blue: 0.52), Color(red: 0.90, green: 0.42, blue: 0.50), Color(red: 0.45, green: 0.26, blue: 0.58)]
-        case .forest:
-            return [Color(red: 0.10, green: 0.32, blue: 0.20), Color(red: 0.03, green: 0.14, blue: 0.10)]
-        case .aurora:
-            return [Color(red: 0.06, green: 0.42, blue: 0.40), Color(red: 0.12, green: 0.62, blue: 0.48), Color(red: 0.42, green: 0.20, blue: 0.62)]
-        case .rose:
-            return [Color(red: 1.00, green: 0.94, blue: 0.95), Color(red: 0.98, green: 0.80, blue: 0.86), Color(red: 0.93, green: 0.86, blue: 0.98)]
-        }
+        let p = palette
+        return [themeColor(p.base), themeColor(p.overlay), themeColor(p.accent)]
     }
 
-    var isGlass: Bool { self == .glass }
-
-    var usesCustomBackdrop: Bool {
-        switch self {
-        case .system, .light, .dark: return false
-        default: return true
-        }
+    var backdropColors: [Color] {
+        let p = palette
+        return [themeColor(p.base), themeColor(p.surface), themeColor(p.overlay)]
     }
 
-    /// Surface color for non-glass custom themes; system/light/dark use the
-    /// standard macOS control background.
+    var usesCustomBackdrop: Bool { true }
+
+    /// Card surface color for the selected theme.
     var cardSurface: Color {
-        switch self {
-        case .system, .light, .dark:
-            return Color(nsColor: .controlBackgroundColor)
-        case .glass:
-            return Color.white.opacity(0.10)
-        case .midnight:
-            return Color(red: 0.09, green: 0.10, blue: 0.24).opacity(0.90)
-        case .ocean:
-            return Color(red: 0.05, green: 0.15, blue: 0.24).opacity(0.90)
-        case .sunset:
-            return Color(red: 1.0, green: 0.96, blue: 0.92).opacity(0.86)
-        case .forest:
-            return Color(red: 0.05, green: 0.14, blue: 0.10).opacity(0.90)
-        case .aurora:
-            return Color(red: 0.04, green: 0.18, blue: 0.20).opacity(0.90)
-        case .rose:
-            return Color(red: 1.00, green: 0.97, blue: 0.98).opacity(0.88)
-        }
+        themeColor(palette.surface, opacity: 0.94)
     }
 
     var cardBorder: Color {
-        switch self {
-        case .system, .light, .dark: return Color.secondary.opacity(0.18)
-        case .glass: return Color.white.opacity(0.28)
-        case .midnight: return Color(red: 0.55, green: 0.45, blue: 1.0).opacity(0.35)
-        case .ocean: return Color(red: 0.30, green: 0.85, blue: 0.95).opacity(0.35)
-        case .sunset: return Color(red: 0.80, green: 0.35, blue: 0.20).opacity(0.30)
-        case .forest: return Color(red: 0.35, green: 0.85, blue: 0.55).opacity(0.32)
-        case .aurora: return Color(red: 0.30, green: 0.95, blue: 0.80).opacity(0.40)
-        case .rose: return Color(red: 0.85, green: 0.40, blue: 0.55).opacity(0.30)
-        }
+        themeColor(palette.accent, opacity: 0.34)
     }
 }
 
 extension AppModel {
-    /// Accent color actually applied to controls. In Glass, the default blue
-    /// accent is replaced with white so controls stay readable on the frosted
-    /// blue/indigo glass backdrop.
     var effectiveAccentColor: Color {
-        if preferences.appearance == .glass && preferences.accentColor == .blue {
-            return .white
-        }
-        return preferences.accentColor.color
+        preferences.accentColor.color
     }
 }
 
@@ -113,7 +111,7 @@ extension AppAccentColor {
 // MARK: - Environment
 
 private struct AppThemeKey: EnvironmentKey {
-    static let defaultValue: AppearanceMode = .system
+    static let defaultValue: AppearanceMode = .catppuccin
 }
 
 extension EnvironmentValues {
@@ -140,39 +138,27 @@ struct ThemeBackground: View {
     let theme: AppearanceMode
 
     var body: some View {
-        if theme.usesCustomBackdrop {
-            ZStack {
-                LinearGradient(colors: theme.previewColors, startPoint: .topLeading, endPoint: .bottomTrailing)
-                if theme.isGlass {
-                    // Soft light blobs behind the frosted glass panels.
-                    GeometryReader { proxy in
-                        Circle()
-                            .fill(Color(red: 0.35, green: 0.65, blue: 1.0).opacity(0.55))
-                            .frame(width: proxy.size.width * 0.55)
-                            .blur(radius: 90)
-                            .offset(x: proxy.size.width * 0.50, y: -proxy.size.height * 0.15)
-                        Circle()
-                            .fill(Color(red: 0.75, green: 0.35, blue: 1.0).opacity(0.45))
-                            .frame(width: proxy.size.width * 0.5)
-                            .blur(radius: 100)
-                            .offset(x: -proxy.size.width * 0.15, y: proxy.size.height * 0.45)
-                        Circle()
-                            .fill(Color(red: 0.20, green: 0.85, blue: 0.85).opacity(0.35))
-                            .frame(width: proxy.size.width * 0.42)
-                            .blur(radius: 85)
-                            .offset(x: proxy.size.width * 0.30, y: proxy.size.height * 0.62)
-                    }
-                }
-            }
-            .ignoresSafeArea()
-        } else {
-            Color(nsColor: .windowBackgroundColor)
-                .ignoresSafeArea()
+        ZStack {
+            LinearGradient(
+                colors: theme.backdropColors,
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            LinearGradient(
+                colors: [
+                    theme.previewColors.last?.opacity(0.12) ?? Color.clear,
+                    Color.clear,
+                    Color.black.opacity(0.18)
+                ],
+                startPoint: .topTrailing,
+                endPoint: .bottomLeading
+            )
         }
+        .ignoresSafeArea()
     }
 }
 
-// MARK: - Glass / themed GroupBox style
+// MARK: - Themed GroupBox
 
 struct ThemedGroupBoxStyle: GroupBoxStyle {
     let theme: AppearanceMode
@@ -182,150 +168,27 @@ struct ThemedGroupBoxStyle: GroupBoxStyle {
         VStack(alignment: .leading, spacing: 8) {
             configuration.label
                 .font(.headline)
-                .foregroundStyle(theme.isDarkLike ? Color.white.opacity(0.92) : Color.primary)
+                .foregroundStyle(Color.white.opacity(0.94))
             configuration.content
         }
         .padding(14)
         .background {
-            if theme.isGlass {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(.ultraThinMaterial)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [Color.white.opacity(0.14), Color.white.opacity(0.03)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
-                    )
-            } else {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(theme.cardSurface)
-            }
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(theme.cardSurface)
         }
         .overlay(
-            RoundedRectangle(cornerRadius: theme.isGlass ? 18 : 14, style: .continuous)
-                .strokeBorder(theme.cardBorder, lineWidth: theme.isGlass ? 1.2 : 1)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(theme.cardBorder, lineWidth: 1)
         )
-        .shadow(
-            color: theme.isGlass ? Color.black.opacity(0.22) : Color.black.opacity(0.06),
-            radius: theme.isGlass ? 16 : 5,
-            x: 0,
-            y: theme.isGlass ? 6 : 2
-        )
+        .shadow(color: Color.black.opacity(0.24), radius: 8, x: 0, y: 3)
     }
 }
 
 extension View {
-    /// Applies the glass or themed surface to controls/buttons that sit outside GroupBoxes.
-    func themedPill() -> some View {
-        self
-    }
-
-    /// Default-style buttons in Glass use a dark translucent fill + light label
-    /// so they stay readable over pale frosted panels (the white accent tint
-    /// otherwise leaves standard bordered buttons near-white on light).
-    func glassCompatibleDefaultButtons(for theme: AppearanceMode) -> some View {
-        modifier(GlassCompatibleButtonStyleModifier(theme: theme))
-    }
-
-    /// Bordered buttons (explicit `.buttonStyle(.bordered)` call sites) get the
-    /// same readable Glass treatment while keeping native bordered elsewhere.
+    func themedPill() -> some View { self }
+    func glassCompatibleDefaultButtons(for theme: AppearanceMode) -> some View { self }
     func themeAwareBorderedButtons(for theme: AppearanceMode) -> some View {
-        modifier(ThemeAwareBorderedButtonsModifier(theme: theme))
+        buttonStyle(.bordered)
     }
-
-    /// Pickers/fields in Glass render with the light system control look so
-    /// their labels are dark on the pale translucent surface.
-    func glassControlContrast(for theme: AppearanceMode) -> some View {
-        modifier(GlassControlContrastModifier(theme: theme))
-    }
-}
-
-struct GlassReadableButtonStyle: ButtonStyle {
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.callout.weight(.semibold))
-            .foregroundStyle(Color.white.opacity(isEnabled ? 0.98 : 0.58))
-            .padding(.horizontal, 14)
-            .padding(.vertical, 7)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                Color.black.opacity(configuration.isPressed ? 0.36 : (isEnabled ? 0.24 : 0.12)),
-                                Color.black.opacity(configuration.isPressed ? 0.44 : (isEnabled ? 0.30 : 0.16))
-                            ],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
-                    )
-                    .shadow(
-                        color: Color.black.opacity(isEnabled ? (configuration.isPressed ? 0.10 : 0.22) : 0.08),
-                        radius: configuration.isPressed ? 1.5 : 5,
-                        x: 0,
-                        y: configuration.isPressed ? 1 : 2.5
-                    )
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .strokeBorder(
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(isEnabled ? 0.58 : 0.22),
-                                Color.white.opacity(isEnabled ? 0.20 : 0.10)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        ),
-                        lineWidth: 1
-                    )
-            )
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .animation(.easeOut(duration: 0.14), value: configuration.isPressed)
-    }
-}
-
-private struct GlassCompatibleButtonStyleModifier: ViewModifier {
-    let theme: AppearanceMode
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if theme.isGlass {
-            content.buttonStyle(GlassReadableButtonStyle())
-        } else {
-            content
-        }
-    }
-}
-
-private struct ThemeAwareBorderedButtonsModifier: ViewModifier {
-    let theme: AppearanceMode
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if theme.isGlass {
-            content.buttonStyle(GlassReadableButtonStyle())
-        } else {
-            content.buttonStyle(.bordered)
-        }
-    }
-}
-
-private struct GlassControlContrastModifier: ViewModifier {
-    let theme: AppearanceMode
-
-    @ViewBuilder
-    func body(content: Content) -> some View {
-        if theme.isGlass {
-            content.environment(\.colorScheme, .light)
-        } else {
-            content
-        }
-    }
+    func glassControlContrast(for theme: AppearanceMode) -> some View { self }
 }

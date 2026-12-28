@@ -7,13 +7,33 @@ namespace Sethu.Windows;
 
 public sealed class UserPreferences
 {
-    public string Theme { get; set; } = "Glass";
+    public string Theme { get; set; } = "Catppuccin";
     public string Accent { get; set; } = "Blue";
 
     public static readonly string[] Themes =
     {
-        "System", "Light", "Dark", "Glass", "Midnight", "Ocean", "Sunset", "Forest", "Aurora", "Rose"
+        "Catppuccin", "Nord", "Gruvbox", "Everforest", "Tokyo Night", "Rose Pine"
     };
+
+    /// Maps removed legacy theme names to the closest new theme so existing
+    /// preferences keep working after upgrading.
+    public static string NormalizeTheme(string? raw)
+    {
+        var value = (raw ?? "").Trim();
+        foreach (var theme in Themes)
+        {
+            if (string.Equals(theme, value, StringComparison.OrdinalIgnoreCase)) return theme;
+        }
+        return value.ToLowerInvariant() switch
+        {
+            "ocean" => "Nord",
+            "sunset" => "Gruvbox",
+            "forest" => "Everforest",
+            "aurora" => "Tokyo Night",
+            "rose" => "Rose Pine",
+            _ => "Catppuccin"
+        };
+    }
 
     public static readonly string[] Accents =
     {
@@ -29,11 +49,11 @@ public sealed class UserPreferences
                 var node = JsonNode.Parse(File.ReadAllText(path))?.AsObject();
                 if (node is not null)
                 {
-                    var theme = node["theme"]?.GetValue<string>() ?? "Glass";
+                    var theme = node["theme"]?.GetValue<string>() ?? "Catppuccin";
                     var accent = node["accent"]?.GetValue<string>() ?? "Blue";
                     return new UserPreferences
                     {
-                        Theme = Themes.Contains(theme) ? theme : "Glass",
+                        Theme = NormalizeTheme(theme),
                         Accent = Accents.Contains(accent) ? accent : "Blue"
                     };
                 }
@@ -60,16 +80,18 @@ public static class ThemeManager
     private static readonly Dictionary<string, (string Win, string Side, string Card, string Inset, string Text, string Muted, string Border, string Eyebrow)> Palettes =
         new(StringComparer.OrdinalIgnoreCase)
         {
-            ["System"] = ("#0E1328", "#1A2045", "#1A2245", "#131A34", "#F5F7FF", "#9CA9CC", "#55679BD6", "#8EA3D6"),
-            ["Light"] = ("#F2F6FF", "#FFFFFF", "#FFFFFF", "#EEF3FF", "#17203A", "#60708F", "#D4DEF2", "#66789B"),
-            ["Dark"] = ("#0B0E17", "#121724", "#171D2D", "#0F1420", "#F2F4FA", "#929DB5", "#343E57", "#8B99B8"),
-            ["Glass"] = ("#1B2048", "#301F5C", "#1F2752", "#171D3B", "#F6F6FF", "#B3BEE0", "#66A5B5F5", "#A7B6E8"),
-            ["Midnight"] = ("#060A19", "#0C1430", "#101B3D", "#0A1128", "#EEF3FF", "#8EA0CA", "#2A3B6B", "#778BC2"),
-            ["Ocean"] = ("#07222F", "#0D3443", "#0E3E50", "#0A2D3B", "#EDF9FF", "#9AC3D2", "#2E6376", "#82BBCB"),
-            ["Sunset"] = ("#241326", "#3A1B38", "#48233F", "#31182F", "#FFF3F6", "#D8B3C7", "#7B4666", "#E2A8C4"),
-            ["Forest"] = ("#0A1F18", "#123327", "#174234", "#0F2B21", "#EEFBF4", "#A7CBB9", "#2F6754", "#8AD0AD"),
-            ["Aurora"] = ("#0E1A2C", "#182B45", "#1D3554", "#14253D", "#F0F8FF", "#A7BED7", "#3A6087", "#8FD0E8"),
-            ["Rose"] = ("#24131D", "#382033", "#4A2742", "#2F1A2A", "#FFF2F8", "#DAB1C8", "#7B4267", "#ECA9CA")
+            // Catppuccin Mocha (catppuccin.com)
+            ["Catppuccin"] = ("#11111B", "#181825", "#1E1E2E", "#313244", "#CDD6F4", "#A6ADC8", "#45475A", "#CBA6F7"),
+            // Nord Polar Night + Frost (nordtheme.com)
+            ["Nord"] = ("#2E3440", "#272C36", "#3B4252", "#434C5E", "#ECEFF4", "#D8DEE9", "#4C566A", "#88C0D0"),
+            // Gruvbox Dark Medium (gruvbox.org)
+            ["Gruvbox"] = ("#282828", "#1D2021", "#3C3836", "#504945", "#EBDBB2", "#A89984", "#665C54", "#FE8019"),
+            // Everforest Dark Medium (everforest.vercel.app)
+            ["Everforest"] = ("#272E33", "#1E2326", "#2E383C", "#414B50", "#D3C6AA", "#9DA9A0", "#4F5B58", "#A7C080"),
+            // Tokyo Night — Night (tokyonight.nvim)
+            ["Tokyo Night"] = ("#1A1B26", "#16161E", "#24283B", "#292E42", "#C0CAF5", "#9AA5CE", "#3B4261", "#7AA2F7"),
+            // Rose Pine main dark (rosepinetheme.com)
+            ["Rose Pine"] = ("#191724", "#16141F", "#1F1D2E", "#26233A", "#E0DEF4", "#908CAA", "#403D52", "#C4A7E7")
         };
 
     private static readonly Dictionary<string, Color> AccentColors = new(StringComparer.OrdinalIgnoreCase)
@@ -91,7 +113,7 @@ public static class ThemeManager
 
     public static void Apply(Application app, UserPreferences prefs)
     {
-        var p = Palettes.TryGetValue(prefs.Theme, out var palette) ? palette : Palettes["Glass"];
+        var p = Palettes.TryGetValue(UserPreferences.NormalizeTheme(prefs.Theme), out var palette) ? palette : Palettes["Catppuccin"];
         var accent = AccentColor(prefs.Accent);
         var resources = app.Resources;
         resources["WindowBg"] = Brush(p.Win);

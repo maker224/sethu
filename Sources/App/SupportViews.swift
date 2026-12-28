@@ -116,14 +116,14 @@ struct SettingsView: View {
                                             .frame(width: 42, height: 32)
                                             .overlay(
                                                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                                    .strokeBorder(Color.white.opacity(mode == .glass ? 0.8 : 0.2), lineWidth: 1)
+                                                    .strokeBorder(Color.white.opacity(selected ? 0.65 : 0.22), lineWidth: 1)
                                             )
-                                            .overlay {
-                                                if mode == .glass {
-                                                    Image(systemName: "sparkles")
-                                                        .font(.caption2)
-                                                        .foregroundStyle(.white.opacity(0.9))
-                                                }
+                                            .overlay(alignment: .bottomTrailing) {
+                                                Circle()
+                                                    .fill(mode.previewColors.last ?? .white)
+                                                    .frame(width: 10, height: 10)
+                                                    .overlay(Circle().strokeBorder(Color.black.opacity(0.25), lineWidth: 1))
+                                                    .padding(3)
                                             }
                                         VStack(alignment: .leading, spacing: 1) {
                                             Text(mode.displayName)
@@ -189,7 +189,7 @@ struct SettingsView: View {
                             }
                         }
                         HStack(spacing: 8) {
-                            Image(systemName: model.preferences.appearance == .glass ? "sparkles" : "paintpalette.fill")
+                            Image(systemName: "paintpalette.fill")
                                 .foregroundStyle(model.effectiveAccentColor)
                             Text("Theme \(model.preferences.appearance.displayName) · \(model.preferences.accentColor.displayName) accent — changes apply immediately to the whole app.")
                                 .font(.caption)

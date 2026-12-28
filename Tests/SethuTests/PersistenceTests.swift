@@ -66,11 +66,11 @@ final class PersistenceTests: XCTestCase {
         // Defaults when missing.
         let initial = store.load(legacyDownloadPath: "/tmp/legacy")
         XCTAssertEqual(initial.downloadDirectoryPath, "/tmp/legacy")
-        XCTAssertEqual(initial.appearance, .system)
+        XCTAssertEqual(initial.appearance, .catppuccin)
         XCTAssertEqual(initial.schemaVersion, AppPreferences.currentSchemaVersion)
 
         // Round-trip + permissions.
-        let saved = AppPreferences(downloadDirectoryPath: "/tmp/downloads", appearance: .dark, accentColor: .purple)
+        let saved = AppPreferences(downloadDirectoryPath: "/tmp/downloads", appearance: .gruvbox, accentColor: .purple)
         try store.save(saved)
         XCTAssertEqual(store.load(), saved)
         XCTAssertEqual(store.load().accentColor, .purple)
@@ -80,11 +80,14 @@ final class PersistenceTests: XCTestCase {
         XCTAssertEqual(dirPerms?.intValue, 0o700)
         let reloaded = PreferencesStore(directoryURL: dir)
         XCTAssertEqual(reloaded.load(), saved)
-        let glass = AppPreferences(downloadDirectoryPath: "/tmp/downloads", appearance: .glass, accentColor: .teal)
-        try store.save(glass)
-        XCTAssertEqual(store.load(), glass)
-        XCTAssertEqual(store.load().appearance, .glass)
-        XCTAssertEqual(AppearanceMode.allCases.count, 10)
+        let nord = AppPreferences(downloadDirectoryPath: "/tmp/downloads", appearance: .nord, accentColor: .teal)
+        try store.save(nord)
+        XCTAssertEqual(store.load(), nord)
+        XCTAssertEqual(store.load().appearance, .nord)
+        XCTAssertEqual(AppearanceMode.allCases.count, 6)
+        XCTAssertEqual(AppearanceMode.allCases.map(\.displayName), [
+            "Catppuccin", "Nord", "Gruvbox", "Everforest", "Tokyo Night", "Rose Pine"
+        ])
         XCTAssertEqual(AppAccentColor.allCases.count, 8)
 
         // Migration from pre-versioned JSON (schemaVersion omitted).
@@ -92,7 +95,7 @@ final class PersistenceTests: XCTestCase {
         let migrated = store.load(legacyDownloadPath: "/tmp/ignored")
         XCTAssertEqual(migrated.schemaVersion, AppPreferences.currentSchemaVersion)
         XCTAssertEqual(migrated.downloadDirectoryPath, "/tmp/old-version")
-        XCTAssertEqual(migrated.appearance, .system)
+        XCTAssertEqual(migrated.appearance, .catppuccin)
         XCTAssertEqual(migrated.accentColor, .blue)
         let migratedRaw = try JSONSerialization.jsonObject(with: Data(contentsOf: store.fileURL)) as? [String: Any]
         XCTAssertEqual(migratedRaw?["schemaVersion"] as? Int, AppPreferences.currentSchemaVersion)
@@ -102,12 +105,25 @@ final class PersistenceTests: XCTestCase {
         let migrated2 = store.load(legacyDownloadPath: "/tmp/legacy-fallback")
         XCTAssertEqual(migrated2.schemaVersion, AppPreferences.currentSchemaVersion)
         XCTAssertEqual(migrated2.downloadDirectoryPath, "/tmp/legacy-fallback")
-        XCTAssertEqual(migrated2.appearance, .light)
+        XCTAssertEqual(migrated2.appearance, .catppuccin)
+
+        // Legacy theme names map to the closest new theme without resetting config.
+        for (legacy, expected): (String, AppearanceMode) in [
+            ("glass", .catppuccin), ("system", .catppuccin), ("light", .catppuccin),
+            ("dark", .catppuccin), ("midnight", .catppuccin), ("ocean", .nord),
+            ("sunset", .gruvbox), ("forest", .everforest), ("aurora", .tokyoNight),
+            ("rose", .rosePine), ("tokyoNight", .tokyoNight), ("rosePine", .rosePine)
+        ] {
+            XCTAssertEqual(AppearanceMode.normalize(legacy), expected, "legacy \(legacy)")
+        }
+        let legacyPrefs = AppPreferences(downloadDirectoryPath: "/tmp/keep", appearance: .rosePine, accentColor: .orange)
+        let encoded = try JSONEncoder().encode(legacyPrefs)
+        XCTAssertEqual(try JSONDecoder().decode(AppPreferences.self, from: encoded), legacyPrefs)
 
         // Corrupt recovery: backup created, defaults returned, store usable again.
         try Data("{ not valid json".utf8).write(to: store.fileURL)
         let recovered = store.load(legacyDownloadPath: "/tmp/recovered")
-        XCTAssertEqual(recovered, AppPreferences(schemaVersion: AppPreferences.currentSchemaVersion, downloadDirectoryPath: "/tmp/recovered", appearance: .system, accentColor: .blue))
+        XCTAssertEqual(recovered, AppPreferences(schemaVersion: AppPreferences.currentSchemaVersion, downloadDirectoryPath: "/tmp/recovered", appearance: .catppuccin, accentColor: .blue))
         XCTAssertEqual(corruptBackups(in: dir, prefix: "preferences.json").count, 1)
         XCTAssertFalse(FileManager.default.fileExists(atPath: store.fileURL.path))
         try store.save(saved)
@@ -311,7 +327,7 @@ final class PersistenceTests: XCTestCase {
         let commandStore = RunCommandStore(directoryURL: root)
         try commandStore.save(RunCommand(id: "c1", name: "Say hi", command: "echo hi"))
         let preferencesStore = PreferencesStore(directoryURL: root)
-        let preferences = AppPreferences(downloadDirectoryPath: "/tmp/MyDownloads", appearance: .dark)
+        let preferences = AppPreferences(downloadDirectoryPath: "/tmp/MyDownloads", appearance: .everforest)
         try preferencesStore.save(preferences)
         let contactsStore = ContactsStore(directoryURL: root)
         let contact = VCardContact(uid: "u1", name: "Alice", phoneNumbers: ["123"], emails: [], timestamp: 1)

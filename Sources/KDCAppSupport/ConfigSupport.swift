@@ -245,52 +245,63 @@ public enum ConfigRecovery {
 // MARK: - Preferences (versioned config, migration, corrupt recovery)
 
 public enum AppearanceMode: String, Codable, Sendable, CaseIterable {
-    case system
-    case light
-    case dark
-    case glass
-    case midnight
-    case ocean
-    case sunset
-    case forest
-    case aurora
-    case rose
+    case catppuccin
+    case nord
+    case gruvbox
+    case everforest
+    case tokyoNight
+    case rosePine
+
+    public static let defaultValue: AppearanceMode = .catppuccin
 
     public var displayName: String {
         switch self {
-        case .system: return "System"
-        case .light: return "Light"
-        case .dark: return "Dark"
-        case .glass: return "Glass"
-        case .midnight: return "Midnight"
-        case .ocean: return "Ocean"
-        case .sunset: return "Sunset"
-        case .forest: return "Forest"
-        case .aurora: return "Aurora"
-        case .rose: return "Rose"
+        case .catppuccin: return "Catppuccin"
+        case .nord: return "Nord"
+        case .gruvbox: return "Gruvbox"
+        case .everforest: return "Everforest"
+        case .tokyoNight: return "Tokyo Night"
+        case .rosePine: return "Rose Pine"
         }
     }
 
     public var subtitle: String {
         switch self {
-        case .system: return "Follows macOS"
-        case .light: return "Classic light"
-        case .dark: return "Classic dark"
-        case .glass: return "Frosted glass panels"
-        case .midnight: return "Deep indigo night"
-        case .ocean: return "Blue teal depths"
-        case .sunset: return "Warm sunset tones"
-        case .forest: return "Deep forest greens"
-        case .aurora: return "Northern lights glow"
-        case .rose: return "Soft rose daylight"
+        case .catppuccin: return "Soothing pastel mocha"
+        case .nord: return "Arctic north-bluish dark"
+        case .gruvbox: return "Retro warm dark palette"
+        case .everforest: return "Calm forest green dark"
+        case .tokyoNight: return "Neon city night blue"
+        case .rosePine: return "Muted rose, pine & iris"
         }
     }
 
-    public var isDarkLike: Bool {
-        switch self {
-        case .system, .light, .sunset, .rose: return false
-        case .dark, .glass, .midnight, .ocean, .forest, .aurora: return true
+    public var isDarkLike: Bool { true }
+
+    /// Maps legacy saved theme names to the closest new theme so upgrading
+    /// never resets preferences or leaves an invalid theme selected.
+    public static func normalize(_ raw: String) -> AppearanceMode {
+        switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "catppuccin": return .catppuccin
+        case "nord", "ocean": return .nord
+        case "gruvbox", "sunset": return .gruvbox
+        case "everforest", "forest": return .everforest
+        case "tokyonight", "tokyo night", "tokyo_night", "aurora": return .tokyoNight
+        case "rosepine", "rose pine", "rose_pine", "rose": return .rosePine
+        case "system", "light", "dark", "glass", "midnight": return .catppuccin
+        default: return .defaultValue
         }
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = (try? container.decode(String.self)) ?? ""
+        self = Self.normalize(raw)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(rawValue)
     }
 }
 
@@ -310,7 +321,7 @@ public enum AppAccentColor: String, Codable, Sendable, CaseIterable {
 }
 
 public struct AppPreferences: Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 3
+    public static let currentSchemaVersion = 4
     public var schemaVersion: Int
     public var downloadDirectoryPath: String?
     public var appearance: AppearanceMode
@@ -325,7 +336,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     public init(
         schemaVersion: Int = AppPreferences.currentSchemaVersion,
         downloadDirectoryPath: String? = nil,
-        appearance: AppearanceMode = .system,
+        appearance: AppearanceMode = .catppuccin,
         accentColor: AppAccentColor = .blue,
         handoffAutoScreenshots: Bool = false,
         handoffFlowlistURLTemplate: String? = nil,
@@ -355,7 +366,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         // Legacy (pre-versioned) files omit schemaVersion: treat as version 0.
         self.schemaVersion = try container.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 0
         self.downloadDirectoryPath = try container.decodeIfPresent(String.self, forKey: .downloadDirectoryPath)
-        self.appearance = try container.decodeIfPresent(AppearanceMode.self, forKey: .appearance) ?? .system
+        self.appearance = try container.decodeIfPresent(AppearanceMode.self, forKey: .appearance) ?? .catppuccin
         self.accentColor = try container.decodeIfPresent(AppAccentColor.self, forKey: .accentColor) ?? .blue
         self.handoffAutoScreenshots = try container.decodeIfPresent(Bool.self, forKey: .handoffAutoScreenshots) ?? false
         self.handoffFlowlistURLTemplate = try container.decodeIfPresent(String.self, forKey: .handoffFlowlistURLTemplate)
@@ -384,7 +395,7 @@ public final class PreferencesStore: @unchecked Sendable {
         var defaults = AppPreferences(
             schemaVersion: AppPreferences.currentSchemaVersion,
             downloadDirectoryPath: legacyDownloadPath,
-            appearance: .system,
+            appearance: .catppuccin,
             accentColor: .blue
         )
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
@@ -421,7 +432,7 @@ public final class PreferencesStore: @unchecked Sendable {
         let defaults = AppPreferences(
             schemaVersion: AppPreferences.currentSchemaVersion,
             downloadDirectoryPath: legacyDownloadPath,
-            appearance: .system
+            appearance: .catppuccin
         )
         try writeLocked(defaults)
     }

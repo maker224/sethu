@@ -41,6 +41,10 @@ are negotiated on top of the Sethu core service channels.
   from any Android app to the **Send to Sethu Handoff** target, queue offline
   in FIFO order until acknowledged, and run on-device Vision OCR on macOS
   screenshots/images with one-tap **Copy Text (OCR)** and **Send to Flowlist**.
+- **Developer themes (macOS, Android, Windows):** six official dark palettes —
+  **Catppuccin** (Mocha), **Nord**, **Gruvbox**, **Everforest**, **Tokyo Night**
+  and **Rose Pine** — with 8 accent colors, live app-wide re-theme, legacy
+  preference migration, and swatch cards/buttons on every platform.
 - **macOS:** native `NSStatusItem` popover with live status icon and
   drag-and-drop targeting, spatial Bridge header, Context Rules, Live Drop &
   Vault, Adaptive Studio Remote controls, Grouped Focus Feed with inline media
