@@ -1,7 +1,7 @@
 # Sethu 1.1.18 — Release Notes
 
 **Release date:** 2026-12-24
-**Refreshed:** 2026-12-28 (same version 1.1.18 / build 20; all downloads rebuilt from main commit `53859d0`)
+**Refreshed:** 2026-12-28 (same version 1.1.18 / build 20; all downloads rebuilt from main commit `4c38274`)
 **Requires:** macOS 14 or newer (Apple silicon or Intel); Android 8.0+ (API 26+) for the Android companion; Windows 10/11 x64 for the Windows preview
 **Version:** macOS 1.1.18 (build 20) · Android 1.1.18 (versionCode 20) · Windows 1.1.18 (build 20)
 
@@ -10,14 +10,15 @@ update again on every click or offers a re-download of the version already
 installed.
 
 **2026-12-28 refresh:** all platform artifacts were rebuilt from the same main
-commit (`53859d0`) with source fingerprint `3b34d25aedbc3fbc88b1` and include:
+commit (`4c38274`) with source fingerprint `46571e47d01734c29b8c` and include:
 
 - **New developer themes (macOS, Android, Windows):** all previous themes were
   replaced with six official dark palettes — **Catppuccin** (Mocha), **Nord**,
   **Gruvbox** (Dark Medium), **Everforest** (Dark Medium), **Tokyo Night**
-  (Night), and **Rose Pine** — with 8 accent colors, live app-wide re-theme,
-  swatch/button pickers, automatic legacy preference migration, and a new **White** accent added as the default selected accent (old theme
-  names map to the closest new theme without resetting other settings).
+  (Night), and **Rose Pine** — with 9 accent colors (**White** default), live
+  app-wide re-theme, swatch/button pickers, and automatic legacy preference
+  migration (old theme names map to the closest new theme without resetting
+  other settings).
 - **Sethu Handoff** — private, local-first unified inbox across paired macOS
   and Android devices over LAN, manual IP, or Tailscale (`100.64.0.0/10`):
   `sethu.handoff.item` / `.ack` / `.sync` capabilities, unified `HandoffItem`
@@ -36,7 +37,7 @@ commit (`53859d0`) with source fingerprint `3b34d25aedbc3fbc88b1` and include:
   20-item Share Sheet cap, 500-item stored history cap, Share Target lifecycle
   keeps URI grants alive until streams are copied, accurate Sent/Queued
   confirmations after ack, and downloaded filename/display-name fixes.
-- **Header refresh placement:** macOS Refresh moved from the left toolbar to a circular button at the far right of the header bar; Android header keeps Refresh rightmost.
+- **Header refresh placement:** macOS Refresh now lives in the window title bar toolbar as a circular frosted-glass button on the trailing (right) edge, vertically aligned with the sidebar toggle and traffic lights; the floating content overlay was removed. Android header keeps Refresh rightmost.
 - **Performance:** single-pass SHA-256+CRC32, concurrent Vision OCR, bounded
   cached thumbnails on macOS/Android, unchanged-list rebuild skips in Android,
   off-main Flowlist CLI and Android text-send work, compact queue JSON.
@@ -45,24 +46,24 @@ commit (`53859d0`) with source fingerprint `3b34d25aedbc3fbc88b1` and include:
   stable numeric version (never offering `0.1.2` when `0.1.3` exists or a
   downgrade), plus Android/Windows updater fixes from 1.1.18.
 - Refreshed macOS/Android builds keep version/build `1.1.18` / `20` with new
-  fingerprint `3b34d25aedbc3fbc88b1`, so installed 1.1.18 macOS/Android builds
+  fingerprint `46571e47d01734c29b8c`, so installed 1.1.18 macOS/Android builds
   detect the refreshed downloadable as an in-app update.
 
 ## Downloadables
 
 - `Sethu-1.1.18-unsigned.dmg` — macOS app, ad-hoc signed, not Developer ID
-  notarized. 3,551,931 bytes. SHA-256
-  `fbb577defaf30c50ffde37b998f613d42b24067bb19e5e39eda224480a464ce4`
+  notarized. 3,566,392 bytes. SHA-256
+  `0623234ae5a65fc8349eadfa4ddc2c6ecd325ab626b5b7dd6c27fff23e243bbc`
 - `Sethu-1.1.18-android.apk` — Android companion, debug-signed for sideloading
   (APK Signature Scheme v2, same signing key as previous releases). 1,056,979 bytes.
   SHA-256
-  `f90d7ccc8006c582ad0391118fc5ca2b95ed6a02ac384eeeb9b963195ffdb4f7`
+  `a1f6c602f34d3d0431e8e80f81f877a2acc5d1f41cdb3171efd7a78a349abce6`
 - `Sethu-1.1.18-win-x64-preview.exe` — Windows preview app (self-contained
-  single-file x64). 45,308,888 bytes. SHA-256
-  `7eced2a9be68b1796a48f808547c9b58368478dc39f1b8f6c73cc6d8a1a1da54`
+  single-file x64). 45,308,889 bytes. SHA-256
+  `ce0ca1980768e093c8a12a36abbc041deaf85d0ce3eda588f1aa9f27d4f70d53`
 - `Sethu-Setup-1.1.18-win-x64.exe` — Windows Inno Setup installer.
-  40,529,556 bytes. SHA-256
-  `38fcbed4830fb77e9594ef06d9efb2e8e6429eee18d25f8163f75e570c7fc2e4`
+  40,529,965 bytes. SHA-256
+  `0c9ed9fd4a141f01bef7ed8f4946e8e891a8f7f15787ed8e57f7cc7a47a9aee2`
 - `SHA256SUMS.txt` — combined checksums for all four files.
 
 Verify with `shasum -a 256 -c SHA256SUMS.txt`.
@@ -123,10 +124,10 @@ Verify with `shasum -a 256 -c SHA256SUMS.txt`.
   signs, and verifies as `versionName 1.1.18`, `versionCode 20`.
 - Windows: **39/39** Core xUnit tests pass; Windows app Debug build succeeds;
   CI silently installs/uninstalls the installer. Windows artifacts were rebuilt
-  from commit `53859d0` in CI run `52332133843`.
+  from commit `4c38274` in CI run `52332133843`.
 - Artifacts verified: DMG Info.plist 1.1.18 build 20, fingerprint
-  `3b34d25aedbc3fbc88b1`, codesign OK, checksums OK; APK versionName 1.1.18,
-  versionCode 20, BuildConfig/dex fingerprint `3b34d25aedbc3fbc88b1`, checksum
+  `46571e47d01734c29b8c`, codesign OK, checksums OK; APK versionName 1.1.18,
+  versionCode 20, BuildConfig/dex fingerprint `46571e47d01734c29b8c`, checksum
   OK; Windows preview/installer checksums OK; combined `SHA256SUMS.txt`
   verifies.
 
@@ -164,4 +165,4 @@ Verify with `shasum -a 256 -c SHA256SUMS.txt`.
   providers may vary. No support for share-input-devices, virtual monitor, or
   ModemManager telephony.
 
-<!-- sethu-release: {"android":{"build":20,"fingerprint":"3b34d25aedbc3fbc88b1","version":"1.1.18"},"macos":{"build":20,"fingerprint":"3b34d25aedbc3fbc88b1","version":"1.1.18"}} -->
+<!-- sethu-release: {"android":{"build":20,"fingerprint":"46571e47d01734c29b8c","version":"1.1.18"},"macos":{"build":20,"fingerprint":"46571e47d01734c29b8c","version":"1.1.18"}} -->

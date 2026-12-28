@@ -1304,7 +1304,7 @@ error response (no bundled SFTP server).
 - Uploaded to GitHub release v1.1.18 with refreshed release notes:
   - DMG — 3,563,502 B — `cc7bdeb354e035370a4f9be4ada00a3d62c622d3e91e48834be7f314c005c07f`
   - APK — 1,056,279 B — `e273e4f69a50a5bbc2807167a2aa7b73f61e05d075eeb5bc7b38f86618614f10`
-  - Windows preview — 45,308,888 B — `ef32f1a32842bb5f38b9935ccd6d582b14b37a38d59479106a7b1d6d624750bf`
+  - Windows preview — 45,308,889 B — `ef32f1a32842bb5f38b9935ccd6d582b14b37a38d59479106a7b1d6d624750bf`
   - Setup — 40,529,362 B — `1ff63f67dea8e3d68e3a2240e8bbd51e1f5d0c71dafd0cb520544ca149fb3e30`
 
 ## Developer themes refresh — Catppuccin, Nord, Gruvbox, Everforest, Tokyo Night, Rose Pine (2026-12-28)
@@ -1337,21 +1337,21 @@ error response (no bundled SFTP server).
 | Windows Core tests | `dotnet test tests/Sethu.Windows.Core.Tests` | **PASS** — 39/39 |
 | Windows theme catalog | reflection check of built Sethu.dll | **PASS** — six themes, six palettes, legacy mapping (rose→Rose Pine, ocean→Nord, etc.) |
 
-## Final v1.1.18 themes + White accent refresh & all-downloads sync — commit 53859d0 (2026-12-28)
+## Final v1.1.18 themes + White accent refresh & all-downloads sync — commit 4c38274 (2026-12-28)
 
-- Source fingerprint `3b34d25aedbc3fbc88b1`; version/build remains 1.1.18 / 20.
+- Source fingerprint `46571e47d01734c29b8c`; version/build remains 1.1.18 / 20.
 - Local builds: macOS `scripts/package-release.sh 1.1.18`; Android
   `scripts/build-android.sh 1.1.18`; Windows preview + installer from CI run
-  52339702531 windows job SUCCESS at 53859d0 (silent install/uninstall smoke).
+  52343439440 windows job SUCCESS at 4c38274 (silent install/uninstall smoke).
 - Verification: DMG mount/Info.plist 1.1.18 build 20/fingerprint/codesign OK;
   APK `aapt2` versionName 1.1.18 versionCode 20 + dex fingerprint OK; all four
   remote downloads re-fetched and verified against `SHA256SUMS.txt` and
   `SHA256SUMS-windows-preview.txt`; release marker updated.
 - Final assets uploaded to GitHub release v1.1.18:
-  - DMG 3,551,931 B `fbb577defaf30c50ffde37b998f613d42b24067bb19e5e39eda224480a464ce4`
-  - APK 1,056,979 B `f90d7ccc8006c582ad0391118fc5ca2b95ed6a02ac384eeeb9b963195ffdb4f7`
-  - Windows preview 45,308,888 B `7eced2a9be68b1796a48f808547c9b58368478dc39f1b8f6c73cc6d8a1a1da54`
-  - Setup 40,529,556 B `38fcbed4830fb77e9594ef06d9efb2e8e6429eee18d25f8163f75e570c7fc2e4`
+  - DMG 3,566,392 B `0623234ae5a65fc8349eadfa4ddc2c6ecd325ab626b5b7dd6c27fff23e243bbc`
+  - APK 1,056,979 B `a1f6c602f34d3d0431e8e80f81f877a2acc5d1f41cdb3171efd7a78a349abce6`
+  - Windows preview 45,308,889 B `ce0ca1980768e093c8a12a36abbc041deaf85d0ce3eda588f1aa9f27d4f70d53`
+  - Setup 40,529,965 B `0c9ed9fd4a141f01bef7ed8f4946e8e891a8f7f15787ed8e57f7cc7a47a9aee2`
 
 ## White accent default (2026-12-28)
 
@@ -1369,8 +1369,8 @@ error response (no bundled SFTP server).
   Blue→White, explicit v2 Blue preserved, White round-trip); Android unchanged
   `90/90` (no Android accent selector).
 
-## Header refresh moved to right side (2026-12-28)
+## Header refresh in trailing titlebar toolbar (2026-12-28)
 
-- macOS ContentView: removed toolbar primaryAction Refresh (left side beside sidebar toggle) and added circular `arrow.clockwise` button at topTrailing of the header bar (`padding top 11 / trailing 20`), with accessibility label/help preserved.
-- Rebuilt local `/Applications/Sethu.app` and verified via screenshot: refresh icon sits at far top-right of header bar; 236/236 macOS tests pass.
+- macOS ContentView: removed the floating `.overlay(alignment: .topTrailing)` refresh button from the content pane and attached Refresh to the detail column's `.toolbar` so it renders in the window title bar at the trailing (right) edge. Uses `ToolbarSpacer(.flexible)` + `ToolbarItem(placement: .primaryAction)` on macOS 26+ (`.secondaryAction` trailing fallback on macOS 14–15). Circular `HeaderRefreshButton` (`arrow.clockwise`, 28×28 frosted glass circle, hover highlight/scale, press scale/opacity, help + accessibility label) matches the native sidebar toggle.
+- Verified via rebuilt local `/Applications/Sethu.app` (fingerprint `46571e47d01734c29b8c`) screenshot: refresh button sits on the far right of the title bar, vertically aligned with the sidebar toggle/traffic lights, and no longer overlaps the card border below the header; 236/236 macOS tests pass.
 - Android header already lays out History then Refresh as rightmost controls.

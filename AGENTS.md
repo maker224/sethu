@@ -842,7 +842,7 @@ project. Re-read it at the start of every session and after any context compacti
   cc7bdeb354e035370a4f9be4ada00a3d62c622d3e91e48834be7f314c005c07f,
   APK 1,056,279 B SHA-256
   e273e4f69a50a5bbc2807167a2aa7b73f61e05d075eeb5bc7b38f86618614f10,
-  Windows preview 45,308,888 B SHA-256
+  Windows preview 45,308,889 B SHA-256
   ef32f1a32842bb5f38b9935ccd6d582b14b37a38d59479106a7b1d6d624750bf,
   installer 40,529,362 B SHA-256
   1ff63f67dea8e3d68e3a2240e8bbd51e1f5d0c71dafd0cb520544ca149fb3e30.
@@ -860,19 +860,19 @@ project. Re-read it at the start of every session and after any context compacti
   release unit tests + APK build), Windows app Debug build + 39/39 Core tests
   + Windows ThemeManager palette/migration check.
 
-- v1.1.18 themes + all-downloads refresh (2026-12-28, commit 53859d0): replaced
+- v1.1.18 themes + all-downloads refresh (2026-12-28, commit 4c38274): replaced
   themes on macOS/Android/Windows with Catppuccin, Nord, Gruvbox, Everforest,
   Tokyo Night and Rose Pine (official dark palettes, legacy theme key
   normalization, 9 accents with White default), moved macOS Refresh to the
   right side of the header bar, and rebuilt/uploaded all v1.1.18 downloads
-  including the White default accent with fingerprint `3b34d25aedbc3fbc88b1`: DMG 3,551,931 B SHA-256
-  `fbb577defaf30c50ffde37b998f613d42b24067bb19e5e39eda224480a464ce4`, APK
+  including the White default accent with fingerprint `46571e47d01734c29b8c`: DMG 3,566,392 B SHA-256
+  `0623234ae5a65fc8349eadfa4ddc2c6ecd325ab626b5b7dd6c27fff23e243bbc`, APK
   1,056,979 B SHA-256
-  `f90d7ccc8006c582ad0391118fc5ca2b95ed6a02ac384eeeb9b963195ffdb4f7`,
-  Windows preview 45,308,888 B SHA-256
-  `7eced2a9be68b1796a48f808547c9b58368478dc39f1b8f6c73cc6d8a1a1da54`,
-  installer 40,529,556 B SHA-256
-  `38fcbed4830fb77e9594ef06d9efb2e8e6429eee18d25f8163f75e570c7fc2e4`.
+  `a1f6c602f34d3d0431e8e80f81f877a2acc5d1f41cdb3171efd7a78a349abce6`,
+  Windows preview 45,308,889 B SHA-256
+  `ce0ca1980768e093c8a12a36abbc041deaf85d0ce3eda588f1aa9f27d4f70d53`,
+  installer 40,529,965 B SHA-256
+  `0c9ed9fd4a141f01bef7ed8f4946e8e891a8f7f15787ed8e57f7cc7a47a9aee2`.
   Verified macOS 236/236 + Release DMG mount/codesign, Android 90/90 + APK
   version/fingerprint, Windows CI build/39 Core tests, remote checksums.
 
@@ -884,4 +884,11 @@ project. Re-read it at the start of every session and after any context compacti
   explicit v2 Blue. Verified macOS 236/236 tests, Windows build + 39/39 Core
   tests + prefs migration check, Android unchanged 90/90.
 
-- Header refresh placement (2026-12-28): macOS ContentView refresh button moved from left toolbar to circular glass button at top-right of the header bar (verified on rebuilt local /Applications/Sethu.app; 236/236 macOS tests); Android header keeps History then Refresh rightmost.
+- Header refresh placement (2026-12-28): macOS ContentView refresh button now
+  lives in the window title bar via the detail column's `.toolbar`, sitting on
+  the trailing (right) edge aligned with the sidebar toggle and traffic lights
+  with matching frosted-glass circular styling and hover/press feedback; the
+  earlier floating top-right content overlay (which could overlap cards below
+  the header) was removed. Verified on rebuilt local /Applications/Sethu.app
+  via screenshot; 236/236 macOS tests; Android header keeps History then
+  Refresh rightmost.
