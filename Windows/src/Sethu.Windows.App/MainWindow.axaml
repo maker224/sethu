@@ -299,7 +299,7 @@
             <Border Classes="card">
               <StackPanel Spacing="10">
                 <TextBlock Text="APPEARANCE" Classes="eyebrow"/>
-                <TextBlock x:Name="ThemeSummaryText" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Text="Theme Catppuccin · Blue accent"/>
+                <TextBlock x:Name="ThemeSummaryText" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Text="Theme Catppuccin · White accent"/>
                 <TextBlock Text="Theme" Classes="eyebrow"/>
                 <WrapPanel x:Name="ThemesPanel"/>
                 <TextBlock Text="Accent color" Classes="eyebrow" Margin="0,4,0,0"/>

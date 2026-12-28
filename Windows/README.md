@@ -11,7 +11,7 @@ Implemented through Windows Tasks 1–3:
 
 - Avalonia shell with themed sidebar, Bridge, Drop & Vault, Adaptive Studio
   Remote, Grouped Focus Feed, Settings, Permissions and Help surfaces.
-- 6 developer themes (Catppuccin, Nord, Gruvbox, Everforest, Tokyo Night, Rose Pine) + 8 accent colors persisted in local preferences; legacy theme names migrate automatically
+- 6 developer themes (Catppuccin, Nord, Gruvbox, Everforest, Tokyo Night, Rose Pine) + 9 accent colors (White default) persisted in local preferences; legacy theme names migrate automatically
   verified via UI screenshot.
 - Live `SethuNode` integration: UDP/mDNS/manual discovery, TCP listener,
   pinned mutual TLS 1.2, pairing code/accept/reject/unpair, reconnect, Ping,

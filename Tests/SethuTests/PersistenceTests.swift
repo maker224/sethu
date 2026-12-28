@@ -67,6 +67,7 @@ final class PersistenceTests: XCTestCase {
         let initial = store.load(legacyDownloadPath: "/tmp/legacy")
         XCTAssertEqual(initial.downloadDirectoryPath, "/tmp/legacy")
         XCTAssertEqual(initial.appearance, .catppuccin)
+        XCTAssertEqual(initial.accentColor, .white)
         XCTAssertEqual(initial.schemaVersion, AppPreferences.currentSchemaVersion)
 
         // Round-trip + permissions.
@@ -88,7 +89,9 @@ final class PersistenceTests: XCTestCase {
         XCTAssertEqual(AppearanceMode.allCases.map(\.displayName), [
             "Catppuccin", "Nord", "Gruvbox", "Everforest", "Tokyo Night", "Rose Pine"
         ])
-        XCTAssertEqual(AppAccentColor.allCases.count, 8)
+        XCTAssertEqual(AppAccentColor.allCases.count, 9)
+        XCTAssertTrue(AppAccentColor.allCases.contains(.white))
+        XCTAssertEqual(AppAccentColor.white.displayName, "White")
 
         // Migration from pre-versioned JSON (schemaVersion omitted).
         try Data(#"{"downloadDirectoryPath":"/tmp/old-version"}"#.utf8).write(to: store.fileURL)
@@ -96,7 +99,7 @@ final class PersistenceTests: XCTestCase {
         XCTAssertEqual(migrated.schemaVersion, AppPreferences.currentSchemaVersion)
         XCTAssertEqual(migrated.downloadDirectoryPath, "/tmp/old-version")
         XCTAssertEqual(migrated.appearance, .catppuccin)
-        XCTAssertEqual(migrated.accentColor, .blue)
+        XCTAssertEqual(migrated.accentColor, .white)
         let migratedRaw = try JSONSerialization.jsonObject(with: Data(contentsOf: store.fileURL)) as? [String: Any]
         XCTAssertEqual(migratedRaw?["schemaVersion"] as? Int, AppPreferences.currentSchemaVersion)
 
@@ -116,6 +119,17 @@ final class PersistenceTests: XCTestCase {
         ] {
             XCTAssertEqual(AppearanceMode.normalize(legacy), expected, "legacy \(legacy)")
         }
+        // Legacy default Blue migrates to White; custom accents remain unchanged.
+        try Data(#"{"schemaVersion":4,"downloadDirectoryPath":"/tmp/legacy-accent","appearance":"nord","accentColor":"blue"}"#.utf8).write(to: store.fileURL)
+        let migratedBlue = store.load()
+        XCTAssertEqual(migratedBlue.accentColor, .white)
+        XCTAssertEqual(migratedBlue.appearance, .nord)
+        try Data(#"{"schemaVersion":4,"downloadDirectoryPath":"/tmp/legacy-accent","appearance":"nord","accentColor":"purple"}"#.utf8).write(to: store.fileURL)
+        XCTAssertEqual(store.load().accentColor, .purple)
+        let whitePrefs = AppPreferences(downloadDirectoryPath: "/tmp/downloads", appearance: .catppuccin, accentColor: .white)
+        try store.save(whitePrefs)
+        XCTAssertEqual(store.load(), whitePrefs)
+
         let legacyPrefs = AppPreferences(downloadDirectoryPath: "/tmp/keep", appearance: .rosePine, accentColor: .orange)
         let encoded = try JSONEncoder().encode(legacyPrefs)
         XCTAssertEqual(try JSONDecoder().decode(AppPreferences.self, from: encoded), legacyPrefs)
@@ -123,7 +137,7 @@ final class PersistenceTests: XCTestCase {
         // Corrupt recovery: backup created, defaults returned, store usable again.
         try Data("{ not valid json".utf8).write(to: store.fileURL)
         let recovered = store.load(legacyDownloadPath: "/tmp/recovered")
-        XCTAssertEqual(recovered, AppPreferences(schemaVersion: AppPreferences.currentSchemaVersion, downloadDirectoryPath: "/tmp/recovered", appearance: .catppuccin, accentColor: .blue))
+        XCTAssertEqual(recovered, AppPreferences(schemaVersion: AppPreferences.currentSchemaVersion, downloadDirectoryPath: "/tmp/recovered", appearance: .catppuccin, accentColor: .white))
         XCTAssertEqual(corruptBackups(in: dir, prefix: "preferences.json").count, 1)
         XCTAssertFalse(FileManager.default.fileExists(atPath: store.fileURL.path))
         try store.save(saved)

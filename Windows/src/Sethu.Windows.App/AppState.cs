@@ -7,8 +7,9 @@ namespace Sethu.Windows;
 
 public sealed class UserPreferences
 {
+    public int Version { get; set; } = 2;
     public string Theme { get; set; } = "Catppuccin";
-    public string Accent { get; set; } = "Blue";
+    public string Accent { get; set; } = "White";
 
     public static readonly string[] Themes =
     {
@@ -37,8 +38,18 @@ public sealed class UserPreferences
 
     public static readonly string[] Accents =
     {
-        "Blue", "Purple", "Pink", "Orange", "Green", "Teal", "Red", "Graphite"
+        "White", "Blue", "Purple", "Pink", "Orange", "Green", "Teal", "Red", "Graphite"
     };
+
+    public static string NormalizeAccent(string? raw)
+    {
+        var value = (raw ?? "").Trim();
+        foreach (var accent in Accents)
+        {
+            if (string.Equals(accent, value, StringComparison.OrdinalIgnoreCase)) return accent;
+        }
+        return "White";
+    }
 
     public static UserPreferences Load(string path)
     {
@@ -49,12 +60,18 @@ public sealed class UserPreferences
                 var node = JsonNode.Parse(File.ReadAllText(path))?.AsObject();
                 if (node is not null)
                 {
+                    var version = node["version"]?.GetValue<int>() ?? 0;
                     var theme = node["theme"]?.GetValue<string>() ?? "Catppuccin";
-                    var accent = node["accent"]?.GetValue<string>() ?? "Blue";
+                    var accent = node["accent"]?.GetValue<string>() ?? "White";
+                    // Blue was the old built-in accent default; migrate it to the
+                    // new White default while preserving explicit non-blue choices.
+                    if (version < 2 && string.Equals(accent, "Blue", StringComparison.OrdinalIgnoreCase))
+                        accent = "White";
                     return new UserPreferences
                     {
+                        Version = 2,
                         Theme = NormalizeTheme(theme),
-                        Accent = Accents.Contains(accent) ? accent : "Blue"
+                        Accent = NormalizeAccent(accent)
                     };
                 }
             }
@@ -68,8 +85,10 @@ public sealed class UserPreferences
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(path, new JsonObject { ["theme"] = Theme, ["accent"] = Accent }
-                .ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+            File.WriteAllText(path, new JsonObject
+                {
+                    ["version"] = 2, ["theme"] = Theme, ["accent"] = Accent
+                }.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         }
         catch { }
     }
@@ -96,6 +115,7 @@ public static class ThemeManager
 
     private static readonly Dictionary<string, Color> AccentColors = new(StringComparer.OrdinalIgnoreCase)
     {
+        ["White"] = Color.Parse("#FFFFFF"),
         ["Blue"] = Color.Parse("#4F6BFF"),
         ["Purple"] = Color.Parse("#8B5CF6"),
         ["Pink"] = Color.Parse("#EC4899"),
@@ -109,7 +129,7 @@ public static class ThemeManager
     public static string HexOf(string accent) => "#" + AccentColor(accent).ToString()[3..];
 
     public static Color AccentColor(string accent) =>
-        AccentColors.TryGetValue(accent, out var color) ? color : AccentColors["Blue"];
+        AccentColors.TryGetValue(accent, out var color) ? color : AccentColors["White"];
 
     public static void Apply(Application app, UserPreferences prefs)
     {

@@ -43,7 +43,7 @@ are negotiated on top of the Sethu core service channels.
   screenshots/images with one-tap **Copy Text (OCR)** and **Send to Flowlist**.
 - **Developer themes (macOS, Android, Windows):** six official dark palettes —
   **Catppuccin** (Mocha), **Nord**, **Gruvbox**, **Everforest**, **Tokyo Night**
-  and **Rose Pine** — with 8 accent colors, live app-wide re-theme, legacy
+  and **Rose Pine** — with 9 accent colors (White default, Blue, Purple, Pink, Orange, Green, Teal, Red, Graphite), live app-wide re-theme, legacy
   preference migration, and swatch cards/buttons on every platform.
 - **macOS:** native `NSStatusItem` popover with live status icon and
   drag-and-drop targeting, spatial Bridge header, Context Rules, Live Drop &

@@ -874,3 +874,11 @@ project. Re-read it at the start of every session and after any context compacti
   `8ac7b9758bf0371c14354b8bac2a84e570dec2b1b75bb055ff87d4c5ad7425df`.
   Verified macOS 236/236 + Release DMG mount/codesign, Android 90/90 + APK
   version/fingerprint, Windows CI build/39 Core tests, remote checksums.
+
+- White accent default (2026-12-28): added White to macOS/Windows accent
+  palettes (9 total, White first) and made it default for new/reset
+  preferences; macOS schema v5 migrates legacy default Blue -> White while
+  preserving custom accents and keeps dark checkmark contrast on the white
+  swatch; Windows preferences v2 migrates legacy Blue -> White while preserving
+  explicit v2 Blue. Verified macOS 236/236 tests, Windows build + 39/39 Core
+  tests + prefs migration check, Android unchanged 90/90.

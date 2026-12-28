@@ -1352,3 +1352,19 @@ error response (no bundled SFTP server).
   - APK 1,056,971 B `1f504871e42dbf93ba920c815eb4f6f3364d19eac3063376e37292c23807d44e`
   - Windows preview 45,308,890 B `4652a9a698f028567558df52dea32f69740e3e9c567b1a293c2142a19fa66634`
   - Setup 40,529,473 B `8ac7b9758bf0371c14354b8bac2a84e570dec2b1b75bb055ff87d4c5ad7425df`
+
+## White accent default (2026-12-28)
+
+- Added **White** accent on macOS and Windows (9 accents total, White first)
+  and made it the default for new/reset preferences.
+- macOS `AppPreferences.currentSchemaVersion = 5`: existing files with the old
+  default Blue accent migrate to White; explicit non-blue accents are preserved.
+  White swatch checkmark uses dark contrast; accent picker shows 9 circles.
+- Windows preferences save `version: 2`: legacy files with default Blue migrate
+  to White; v2 files preserve explicit Blue and other colors; theme summary
+  defaults to `Theme Catppuccin · White accent`.
+- Verification: macOS `236/236` XCTest (default White, white round-trip, v4
+  Blue→White, v4 Purple preserved); Windows app Debug build + Core `39/39` +
+  reflection/load-save check (accents list starts White, default White, legacy
+  Blue→White, explicit v2 Blue preserved, White round-trip); Android unchanged
+  `90/90` (no Android accent selector).

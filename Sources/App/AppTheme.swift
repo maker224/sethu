@@ -96,6 +96,7 @@ extension AppModel {
 extension AppAccentColor {
     var color: Color {
         switch self {
+        case .white: return .white
         case .blue: return Color(red: 0.184, green: 0.420, blue: 1.0)
         case .purple: return Color(red: 0.486, green: 0.227, blue: 0.929)
         case .pink: return Color(red: 0.859, green: 0.153, blue: 0.467)
@@ -122,7 +123,7 @@ extension EnvironmentValues {
 }
 
 private struct AppAccentKey: EnvironmentKey {
-    static let defaultValue: Color = AppAccentColor.blue.color
+    static let defaultValue: Color = AppAccentColor.white.color
 }
 
 extension EnvironmentValues {

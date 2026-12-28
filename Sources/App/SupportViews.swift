@@ -179,7 +179,7 @@ struct SettingsView: View {
                                             if selected {
                                                 Image(systemName: "checkmark")
                                                     .font(.system(size: 9, weight: .bold))
-                                                    .foregroundStyle(.white)
+                                                    .foregroundStyle(accent == .white ? Color.black.opacity(0.82) : Color.white)
                                             }
                                         }
                                 }

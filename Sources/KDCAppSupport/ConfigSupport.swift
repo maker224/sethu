@@ -306,6 +306,7 @@ public enum AppearanceMode: String, Codable, Sendable, CaseIterable {
 }
 
 public enum AppAccentColor: String, Codable, Sendable, CaseIterable {
+    case white
     case blue
     case purple
     case pink
@@ -321,7 +322,7 @@ public enum AppAccentColor: String, Codable, Sendable, CaseIterable {
 }
 
 public struct AppPreferences: Codable, Equatable, Sendable {
-    public static let currentSchemaVersion = 4
+    public static let currentSchemaVersion = 5
     public var schemaVersion: Int
     public var downloadDirectoryPath: String?
     public var appearance: AppearanceMode
@@ -337,7 +338,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         schemaVersion: Int = AppPreferences.currentSchemaVersion,
         downloadDirectoryPath: String? = nil,
         appearance: AppearanceMode = .catppuccin,
-        accentColor: AppAccentColor = .blue,
+        accentColor: AppAccentColor = .white,
         handoffAutoScreenshots: Bool = false,
         handoffFlowlistURLTemplate: String? = nil,
         handoffFlowlistHookPath: String? = nil
@@ -367,7 +368,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         self.schemaVersion = try container.decodeIfPresent(Int.self, forKey: .schemaVersion) ?? 0
         self.downloadDirectoryPath = try container.decodeIfPresent(String.self, forKey: .downloadDirectoryPath)
         self.appearance = try container.decodeIfPresent(AppearanceMode.self, forKey: .appearance) ?? .catppuccin
-        self.accentColor = try container.decodeIfPresent(AppAccentColor.self, forKey: .accentColor) ?? .blue
+        self.accentColor = try container.decodeIfPresent(AppAccentColor.self, forKey: .accentColor) ?? .white
         self.handoffAutoScreenshots = try container.decodeIfPresent(Bool.self, forKey: .handoffAutoScreenshots) ?? false
         self.handoffFlowlistURLTemplate = try container.decodeIfPresent(String.self, forKey: .handoffFlowlistURLTemplate)
         self.handoffFlowlistHookPath = try container.decodeIfPresent(String.self, forKey: .handoffFlowlistHookPath)
@@ -396,7 +397,7 @@ public final class PreferencesStore: @unchecked Sendable {
             schemaVersion: AppPreferences.currentSchemaVersion,
             downloadDirectoryPath: legacyDownloadPath,
             appearance: .catppuccin,
-            accentColor: .blue
+            accentColor: .white
         )
         guard FileManager.default.fileExists(atPath: fileURL.path) else {
             return defaults
@@ -408,6 +409,11 @@ public final class PreferencesStore: @unchecked Sendable {
                 // Migration: preserve fields, fill from legacy defaults when missing, bump version.
                 if preferences.downloadDirectoryPath == nil {
                     preferences.downloadDirectoryPath = legacyDownloadPath
+                }
+                // Blue was the old built-in default; migrating it to the new default
+                // White keeps the default selection current without touching custom accents.
+                if preferences.schemaVersion < 5, preferences.accentColor == .blue {
+                    preferences.accentColor = .white
                 }
                 preferences.schemaVersion = AppPreferences.currentSchemaVersion
                 try? writeLocked(preferences)
