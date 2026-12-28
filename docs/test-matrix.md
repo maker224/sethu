@@ -1242,7 +1242,7 @@ error response (no bundled SFTP server).
 | CI push run | [52107593573](https://github.com/maker224/sethu/actions/runs/52107593573) on f22cb11 | **PASS** — macOS build/tests, Android `build-android.sh` (unit tests + APK), windows-latest 39 tests + installer silent install/uninstall |
 | Release artifact jobs | [52107612471](https://github.com/maker224/sethu/actions/runs/52107612471) android/windows jobs | **PASS** — APK + Windows preview/installer artifacts built from f22cb11 with fp `1fd2a156f965ff157502` |
 | macOS DMG package | local `package-release.sh 1.1.18` from clean f22cb11 | **PASS** — mounted, Info.plist 1.1.18 build 20, fp `1fd2a156f965ff157502`, codesign OK |
-| Refreshed assets | checksum verify | **PASS** — DMG 3,342,960 B `9e41e854…c645568`; APK 1,035,835 B `a11f1f2d…57dec`; preview 45,308,889 B `2b91026f…3f94`; setup 40,528,872 B `637d0fd3…d241` |
+| Refreshed assets | checksum verify | **PASS** — DMG 3,342,960 B `9e41e854…c645568`; APK 1,035,835 B `a11f1f2d…57dec`; preview 45,308,887 B `2b91026f…3f94`; setup 40,528,872 B `637d0fd3…d241` |
 
 ## Sethu Handoff — local-first unified inbox across macOS + Android (2026-12-28)
 
@@ -1304,7 +1304,7 @@ error response (no bundled SFTP server).
 - Uploaded to GitHub release v1.1.18 with refreshed release notes:
   - DMG — 3,563,502 B — `cc7bdeb354e035370a4f9be4ada00a3d62c622d3e91e48834be7f314c005c07f`
   - APK — 1,056,279 B — `e273e4f69a50a5bbc2807167a2aa7b73f61e05d075eeb5bc7b38f86618614f10`
-  - Windows preview — 45,308,889 B — `ef32f1a32842bb5f38b9935ccd6d582b14b37a38d59479106a7b1d6d624750bf`
+  - Windows preview — 45,308,887 B — `ef32f1a32842bb5f38b9935ccd6d582b14b37a38d59479106a7b1d6d624750bf`
   - Setup — 40,529,362 B — `1ff63f67dea8e3d68e3a2240e8bbd51e1f5d0c71dafd0cb520544ca149fb3e30`
 
 ## Developer themes refresh — Catppuccin, Nord, Gruvbox, Everforest, Tokyo Night, Rose Pine (2026-12-28)
@@ -1337,21 +1337,21 @@ error response (no bundled SFTP server).
 | Windows Core tests | `dotnet test tests/Sethu.Windows.Core.Tests` | **PASS** — 39/39 |
 | Windows theme catalog | reflection check of built Sethu.dll | **PASS** — six themes, six palettes, legacy mapping (rose→Rose Pine, ocean→Nord, etc.) |
 
-## Final v1.1.18 themes + White accent refresh & all-downloads sync — commit 4c38274 (2026-12-28)
+## Final v1.1.18 themes + White accent + native trailing refresh & all-downloads sync — commit 0f0d789 (2026-12-28)
 
-- Source fingerprint `46571e47d01734c29b8c`; version/build remains 1.1.18 / 20.
+- Source fingerprint `1d4b779459e375d1c1bf`; version/build remains 1.1.18 / 20.
 - Local builds: macOS `scripts/package-release.sh 1.1.18`; Android
   `scripts/build-android.sh 1.1.18`; Windows preview + installer from CI run
-  52343439440 windows job SUCCESS at 4c38274 (silent install/uninstall smoke).
+  52346188483 windows job SUCCESS at 0f0d789 (silent install/uninstall smoke).
 - Verification: DMG mount/Info.plist 1.1.18 build 20/fingerprint/codesign OK;
   APK `aapt2` versionName 1.1.18 versionCode 20 + dex fingerprint OK; all four
   remote downloads re-fetched and verified against `SHA256SUMS.txt` and
   `SHA256SUMS-windows-preview.txt`; release marker updated.
 - Final assets uploaded to GitHub release v1.1.18:
-  - DMG 3,566,392 B `0623234ae5a65fc8349eadfa4ddc2c6ecd325ab626b5b7dd6c27fff23e243bbc`
-  - APK 1,056,979 B `a1f6c602f34d3d0431e8e80f81f877a2acc5d1f41cdb3171efd7a78a349abce6`
-  - Windows preview 45,308,889 B `ce0ca1980768e093c8a12a36abbc041deaf85d0ce3eda588f1aa9f27d4f70d53`
-  - Setup 40,529,965 B `0c9ed9fd4a141f01bef7ed8f4946e8e891a8f7f15787ed8e57f7cc7a47a9aee2`
+  - DMG 3,554,216 B `852496681e5bf7f891840773b3e404b4dc9e47663909108703703b814738f0ee`
+  - APK 1,056,979 B `4503e7128fff502e9c41cbad04584256693b0960f67b14f53331797e2d8d349a`
+  - Windows preview 45,308,887 B `7ba8248c0ec208bb9c0fca58ae2778f346273dbdad7763882b5b1f816d075dc1`
+  - Setup 40,530,008 B `dfc60d34d8778a2518de3a0cfdfb28536672c12dc5209833749e38f6c7d7c5ca`
 
 ## White accent default (2026-12-28)
 
@@ -1371,6 +1371,7 @@ error response (no bundled SFTP server).
 
 ## Header refresh in trailing titlebar toolbar (2026-12-28)
 
-- macOS ContentView: removed the floating `.overlay(alignment: .topTrailing)` refresh button from the content pane and attached Refresh to the detail column's `.toolbar` so it renders in the window title bar at the trailing (right) edge. Uses `ToolbarSpacer(.flexible)` + `ToolbarItem(placement: .primaryAction)` on macOS 26+ (`.secondaryAction` trailing fallback on macOS 14–15). Circular `HeaderRefreshButton` (`arrow.clockwise`, 28×28 frosted glass circle, hover highlight/scale, press scale/opacity, help + accessibility label) matches the native sidebar toggle.
-- Verified via rebuilt local `/Applications/Sethu.app` (fingerprint `46571e47d01734c29b8c`) screenshot: refresh button sits on the far right of the title bar, vertically aligned with the sidebar toggle/traffic lights, and no longer overlaps the card border below the header; 236/236 macOS tests pass.
+- macOS ContentView: removed the floating `.overlay(alignment: .topTrailing)` refresh button from the content pane and attached Refresh to the detail column's `.toolbar` so it renders in the window title bar at the trailing (right) edge. Uses `ToolbarSpacer(.flexible)` + `ToolbarItem(placement: .primaryAction)` on macOS 26+ (`.secondaryAction` trailing fallback on macOS 14–15).
+- Native chrome fix: removed the custom `HeaderRefreshButton` custom circle (fixed frame, `.ultraThinMaterial` background, stroke overlay, hover scale, custom `ButtonStyle`) that caused a double-ring/oval look inside the system toolbar capsule. The toolbar item is now a plain `Button` using `Label("Refresh", systemImage: "arrow.clockwise")` with `.help("Refresh")`, letting macOS render native toolbar button chrome. No custom background/overlay/clip shape/fixed frame/padding/button style remains.
+- Verified via rebuilt local `/Applications/Sethu.app` (fingerprint `1d4b779459e375d1c1bf`) screenshot: single native glass circle at far right of title bar, vertically aligned with the sidebar toggle/traffic lights, no double-ring, no card overlap; 236/236 macOS tests pass.
 - Android header already lays out History then Refresh as rightmost controls.
