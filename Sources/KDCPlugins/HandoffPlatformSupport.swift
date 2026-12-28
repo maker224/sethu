@@ -114,8 +114,18 @@ public enum HandoffScreenshotFilter {
         "png", "jpg", "jpeg", "heic", "heif", "tif", "tiff", "webp"
     ]
     private static let screenshotKeywords = [
+        // English + common capture tools
         "screenshot", "screen shot", "screencapture", "screen capture", "cleanshot",
-        "截屏", "截图", "스크린샷"
+        // macOS localized default screenshot names
+        "bildschirmfoto", "capture d'écran", "capture d'ecran", "captura de pantalla",
+        "captura de tela", "captura de ecrã", "schermata", "schermafbeelding",
+        "skärmavbild", "skjermbilde", "skærmbillede", "näyttökuva", "zrzut ekranu",
+        "snímek obrazovky", "snímka obrazovky", "снимок экрана", "знімок екрана",
+        "ekran resmi", "ekran görüntüsü", "لقطة الشاشة", "لقطة شاشة", "צילום מסך",
+        "スクリーンショット", "截屏", "截图", "屏幕快照", "螢幕擷取畫面", "螢幕截圖",
+        "스크린샷", "ภาพหน้าจอ", "ảnh chụp màn hình", "tangkapan layar", "स्क्रीनशॉट",
+        "στιγμιότυπο οθόνης", "képernyőkép", "captură de ecran", "екранна снимка",
+        "snimka zaslona"
     ]
 
     public static func isImageFilename(_ filename: String) -> Bool {
@@ -125,6 +135,9 @@ public enum HandoffScreenshotFilter {
 
     public static func isScreenshotFilename(_ filename: String) -> Bool {
         let lower = filename.lowercased()
+            .replacingOccurrences(of: "\u{2019}", with: "'")
+            .replacingOccurrences(of: "\u{2018}", with: "'")
+            .replacingOccurrences(of: "\u{02BC}", with: "'")
         guard isImageFilename(lower) else { return false }
         return screenshotKeywords.contains { lower.contains($0) }
     }
@@ -412,6 +425,47 @@ public struct HandoffFlowlistExporter: Sendable {
         }
         let clipboardText = Self.clipboardTask(for: item) ?? text
         writeClipboard(clipboardText)
+        return .copiedClipboard
+    }
+
+    /// Async variant used by the UI: keeps AppKit URL/clipboard calls on the
+    /// main actor while running the blocking CLI/hook work off the main thread.
+    public func sendOffMain(item: HandoffItem) async -> HandoffFlowlistResult {
+        guard let text = Self.taskText(for: item) else {
+            return .failed("This Handoff item has no text or OCR content to send.")
+        }
+        if let template = configuration.urlTemplate?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !template.isEmpty,
+           let url = Self.url(for: item, template: template) {
+            let opened = await MainActor.run { openURL(url) }
+            if opened { return .openedURL(url) }
+        }
+        let configuredCLI = configuration.cliPath?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let cliPath = configuredCLI.isEmpty ? HandoffFlowlistConfiguration.defaultCLIPath : configuredCLI
+        if FileManager.default.isExecutableFile(atPath: cliPath) {
+            let runner = runProcess
+            let ran = await Task.detached(priority: .userInitiated) {
+                runner(cliPath, ["add", "--stdin"], text)
+            }.value
+            if ran { return .ranCLI }
+        }
+        if let hook = configuration.hookFilePath?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !hook.isEmpty {
+            let expanded = (hook as NSString).expandingTildeInPath
+            let url = URL(fileURLWithPath: expanded)
+            let wrote = await Task.detached(priority: .utility) { [self] in
+                do {
+                    try appendHook(text: text, to: url)
+                    return true
+                } catch {
+                    return false
+                }
+            }.value
+            if wrote { return .wroteHook(url) }
+        }
+        let clipboardText = Self.clipboardTask(for: item) ?? text
+        let writer = writeClipboard
+        await MainActor.run { writer(clipboardText) }
         return .copiedClipboard
     }
 

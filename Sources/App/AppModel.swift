@@ -1301,18 +1301,22 @@ final class AppModel {
             cliPath: nil,
             hookFilePath: preferences.handoffFlowlistHookPath
         )
-        let result = HandoffFlowlistExporter(configuration: config).send(item: item)
-        switch result {
-        case .openedURL:
-            manualMessage = "Opening Flowlist…"
-        case .ranCLI:
-            manualMessage = "Sent to Flowlist"
-        case .wroteHook(let url):
-            manualMessage = "Wrote Handoff task to \(url.lastPathComponent)"
-        case .copiedClipboard:
-            manualMessage = "Copied Flowlist task to clipboard"
-        case .failed(let message):
-            manualMessage = message
+        manualMessage = "Sending to Flowlist…"
+        Task { [weak self] in
+            let result = await HandoffFlowlistExporter(configuration: config).sendOffMain(item: item)
+            guard let self else { return }
+            switch result {
+            case .openedURL:
+                self.manualMessage = "Opening Flowlist…"
+            case .ranCLI:
+                self.manualMessage = "Sent to Flowlist"
+            case .wroteHook(let url):
+                self.manualMessage = "Wrote Handoff task to \(url.lastPathComponent)"
+            case .copiedClipboard:
+                self.manualMessage = "Copied Flowlist task to clipboard"
+            case .failed(let message):
+                self.manualMessage = message
+            }
         }
     }
 

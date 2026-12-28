@@ -1274,8 +1274,8 @@ error response (no bundled SFTP server).
 
 | Check | Fixture | Result |
 |---|---|---|
-| macOS full suite | `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` | **PASS** — 235/235 incl. 19 HandoffTests |
-| macOS Handoff core | schema/capability/queue/FIFO/ack/dedupe/file payload/checksum/ack binding/corrupt backup/thumbnails | **PASS** — 19/19 |
+| macOS full suite | `CODE_SIGNING_ALLOWED=NO ./scripts/test.sh` | **PASS** — 236/236 incl. 20 HandoffTests |
+| macOS Handoff core | schema/capability/queue/FIFO/ack/dedupe/file payload/checksum/ack binding/corrupt backup/thumbnails/localized screenshots/off-main Flowlist | **PASS** — 20/20 |
 | macOS Vision OCR | rendered image text extraction + collate confidence filter | **PASS** — recognized `HANDOFF OCR 2026` |
 | macOS FSEvents | temp screenshot dir watcher + screenshot-only filter | **PASS** — new screenshot detected, photo/notes ignored |
 | Flowlist exporter | text/link/OCR, URL template encoding, CLI args/stdin, JSONL hook, clipboard fallback | **PASS** |
@@ -1283,4 +1283,5 @@ error response (no bundled SFTP server).
 | Android Handoff core | wire schema, crash-reload requeue, FIFO/ack/dedupe, capability gating, ACTION_SEND text/URL/single/multiple + 20-item cap, corrupt queue backup, checksums | **PASS** — 6/6 |
 | Windows Core regression | `dotnet test tests/Sethu.Windows.Core.Tests` | **PASS** — 39/39 |
 | Android release APK | `scripts/build-android.sh 1.1.18` (JDK 17 + SDK 35) | **PASS** — built/signed/verified versionName 1.1.18 versionCode 20 |
-| Hardening & performance | ack/source binding, size caps, corrupt queue backup, single-pass checksum + concurrent OCR, cached thumbnails, Android unchanged-list rebuild skips, compact queue JSON | **PASS** — covered by Swift 235/235 + Android 87/87; macOS Release build OK |
+| Hardening & performance | ack/source binding, size caps, corrupt queue backup, single-pass checksum + concurrent OCR, cached thumbnails, Android unchanged-list rebuild skips, compact queue JSON | **PASS** — covered by Swift 236/236 + Android 87/87; macOS Release build OK |
+| Audit bug fixes | Android share URI grant lifetime, DISPLAY_NAME filenames/kinds, localized screenshot names, async Flowlist CLI, async Android text send, accurate Sent/Queued toast, Copy OCR Text label | **PASS** — Swift 236/236 + Android 87/87, release APK verified versionName 1.1.18 versionCode 20; Android share target code paths compile/static-audited (no emulator image on host) |

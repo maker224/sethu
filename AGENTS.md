@@ -826,6 +826,11 @@ project. Re-read it at the start of every session and after any context compacti
   stored history cap; single-pass SHA-256+CRC32 with concurrent Vision OCR on
   macOS; cached bounded-size thumbnails on macOS/Android; Android signature
   skips for unchanged Handoff/pasteboard/manual-host/received-file lists;
-  compact queue JSON. Full verification: macOS 235/235 (19 Handoff tests),
-  Android 87/87 (6 Handoff tests), Windows Core 39/39, macOS Release build OK,
-  Android release APK built/signed/verified via scripts/build-android.sh 1.1.18.
+  compact queue JSON. Follow-up audit bug fixes: Android Share activity now
+  stays alive until URI copy/queue completes; resolved DISPLAY_NAME used for
+  shared filenames/kinds; localized macOS screenshot names recognized;
+  Send to Flowlist CLI/hook off main actor; Android text send worker + accurate
+  Sent/Queued toast after ack; Copy OCR Text label. Full verification: macOS
+  236/236 (20 Handoff tests), Android 87/87 (6 Handoff tests), Windows Core
+  39/39, macOS Release build OK, Android release APK built/signed/verified via
+  scripts/build-android.sh 1.1.18.

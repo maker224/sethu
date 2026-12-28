@@ -52,7 +52,18 @@ public final class HandoffSupport {
     private static final Set<String> IMAGE_EXTENSIONS = new LinkedHashSet<>(java.util.Arrays.asList(
             "png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "bmp", "tif", "tiff"));
     private static final String[] SCREENSHOT_KEYWORDS = new String[] {
-            "screenshot", "screen shot", "screencapture", "screen capture", "cleanshot", "截屏", "截图", "스크린샷"
+            // English + common capture tools
+            "screenshot", "screen shot", "screencapture", "screen capture", "cleanshot",
+            // Localized default names (macOS screenshot names also arrive via Android share)
+            "bildschirmfoto", "capture d'écran", "capture d'ecran", "captura de pantalla",
+            "captura de tela", "captura de ecrã", "schermata", "schermafbeelding",
+            "skärmavbild", "skjermbilde", "skærmbillede", "näyttökuva", "zrzut ekranu",
+            "snímek obrazovky", "snímka obrazovky", "снимок экрана", "знімок екрана",
+            "ekran resmi", "ekran görüntüsü", "لقطة الشاشة", "لقطة شاشة", "צילום מסך",
+            "スクリーンショット", "截屏", "截图", "屏幕快照", "螢幕擷取畫面", "螢幕截圖",
+            "스크린샷", "ภาพหน้าจอ", "ảnh chụp màn hình", "tangkapan layar", "स्क्रीनशॉट",
+            "στιγμιότυπο οθόνης", "képernyőkép", "captură de ecran", "екранна снимка",
+            "snimka zaslona"
     };
 
     private HandoffSupport() {}
@@ -281,11 +292,18 @@ public final class HandoffSupport {
 
     public static boolean isScreenshotFilename(String filename) {
         if (filename == null || !isImageFilename(filename)) return false;
-        String lower = filename.toLowerCase(Locale.US);
+        String lower = filename.toLowerCase(Locale.US)
+                .replace('\u2019', '\'')
+                .replace('\u2018', '\'')
+                .replace('\u02BC', '\'');
         for (String keyword : SCREENSHOT_KEYWORDS) {
             if (lower.contains(keyword)) return true;
         }
         return false;
+    }
+
+    public static String kindForResolvedFile(String filename) {
+        return isScreenshotFilename(filename) ? KIND_SCREENSHOT : KIND_FILE;
     }
 
     public static String extension(String filename) {

@@ -42,15 +42,17 @@ All notable changes to Sethu are documented here.
   image thumbnails (no full-resolution decode in the inbox); Android skips
   rebuilding unchanged Handoff Inbox, pasteboard, manual-host and received-file
   lists; queue JSON writes are compact.
-- **Verification:** macOS **235/235** XCTest tests (19 Handoff tests covering
+- **Audit bug fixes:** Android Share Target now stays alive until URI streams are copied and queued (temporary read grants remain valid); shared files use resolved `OpenableColumns.DISPLAY_NAME` for filenames and screenshot classification; macOS screenshot filtering recognizes localized screenshot names (German, French, Spanish, Italian, Japanese, Russian, etc.); Send to Flowlist runs CLI/hook work off the main actor; Android Drop-tab text/link send runs on a worker thread; Android Handoff toasts wait for the actual flush/ack outcome before saying Sent to Mac; Android label is now **Copy OCR Text**.
+- **Verification:** macOS **236/236** XCTest tests (20 Handoff tests covering
   schema, capability gating, queue FIFO/dedupe/ack, reconnect flush, file
   payload/checksum, ack-source binding and spoofed-source rejection, corrupt
   queue backup, thumbnail downsampling, Vision OCR and live FSEvents filtering,
-  Flowlist exporter); Android **87/87** JVM tests (6 Handoff tests for schema,
-  capability gating, queue persistence/FIFO/dedupe/ack/crash recovery,
-  ACTION_SEND parsing/cap and checksums); Windows Core **39/39**; macOS Release
-  build succeeds; release APK built, signed and verified via
-  `scripts/build-android.sh 1.1.18` (versionName 1.1.18, versionCode 20).
+  localized screenshot names, off-main Flowlist exporter); Android **87/87**
+  JVM tests (6 Handoff tests for schema, capability gating, queue
+  persistence/FIFO/dedupe/ack/crash recovery, ACTION_SEND parsing/cap and
+  checksums); Windows Core **39/39**; macOS Release build succeeds; release APK
+  built, signed and verified via `scripts/build-android.sh 1.1.18`
+  (versionName 1.1.18, versionCode 20).
 
 ## [1.1.18] - 2026-12-24 (refreshed 2026-12-27)
 

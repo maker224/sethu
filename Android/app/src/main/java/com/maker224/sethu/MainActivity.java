@@ -3388,21 +3388,29 @@ public final class MainActivity extends Activity {
     }
 
     private void sendTransferText() {
-        String value = transferInput == null ? "" : transferInput.getText().toString().trim();
+        final String value = transferInput == null ? "" : transferInput.getText().toString().trim();
         if (value.isEmpty()) {
             Toast.makeText(this, "Enter text or a link to send", Toast.LENGTH_SHORT).show();
             return;
         }
-        String status = core == null ? "" : core.sendHandoffText(value);
-        if (status.isEmpty()) {
-            Toast.makeText(this, "Enter text or a link to send", Toast.LENGTH_SHORT).show();
+        if (core == null) {
+            Toast.makeText(this, "Sethu is still starting", Toast.LENGTH_SHORT).show();
             return;
         }
-        transferInput.setText("");
-        transferInput.clearFocus();
-        hideKeyboard(transferInput);
-        Toast.makeText(this, "sent".equals(status) ? "Sent to Mac" : "Queued for Mac",
-                Toast.LENGTH_SHORT).show();
+        if (transferInput != null) {
+            transferInput.setText("");
+            transferInput.clearFocus();
+            hideKeyboard(transferInput);
+        }
+        core.sendHandoffTextAsync(value, status -> {
+            if (isFinishing() || isDestroyed()) return;
+            if (status == null || status.isEmpty()) {
+                Toast.makeText(this, "Couldn't queue Handoff item", Toast.LENGTH_SHORT).show();
+            } else {
+                Toast.makeText(this, "sent".equals(status) ? "Sent to Mac" : "Queued for Mac",
+                        Toast.LENGTH_SHORT).show();
+            }
+        });
     }
 
     private void requestContactsPermissionNow() {
@@ -3800,7 +3808,7 @@ public final class MainActivity extends Activity {
             });
             actions.addView(copy, weighted());
             if (hasOcr) {
-                actions.addView(handoffActionButton("Copy OCR", "Copy OCR text", v ->
+                actions.addView(handoffActionButton("Copy OCR Text", "Copy OCR text", v ->
                         copyTextToClipboard(item.ocrText.trim(), false)), weighted());
             }
             Button open = handoffActionButton("Open", "Open Handoff item", v -> openHandoffItem(item));

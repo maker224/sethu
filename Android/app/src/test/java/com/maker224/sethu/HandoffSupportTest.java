@@ -308,5 +308,14 @@ public final class HandoffSupportTest {
         assertEquals(HandoffSupport.Checksums.sha256Hex(data), attachment.checksumSha256);
         assertEquals(HandoffSupport.Checksums.crc32Hex(data), attachment.checksumCrc32);
         assertEquals("text/plain", attachment.mimeType);
+        assertEquals(HandoffSupport.KIND_SCREENSHOT,
+                HandoffSupport.kindForResolvedFile("Screenshot 2026-12-28 at 10.00.00.png"));
+        assertEquals(HandoffSupport.KIND_SCREENSHOT,
+                HandoffSupport.kindForResolvedFile("Bildschirmfoto 2026-12-28.png"));
+        assertEquals(HandoffSupport.KIND_FILE,
+                HandoffSupport.kindForResolvedFile("IMG_0042.jpg"));
+        HandoffSupport.Attachment resolved = HandoffSupport.Checksums.attachmentFor(sample, "Report.pdf");
+        assertEquals("Report.pdf", resolved.filename);
+        assertEquals("application/pdf", resolved.mimeType);
     }
 }

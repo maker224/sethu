@@ -14,11 +14,12 @@ import java.util.Collection;
  * immediately (offline-safe) and finishes without opening the full UI.
  */
 public final class HandoffShareActivity extends Activity {
+    private int pendingHandoffs = 0;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         handle(getIntent());
-        finish();
     }
 
     @Override
@@ -26,13 +27,18 @@ public final class HandoffShareActivity extends Activity {
         super.onNewIntent(intent);
         setIntent(intent);
         handle(intent);
-        finish();
     }
 
     private void handle(Intent intent) {
-        if (intent == null) return;
+        if (intent == null) {
+            finishIfIdle();
+            return;
+        }
         String action = intent.getAction();
-        if (!Intent.ACTION_SEND.equals(action) && !Intent.ACTION_SEND_MULTIPLE.equals(action)) return;
+        if (!Intent.ACTION_SEND.equals(action) && !Intent.ACTION_SEND_MULTIPLE.equals(action)) {
+            finishIfIdle();
+            return;
+        }
         HandoffSupport.ShareIntentPayload payload = buildPayload(intent);
         SethuCore core = SethuCore.get(this);
         core.ensureStarted();
@@ -40,7 +46,23 @@ public final class HandoffShareActivity extends Activity {
             startForegroundService(new Intent(this, SethuForegroundService.class));
         } catch (Exception ignored) {
         }
-        core.enqueueHandoffFromShare(payload);
+        pendingHandoffs++;
+        final Runnable done = () -> runOnUiThread(() -> {
+            pendingHandoffs = Math.max(0, pendingHandoffs - 1);
+            finishIfIdle();
+        });
+        try {
+            // Stay transparently alive until URI streams are copied and items
+            // are queued; finishing early can revoke temporary read grants.
+            core.enqueueHandoffFromShare(payload, done);
+        } catch (Exception e) {
+            pendingHandoffs = Math.max(0, pendingHandoffs - 1);
+            finishIfIdle();
+        }
+    }
+
+    private void finishIfIdle() {
+        if (pendingHandoffs == 0 && !isFinishing()) finish();
     }
 
     static HandoffSupport.ShareIntentPayload buildPayload(Intent intent) {

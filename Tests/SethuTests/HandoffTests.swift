@@ -524,8 +524,15 @@ final class HandoffTests: XCTestCase {
             return file
         }
         XCTAssertTrue(HandoffScreenshotFilter.isScreenshotFilename("Screenshot 2026-12-28 at 10.00.00.png"))
+        XCTAssertTrue(HandoffScreenshotFilter.isScreenshotFilename("Bildschirmfoto 2026-12-28 um 10.00.00.png"))
+        XCTAssertTrue(HandoffScreenshotFilter.isScreenshotFilename("Capture d\u{2019}\u{00E9}cran 2026-12-28 \u{00E0} 10.00.00.png"))
+        XCTAssertTrue(HandoffScreenshotFilter.isScreenshotFilename("Captura de pantalla 2026-12-28 a las 10.00.00.png"))
+        XCTAssertTrue(HandoffScreenshotFilter.isScreenshotFilename("Schermata 2026-12-28 alle 10.00.00.png"))
+        XCTAssertTrue(HandoffScreenshotFilter.isScreenshotFilename("\u{30B9}\u{30AF}\u{30EA}\u{30FC}\u{30F3}\u{30B7}\u{30E7}\u{30C3}\u{30C8} 2026-12-28.png"))
+        XCTAssertTrue(HandoffScreenshotFilter.isScreenshotFilename("\u{0421}\u{043D}\u{0438}\u{043C}\u{043E}\u{043A} \u{044D}\u{043A}\u{0440}\u{0430}\u{043D}\u{0430} 2026-12-28.png"))
         XCTAssertFalse(HandoffScreenshotFilter.isScreenshotFilename("photo.png"))
         XCTAssertFalse(HandoffScreenshotFilter.isScreenshotFilename("notes.txt"))
+        XCTAssertFalse(HandoffScreenshotFilter.isScreenshotFilename("Bildschirmfoto.txt"))
         let filtered = HandoffScreenshotFilter.filterScreenshotURLs(urls)
         XCTAssertEqual(filtered.map(\.lastPathComponent), [
             "Screenshot 2026-12-28 at 10.00.00.png",
@@ -553,7 +560,7 @@ final class HandoffTests: XCTestCase {
         }
         XCTAssertTrue(watcher.start(directory: dir))
         XCTAssertTrue(watcher.isRunning)
-        let screenshot = dir.appendingPathComponent("Screenshot 2026-12-28 at 11.00.00.png")
+        let screenshot = dir.appendingPathComponent("Bildschirmfoto 2026-12-28 um 11.00.00.png")
         try Data("png".utf8).write(to: screenshot)
         let photo = dir.appendingPathComponent("photo.png")
         try Data("photo".utf8).write(to: photo)
@@ -566,7 +573,7 @@ final class HandoffTests: XCTestCase {
         XCTAssertFalse(watcher.isRunning)
         XCTAssertTrue(signaled, "FSEvents should report the new screenshot")
         let names = box.all.map(\.lastPathComponent)
-        XCTAssertTrue(names.contains("Screenshot 2026-12-28 at 11.00.00.png"), "got \(names)")
+        XCTAssertTrue(names.contains("Bildschirmfoto 2026-12-28 um 11.00.00.png"), "got \(names)")
         XCTAssertFalse(names.contains("photo.png"))
         XCTAssertFalse(names.contains("notes.txt"))
     }
@@ -716,6 +723,56 @@ final class HandoffTests: XCTestCase {
         XCTAssertEqual(clipboard.all, ["Handoff: Buy milk & eggs"])
         XCTAssertEqual(clipboardExporter.send(item: HandoffItem(kind: .file, createdAtMs: 1, sourceDeviceId: peerDevice, title: "file", status: .delivered)),
                        .failed("This Handoff item has no text or OCR content to send."))
+    }
+
+    func testFlowlistExporterOffMainKeepsCLIAndURLPathsWorking() async throws {
+        let item = HandoffItem(kind: .text, createdAtMs: 1, sourceDeviceId: peerDevice, title: "t", textContent: "Off-main task", status: .delivered)
+        final class Box: @unchecked Sendable {
+            let lock = NSLock()
+            var values: [String] = []
+            func append(_ value: String) { lock.withLock { values.append(value) } }
+            var all: [String] { lock.withLock { values } }
+        }
+        let calls = Box()
+        let cli = HandoffFlowlistExporter(
+            configuration: HandoffFlowlistConfiguration(cliPath: "/bin/sh"),
+            openURL: { _ in false },
+            writeClipboard: { _ in XCTFail("CLI should win") },
+            runProcess: { executable, args, stdin in
+                calls.append("\(executable)|\(args.joined(separator: " "))|\(stdin)")
+                return true
+            }
+        )
+        let cliResult = await cli.sendOffMain(item: item)
+        XCTAssertEqual(cliResult, .ranCLI)
+        XCTAssertEqual(calls.all, ["/bin/sh|add --stdin|Off-main task"])
+
+        let template = "flowlist://add?title={text}"
+        let url = try XCTUnwrap(HandoffFlowlistExporter.url(for: item, template: template))
+        let opened = Box()
+        let urlExporter = HandoffFlowlistExporter(
+            configuration: HandoffFlowlistConfiguration(urlTemplate: template),
+            openURL: { candidate in
+                opened.append(candidate.absoluteString)
+                return true
+            },
+            writeClipboard: { _ in XCTFail("URL template should win") },
+            runProcess: { _, _, _ in XCTFail("URL template should win"); return false }
+        )
+        let urlResult = await urlExporter.sendOffMain(item: item)
+        XCTAssertEqual(urlResult, .openedURL(url))
+        XCTAssertEqual(opened.all, [url.absoluteString])
+
+        let copied = Box()
+        let clipboardExporter = HandoffFlowlistExporter(
+            configuration: HandoffFlowlistConfiguration(cliPath: "/nonexistent-cli"),
+            openURL: { _ in false },
+            writeClipboard: { copied.append($0) },
+            runProcess: { _, _, _ in false }
+        )
+        let clipResult = await clipboardExporter.sendOffMain(item: item)
+        XCTAssertEqual(clipResult, .copiedClipboard)
+        XCTAssertEqual(copied.all, ["Handoff: Off-main task"])
     }
 
     func testPreferencesDecodeDefaultsForHandoffFields() throws {

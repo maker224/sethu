@@ -5405,108 +5405,188 @@ public final class SethuCore {
         });
     }
 
-    private String enqueueHandoffOutgoing(HandoffSupport.Item item) {
-        awaitDeviceIdentityForHandoff();
+    public interface HandoffSendCallback {
+        void onResult(String status);
+    }
+
+    private HandoffSupport.Item queueHandoffOutgoing(HandoffSupport.Item item, String target) {
         if (item.id == null || item.id.isEmpty()) item.id = UUID.randomUUID().toString();
         if (item.sourceDeviceId == null || item.sourceDeviceId.isEmpty()) {
             item.sourceDeviceId = deviceId == null || deviceId.isEmpty() ? "android" : deviceId;
         }
         item.createdAtMs = item.createdAtMs > 0L ? item.createdAtMs : System.currentTimeMillis();
         item.status = HandoffSupport.STATUS_QUEUED;
-        String target = handoffTargetPeerId();
-        boolean ready = isHandoffPeerReady(target);
-        handoffStore.enqueueOutgoing(item, target);
-        log("Handoff queued: " + item.title + (ready ? " for " + handoffPeerName(target) : " (offline)"));
-        if (ready) {
-            final Connection connection = activeConnection(target);
-            if (connection != null) workers.execute(() -> flushHandoff(connection));
-        }
-        notifyChanged();
-        return ready ? "sent" : "queued";
-    }
-
-    /** Queues text/link into Handoff immediately; returns "sent" or "queued". */
-    public String sendHandoffText(String text) {
-        if (text == null || text.trim().isEmpty()) return "";
-        String cleaned = text.trim();
-        HandoffSupport.Item item = new HandoffSupport.Item();
-        item.id = UUID.randomUUID().toString();
-        item.kind = HandoffSupport.classifyText(cleaned);
-        item.createdAtMs = System.currentTimeMillis();
-        item.title = HandoffSupport.titleForText(cleaned, 80);
-        item.textContent = cleaned;
-        return enqueueHandoffOutgoing(item);
+        handoffStore.enqueueOutgoing(item, target == null ? "" : target);
+        return item;
     }
 
     /**
-     * Handles an Android Share Sheet payload without opening the full UI:
-     * copies file streams into private outbox storage, queues Handoff items
-     * immediately even when the Mac is offline, and posts a subtle confirmation.
+     * Queues text/link on a worker thread, flushes when a capable Mac is
+     * connected, and reports "sent" only after acknowledgement (otherwise
+     * "queued" or "" on failure). Never blocks the UI thread.
+     */
+    public void sendHandoffTextAsync(final String text, final HandoffSendCallback callback) {
+        if (text == null || text.trim().isEmpty()) {
+            if (callback != null) mainHandler.post(() -> callback.onResult(""));
+            return;
+        }
+        workers.execute(() -> {
+            String status = "";
+            try {
+                String cleaned = text.trim();
+                awaitDeviceIdentityForHandoff();
+                HandoffSupport.Item item = new HandoffSupport.Item();
+                item.id = UUID.randomUUID().toString();
+                item.kind = HandoffSupport.classifyText(cleaned);
+                item.createdAtMs = System.currentTimeMillis();
+                item.title = HandoffSupport.titleForText(cleaned, 80);
+                item.textContent = cleaned;
+                String target = handoffTargetPeerId();
+                boolean ready = isHandoffPeerReady(target);
+                queueHandoffOutgoing(item, target);
+                log("Handoff queued: " + item.title
+                        + (ready ? " for " + handoffPeerName(target) : " (offline)"));
+                if (ready) {
+                    Connection connection = activeConnection(target);
+                    if (connection != null) flushHandoff(connection);
+                }
+                HandoffSupport.Item current = handoffStore.item(item.id);
+                status = current != null && (HandoffSupport.STATUS_DELIVERED.equals(current.status)
+                        || HandoffSupport.STATUS_CONSUMED.equals(current.status)) ? "sent" : "queued";
+                notifyChanged();
+            } catch (Exception e) {
+                log("Handoff queue failed: " + friendlyMessage(e));
+                status = "";
+            }
+            final String result = status;
+            if (callback != null) mainHandler.post(() -> callback.onResult(result));
+        });
+    }
+
+    /**
+     * Handles an Android Share Sheet payload without opening the full UI.
+     * Copies URI streams into private outbox storage while the share
+     * activity's temporary read grants are alive, queues items, calls
+     * onCopied so the activity can finish, then flushes and reports an
+     * accurate confirmation toast.
      */
     public void enqueueHandoffFromShare(final HandoffSupport.ShareIntentPayload payload) {
-        if (payload == null) return;
-        workers.execute(() -> {
-            awaitDeviceIdentityForHandoff();
-            List<HandoffSupport.ShareDraft> drafts = HandoffSupport.parseShareIntent(payload);
-            if (drafts.isEmpty()) {
-                postHandoffToast("Nothing to hand off");
-                return;
+        enqueueHandoffFromShare(payload, null);
+    }
+
+    public void enqueueHandoffFromShare(final HandoffSupport.ShareIntentPayload payload,
+                                        final Runnable onCopied) {
+        if (payload == null) {
+            if (onCopied != null) {
+                try { onCopied.run(); } catch (Exception ignored) {}
             }
-            String target = handoffTargetPeerId();
-            boolean ready = isHandoffPeerReady(target);
-            int queued = 0;
+            return;
+        }
+        workers.execute(() -> {
+            final boolean[] finishCalled = { false };
+            Runnable finishOnce = () -> {
+                if (finishCalled[0]) return;
+                finishCalled[0] = true;
+                if (onCopied != null) {
+                    try { onCopied.run(); } catch (Exception ignored) {}
+                }
+            };
             int failed = 0;
-            for (HandoffSupport.ShareDraft draft : drafts) {
-                try {
-                    HandoffSupport.Item item = new HandoffSupport.Item();
-                    item.id = UUID.randomUUID().toString();
-                    item.createdAtMs = System.currentTimeMillis();
-                    item.kind = draft.kind;
-                    item.sourceDeviceId = deviceId == null || deviceId.isEmpty() ? "android" : deviceId;
-                    if (draft.isFile()) {
-                        Uri uri = Uri.parse(draft.uri);
-                        UriPayload prepared = prepareUriPayload(uri, HandoffSupport.MAX_FILE_SIZE);
-                        File outbox = new File(app.getFilesDir(), "handoff-outbox");
-                        if (!outbox.exists() && !outbox.mkdirs()) {
-                            throw new IOException("Could not create Handoff outbox");
-                        }
-                        File persistent = new File(outbox,
-                                UUID.randomUUID().toString() + "-" + ShareSupport.sanitizeFilename(prepared.displayName));
-                        if (!prepared.file.renameTo(persistent)) {
-                            try (InputStream in = new FileInputStream(prepared.file);
-                                 OutputStream out = new FileOutputStream(persistent)) {
-                                byte[] buffer = new byte[64 * 1024];
-                                int read;
-                                while ((read = in.read(buffer)) >= 0) {
-                                    if (read > 0) out.write(buffer, 0, read);
+            List<String> queuedIds = new ArrayList<>();
+            try {
+                List<HandoffSupport.ShareDraft> drafts = HandoffSupport.parseShareIntent(payload);
+                if (drafts.isEmpty()) {
+                    postHandoffToast("Nothing to hand off");
+                    return;
+                }
+                List<HandoffSupport.Item> pendingItems = new ArrayList<>();
+                for (HandoffSupport.ShareDraft draft : drafts) {
+                    try {
+                        HandoffSupport.Item item = new HandoffSupport.Item();
+                        item.id = UUID.randomUUID().toString();
+                        item.createdAtMs = System.currentTimeMillis();
+                        item.kind = draft.kind;
+                        if (draft.isFile()) {
+                            Uri uri = Uri.parse(draft.uri);
+                            UriPayload prepared = prepareUriPayload(uri, HandoffSupport.MAX_FILE_SIZE);
+                            File outbox = new File(app.getFilesDir(), "handoff-outbox");
+                            if (!outbox.exists() && !outbox.mkdirs()) {
+                                throw new IOException("Could not create Handoff outbox");
+                            }
+                            File persistent = new File(outbox,
+                                    UUID.randomUUID().toString() + "-"
+                                            + ShareSupport.sanitizeFilename(prepared.displayName));
+                            if (!prepared.file.renameTo(persistent)) {
+                                try (InputStream in = new FileInputStream(prepared.file);
+                                     OutputStream out = new FileOutputStream(persistent)) {
+                                    byte[] buffer = new byte[64 * 1024];
+                                    int read;
+                                    while ((read = in.read(buffer)) >= 0) {
+                                        if (read > 0) out.write(buffer, 0, read);
+                                    }
                                 }
                             }
+                            try { prepared.file.delete(); } catch (Exception ignored) {}
+                            HandoffSupport.Attachment attachment =
+                                    HandoffSupport.Checksums.attachmentFor(persistent, prepared.displayName);
+                            item.kind = HandoffSupport.kindForResolvedFile(attachment.filename);
+                            item.title = attachment.filename;
+                            item.attachment = attachment;
+                            item.localPath = persistent.getAbsolutePath();
+                        } else {
+                            item.title = draft.title;
+                            item.textContent = draft.textContent;
                         }
-                        try { prepared.file.delete(); } catch (Exception ignored) {}
-                        HandoffSupport.Attachment attachment =
-                                HandoffSupport.Checksums.attachmentFor(persistent, draft.title);
-                        item.kind = HandoffSupport.isScreenshotFilename(attachment.filename)
-                                ? HandoffSupport.KIND_SCREENSHOT : HandoffSupport.KIND_FILE;
-                        item.title = attachment.filename;
-                        item.attachment = attachment;
-                        item.localPath = persistent.getAbsolutePath();
-                    } else {
-                        item.title = draft.title;
-                        item.textContent = draft.textContent;
+                        pendingItems.add(item);
+                    } catch (Exception e) {
+                        failed++;
+                        log("Handoff share failed: " + friendlyMessage(e));
                     }
-                    enqueueHandoffOutgoing(item);
-                    queued++;
-                } catch (Exception e) {
-                    failed++;
-                    log("Handoff share failed: " + friendlyMessage(e));
                 }
-            }
-            if (queued > 0) {
-                postHandoffToast(ready ? "Sent to Mac" : "Queued for Mac");
-            } else if (failed > 0) {
+
+                // Copying all URI streams is complete; only now wait for core
+                // initialization and persist the queued items.
+                awaitDeviceIdentityForHandoff();
+                String target = handoffTargetPeerId();
+                boolean ready = isHandoffPeerReady(target);
+                String sourceId = deviceId == null || deviceId.isEmpty() ? "android" : deviceId;
+                for (HandoffSupport.Item item : pendingItems) {
+                    item.sourceDeviceId = sourceId;
+                    queueHandoffOutgoing(item, target);
+                    queuedIds.add(item.id);
+                }
+                if (!queuedIds.isEmpty()) {
+                    log("Handoff queued " + queuedIds.size() + " item(s)"
+                            + (ready ? " for " + handoffPeerName(target) : " (offline)"));
+                }
+                // The transparent share activity can finish now that URIs are
+                // copied and queue state is durable.
+                finishOnce.run();
+                if (!queuedIds.isEmpty() && ready) {
+                    Connection connection = activeConnection(target);
+                    if (connection != null) flushHandoff(connection);
+                }
+                if (!queuedIds.isEmpty()) {
+                    boolean allDelivered = true;
+                    for (String id : queuedIds) {
+                        HandoffSupport.Item current = handoffStore.item(id);
+                        if (current == null || (!HandoffSupport.STATUS_DELIVERED.equals(current.status)
+                                && !HandoffSupport.STATUS_CONSUMED.equals(current.status))) {
+                            allDelivered = false;
+                            break;
+                        }
+                    }
+                    postHandoffToast(allDelivered ? "Sent to Mac" : "Queued for Mac");
+                } else if (failed > 0) {
+                    postHandoffToast("Couldn't queue Handoff item");
+                }
+            } catch (Exception e) {
+                log("Handoff share failed: " + friendlyMessage(e));
                 postHandoffToast("Couldn't queue Handoff item");
+            } finally {
+                finishOnce.run();
+                notifyChanged();
             }
-            notifyChanged();
         });
     }
 
