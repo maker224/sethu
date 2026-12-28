@@ -1337,21 +1337,21 @@ error response (no bundled SFTP server).
 | Windows Core tests | `dotnet test tests/Sethu.Windows.Core.Tests` | **PASS** — 39/39 |
 | Windows theme catalog | reflection check of built Sethu.dll | **PASS** — six themes, six palettes, legacy mapping (rose→Rose Pine, ocean→Nord, etc.) |
 
-## Final v1.1.18 themes + White accent refresh & all-downloads sync — commit 3d1d413 (2026-12-28)
+## Final v1.1.18 themes + White accent refresh & all-downloads sync — commit 53859d0 (2026-12-28)
 
-- Source fingerprint `b3bc68a690a7b0b85ec3`; version/build remains 1.1.18 / 20.
+- Source fingerprint `3b34d25aedbc3fbc88b1`; version/build remains 1.1.18 / 20.
 - Local builds: macOS `scripts/package-release.sh 1.1.18`; Android
   `scripts/build-android.sh 1.1.18`; Windows preview + installer from CI run
-  52334615437 windows job SUCCESS at 3d1d413 (silent install/uninstall smoke).
+  52339702531 windows job SUCCESS at 53859d0 (silent install/uninstall smoke).
 - Verification: DMG mount/Info.plist 1.1.18 build 20/fingerprint/codesign OK;
   APK `aapt2` versionName 1.1.18 versionCode 20 + dex fingerprint OK; all four
   remote downloads re-fetched and verified against `SHA256SUMS.txt` and
   `SHA256SUMS-windows-preview.txt`; release marker updated.
 - Final assets uploaded to GitHub release v1.1.18:
-  - DMG 3,548,699 B `8625a74a52c748ea83aa242a43224113eaaa2cb7740033a0e5e55a6408117ccb`
-  - APK 1,056,991 B `11946a3aad099cde00b92cc3d412713d9f8655020c073537b5e6919608f2a84f`
-  - Windows preview 45,308,888 B `85c2d4e41b5c7151125870c5595081148954e512ba699b40926a3edf34373492`
-  - Setup 40,529,453 B `9f853943a09552cc62f888313f9002f2d2ee3be309c62cdb0dc4d72ca169ef34`
+  - DMG 3,551,931 B `fbb577defaf30c50ffde37b998f613d42b24067bb19e5e39eda224480a464ce4`
+  - APK 1,056,979 B `f90d7ccc8006c582ad0391118fc5ca2b95ed6a02ac384eeeb9b963195ffdb4f7`
+  - Windows preview 45,308,888 B `7eced2a9be68b1796a48f808547c9b58368478dc39f1b8f6c73cc6d8a1a1da54`
+  - Setup 40,529,556 B `38fcbed4830fb77e9594ef06d9efb2e8e6429eee18d25f8163f75e570c7fc2e4`
 
 ## White accent default (2026-12-28)
 

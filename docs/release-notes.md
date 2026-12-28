@@ -1,7 +1,7 @@
 # Sethu 1.1.18 — Release Notes
 
 **Release date:** 2026-12-24
-**Refreshed:** 2026-12-28 (same version 1.1.18 / build 20; all downloads rebuilt from main commit `3d1d413`)
+**Refreshed:** 2026-12-28 (same version 1.1.18 / build 20; all downloads rebuilt from main commit `53859d0`)
 **Requires:** macOS 14 or newer (Apple silicon or Intel); Android 8.0+ (API 26+) for the Android companion; Windows 10/11 x64 for the Windows preview
 **Version:** macOS 1.1.18 (build 20) · Android 1.1.18 (versionCode 20) · Windows 1.1.18 (build 20)
 
@@ -10,7 +10,7 @@ update again on every click or offers a re-download of the version already
 installed.
 
 **2026-12-28 refresh:** all platform artifacts were rebuilt from the same main
-commit (`3d1d413`) with source fingerprint `b3bc68a690a7b0b85ec3` and include:
+commit (`53859d0`) with source fingerprint `3b34d25aedbc3fbc88b1` and include:
 
 - **New developer themes (macOS, Android, Windows):** all previous themes were
   replaced with six official dark palettes — **Catppuccin** (Mocha), **Nord**,
@@ -36,6 +36,7 @@ commit (`3d1d413`) with source fingerprint `b3bc68a690a7b0b85ec3` and include:
   20-item Share Sheet cap, 500-item stored history cap, Share Target lifecycle
   keeps URI grants alive until streams are copied, accurate Sent/Queued
   confirmations after ack, and downloaded filename/display-name fixes.
+- **Header refresh placement:** macOS Refresh moved from the left toolbar to a circular button at the far right of the header bar; Android header keeps Refresh rightmost.
 - **Performance:** single-pass SHA-256+CRC32, concurrent Vision OCR, bounded
   cached thumbnails on macOS/Android, unchanged-list rebuild skips in Android,
   off-main Flowlist CLI and Android text-send work, compact queue JSON.
@@ -44,24 +45,24 @@ commit (`3d1d413`) with source fingerprint `b3bc68a690a7b0b85ec3` and include:
   stable numeric version (never offering `0.1.2` when `0.1.3` exists or a
   downgrade), plus Android/Windows updater fixes from 1.1.18.
 - Refreshed macOS/Android builds keep version/build `1.1.18` / `20` with new
-  fingerprint `b3bc68a690a7b0b85ec3`, so installed 1.1.18 macOS/Android builds
+  fingerprint `3b34d25aedbc3fbc88b1`, so installed 1.1.18 macOS/Android builds
   detect the refreshed downloadable as an in-app update.
 
 ## Downloadables
 
 - `Sethu-1.1.18-unsigned.dmg` — macOS app, ad-hoc signed, not Developer ID
-  notarized. 3,548,699 bytes. SHA-256
-  `8625a74a52c748ea83aa242a43224113eaaa2cb7740033a0e5e55a6408117ccb`
+  notarized. 3,551,931 bytes. SHA-256
+  `fbb577defaf30c50ffde37b998f613d42b24067bb19e5e39eda224480a464ce4`
 - `Sethu-1.1.18-android.apk` — Android companion, debug-signed for sideloading
-  (APK Signature Scheme v2, same signing key as previous releases). 1,056,991 bytes.
+  (APK Signature Scheme v2, same signing key as previous releases). 1,056,979 bytes.
   SHA-256
-  `11946a3aad099cde00b92cc3d412713d9f8655020c073537b5e6919608f2a84f`
+  `f90d7ccc8006c582ad0391118fc5ca2b95ed6a02ac384eeeb9b963195ffdb4f7`
 - `Sethu-1.1.18-win-x64-preview.exe` — Windows preview app (self-contained
   single-file x64). 45,308,888 bytes. SHA-256
-  `85c2d4e41b5c7151125870c5595081148954e512ba699b40926a3edf34373492`
+  `7eced2a9be68b1796a48f808547c9b58368478dc39f1b8f6c73cc6d8a1a1da54`
 - `Sethu-Setup-1.1.18-win-x64.exe` — Windows Inno Setup installer.
-  40,529,453 bytes. SHA-256
-  `9f853943a09552cc62f888313f9002f2d2ee3be309c62cdb0dc4d72ca169ef34`
+  40,529,556 bytes. SHA-256
+  `38fcbed4830fb77e9594ef06d9efb2e8e6429eee18d25f8163f75e570c7fc2e4`
 - `SHA256SUMS.txt` — combined checksums for all four files.
 
 Verify with `shasum -a 256 -c SHA256SUMS.txt`.
@@ -122,10 +123,10 @@ Verify with `shasum -a 256 -c SHA256SUMS.txt`.
   signs, and verifies as `versionName 1.1.18`, `versionCode 20`.
 - Windows: **39/39** Core xUnit tests pass; Windows app Debug build succeeds;
   CI silently installs/uninstalls the installer. Windows artifacts were rebuilt
-  from commit `3d1d413` in CI run `52332133843`.
+  from commit `53859d0` in CI run `52332133843`.
 - Artifacts verified: DMG Info.plist 1.1.18 build 20, fingerprint
-  `b3bc68a690a7b0b85ec3`, codesign OK, checksums OK; APK versionName 1.1.18,
-  versionCode 20, BuildConfig/dex fingerprint `b3bc68a690a7b0b85ec3`, checksum
+  `3b34d25aedbc3fbc88b1`, codesign OK, checksums OK; APK versionName 1.1.18,
+  versionCode 20, BuildConfig/dex fingerprint `3b34d25aedbc3fbc88b1`, checksum
   OK; Windows preview/installer checksums OK; combined `SHA256SUMS.txt`
   verifies.
 
@@ -163,4 +164,4 @@ Verify with `shasum -a 256 -c SHA256SUMS.txt`.
   providers may vary. No support for share-input-devices, virtual monitor, or
   ModemManager telephony.
 
-<!-- sethu-release: {"android":{"build":20,"fingerprint":"b3bc68a690a7b0b85ec3","version":"1.1.18"},"macos":{"build":20,"fingerprint":"b3bc68a690a7b0b85ec3","version":"1.1.18"}} -->
+<!-- sethu-release: {"android":{"build":20,"fingerprint":"3b34d25aedbc3fbc88b1","version":"1.1.18"},"macos":{"build":20,"fingerprint":"3b34d25aedbc3fbc88b1","version":"1.1.18"}} -->
