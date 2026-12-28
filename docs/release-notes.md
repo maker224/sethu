@@ -1,7 +1,7 @@
 # Sethu 1.1.18 — Release Notes
 
 **Release date:** 2026-12-24
-**Refreshed:** 2026-12-28 (same version 1.1.18 / build 20; all downloads rebuilt from main commit `548a10e`)
+**Refreshed:** 2026-12-28 (same version 1.1.18 / build 20; all downloads rebuilt from main commit `7857007`)
 **Requires:** macOS 14 or newer (Apple silicon or Intel); Android 8.0+ (API 26+) for the Android companion; Windows 10/11 x64 for the Windows preview
 **Version:** macOS 1.1.18 (build 20) · Android 1.1.18 (versionCode 20) · Windows 1.1.18 (build 20)
 
@@ -10,8 +10,14 @@ update again on every click or offers a re-download of the version already
 installed.
 
 **2026-12-28 refresh:** all platform artifacts were rebuilt from the same main
-commit (`548a10e`) with source fingerprint `0c1b7c1dd8d3bf8100d1` and include:
+commit (`7857007`) with source fingerprint `e99c99976facf57572af` and include:
 
+- **New developer themes (macOS, Android, Windows):** all previous themes were
+  replaced with six official dark palettes — **Catppuccin** (Mocha), **Nord**,
+  **Gruvbox** (Dark Medium), **Everforest** (Dark Medium), **Tokyo Night**
+  (Night), and **Rose Pine** — with 8 accent colors, live app-wide re-theme,
+  swatch/button pickers, and automatic legacy preference migration (old theme
+  names map to the closest new theme without resetting other settings).
 - **Sethu Handoff** — private, local-first unified inbox across paired macOS
   and Android devices over LAN, manual IP, or Tailscale (`100.64.0.0/10`):
   `sethu.handoff.item` / `.ack` / `.sync` capabilities, unified `HandoffItem`
@@ -20,47 +26,55 @@ commit (`548a10e`) with source fingerprint `0c1b7c1dd8d3bf8100d1` and include:
   ack-before-delivered, duplicate-id re-ack dedupe, and disconnect requeue.
   macOS menu-bar **Handoff Shelf** dropzone (files/folders/images/URLs) plus
   Cmd+V paste, inbox timeline with thumbnails/actions, opt-in FSEvents
-  screenshot watcher, on-device Vision OCR with **Copy Text (OCR)**, and
-  **Send to Flowlist** (URL template → Flowlist CLI → JSONL hook → clipboard).
-  Android **Send to Sethu Handoff** Share Sheet target for text/URLs/images/
-  files (offline-safe) and Drop-tab **Handoff Inbox** with previews, Copy,
-  Copy OCR Text, Open, and Share.
+  screenshot watcher (localized names supported), on-device Vision OCR with
+  **Copy Text (OCR)**, and **Send to Flowlist** (URL template → Flowlist CLI →
+  JSONL hook → clipboard). Android **Send to Sethu Handoff** Share Sheet target
+  for text/URLs/images/files (offline-safe) and Drop-tab **Handoff Inbox** with
+  previews, Copy, Copy OCR Text, Open, and Share.
 - **Security & reliability hardening:** ack sender binding, authenticated
   source-device ID, attachment size/payload validation, corrupt queue backup,
-  20-item Share Sheet cap, 500-item stored history cap, accurate Sent/Queued
-  confirmations after ack, and Share Target lifecycle keeps URI grants alive
-  until streams are copied.
+  20-item Share Sheet cap, 500-item stored history cap, Share Target lifecycle
+  keeps URI grants alive until streams are copied, accurate Sent/Queued
+  confirmations after ack, and downloaded filename/display-name fixes.
 - **Performance:** single-pass SHA-256+CRC32, concurrent Vision OCR, bounded
   cached thumbnails on macOS/Android, unchanged-list rebuild skips in Android,
   off-main Flowlist CLI and Android text-send work, compact queue JSON.
 - **Earlier refresh fixes retained:** update checkers on all platforms fetch
   GitHub `releases?per_page=100`, skip drafts/prereleases, select the highest
   stable numeric version (never offering `0.1.2` when `0.1.3` exists or a
-  downgrade), and Android/Windows/updater fixes from 1.1.18.
+  downgrade), plus Android/Windows updater fixes from 1.1.18.
 - Refreshed macOS/Android builds keep version/build `1.1.18` / `20` with new
-  fingerprint `0c1b7c1dd8d3bf8100d1`, so installed 1.1.18 macOS/Android builds
+  fingerprint `e99c99976facf57572af`, so installed 1.1.18 macOS/Android builds
   detect the refreshed downloadable as an in-app update.
 
 ## Downloadables
 
 - `Sethu-1.1.18-unsigned.dmg` — macOS app, ad-hoc signed, not Developer ID
-  notarized. 3,563,502 bytes. SHA-256
-  `cc7bdeb354e035370a4f9be4ada00a3d62c622d3e91e48834be7f314c005c07f`
+  notarized. 3,548,429 bytes. SHA-256
+  `72cc322ff384b71387c5176fd4a28840b5c13fed090d34b8e329fff9f3696490`
 - `Sethu-1.1.18-android.apk` — Android companion, debug-signed for sideloading
-  (APK Signature Scheme v2, same signing key as previous releases). 1,056,279 bytes.
+  (APK Signature Scheme v2, same signing key as previous releases). 1,056,971 bytes.
   SHA-256
-  `e273e4f69a50a5bbc2807167a2aa7b73f61e05d075eeb5bc7b38f86618614f10`
+  `1f504871e42dbf93ba920c815eb4f6f3364d19eac3063376e37292c23807d44e`
 - `Sethu-1.1.18-win-x64-preview.exe` — Windows preview app (self-contained
-  single-file x64). 45,308,888 bytes. SHA-256
-  `ef32f1a32842bb5f38b9935ccd6d582b14b37a38d59479106a7b1d6d624750bf`
+  single-file x64). 45,308,890 bytes. SHA-256
+  `4652a9a698f028567558df52dea32f69740e3e9c567b1a293c2142a19fa66634`
 - `Sethu-Setup-1.1.18-win-x64.exe` — Windows Inno Setup installer.
-  40,529,362 bytes. SHA-256
-  `1ff63f67dea8e3d68e3a2240e8bbd51e1f5d0c71dafd0cb520544ca149fb3e30`
+  40,529,473 bytes. SHA-256
+  `8ac7b9758bf0371c14354b8bac2a84e570dec2b1b75bb055ff87d4c5ad7425df`
 - `SHA256SUMS.txt` — combined checksums for all four files.
 
 Verify with `shasum -a 256 -c SHA256SUMS.txt`.
 
 ## Highlights since 1.1.17
+
+### Developer themes (2026-12-28)
+
+- Six official developer palettes replace the old theme set on macOS, Android,
+  and Windows: **Catppuccin** (Mocha), **Nord**, **Gruvbox** (Dark Medium),
+  **Everforest** (Dark Medium), **Tokyo Night** (Night), and **Rose Pine**.
+- Legacy saved theme keys migrate safely to the closest new theme; 8 accent
+  colors and all existing features remain intact.
 
 ### Sethu Handoff (2026-12-28)
 
@@ -68,7 +82,6 @@ Verify with `shasum -a 256 -c SHA256SUMS.txt`.
   detection, Copy Text (OCR), Send to Flowlist, Android Share target and
   Handoff Inbox, offline FIFO queue with acknowledgement, dedupe, checksums,
   and Tailscale/manual-IP transport support.
-- Hardening and performance work listed in the 2026-12-28 refresh summary.
 
 ### Update checker fix (2026-12-27 refresh)
 
@@ -96,24 +109,25 @@ Verify with `shasum -a 256 -c SHA256SUMS.txt`.
   exact failure reasons retained.
 - Android Transfer page received-files Open button and persisted transfer
   history; macOS persisted transfer history with Open/Reveal.
-- 10 themes on both platforms, frosted headers, macOS stale-session cleanup,
-  Android bottom-nav redesign and Contacts permission flow.
+- Frosted headers, macOS stale-session cleanup, Android bottom-nav redesign
+  and Contacts permission flow.
 
 ## Tests
 
-- macOS: **236/236** XCTest tests pass (20 Handoff tests including schema,
-  capability gating, offline FIFO/dedupe/ack, file payload/checksum, ack/source
-  binding, corrupt queue backup, thumbnails, Vision OCR, localized FSEvents
-  screenshots, and off-main Flowlist exporter); Release build succeeds.
-- Android: **87/87** JVM unit tests pass (6 Handoff tests including
-  ACTION_SEND text/URL/single-multiple, caps, checksums, corrupt queue backup);
-  `scripts/build-android.sh 1.1.18` builds, signs, and verifies APK.
-- Windows: **39/39** Core xUnit tests pass; CI silently installs and uninstalls
-  the installer. Windows artifacts were rebuilt from commit `548a10e` in CI.
+- macOS: **236/236** XCTest tests pass (including 20 Handoff tests, theme
+  round-trip + legacy theme-name migration, plus all existing suites); Release
+  build succeeds.
+- Android: **90/90** JVM unit tests pass (including 6 Handoff tests and 3
+  `ThemeSupportTest` catalog/migration/contrast tests); release APK builds,
+  signs, and verifies as `versionName 1.1.18`, `versionCode 20`.
+- Windows: **39/39** Core xUnit tests pass; Windows app Debug build succeeds;
+  CI silently installs/uninstalls the installer. Windows artifacts were rebuilt
+  from commit `7857007` in CI run `52332133843`.
 - Artifacts verified: DMG Info.plist 1.1.18 build 20, fingerprint
-  `0c1b7c1dd8d3bf8100d1`, codesign OK, checksums OK; APK versionName 1.1.18,
-  versionCode 20, BuildConfig fingerprint `0c1b7c1dd8d3bf8100d1`, checksum OK;
-  Windows preview/installer checksums OK; combined `SHA256SUMS.txt` verifies.
+  `e99c99976facf57572af`, codesign OK, checksums OK; APK versionName 1.1.18,
+  versionCode 20, BuildConfig/dex fingerprint `e99c99976facf57572af`, checksum
+  OK; Windows preview/installer checksums OK; combined `SHA256SUMS.txt`
+  verifies.
 
 ## Install on each platform
 
@@ -149,4 +163,4 @@ Verify with `shasum -a 256 -c SHA256SUMS.txt`.
   providers may vary. No support for share-input-devices, virtual monitor, or
   ModemManager telephony.
 
-<!-- sethu-release: {"android":{"build":20,"fingerprint":"0c1b7c1dd8d3bf8100d1","version":"1.1.18"},"macos":{"build":20,"fingerprint":"0c1b7c1dd8d3bf8100d1","version":"1.1.18"}} -->
+<!-- sethu-release: {"android":{"build":20,"fingerprint":"e99c99976facf57572af","version":"1.1.18"},"macos":{"build":20,"fingerprint":"e99c99976facf57572af","version":"1.1.18"}} -->

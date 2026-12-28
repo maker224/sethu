@@ -1336,3 +1336,19 @@ error response (no bundled SFTP server).
 | Windows app build | `dotnet build src/Sethu.Windows.App` | **PASS** — 0 errors |
 | Windows Core tests | `dotnet test tests/Sethu.Windows.Core.Tests` | **PASS** — 39/39 |
 | Windows theme catalog | reflection check of built Sethu.dll | **PASS** — six themes, six palettes, legacy mapping (rose→Rose Pine, ocean→Nord, etc.) |
+
+## Final v1.1.18 themes refresh & all-downloads sync — commit 7857007 (2026-12-28)
+
+- Source fingerprint `e99c99976facf57572af`; version/build remains 1.1.18 / 20.
+- Local builds: macOS `scripts/package-release.sh 1.1.18`; Android
+  `scripts/build-android.sh 1.1.18`; Windows preview + installer from CI run
+  52332133843 windows job SUCCESS at 7857007 (silent install/uninstall smoke).
+- Verification: DMG mount/Info.plist 1.1.18 build 20/fingerprint/codesign OK;
+  APK `aapt2` versionName 1.1.18 versionCode 20 + dex fingerprint OK; all four
+  remote downloads re-fetched and verified against `SHA256SUMS.txt` and
+  `SHA256SUMS-windows-preview.txt`; release marker updated.
+- Final assets uploaded to GitHub release v1.1.18:
+  - DMG 3,548,429 B `72cc322ff384b71387c5176fd4a28840b5c13fed090d34b8e329fff9f3696490`
+  - APK 1,056,971 B `1f504871e42dbf93ba920c815eb4f6f3364d19eac3063376e37292c23807d44e`
+  - Windows preview 45,308,890 B `4652a9a698f028567558df52dea32f69740e3e9c567b1a293c2142a19fa66634`
+  - Setup 40,529,473 B `8ac7b9758bf0371c14354b8bac2a84e570dec2b1b75bb055ff87d4c5ad7425df`

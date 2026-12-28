@@ -859,3 +859,18 @@ project. Re-read it at the start of every session and after any context compacti
   colors retained. Verified macOS 236/236 tests, Android 90/90 tests (Gradle
   release unit tests + APK build), Windows app Debug build + 39/39 Core tests
   + Windows ThemeManager palette/migration check.
+
+- v1.1.18 themes + all-downloads refresh (2026-12-28, commit 7857007): replaced
+  themes on macOS/Android/Windows with Catppuccin, Nord, Gruvbox, Everforest,
+  Tokyo Night and Rose Pine (official dark palettes, legacy theme key
+  normalization, 8 accents retained). Rebuilt/uploaded all v1.1.18 downloads
+  with fingerprint `e99c99976facf57572af`: DMG 3,548,429 B SHA-256
+  `72cc322ff384b71387c5176fd4a28840b5c13fed090d34b8e329fff9f3696490`, APK
+  1,056,971 B SHA-256
+  `1f504871e42dbf93ba920c815eb4f6f3364d19eac3063376e37292c23807d44e`,
+  Windows preview 45,308,890 B SHA-256
+  `4652a9a698f028567558df52dea32f69740e3e9c567b1a293c2142a19fa66634`,
+  installer 40,529,473 B SHA-256
+  `8ac7b9758bf0371c14354b8bac2a84e570dec2b1b75bb055ff87d4c5ad7425df`.
+  Verified macOS 236/236 + Release DMG mount/codesign, Android 90/90 + APK
+  version/fingerprint, Windows CI build/39 Core tests, remote checksums.
