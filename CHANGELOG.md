@@ -2,6 +2,12 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.1.20] - 2026-12-29
+
+- **Android connection/Bridge status fix:** `updateBridgeUi` now falls back to live paired `snapshot.devices` when the bridge snapshot lags (connected devices no longer show WAITING / "Waiting for Mac"); waiting text no longer claims Wi-Fi only. macOS AppModel forces a snapshot refresh on connect/disconnect so the Connection panel clears stale waiting text.
+- **Android clipboard preview fix (THIS PHONE):** new single-line clipboard row with leading clipboard icon, `maxLines=1` + ellipsis; `ClipboardPreviewSupport` formats URLs as `Clipboard: Copied Link • <host>` (query params hidden) and flattens plain text/newlines, caps at 160 chars with `…`. Added `ClipboardPreviewSupportTest` (2 tests).
+- Version bumped to 1.1.20 / build 22 / versionCode 22; fingerprint `b4aedd752afa5c1f7104`; tests macOS 237/237, Android 95/95, Windows Core 39/39; release v1.1.20 published.
+
 ## [1.1.19] - 2026-12-29
 
 ### Added / Fixed

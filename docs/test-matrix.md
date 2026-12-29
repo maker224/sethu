@@ -1414,3 +1414,9 @@ error response (no bundled SFTP server).
 - `scripts/bump-version.sh` extended to update Windows csproj/manifest/installer/fallback metadata; commit 5dfc517.
 - Source fingerprint `9e6069786ffb5bd428cd`; macOS 237/237, Android 93/93 (Gradle release unit tests + APK), Windows Core 39/39 via CI run 52461461481 windows job SUCCESS.
 - Assets built/verified: DMG 3,688,739 B `3cd62a1a4e29f247aa34fe707b86e910b16d6b827a46b3801995237522c261e8`, APK 1,065,099 B `53ff715fe4b62bfa0f77873e3d6bbe3c95ac93c3ce720c4de6f1d54e3994e1dc`, Windows preview 45,308,889 B `f546c4a964ee46223533ec00745e1460a7a00b449d63870d76ab45a62d10c0de`, setup 40,529,854 B `fa0ebb352c6c5275993840c6752e15b563ad1f16fb5a3c116f15931bbe4e19f5`.
+
+## v1.1.20 release — Android clipboard/status fixes (2026-12-29)
+
+- Android clipboard preview: `ClipboardPreviewSupportTest` (2 tests) verifies URL host-only formatting, query removal, newline flattening, 160-char ellipsis cap, empty state; Android full suite 95/95.
+- Android Bridge/status: `updateBridgeUi` falls back to live paired `snapshot.devices` when legacy bridge state lags; waiting copy neutral. macOS AppModel refreshes snapshot on connect/disconnect; macOS 237/237.
+- Version 1.1.20 build 22 / Android versionCode 22 / Windows 1.1.20; fingerprint `b4aedd752afa5c1f7104`; Windows CI run 52473097383 windows SUCCESS; assets built/verified.
