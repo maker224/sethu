@@ -40,7 +40,25 @@ struct TransfersView: View {
             }
             .padding(24)
             .frame(maxWidth: 900, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+}
+
+/// Content of the dedicated macOS Settings window (`⌘,`). The tabs reuse the
+/// existing settings form and the permissions/onboarding checklist so both stay
+/// reachable after the first-launch onboarding sheet has been dismissed.
+struct SettingsWindowView: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        TabView {
+            SettingsView(model: model)
+                .tabItem { Label("General", systemImage: "gearshape") }
+            OnboardingView(model: model)
+                .tabItem { Label("Permissions", systemImage: "checkmark.shield") }
+        }
+        .frame(width: 780, height: 620)
     }
 }
 
@@ -54,9 +72,6 @@ struct SettingsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Settings")
-                    .font(.largeTitle.weight(.semibold))
-
                 if let message = model.manualMessage {
                     Label(message, systemImage: "info.circle")
                         .font(.caption)
@@ -480,6 +495,7 @@ struct SettingsView: View {
             }
             .padding(24)
             .frame(maxWidth: 780, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .onAppear { loadIdentity() }
         .onChange(of: model.localIdentity) { _, _ in loadIdentity() }
@@ -625,6 +641,7 @@ struct OnboardingView: View {
             }
             .padding(24)
             .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .onAppear {
             model.refreshPermissions()

@@ -5,8 +5,6 @@ enum SidebarSelection: Hashable {
     case transfers
     case feed
     case pasteboard
-    case settings
-    case onboarding
     case help
 }
 
@@ -64,10 +62,6 @@ struct ContentView: View {
                         Label("Pasteboard Timeline", systemImage: "doc.on.clipboard")
                             .badge(model.pasteboardHistory.count)
                             .tag(SidebarSelection.pasteboard)
-                        Label("Settings", systemImage: "gearshape")
-                            .tag(SidebarSelection.settings)
-                        Label("Permissions & Onboarding", systemImage: "checkmark.shield")
-                            .tag(SidebarSelection.onboarding)
                         Label("Help", systemImage: "questionmark.circle")
                             .tag(SidebarSelection.help)
                     }
@@ -219,7 +213,6 @@ struct ContentView: View {
     private func applyRequestedSidebarRoute() {
         guard let route = model.sidebarRouteRequest else { return }
         switch route {
-        case "settings": model.sidebarSelection = .settings
         case "feed": model.sidebarSelection = .feed
         case "pasteboard": model.sidebarSelection = .pasteboard
         case "transfers": model.sidebarSelection = .transfers
@@ -273,10 +266,6 @@ struct ContentView: View {
             FocusFeedView(model: model)
         case .pasteboard:
             PasteboardTimelineView(model: model)
-        case .settings:
-            SettingsView(model: model)
-        case .onboarding:
-            OnboardingView(model: model)
         case .help:
             HelpView(model: model)
         case nil:
@@ -476,6 +465,8 @@ struct HelpView: View {
                 }
             }
             .padding(24)
+            .frame(maxWidth: 900, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
