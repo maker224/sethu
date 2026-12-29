@@ -2,6 +2,15 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.1.23] - 2026-12-29
+
+- **Manual IP connections fixed (macOS + Android):** manual endpoints on macOS persist across launches, are re-probed every 3s, seed disconnected paired devices on launch and dial immediately from "Add device by IP"; both platforms now send a rate-limited unicast identity reply to received identity packets (flagged `discoveryReply`) so discovery succeeds when broadcasts are filtered; Android manual hosts use UDP 1716 and hold Wi-Fi multicast/high-performance locks; Android Settings adds a disable-battery-optimization action.
+- **Focus Feed notifications fixed:** Android detects Notification Access directly, prompts to re-enable it after reinstall/update, requests listener rebind, announces access status (`sethu.service.state` `access`) to the Mac, and resends all active notifications on listener connect or Mac request. macOS Focus Feed/Notifications panel shows an explicit "Phone notification access is off" banner and per-permission status.
+- **Background clipboard sync:** Mac→Android clipboard text arriving while Sethu is backgrounded is queued with a "Clipboard from Mac — tap to sync" notification and applied on app open without overwriting newer local text (Android 10+ blocks background clipboard writes/reads).
+- **Sync ordering & reliability:** macOS serializes packet handling per plugin/device to prevent out-of-order notification/clipboard/SMS updates; macOS discovery broadcasts every 5s instead of 30s; Android stops sending local-only automation rule enablement (removes noisy ignored-rule logs).
+- **macOS Settings visible:** restored a Settings row in the main sidebar that opens the dedicated Settings window (General + Permissions; also ⌘,).
+- **Version:** 1.1.23 build 25 / Android versionCode 25 / Windows 1.1.23.25; fingerprint `fe31f5634cf4f120fcdc`; tests macOS 242/242, Android 103/103 + lint 0 errors, Windows Core 39/39 via CI.
+
 ## [1.1.22] - 2026-12-29
 
 - **Android LAN connection fallback:** fixed inability to connect/pair when macOS discovers the phone over UDP but inbound TCP to the phone times out (`SYN_SENT`/host unreachable due to Android VPN/firewall/AP isolation/doze). Added `ConnectSupport` policy: preferred paired initiator still dials immediately; non-preferred paired side dials after a 6s fallback; discovered unpaired Macs get a 4s Android outbound dial so fresh installs/reinstalls can pair even when Mac→phone TCP is blocked. 3 new `ConnectSupportTest` cases.

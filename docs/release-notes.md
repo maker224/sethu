@@ -1,51 +1,61 @@
-# Sethu 1.1.22 — Android LAN Connection Fallback
+# Sethu 1.1.23 — Manual IP, Feed & Sync Recovery
 
 **Release date:** 2026-12-29
 **Requires:** macOS 14 or newer (Apple silicon or Intel); Android 8.0+ (API 26+) for the Android companion; Windows 10/11 x64 for the Windows preview
-**Version:** macOS 1.1.22 (build 24) · Android 1.1.22 (versionCode 24) · Windows 1.1.22 (build 24)
+**Version:** macOS 1.1.23 (build 25) · Android 1.1.23 (versionCode 25) · Windows 1.1.23 (build 25)
 
-This release increments the visible version to **1.1.22 / build 24 / versionCode 24** and fixes the "mobile cannot connect to Mac" failure when the Mac can discover the phone but inbound TCP to the phone is blocked.
+This release increments the visible version to **1.1.23 / build 25 / versionCode 25** and fixes the remaining connection, notification-feed, Settings and sync failures reported after 1.1.22.
 
-## Connection fix in 1.1.22
+## Manual IP connections actually connect (macOS + Android)
 
-- **Symptom:** macOS showed the Android device as discovered but repeated `connect 192.168.0.100:1716` attempts stayed in `SYN_SENT` (no SYN-ACK); Android never dialed because its device ID was lexicographically larger and it only auto-connected already-paired devices. On networks/phones that block inbound TCP to the phone (VPN, guest Wi-Fi/AP isolation, vendor firewall, doze) this left pairing/connection impossible.
-- **Fix:** Added Android `ConnectSupport` fallback policy. The preferred paired initiator still dials immediately; the non-preferred paired side falls back to dialing after **6 seconds** with no connection; discovered unpaired Macs are now eligible for a delayed **4 second** outbound dial from Android so a fresh install/reinstall can pair even when Mac→phone inbound TCP is blocked. Existing deterministic preferred-link replacement resolves both sockets safely if both sides connect.
-- **Fresh install/reinstall pairing:** after updating Android, keep Sethu open on both devices on the same Wi-Fi; Android will discover the Mac and dial it within ~4 seconds. Then tap **Pair** on Android (or Mac) and compare the 8-character code.
+- **Root causes:** manual endpoints existed only in memory on macOS (lost on relaunch), were never used to dial an already-paired device, and discovery depended on receiving periodic UDP broadcasts (Android often filters them in the background; macOS broadcast every 30 s). The first phone identity packet also did not trigger a direct reply, so a manually entered IP could sit at "waiting for device identity" indefinitely.
+- **macOS:** manual endpoints are now persisted (`manual-endpoints.json`, 0600), re-probed every 3 seconds, and seeded on launch to immediately dial disconnected paired devices. "Add device by IP" directly dials paired devices at that IP/port. macOS also replies with a unicast identity packet to any received identity (rate-limited once per address per second) so discovery works even when broadcasts are filtered.
+- **Android:** manual hosts now send discovery to UDP 1716 (not the TCP port) and also answer any received identity with a rate-limited unicast identity reply flagged `discoveryReply`. Android also holds a Wi-Fi multicast lock and high-performance Wi-Fi lock while running, and Settings now offers a one-tap **disable battery optimization** action so background discovery/connections stay alive on OEM battery managers.
+- **Result:** entering the other device's IP works from either side even when LAN broadcasts are blocked; paired devices reconnect on launch without waiting for a broadcast.
 
-## Includes all 1.1.21 fixes
+## Focus Feed shows phone notifications again
 
-- OTP clipboard-history exclusion, full Forget Device purge (including in-memory plugin state/settings), pairing hardening, safe auto-open defaults, Android Keystore-wrapped identity key, updater digest fail-closed/allowlisted redirects.
-- Share progress O(n²) fix, disk-streamed attachments, Handoff retry/ack hardening, local-only automation rules, multi-device LAN-drop timers, call-mute runtime fixes.
-- Android API 26–28 crash fixes, notification race serialization, feed overflow/jank fixes (expandable long body, scrollable actions, revision signature), widget protection/localization/11sp text, periodic fixed-delay scheduling, SMS stream leak fix, full lint 0 errors.
-- UI smoothness: transfer cards reused in place, cached gradients/shaders/sparkline paths, accurate Relay vs Direct LAN/Tailscale labels; macOS Release build warning-clean.
+- **Root cause:** reinstalling/updating Android revokes Notification Access; without it Android forwards nothing, and the phone gave no visible reminder while macOS showed an unexplained empty feed. Also, notifications posted before Sethu restarted were never re-sent when the Mac requested current notifications.
+- **Android:** the app now detects Notification Access directly, prompts to re-enable it after pairing (high-priority notification linking to Notification Access), requests listener re-bind, and announces access status to the Mac (`sethu.service.state` `access` map). When the listener connects or the Mac requests notifications, Android enumerates and resends all currently active notifications (with media thumbnails).
+- **macOS:** Focus Feed and the device Notifications panel now show an explicit banner when the phone reports Notification Access is off, plus per-permission status (Notifications / SMS / Contacts / Calls).
+- **Fix on phone:** install 1.1.23, open Sethu → Settings → **Enable Sethu Feed · notification access**, then allow Sethu. Existing notifications sync immediately; new ones appear automatically.
 
-## Android signing note
+## Clipboard sync in the background
 
-- 1.1.21 and newer are signed with the dedicated Sethu release key. Users still on the old debug-signed 1.1.20 APK must uninstall once before installing 1.1.22 (normal in-place updates work for 1.1.21 → 1.1.22).
+- Android 10+ denies background clipboard writes, so Mac→Android clipboard updates were silently dropped when Sethu was not in the foreground. Pending remote clipboard text is now queued, shown as a "Clipboard from Mac — tap to sync" notification, and applied when Sethu opens (without overwriting a newer local copy). Because Android also restricts background clipboard reads, phone→Mac clipboard sync still requires Sethu to be open on the phone — this is an Android platform limit, not a Sethu bug.
+
+## Sync reliability
+
+- macOS now serializes incoming packet handling per plugin/device so bursts of notification posts/cancels/resyncs, clipboard updates and SMS rows are applied in wire order instead of racing.
+- Android no longer sends local-only automation rule enablement to the Mac (removes the repeated "ignored remote rule-change request" noise on every connect); only live DND state is shared.
+- Discovery broadcasts on macOS now run every 5 seconds (previously 30 seconds), cutting reconnect delays from tens of seconds to ~1–2 seconds.
+
+## macOS Settings
+
+- Settings is visible again: the main sidebar now has a **Settings** row (alongside Help) that opens the dedicated Settings window with **General** and **Permissions** tabs (also ⌘,). All previous settings options remain available.
 
 ## Downloadables
 
-- `Sethu-1.1.22-unsigned.dmg` — macOS app, ad-hoc signed, not Developer ID notarized. 3,806,332 bytes. SHA-256 `d96ca4afa169fc15097e5f638fd95f1939efb33c6e693e00552aa29880949b0a`
-- `Sethu-1.1.22-android.apk` — Android companion, release-signed. 1,073,599 bytes. SHA-256 `59e006194320e04596a416c4c90e1ad7a04bb5269ae9769099eab1f254acb7c7`
-- `Sethu-1.1.22-win-x64-preview.exe` — Windows preview app (self-contained x64), built by GitHub Actions CI. 45,308,893 bytes. SHA-256 `80c4b2784662baad7bad06749238dd4643fbec3081ec146ef7134f685a3bd563`
-- `Sethu-Setup-1.1.22-win-x64.exe` — Windows Inno Setup installer, built by GitHub Actions CI. 40,528,976 bytes. SHA-256 `5215779886a86e875274fb23dac88307d18f5e43a16aa5e80a0e6f6d1ac0cf57`
+- `Sethu-1.1.23-unsigned.dmg` — macOS app, ad-hoc signed, not Developer ID notarized. 3,767,377 bytes. SHA-256 `dc4479f37826abf1527e2d356e4a025fa562788f59368bd93a1be674a7a02b08`
+- `Sethu-1.1.23-android.apk` — Android companion, release-signed. 1,076,883 bytes. SHA-256 `3f1df879e0d754887ee6eff6f88f4741899051605d741b9ea8649f88ffdcffaa`
+- Windows preview and installer are built by the tag-triggered GitHub Actions Release workflow; see the release assets and `SHA256SUMS.txt` for exact sizes and SHA-256 digests.
 - `SHA256SUMS.txt` — combined checksums for all four files; `SHA256SUMS-windows-preview.txt` for Windows files.
 
 Verify with `shasum -a 256 -c SHA256SUMS.txt`.
 
 ## Tests
 
-- macOS: **240/240** XCTest tests pass; Release build succeeds with zero code warnings.
-- Android: **102/102** JVM unit tests pass (including 3 new `ConnectSupportTest` tests); release APK builds and verifies as `versionName 1.1.22`, `versionCode 24`; `:app:lintRelease` 0 errors.
-- Windows: **39/39** Core tests pass via GitHub Actions Release run 52566597484; preview/installer built with silent install/uninstall smoke test.
-- Source fingerprint `1753d28a814d9d95615f`.
+- macOS: **242/242** XCTest tests pass (2 new tests: discovery-reply wire flag, manual endpoint persistence; service announcement access round-trip and plugin access event); Release build succeeds.
+- Android: **103/103** JVM unit tests pass (new `SethuServicesSupportTest` access-announcement test); release APK builds and verifies as `versionName 1.1.23`, `versionCode 25`; `:app:lintRelease` 0 errors.
+- Windows: **39/39** Core tests pass via GitHub Actions Release workflow.
+- Source fingerprint `fe31f5634cf4f120fcdc`.
 
 ## Install
 
-1. macOS: **Settings → Check for Updates → Update Now** (or install `Sethu-1.1.22-unsigned.dmg`).
-2. Android: **Settings → Check for Updates → Update Now** (or install `Sethu-1.1.22-android.apk`; debug-signed 1.1.20 users must uninstall once first).
-3. Windows: run `Sethu-Setup-1.1.22-win-x64.exe` (or `Sethu-1.1.22-win-x64-preview.exe`).
+1. macOS: **Settings → Check for Updates → Update Now** (or install `Sethu-1.1.23-unsigned.dmg`). The local copy is at `~/sethu-work/dist/` and installed at `/Applications/Sethu.app`.
+2. Android: install `Sethu-1.1.23-android.apk` (copied to `~/Downloads/` and `~/Desktop/` on the Mac; also served at `http://192.168.0.104:8000/Sethu-1.1.23-android.apk` while the local server is running). This is a normal in-place update from 1.1.21/1.1.22. After updating, open Sethu → Settings → enable Notification Access and disable battery optimization for reliable background sync.
+3. Windows: run `Sethu-Setup-1.1.23-win-x64.exe` (or `Sethu-1.1.23-win-x64-preview.exe`).
 
-For pairing after updating: keep Sethu open on both devices on the same Wi-Fi and wait up to ~10 seconds for Android's delayed outbound connection, then pair and compare the code. If the network blocks all client-to-client traffic (both directions), use a manual IP/Tailscale or configure the optional Relay.
+For connection issues: use **Add device by IP** on either device; with 1.1.23 on both sides a single manual IP is enough even when Wi-Fi client isolation blocks broadcasts. If the router blocks all unicast client-to-client traffic in both directions, use a hotspot/Tailscale or the optional self-hosted Relay for messages/control.
 
-<!-- sethu-release: {"android":{"build":24,"fingerprint":"1753d28a814d9d95615f","version":"1.1.22"},"macos":{"build":24,"fingerprint":"1753d28a814d9d95615f","version":"1.1.22"}} -->
+<!-- sethu-release: {"android":{"build":25,"fingerprint":"fe31f5634cf4f120fcdc","version":"1.1.23"},"macos":{"build":25,"fingerprint":"fe31f5634cf4f120fcdc","version":"1.1.23"}} -->

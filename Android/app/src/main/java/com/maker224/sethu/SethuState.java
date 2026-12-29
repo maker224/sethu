@@ -181,6 +181,8 @@ public final class SethuState {
         public int listenPort = 1716;
         public boolean ringing = false;
         public boolean notificationAccess = false;
+        public boolean notificationListenerConnected = false;
+        public boolean batteryOptimizationIgnored = false;
         public boolean callSyncEnabled = false;
         public boolean callLogPermission = false;
         public boolean contactsPermission = false;

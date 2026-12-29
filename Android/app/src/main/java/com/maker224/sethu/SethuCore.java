@@ -28,8 +28,10 @@ import android.media.Ringtone;
 import android.media.RingtoneManager;
 import android.media.session.MediaController;
 import android.net.Uri;
+import android.net.wifi.WifiManager;
 import android.os.BatteryManager;
 import android.os.Build;
+import android.os.PowerManager;
 import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
@@ -39,6 +41,7 @@ import android.provider.CallLog;
 import android.provider.ContactsContract;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
+import android.provider.Settings;
 import android.service.notification.StatusBarNotification;
 import android.telephony.PhoneStateListener;
 import android.telephony.TelephonyCallback;
@@ -274,6 +277,13 @@ public final class SethuCore {
     private volatile String lastObservedClipboard = "";
     private volatile long localClipboardTimestampMs = 0;
     private volatile boolean notificationListenerConnected = false;
+    private volatile boolean appInForeground = false;
+    private volatile String pendingRemoteClipboard = "";
+    private volatile String lastAnnouncedAccess = "";
+    private long lastNotificationPromptMs = 0L;
+    private final Map<String, Long> discoveryReplyTimes = new HashMap<>();
+    private WifiManager.MulticastLock multicastLock;
+    private WifiManager.WifiLock wifiLock;
     private volatile boolean ringing = false;
     private volatile String ringingFrom = "";
     private boolean contactsPermissionRequested = false;
@@ -556,6 +566,7 @@ public final class SethuCore {
             running = true;
             startUdp();
             startTcpListener();
+            acquireWifiLocks();
 
             scheduler.scheduleWithFixedDelay(this::broadcastTask, 500, 4000, TimeUnit.MILLISECONDS);
             // Fixed-delay avoids burst catch-up storms after process cache/doze.
@@ -567,6 +578,8 @@ public final class SethuCore {
                 initialized = true;
             }
             refreshCallSyncPermission();
+            refreshNotificationAccessState();
+            promptForNotificationAccessIfNeeded();
             log("Ready as " + deviceName + " (port " + tcpPort + ")");
         } catch (Exception e) {
             initError = friendlyMessage(e);
@@ -869,6 +882,9 @@ public final class SethuCore {
                 String address = packet.getAddress() == null ? "" : packet.getAddress().getHostAddress();
                 if (address == null || address.isEmpty()) continue;
                 boolean changed = updateDiscovered(peerId, name, type, version, address, port);
+                if (!body.optBoolean("discoveryReply", false)) {
+                    sendDiscoveryReply(address);
+                }
                 if (changed) notifyChanged();
             } catch (SocketException se) {
                 if (!running || socket.isClosed()) break;
@@ -909,6 +925,10 @@ public final class SethuCore {
     }
 
     private NetworkPacket buildBroadcastIdentityPacket() throws Exception {
+        return buildBroadcastIdentityPacket(false);
+    }
+
+    private NetworkPacket buildBroadcastIdentityPacket(boolean discoveryReply) throws Exception {
         JSONObject body = new JSONObject();
         body.put("deviceId", deviceId);
         body.put("deviceName", deviceName);
@@ -917,7 +937,49 @@ public final class SethuCore {
         body.put("incomingCapabilities", DeviceIdentity.jsonArray(DeviceIdentity.INCOMING_CAPABILITIES));
         body.put("outgoingCapabilities", DeviceIdentity.jsonArray(DeviceIdentity.OUTGOING_CAPABILITIES));
         body.put("tcpPort", tcpPort);
+        if (discoveryReply) body.put("discoveryReply", true);
         return NetworkPacket.create(NetworkPacket.TYPE_IDENTITY, body);
+    }
+
+    /**
+     * Replies with a unicast identity so a peer that sent us a manual-IP probe
+     * (or whose LAN broadcasts we can hear) learns our real device ID/port.
+     * Rate-limited per address; replies are flagged so they are never answered.
+     */
+    private void sendDiscoveryReply(String address) {
+        if (address == null || address.isEmpty()) return;
+        long now = System.currentTimeMillis();
+        synchronized (discoveryReplyTimes) {
+            Long last = discoveryReplyTimes.get(address);
+            if (last != null && now - last < 1000L) return;
+            discoveryReplyTimes.put(address, now);
+            if (discoveryReplyTimes.size() > 64) {
+                discoveryReplyTimes.entrySet().removeIf(e -> now - e.getValue() > 30_000L);
+            }
+        }
+        try {
+            byte[] data = buildBroadcastIdentityPacket(true).encodeLine().getBytes(StandardCharsets.UTF_8);
+            sendUdpBytes(address, DEFAULT_PORT, data);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void acquireWifiLocks() {
+        try {
+            WifiManager wifi = (WifiManager) app.getApplicationContext().getSystemService(Context.WIFI_SERVICE);
+            if (wifi == null) return;
+            if (multicastLock == null) {
+                multicastLock = wifi.createMulticastLock("sethu-discovery");
+                multicastLock.setReferenceCounted(false);
+            }
+            if (!multicastLock.isHeld()) multicastLock.acquire();
+            if (wifiLock == null) {
+                wifiLock = wifi.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "sethu-link");
+                wifiLock.setReferenceCounted(false);
+            }
+            if (!wifiLock.isHeld()) wifiLock.acquire();
+        } catch (Exception ignored) {
+        }
     }
 
     private void broadcastTask() {
@@ -954,8 +1016,9 @@ public final class SethuCore {
             }
             for (String entry : manual) {
                 String host = hostPart(entry);
-                int port = portPart(entry, DEFAULT_PORT);
-                if (!host.isEmpty()) sendUdpBytes(host, port, data);
+                // Discovery always listens on UDP 1716; a manual target's
+                // optional port applies to the TCP link, not UDP discovery.
+                if (!host.isEmpty()) sendUdpBytes(host, DEFAULT_PORT, data);
             }
         } catch (Exception ignored) {
         }
@@ -1501,7 +1564,10 @@ public final class SethuCore {
                 + connection.name + (connection.isPaired ? " (paired)" : " (unpaired)"));
         workers.execute(() -> readLoop(connection));
         notifyChanged();
-        if (connection.isPaired) onPairedConnected(connection);
+        if (connection.isPaired) {
+            onPairedConnected(connection);
+            promptForNotificationAccessIfNeeded();
+        }
     }
 
     private void readLoop(Connection connection) {
@@ -1939,9 +2005,143 @@ public final class SethuCore {
         if (connection == null || connection.closed || !connection.isPaired) return;
         if (!peerCanReceive(connection, NetworkPacket.TYPE_SETHU_SERVICE_STATE)) return;
         try {
-            JSONObject body = SethuServicesSupport.buildAnnouncementJson(System.currentTimeMillis());
+            JSONObject body = SethuServicesSupport.buildAnnouncementJson(
+                    System.currentTimeMillis(), buildAccessMap());
+            JSONObject access = body.optJSONObject("access");
+            String signature = access == null ? "" : access.toString();
+            synchronized (lock) {
+                lastAnnouncedAccess = signature;
+            }
             sendToPaired(connection, packet(NetworkPacket.TYPE_SETHU_SERVICE_STATE, body), false);
         } catch (Exception ignored) {}
+    }
+
+    /** True when Android has granted Notification Access to this app. */
+    public boolean hasNotificationAccess() {
+        try {
+            String flat = Settings.Secure.getString(app.getContentResolver(),
+                    "enabled_notification_listeners");
+            if (flat != null && !flat.isEmpty()) {
+                String pkg = app.getPackageName();
+                for (String part : flat.split(":")) {
+                    ComponentName component = ComponentName.unflattenFromString(part);
+                    if (component != null && pkg.equals(component.getPackageName())) return true;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return notificationListenerConnected;
+    }
+
+    public boolean isNotificationListenerConnected() {
+        return notificationListenerConnected;
+    }
+
+    public boolean isIgnoringBatteryOptimizations() {
+        if (Build.VERSION.SDK_INT < 23) return true;
+        try {
+            PowerManager power = (PowerManager) app.getSystemService(Context.POWER_SERVICE);
+            return power != null && power.isIgnoringBatteryOptimizations(app.getPackageName());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private Map<String, String> buildAccessMap() {
+        Map<String, String> access = new LinkedHashMap<>();
+        boolean allowed = hasNotificationAccess();
+        access.put("notifications", !allowed ? "disabled"
+                : (notificationListenerConnected ? "enabled" : "reconnecting"));
+        access.put("contacts", hasContactsPermission() ? "granted" : "denied");
+        access.put("sms", hasSmsPermissions() ? "granted" : "denied");
+        access.put("calls", hasCallStatePermission() ? "granted" : "denied");
+        return access;
+    }
+
+    /** Called by MainActivity on resume/pause for Android 10+ clipboard rules. */
+    public void setAppInForeground(boolean foreground) {
+        appInForeground = foreground;
+        if (foreground) {
+            mainHandler.postDelayed(this::flushPendingRemoteClipboard, 350L);
+        }
+    }
+
+    /** Called when runtime permissions may have changed (contacts/SMS/calls). */
+    public void announceAccessStateIfChanged() {
+        Map<String, String> access = buildAccessMap();
+        String signature = new JSONObject(access).toString();
+        boolean changed;
+        synchronized (lock) {
+            changed = !signature.equals(lastAnnouncedAccess);
+            if (changed) lastAnnouncedAccess = signature;
+        }
+        if (changed) {
+            workers.execute(() -> {
+                for (Connection connection : pairedConnectionsSnapshot()) {
+                    sendSethuServiceState(connection);
+                }
+            });
+        }
+        promptForNotificationAccessIfNeeded();
+    }
+
+    /** Re-checks OS notification-access state, requests listener rebind, and
+     * broadcasts changes to paired peers. Safe to call on every resume. */
+    public void refreshNotificationAccessState() {
+        boolean allowed = hasNotificationAccess();
+        if (allowed && !notificationListenerConnected) {
+            SethuNotificationListener.requestRebindIfPossible(app);
+        }
+        announceAccessStateIfChanged();
+        if (allowed && notificationListenerConnected) {
+            cancelNotificationAccessPrompt();
+        }
+    }
+
+    /** High-priority prompt so a fresh install (which loses Notification
+     * Access) tells the user exactly how to turn Sethu Feed back on. */
+    private void promptForNotificationAccessIfNeeded() {
+        if (hasNotificationAccess()) {
+            cancelNotificationAccessPrompt();
+            return;
+        }
+        if (!hasPairedDevices()) return;
+        long now = System.currentTimeMillis();
+        if (lastNotificationPromptMs > 0 && now - lastNotificationPromptMs < 10 * 60_000L) return;
+        lastNotificationPromptMs = now;
+        try {
+            NotificationManager manager = (NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (manager == null) return;
+            Intent settings = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
+            settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            PendingIntent pending = PendingIntent.getActivity(app, 4102, settings,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            Notification.Builder builder = Build.VERSION.SDK_INT >= 26
+                    ? new Notification.Builder(app, CHANNEL_PERMISSION) : new Notification.Builder(app);
+            builder.setSmallIcon(R.drawable.ic_stat_sethu)
+                    .setContentTitle("Turn on Sethu Feed notifications")
+                    .setContentText("Tap to allow Sethu notification access so phone notifications reach your Mac.")
+                    .setStyle(new Notification.BigTextStyle().bigText(
+                            "Android revoked notification access (often after an update or reinstall). Tap here, enable Sethu, and your notifications will sync to the Mac automatically."))
+                    .setAutoCancel(true)
+                    .setContentIntent(pending);
+            manager.notify(4002, builder.build());
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void cancelNotificationAccessPrompt() {
+        try {
+            NotificationManager manager = (NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (manager != null) manager.cancel(4002);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private boolean hasPairedDevices() {
+        synchronized (lock) {
+            return !paired.isEmpty();
+        }
     }
 
     private void handleSethuServiceState(Connection connection, JSONObject body) {
@@ -2194,6 +2394,8 @@ public final class SethuCore {
         if (text == null || text.isEmpty()) return;
         // Ignore the echo of a clipboard we just applied from a remote peer.
         if (text.equals(lastObservedClipboard)) return;
+        pendingRemoteClipboard = "";
+        cancelPendingClipboardNotification();
         lastObservedClipboard = text;
         lastLocalClipboard = text;
         final long timestamp = System.currentTimeMillis();
@@ -2492,20 +2694,8 @@ public final class SethuCore {
     private void sendCurrentAutomationConfig(Connection connection) {
         if (connection == null || connection.closed || !connection.isPaired) return;
         if (!peerCanReceive(connection, NetworkPacket.TYPE_SETHU_AUTOMATION_EVENT)) return;
-        boolean dnd, call, step, lan;
-        int grace;
-        synchronized (lock) {
-            dnd = automationRules.dndMirror;
-            call = automationRules.callMute;
-            step = automationRules.stepAwayLock;
-            lan = automationRules.lanAutoLock;
-            grace = automationRules.graceSeconds;
-        }
-        sendAutomationEventTo(connection, "dnd", false, dnd, null);
-        sendAutomationEventTo(connection, "callMute", false, call, null);
-        sendAutomationEventTo(connection, "stepAway", false, step, null);
-        sendAutomationEventTo(connection, "proximityLock", false, lan, grace);
-        // Follow with the current DND state so the Mac knows whether Focus is on.
+        // Rule enablement is strictly local to each device (the Mac ignores
+        // remote rule-change requests); only share live runtime state.
         sendAutomationEventTo(connection, "dnd", readLocalDnd(), null, null);
     }
 
@@ -3374,31 +3564,116 @@ public final class SethuCore {
         } else {
             localClipboardTimestampMs = Math.max(localClipboardTimestampMs, System.currentTimeMillis());
         }
+        notifyChanged();
         String otp = ContinuitySupport.detectOtp(content);
         if (otp != null) {
             // Transient HUD only; never persist OTP clipboard text as history
             // and do not overwrite the local "THIS PHONE" clipboard preview
             // with remote content.
             showOtpHud(otp, connection == null ? "Mac" : connection.name, false);
-        } else {
-            recordPasteboard(content, null, connection == null ? "" : connection.name,
-                    connection == null ? "" : connection.name, System.currentTimeMillis());
+            return;
         }
+        recordPasteboard(content, null, connection == null ? "" : connection.name,
+                connection == null ? "" : connection.name, System.currentTimeMillis());
         applyClipboardText(content);
         log("Clipboard received from " + connection.name);
-        notifyChanged();
     }
 
+    /**
+     * Android 10+ denies background apps clipboard writes. Apply immediately
+     * when Sethu is in the foreground; otherwise keep the latest remote text
+     * pending and show an actionable notification so it is applied as soon as
+     * the user opens Sethu (instead of silently dropping the sync).
+     */
     private void applyClipboardText(String content) {
-        mainHandler.post(() -> {
-            try {
-                lastObservedClipboard = content;
-                ClipboardManager manager = (ClipboardManager) app.getSystemService(Context.CLIPBOARD_SERVICE);
-                if (manager != null) {
-                    manager.setPrimaryClip(ClipData.newPlainText("Sethu", content));
+        if (content == null || content.isEmpty()) return;
+        if (appInForeground) {
+            mainHandler.post(() -> {
+                if (!applyClipboardTextNow(content)) {
+                    queuePendingRemoteClipboard(content);
                 }
-            } catch (Exception ignored) {}
-        });
+            });
+        } else {
+            queuePendingRemoteClipboard(content);
+        }
+    }
+
+    /** Must run on the main thread. Returns false if Android denied the write. */
+    private boolean applyClipboardTextNow(String content) {
+        try {
+            ClipboardManager manager = (ClipboardManager) app.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (manager == null) return false;
+            manager.setPrimaryClip(ClipData.newPlainText("Sethu", content));
+            lastObservedClipboard = content;
+            lastLocalClipboard = content;
+            localClipboardTimestampMs = Math.max(localClipboardTimestampMs, System.currentTimeMillis());
+            notifyChanged();
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private void queuePendingRemoteClipboard(String content) {
+        pendingRemoteClipboard = content;
+        showPendingClipboardNotification(content);
+    }
+
+    private void flushPendingRemoteClipboard() {
+        String pending = pendingRemoteClipboard;
+        if (pending == null || pending.isEmpty()) return;
+        // If the user copied something newer on the phone while Sethu was in
+        // the background, their local clipboard wins over the queued Mac text.
+        try {
+            ClipboardManager manager = (ClipboardManager) app.getSystemService(Context.CLIPBOARD_SERVICE);
+            if (manager != null && manager.hasPrimaryClip()) {
+                ClipData clip = manager.getPrimaryClip();
+                if (clip != null && clip.getItemCount() > 0) {
+                    CharSequence current = clip.getItemAt(0).coerceToText(app);
+                    String currentText = current == null ? "" : current.toString();
+                    if (!currentText.isEmpty() && !currentText.equals(lastObservedClipboard)
+                            && !currentText.equals(pending)) {
+                        pendingRemoteClipboard = "";
+                        cancelPendingClipboardNotification();
+                        return;
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+        if (applyClipboardTextNow(pending)) {
+            pendingRemoteClipboard = "";
+            cancelPendingClipboardNotification();
+            log("Clipboard from Mac applied");
+        }
+    }
+
+    private void showPendingClipboardNotification(String content) {
+        try {
+            NotificationManager manager = (NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (manager == null) return;
+            Intent launch = new Intent(app, MainActivity.class);
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            PendingIntent pending = PendingIntent.getActivity(app, 4103, launch,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            String preview = capText(content.replace('\n', ' ').trim(), 110);
+            Notification.Builder builder = Build.VERSION.SDK_INT >= 26
+                    ? new Notification.Builder(app, CHANNEL_MAC) : new Notification.Builder(app);
+            builder.setSmallIcon(R.drawable.ic_stat_sethu)
+                    .setContentTitle("Clipboard from Mac — tap to sync")
+                    .setContentText(preview.isEmpty() ? "Open Sethu to copy it to this phone" : preview)
+                    .setAutoCancel(true)
+                    .setContentIntent(pending);
+            manager.notify(4003, builder.build());
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void cancelPendingClipboardNotification() {
+        try {
+            NotificationManager manager = (NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (manager != null) manager.cancel(4003);
+        } catch (Exception ignored) {
+        }
     }
 
     private List<Connection> pairedConnectionsSnapshot() {
@@ -3627,10 +3902,58 @@ public final class SethuCore {
     // MARK: - Notifications (Android -> peer)
 
     public void setNotificationListenerConnected(boolean connected) {
-        if (notificationListenerConnected == connected) return;
+        boolean changed = notificationListenerConnected != connected;
         notificationListenerConnected = connected;
-        log(connected ? "Notification access enabled" : "Notification access unavailable");
-        notifyChanged();
+        if (changed) {
+            log(connected ? "Notification access enabled" : "Notification access unavailable");
+            notifyChanged();
+        }
+        if (connected) {
+            cancelNotificationAccessPrompt();
+            // Push any notifications that were already posted before the
+            // listener connected (fresh install / after access re-grant).
+            resyncActiveNotificationsToAll();
+        } else {
+            promptForNotificationAccessIfNeeded();
+        }
+        announceAccessStateIfChanged();
+    }
+
+    /** Re-sends all currently posted Android notifications to paired Macs. */
+    private void resyncActiveNotificationsToAll() {
+        List<Connection> targets = pairedConnectionsSnapshot();
+        if (targets.isEmpty()) return;
+        workers.execute(() -> {
+            StatusBarNotification[] active = SethuNotificationListener.activeStatusBarNotifications();
+            if (active.length == 0) return;
+            List<OutgoingNotificationRecord> records = new ArrayList<>();
+            int limit = Math.min(active.length, 60);
+            for (int i = 0; i < limit; i++) {
+                try {
+                    OutgoingNotificationRecord record = extractOutgoingRecord(active[i]);
+                    if (record != null) records.add(record);
+                } catch (Exception ignored) {}
+            }
+            if (records.isEmpty()) return;
+            for (Connection connection : targets) {
+                if (connection == null || connection.closed || !connection.isPaired) continue;
+                for (OutgoingNotificationRecord record : records) {
+                    sendNotificationRecordToConnection(connection, record);
+                }
+            }
+            log("Resynced " + records.size() + " active notification(s) to Mac");
+        });
+    }
+
+    private void sendNotificationRecordToConnection(Connection connection, OutgoingNotificationRecord record) {
+        if (connection == null || connection.closed || !connection.isPaired) return;
+        if (peerCanReceive(connection, NetworkPacket.TYPE_NOTIFICATION)) {
+            sendToPaired(connection, packet(NetworkPacket.TYPE_NOTIFICATION, record.body), false);
+        }
+        if (record.thumbnail != null
+                && peerCanReceive(connection, NetworkPacket.TYPE_SETHU_NOTIFICATION_MEDIA)) {
+            sendNotificationThumbnail(connection, record);
+        }
     }
 
     public void onAndroidNotificationPosted(final StatusBarNotification sbn) {
@@ -3642,72 +3965,128 @@ public final class SethuCore {
 
     private void onAndroidNotificationPostedWorker(StatusBarNotification sbn) {
         try {
-            if (sbn == null || sbn.getNotification() == null) return;
-            Notification notification = sbn.getNotification();
-            if (app.getPackageName().equals(sbn.getPackageName())) return;
-            if ((notification.flags & Notification.FLAG_ONGOING_EVENT) != 0) return;
-            // Auto-group summaries are OS transport metadata, not user
-            // notifications. Keeping them creates blank feed cards and makes
-            // the group preview read "No preview text".
-            if ((notification.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
-            String key = sbn.getKey();
-            if (key == null || key.isEmpty()) return;
-            CharSequence appLabel = sbn.getPackageName();
-            try {
-                appLabel = app.getPackageManager().getApplicationLabel(
-                        app.getPackageManager().getApplicationInfo(sbn.getPackageName(), 0));
-            } catch (Exception ignored) {}
-            android.os.Bundle extras = notification.extras;
-            String title = charSequence(extras.getCharSequence(Notification.EXTRA_TITLE));
-            if (title.isEmpty()) title = charSequence(extras.getCharSequence(Notification.EXTRA_TITLE_BIG));
-            String text = charSequence(extras.getCharSequence(Notification.EXTRA_TEXT));
-            if (text.isEmpty()) text = charSequence(extras.getCharSequence(Notification.EXTRA_BIG_TEXT));
-            if (text.isEmpty()) text = charSequence(extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT));
-            if (text.isEmpty() && extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES) != null) {
-                CharSequence[] lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
-                if (lines != null) {
-                    StringBuilder builder = new StringBuilder();
-                    for (CharSequence line : lines) {
-                        if (line == null) continue;
-                        if (builder.length() > 0) builder.append('\n');
-                        builder.append(line);
-                    }
-                    text = builder.toString();
-                }
-            }
-            String ticker = notification.tickerText == null ? "" : notification.tickerText.toString();
-            if (ticker.isEmpty()) ticker = title.isEmpty() ? text : (title + ": " + text);
-            String appNameValue = capText(appLabel == null ? "" : appLabel.toString(), 120);
-            title = capText(title, 512);
-            text = capText(text, 16_000);
-            ticker = capText(ticker, 1_024);
+            OutgoingNotificationRecord record = extractOutgoingRecord(sbn);
+            if (record == null) return;
+            JSONObject body = record.body;
+            String appNameValue = body.optString("appName", "");
+            String title = body.optString("title", "");
+            String text = body.optString("text", "");
+            String groupName = body.optString("groupName", "");
+            boolean silent = body.optBoolean("silent", false);
 
-            OutgoingNotificationRecord record = new OutgoingNotificationRecord();
-            record.statusBarKey = key;
-            record.notification = notification;
-            record.replyId = "";
-            record.replyActionIndex = -1;
-            JSONArray actionTitles = new JSONArray();
-            if (notification.actions != null) {
-                int actionCount = 0;
-                for (int i = 0; i < notification.actions.length; i++) {
-                    Notification.Action action = notification.actions[i];
-                    if (action == null || action.title == null) continue;
-                    String actionTitle = action.title.toString();
-                    RemoteInput[] remoteInputs = action.getRemoteInputs();
-                    if (remoteInputs != null && remoteInputs.length > 0 && record.replyActionIndex < 0) {
-                        record.replyActionIndex = i;
-                        record.replyId = "sethu-reply-" + UUID.randomUUID().toString();
-                        continue;
-                    }
-                    if (actionCount < 3 && !actionTitle.isEmpty()) {
-                        record.actionTitleToIndex.put(actionTitle, i);
-                        actionTitles.put(actionTitle);
-                        actionCount++;
-                    }
+            SethuState.FeedNotificationUi feedItem = new SethuState.FeedNotificationUi();
+            feedItem.id = record.statusBarKey;
+            feedItem.deviceId = LOCAL_FEED_DEVICE;
+            feedItem.direction = "out";
+            feedItem.peerName = "This phone";
+            feedItem.appName = appNameValue;
+            feedItem.title = title;
+            feedItem.text = text;
+            feedItem.sender = title.isEmpty() ? feedItem.appName : title;
+            feedItem.groupName = groupName;
+            feedItem.requestReplyId = record.replyId;
+            for (String action : record.actionTitleToIndex.keySet()) {
+                if (!action.isEmpty()) feedItem.actions.add(action);
+            }
+            feedItem.timeMs = sbn.getPostTime();
+            feedItem.clearable = sbn.isClearable();
+            feedItem.silent = silent;
+            feedItem.hasThumbnail = record.thumbnail != null;
+
+            synchronized (lock) {
+                outgoingNotifications.put(record.statusBarKey, record);
+                upsertFeedLocked(feedItem);
+                saveFeedLocked();
+            }
+            if (record.thumbnail != null) {
+                feedThumbnails.put(feedThumbKey(LOCAL_FEED_DEVICE, record.statusBarKey),
+                        LOCAL_FEED_DEVICE, record.thumbnail);
+            }
+            notifyChanged();
+            String otp = ContinuitySupport.detectOtp(title + "\n" + text);
+            if (otp != null) {
+                String source = appNameValue.isEmpty() ? "Android notification" : appNameValue;
+                showOtpHud(otp, source);
+            }
+            forwardAndroidNotification(record);
+        } catch (Exception ignored) {
+        }
+    }
+
+    /**
+     * Parses a StatusBarNotification into the protocol record. Returns null
+     * for Sethu's own notifications, ongoing/group-summary transport rows, and
+     * entries with no stable key. Safe to call for active-notification resync.
+     */
+    private OutgoingNotificationRecord extractOutgoingRecord(StatusBarNotification sbn) {
+        if (sbn == null || sbn.getNotification() == null) return null;
+        Notification notification = sbn.getNotification();
+        if (app.getPackageName().equals(sbn.getPackageName())) return null;
+        if ((notification.flags & Notification.FLAG_ONGOING_EVENT) != 0) return null;
+        // Auto-group summaries are OS transport metadata, not user
+        // notifications. Keeping them creates blank feed cards and makes the
+        // group preview read "No preview text".
+        if ((notification.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return null;
+        String key = sbn.getKey();
+        if (key == null || key.isEmpty()) return null;
+        CharSequence appLabel = sbn.getPackageName();
+        try {
+            appLabel = app.getPackageManager().getApplicationLabel(
+                    app.getPackageManager().getApplicationInfo(sbn.getPackageName(), 0));
+        } catch (Exception ignored) {}
+        android.os.Bundle extras = notification.extras;
+        if (extras == null) return null;
+        String title = charSequence(extras.getCharSequence(Notification.EXTRA_TITLE));
+        if (title.isEmpty()) title = charSequence(extras.getCharSequence(Notification.EXTRA_TITLE_BIG));
+        String text = charSequence(extras.getCharSequence(Notification.EXTRA_TEXT));
+        if (text.isEmpty()) text = charSequence(extras.getCharSequence(Notification.EXTRA_BIG_TEXT));
+        if (text.isEmpty()) text = charSequence(extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT));
+        if (text.isEmpty() && extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES) != null) {
+            CharSequence[] lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
+            if (lines != null) {
+                StringBuilder builder = new StringBuilder();
+                for (CharSequence line : lines) {
+                    if (line == null) continue;
+                    if (builder.length() > 0) builder.append('\n');
+                    builder.append(line);
+                }
+                text = builder.toString();
+            }
+        }
+        String ticker = notification.tickerText == null ? "" : notification.tickerText.toString();
+        if (ticker.isEmpty()) ticker = title.isEmpty() ? text : (title + ": " + text);
+        String appNameValue = capText(appLabel == null ? "" : appLabel.toString(), 120);
+        title = capText(title, 512);
+        text = capText(text, 16_000);
+        ticker = capText(ticker, 1_024);
+
+        OutgoingNotificationRecord record = new OutgoingNotificationRecord();
+        record.statusBarKey = key;
+        record.notification = notification;
+        record.replyId = "";
+        record.replyActionIndex = -1;
+        JSONArray actionTitles = new JSONArray();
+        if (notification.actions != null) {
+            int actionCount = 0;
+            for (int i = 0; i < notification.actions.length; i++) {
+                Notification.Action action = notification.actions[i];
+                if (action == null || action.title == null) continue;
+                String actionTitle = action.title.toString();
+                RemoteInput[] remoteInputs = action.getRemoteInputs();
+                if (remoteInputs != null && remoteInputs.length > 0 && record.replyActionIndex < 0) {
+                    record.replyActionIndex = i;
+                    record.replyId = "sethu-reply-" + UUID.randomUUID().toString();
+                    continue;
+                }
+                if (actionCount < 3 && !actionTitle.isEmpty()) {
+                    record.actionTitleToIndex.put(actionTitle, i);
+                    actionTitles.put(actionTitle);
+                    actionCount++;
                 }
             }
-            JSONObject body = new JSONObject();
+        }
+        JSONObject body = new JSONObject();
+        try {
             body.put("id", capText(key, 128));
             body.put("appName", appNameValue);
             body.put("title", title);
@@ -3728,45 +4107,12 @@ public final class SethuCore {
                 JSONArray conversation = extractConversation(notification);
                 if (conversation.length() > 0) body.put("conversation", conversation);
             } catch (Exception ignored) {}
-            record.body = body;
-            record.thumbnail = extractNotificationThumbnail(notification);
-
-            SethuState.FeedNotificationUi feedItem = new SethuState.FeedNotificationUi();
-            feedItem.id = key;
-            feedItem.deviceId = LOCAL_FEED_DEVICE;
-            feedItem.direction = "out";
-            feedItem.peerName = "This phone";
-            feedItem.appName = appNameValue;
-            feedItem.title = title;
-            feedItem.text = text;
-            feedItem.sender = title.isEmpty() ? feedItem.appName : title;
-            feedItem.groupName = groupName;
-            feedItem.requestReplyId = record.replyId;
-            for (int i = 0; i < actionTitles.length(); i++) {
-                String action = actionTitles.optString(i, "");
-                if (!action.isEmpty()) feedItem.actions.add(action);
-            }
-            feedItem.timeMs = sbn.getPostTime();
-            feedItem.clearable = sbn.isClearable();
-            feedItem.silent = silent;
-            feedItem.hasThumbnail = record.thumbnail != null;
-
-            synchronized (lock) {
-                outgoingNotifications.put(key, record);
-                upsertFeedLocked(feedItem);
-                saveFeedLocked();
-            }
-            if (record.thumbnail != null) {
-                feedThumbnails.put(feedThumbKey(LOCAL_FEED_DEVICE, key), LOCAL_FEED_DEVICE, record.thumbnail);
-            }
-            notifyChanged();
-            String otp = ContinuitySupport.detectOtp(title + "\n" + text);
-            if (otp != null) {
-                showOtpHud(otp, appLabel == null ? "Android notification" : appLabel.toString());
-            }
-            forwardAndroidNotification(record);
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            return null;
         }
+        record.body = body;
+        record.thumbnail = extractNotificationThumbnail(notification);
+        return record;
     }
 
     private static String charSequence(CharSequence value) {
@@ -3806,19 +4152,8 @@ public final class SethuCore {
     private void forwardAndroidNotification(OutgoingNotificationRecord record) {
         // Called on the serialized notification worker; send in order here so
         // a later cancel packet cannot overtake its posted notification.
-        List<Connection> targets = pairedConnectionsSnapshot();
-        NetworkPacket p = packet(NetworkPacket.TYPE_NOTIFICATION, record.body);
-        for (Connection connection : targets) {
-            if (peerCanReceive(connection, NetworkPacket.TYPE_NOTIFICATION)) {
-                sendToPaired(connection, p, false);
-            }
-        }
-        if (record.thumbnail != null) {
-            for (Connection connection : targets) {
-                if (connection != null && peerCanReceive(connection, NetworkPacket.TYPE_SETHU_NOTIFICATION_MEDIA)) {
-                    sendNotificationThumbnail(connection, record);
-                }
-            }
+        for (Connection connection : pairedConnectionsSnapshot()) {
+            sendNotificationRecordToConnection(connection, record);
         }
     }
 
@@ -3914,8 +4249,22 @@ public final class SethuCore {
                 records = new ArrayList<>(outgoingNotifications.values());
             }
             for (OutgoingNotificationRecord record : records) {
-                sendToPaired(connection, packet(NetworkPacket.TYPE_NOTIFICATION, record.body), false);
+                sendNotificationRecordToConnection(connection, record);
             }
+            // Also enumerate the system's currently active notifications so a
+            // Mac connecting after the phone app restarted still gets them.
+            final Connection target = connection;
+            workers.execute(() -> {
+                StatusBarNotification[] active = SethuNotificationListener.activeStatusBarNotifications();
+                int limit = Math.min(active.length, 60);
+                for (int i = 0; i < limit; i++) {
+                    if (target == null || target.closed || !target.isPaired) return;
+                    try {
+                        OutgoingNotificationRecord record = extractOutgoingRecord(active[i]);
+                        if (record != null) sendNotificationRecordToConnection(target, record);
+                    } catch (Exception ignored) {}
+                }
+            });
         }
     }
 
@@ -4598,6 +4947,7 @@ public final class SethuCore {
             contactsPermissionRequested = false;
         }
         if (!contacts.hasPermission()) return;
+        announceAccessStateIfChanged();
         // Permission callbacks arrive on the main thread. TLS writes must run on
         // the worker executor, otherwise Android throws
         // NetworkOnMainThreadException and sendPacket closes the paired link.
@@ -6675,7 +7025,9 @@ public final class SethuCore {
             snapshot.deviceId = deviceId;
             snapshot.listenPort = tcpPort;
             snapshot.ringing = ringing;
-            snapshot.notificationAccess = notificationListenerConnected;
+            snapshot.notificationAccess = hasNotificationAccess();
+            snapshot.notificationListenerConnected = notificationListenerConnected;
+            snapshot.batteryOptimizationIgnored = isIgnoringBatteryOptimizations();
             snapshot.callSyncEnabled = hasCallStatePermission();
             snapshot.callLogPermission = hasCallLogPermission();
             snapshot.contactsPermission = hasContactsPermission();

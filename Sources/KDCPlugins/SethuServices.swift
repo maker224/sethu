@@ -111,10 +111,19 @@ public struct SethuServiceStatus: Identifiable, Sendable, Equatable {
 
 public struct SethuServiceAnnouncement: Codable, Sendable, Equatable {
     public var services: [String: String]
+    /// Optional peer access/diagnostic statuses (for example
+    /// `notifications` = enabled / disabled / reconnecting). Older peers simply
+    /// omit this map.
+    public var access: [String: String]
     public var timestampMs: Int64
 
-    public init(services: [String: String] = [:], timestampMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)) {
+    public init(
+        services: [String: String] = [:],
+        access: [String: String] = [:],
+        timestampMs: Int64 = Int64(Date().timeIntervalSince1970 * 1000)
+    ) {
         self.services = services
+        self.access = access
         self.timestampMs = timestampMs
     }
 
@@ -127,15 +136,28 @@ public struct SethuServiceAnnouncement: Codable, Sendable, Equatable {
                 }
             }
         }
+        var parsedAccess: [String: String] = [:]
+        if case .object(let accessObject)? = body["access"] {
+            for (key, value) in accessObject {
+                if let status = value.stringValue, !status.isEmpty {
+                    parsedAccess[key] = status
+                }
+            }
+        }
         self.services = parsed
+        self.access = parsedAccess
         self.timestampMs = body["timestampMs"]?.intValue ?? 0
     }
 
     public var body: [String: JSONValue] {
-        [
+        var result: [String: JSONValue] = [
             "services": .object(services.mapValues { .string($0) }),
             "timestampMs": .number(Double(timestampMs))
         ]
+        if !access.isEmpty {
+            result["access"] = .object(access.mapValues { .string($0) })
+        }
+        return result
     }
 }
 

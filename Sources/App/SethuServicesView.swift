@@ -46,6 +46,13 @@ struct SethuServicesView: View {
                 }
             }
 
+            if let access = model.remoteAccessSummary(for: device) {
+                Label("Phone permissions — \(access)", systemImage: "checklist")
+                    .font(.caption2)
+                    .foregroundStyle(device.pluginState.remoteSethuAccess["notifications"] == "disabled" ? Color.orange : Color.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             LazyVGrid(
                 columns: [GridItem(.adaptive(minimum: 270), spacing: 10, alignment: .top)],
                 alignment: .leading,

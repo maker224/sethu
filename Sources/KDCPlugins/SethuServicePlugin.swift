@@ -60,12 +60,19 @@ public final class SethuServicePlugin: PacketPlugin, @unchecked Sendable {
     public func handlePacket(_ packet: NetworkPacket, from deviceId: String) async {
         guard packet.type == PacketTypes.sethuServiceState else { return }
         let announcement = SethuServiceAnnouncement(body: packet.body)
-        guard !announcement.services.isEmpty else { return }
         let currentContext = lock.withLock { context }
-        await currentContext?.publish(.sethuServiceStateUpdated(
-            deviceId: deviceId,
-            modes: announcement.services
-        ))
+        if !announcement.services.isEmpty {
+            await currentContext?.publish(.sethuServiceStateUpdated(
+                deviceId: deviceId,
+                modes: announcement.services
+            ))
+        }
+        if !announcement.access.isEmpty {
+            await currentContext?.publish(.sethuAccessUpdated(
+                deviceId: deviceId,
+                access: announcement.access
+            ))
+        }
     }
 
     private func sendAnnouncement(to deviceId: String) async {

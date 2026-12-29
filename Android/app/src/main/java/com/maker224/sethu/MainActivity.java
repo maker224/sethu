@@ -260,6 +260,7 @@ public final class MainActivity extends Activity {
     private EditText manualInput;
     private EditText relayInput;
     private Button notificationButton;
+    private Button batteryOptimizationButton;
     private Button callSyncButton;
     private Button smsButton;
     private Button lockDeviceButton;
@@ -400,6 +401,8 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         activityResumed = true;
+        core.setAppInForeground(true);
+        core.refreshNotificationAccessState();
         core.addListener(coreListener);
         core.refreshCallSyncPermission();
         handler.removeCallbacks(clipboardTick);
@@ -424,6 +427,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         activityResumed = false;
+        core.setAppInForeground(false);
         core.removeListener(coreListener);
         handler.removeCallbacks(clipboardTick);
         handler.removeCallbacks(remoteTicker);
@@ -519,6 +523,8 @@ public final class MainActivity extends Activity {
                         Toast.LENGTH_LONG).show();
             }
         }
+        core.announceAccessStateIfChanged();
+        refresh();
     }
 
     @Override
@@ -2568,6 +2574,29 @@ public final class MainActivity extends Activity {
         });
         permissionsCard.addView(notificationButton, notifParams);
 
+        batteryOptimizationButton = button("Keep background sync alive · disable battery optimization", false, false);
+        LinearLayout.LayoutParams batteryParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        batteryParams.topMargin = dp(8);
+        batteryOptimizationButton.setOnClickListener(v -> {
+            if (!core.isIgnoringBatteryOptimizations()) {
+                try {
+                    Intent intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            Uri.parse("package:" + getPackageName()));
+                    startActivity(intent);
+                } catch (Exception e) {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                    } catch (Exception ignored) {
+                        Toast.makeText(this, "Open Settings › Battery › Sethu › Unrestricted", Toast.LENGTH_LONG).show();
+                    }
+                }
+            } else {
+                Toast.makeText(this, "Sethu can keep syncing in the background", Toast.LENGTH_SHORT).show();
+            }
+        });
+        permissionsCard.addView(batteryOptimizationButton, batteryParams);
+
         callSyncButton = button("Sethu People · enable call sync & caller ID", false, false);
         LinearLayout.LayoutParams callParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -3914,9 +3943,18 @@ public final class MainActivity extends Activity {
                 nameInput.setText(snapshotName);
             }
         }
-        notificationButton.setText(snapshot.notificationAccess
-                ? "Sethu Feed · notification access enabled ✓ (tap to manage)"
-                : "Enable Sethu Feed · notification access");
+        if (snapshot.notificationAccess && snapshot.notificationListenerConnected) {
+            notificationButton.setText("Sethu Feed · notification access enabled ✓ (tap to manage)");
+        } else if (snapshot.notificationAccess) {
+            notificationButton.setText("Sethu Feed · notification access granted — reconnecting…");
+        } else {
+            notificationButton.setText("Enable Sethu Feed · notification access (required for phone notifications)");
+        }
+        if (batteryOptimizationButton != null) {
+            batteryOptimizationButton.setText(snapshot.batteryOptimizationIgnored
+                    ? "Background sync · battery optimization disabled ✓"
+                    : "Keep background sync alive · disable battery optimization");
+        }
         if (!snapshot.callSyncEnabled) {
             callSyncButton.setText("Sethu People · enable call sync & caller ID");
         } else if (!snapshot.callLogPermission || !snapshot.contactsPermission) {

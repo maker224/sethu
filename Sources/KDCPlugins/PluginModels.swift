@@ -1418,6 +1418,9 @@ public struct DevicePluginState: Sendable, Equatable {
     public var automationRuntime = AutomationRuntimeState()
     public var automationLog: [AutomationActivityEntry] = []
     public var remoteSethuServices: [String: String] = [:]
+    /// Peer-reported access status for its sync channels (for example
+    /// `notifications` = enabled / disabled / reconnecting).
+    public var remoteSethuAccess: [String: String] = [:]
 
     public init() {
         self.shareTransfers = []
@@ -1445,5 +1448,6 @@ public struct DevicePluginState: Sendable, Equatable {
         self.automationRuntime = AutomationRuntimeState()
         self.automationLog = []
         self.remoteSethuServices = [:]
+        self.remoteSethuAccess = [:]
     }
 }

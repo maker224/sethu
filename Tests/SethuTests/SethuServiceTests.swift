@@ -138,11 +138,18 @@ final class SethuServiceTests: XCTestCase {
         let modes = SethuServiceCatalog.announcementModes()
         XCTAssertEqual(Set(modes.keys), Set(SethuServiceCatalog.definitions.map(\.id)))
         XCTAssertTrue(modes.values.allSatisfy { $0 == "native" })
-        let announcement = SethuServiceAnnouncement(services: modes, timestampMs: 123_456)
+        let announcement = SethuServiceAnnouncement(
+            services: modes,
+            access: ["notifications": "disabled", "sms": "granted"],
+            timestampMs: 123_456
+        )
         let decoded = SethuServiceAnnouncement(body: announcement.body)
         XCTAssertEqual(decoded, announcement)
         XCTAssertEqual(decoded.services["sentinel"], "native")
+        XCTAssertEqual(decoded.access["notifications"], "disabled")
+        XCTAssertEqual(decoded.access["sms"], "granted")
         XCTAssertEqual(SethuServiceAnnouncement(body: [:]).services, [:])
+        XCTAssertTrue(SethuServiceAnnouncement(body: [:]).access.isEmpty)
     }
 }
 
@@ -195,6 +202,20 @@ extension SethuServiceTests {
         XCTAssertTrue(recorder.published.contains(.sethuServiceStateUpdated(
             deviceId: deviceId,
             modes: ["vault": "native", "clipboard": "native"]
+        )))
+
+        let withAccess = SethuServiceAnnouncement(
+            services: ["feed": "native"],
+            access: ["notifications": "disabled"],
+            timestampMs: 700
+        )
+        await plugin.handlePacket(
+            try NetworkPacket(type: PacketTypes.sethuServiceState, body: withAccess.body),
+            from: deviceId
+        )
+        XCTAssertTrue(recorder.published.contains(.sethuAccessUpdated(
+            deviceId: deviceId,
+            access: ["notifications": "disabled"]
         )))
 
         let before = recorder.sent.count

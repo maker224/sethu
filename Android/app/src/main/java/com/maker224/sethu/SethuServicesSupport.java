@@ -197,6 +197,10 @@ final class SethuServicesSupport {
     }
 
     static JSONObject buildAnnouncementJson(long timestampMs) {
+        return buildAnnouncementJson(timestampMs, Collections.emptyMap());
+    }
+
+    static JSONObject buildAnnouncementJson(long timestampMs, Map<String, String> access) {
         JSONObject body = new JSONObject();
         try {
             JSONObject services = new JSONObject();
@@ -204,9 +208,32 @@ final class SethuServicesSupport {
                 services.put(entry.getKey(), entry.getValue());
             }
             body.put("services", services);
+            if (access != null && !access.isEmpty()) {
+                JSONObject accessObject = new JSONObject();
+                for (Map.Entry<String, String> entry : access.entrySet()) {
+                    if (entry.getKey() == null || entry.getValue() == null) continue;
+                    if (entry.getKey().isEmpty() || entry.getValue().isEmpty()) continue;
+                    accessObject.put(entry.getKey(), entry.getValue());
+                }
+                body.put("access", accessObject);
+            }
             body.put("timestampMs", timestampMs);
         } catch (Exception ignored) {}
         return body;
+    }
+
+    static Map<String, String> parseAccess(JSONObject body) {
+        Map<String, String> result = new LinkedHashMap<>();
+        if (body == null) return result;
+        JSONObject access = body.optJSONObject("access");
+        if (access == null) return result;
+        java.util.Iterator<String> keys = access.keys();
+        while (keys.hasNext()) {
+            String key = keys.next();
+            String value = access.optString(key, "");
+            if (key != null && !key.isEmpty() && !value.isEmpty()) result.put(key, value);
+        }
+        return result;
     }
 
     static Map<String, String> parseAnnouncement(JSONObject body) {

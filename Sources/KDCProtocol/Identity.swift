@@ -208,7 +208,7 @@ public struct PairRequest: Sendable, Equatable {
 // MARK: - Packet <-> model conversion
 
 public extension NetworkPacket {
-    static func identityBroadcast(_ identity: BroadcastIdentity) throws -> NetworkPacket {
+    static func identityBroadcast(_ identity: BroadcastIdentity, discoveryReply: Bool = false) throws -> NetworkPacket {
         var body: [String: JSONValue] = [
             "deviceId": .string(identity.deviceId),
             "protocolVersion": .number(Double(identity.protocolVersion)),
@@ -217,6 +217,11 @@ public extension NetworkPacket {
             "incomingCapabilities": .array([]),
             "outgoingCapabilities": .array([])
         ]
+        if discoveryReply {
+            // Optional discovery hint: a unicast identity reply must not be
+            // answered again, preventing reply loops between Sethu peers.
+            body["discoveryReply"] = .bool(true)
+        }
         if let deviceName = identity.deviceName {
             body["deviceName"] = .string(deviceName)
         }

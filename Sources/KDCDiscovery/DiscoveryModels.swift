@@ -38,7 +38,7 @@ public struct DiscoveredDevice: Sendable, Equatable, Identifiable {
     }
 }
 
-public struct ManualEndpoint: Sendable, Equatable, Hashable {
+public struct ManualEndpoint: Codable, Sendable, Equatable, Hashable {
     public let host: String
     public let port: UInt16
 

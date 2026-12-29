@@ -142,7 +142,11 @@ final class AppModel {
             let tlsIdentity = try TLSIdentity(generated: certificate)
             let pairedStore = PairedDeviceStore.defaultStore()
             let pluginSettings = PluginSettingsStore.defaultStore()
-            let discoveryService = DiscoveryService(localIdentity: identity)
+            let discoveryService = DiscoveryService(
+                localIdentity: identity,
+                manualEndpointsURL: IdentityStore.defaultDirectoryURL
+                    .appendingPathComponent("manual-endpoints.json", isDirectory: false)
+            )
             discovery = discoveryService
             let initialRelay: RelayEndpoint? = {
                 guard let raw = loadedPreferences.relayEndpoint, !raw.isEmpty else { return nil }
@@ -564,6 +568,42 @@ final class AppModel {
             return "\(device.name) does not advertise the Sethu service channel (service disabled or permission missing on Android)."
         }
         return nil
+    }
+
+    /// Non-nil when the connected phone explicitly reports that Android
+    /// Notification Access is OFF (Sethu Feed cannot receive notifications
+    /// until the user enables it on the phone). Peers that do not send access
+    /// diagnostics return nil instead of a false alarm.
+    var notificationAccessWarning: String? {
+        guard let device = devices.first(where: {
+            $0.state == .connected && $0.pluginState.remoteSethuAccess["notifications"] == "disabled"
+        }) else { return nil }
+        return "\(device.name) hasn't enabled Notification Access for Sethu. Open Sethu on the phone, tap Settings, then Enable Sethu Feed (notification access). Notifications start syncing here automatically once allowed."
+    }
+
+    /// Human-readable peer permission/access summary from the phone's latest
+    /// service announcement, or nil when the peer is too old to report it.
+    func remoteAccessSummary(for device: ManagedDevice) -> String? {
+        let access = device.pluginState.remoteSethuAccess
+        guard !access.isEmpty else { return nil }
+        func label(_ key: String, _ title: String) -> String? {
+            guard let value = access[key], !value.isEmpty else { return nil }
+            let display: String
+            switch value {
+            case "enabled", "granted": display = "On"
+            case "disabled", "denied": display = "Off"
+            case "reconnecting": display = "Reconnecting…"
+            default: display = value
+            }
+            return "\(title): \(display)"
+        }
+        let parts = [
+            label("notifications", "Notifications"),
+            label("sms", "SMS"),
+            label("contacts", "Contacts"),
+            label("calls", "Calls")
+        ].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     /// Resolves every Sethu channel into Sethu's own service catalog for this device.

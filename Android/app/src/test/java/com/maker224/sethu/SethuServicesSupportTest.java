@@ -9,6 +9,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -159,5 +160,22 @@ public final class SethuServicesSupportTest {
         }
         assertTrue(SethuServicesSupport.parseAnnouncement(new JSONObject()).isEmpty());
         assertTrue(SethuServicesSupport.parseAnnouncement(null).isEmpty());
+    }
+
+    @Test
+    public void announcementCarriesAccessDiagnosticsWithoutChangingServices() throws Exception {
+        Map<String, String> access = new LinkedHashMap<>();
+        access.put("notifications", "disabled");
+        access.put("sms", "granted");
+        JSONObject body = SethuServicesSupport.buildAnnouncementJson(42L, access);
+        Map<String, String> services = SethuServicesSupport.parseAnnouncement(body);
+        assertEquals(8, services.size());
+        assertEquals("native", services.get("feed"));
+        Map<String, String> parsedAccess = SethuServicesSupport.parseAccess(body);
+        assertEquals("disabled", parsedAccess.get("notifications"));
+        assertEquals("granted", parsedAccess.get("sms"));
+        assertEquals(2, parsedAccess.size());
+        JSONObject legacy = SethuServicesSupport.buildAnnouncementJson(43L);
+        assertTrue(SethuServicesSupport.parseAccess(legacy).isEmpty());
     }
 }

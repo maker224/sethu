@@ -18,7 +18,7 @@ public final class DiscoveryService: @unchecked Sendable {
         public init(
             udpPort: UInt16 = AppInfo.defaultUDPPort,
             tcpPortRange: ClosedRange<UInt16> = AppInfo.defaultTCPPort...1764,
-            broadcastInterval: TimeInterval = 30,
+            broadcastInterval: TimeInterval = 5,
             deviceTimeout: TimeInterval = 180,
             enableUDP: Bool = true,
             enableMDNS: Bool = true,
@@ -44,20 +44,33 @@ public final class DiscoveryService: @unchecked Sendable {
     private let lock = NSLock()
     private var devices: [String: DiscoveredDevice] = [:]
     private var manualEndpoints: [ManualEndpoint] = []
+    private let manualEndpointsURL: URL?
     private var udpSocket: UDPDiscoverySocket?
     private var mdnsAdvertiser: MDNSAdvertiser?
     private var mdnsBrowser: MDNSBrowser?
     private var tcpListener: TCPListener?
     private var pathMonitor: NWPathMonitor?
     private var broadcastTimer: DispatchSourceTimer?
+    private var manualProbeTimer: DispatchSourceTimer?
+    private var discoveryReplyTimes: [String: Date] = [:]
     private let timerQueue = DispatchQueue(label: "com.maker224.sethu.discovery.timer")
     private let log = Logger(subsystem: AppInfo.bundleIdentifier, category: "discovery")
     private var started = false
     public private(set) var boundTCPPort: UInt16 = AppInfo.defaultTCPPort
 
-    public init(localIdentity: LocalIdentity, configuration: Configuration = Configuration()) {
+    public init(
+        localIdentity: LocalIdentity,
+        configuration: Configuration = Configuration(),
+        manualEndpointsURL: URL? = nil
+    ) {
         self.localIdentity = localIdentity
         self.configuration = configuration
+        self.manualEndpointsURL = manualEndpointsURL
+        if let manualEndpointsURL,
+           let data = try? Data(contentsOf: manualEndpointsURL),
+           let saved = try? JSONDecoder().decode([ManualEndpoint].self, from: data) {
+            self.manualEndpoints = saved
+        }
         var captured: AsyncStream<DiscoveryEvent>.Continuation!
         self.events = AsyncStream { continuation in
             captured = continuation
@@ -137,6 +150,7 @@ public final class DiscoveryService: @unchecked Sendable {
 
         startPathMonitor()
         startBroadcastTimer()
+        startManualProbeTimer()
     }
 
     public func stop() {
@@ -152,9 +166,11 @@ public final class DiscoveryService: @unchecked Sendable {
         let listener = tcpListener; tcpListener = nil
         let monitor = pathMonitor; pathMonitor = nil
         let timer = broadcastTimer; broadcastTimer = nil
+        let probeTimer = manualProbeTimer; manualProbeTimer = nil
         lock.unlock()
 
         timer?.cancel()
+        probeTimer?.cancel()
         monitor?.cancel()
         socket?.stop()
         advertiser?.stop()
@@ -180,25 +196,19 @@ public final class DiscoveryService: @unchecked Sendable {
     @discardableResult
     public func addManualDevice(_ input: String) async throws -> ManualEndpoint {
         let endpoint = try ManualEndpoint.parse(input)
-        let socket: UDPDiscoverySocket? = lock.withLock {
-            if !manualEndpoints.contains(endpoint) {
-                manualEndpoints.append(endpoint)
-            }
-            return udpSocket
+        let alreadyPresent: Bool = lock.withLock {
+            if manualEndpoints.contains(endpoint) { return true }
+            manualEndpoints.append(endpoint)
+            return false
+        }
+        if !alreadyPresent {
+            persistManualEndpoints()
         }
 
         // Trigger the peer's discovery handler with a unicast identity packet.
-        if let socket {
-            if let packet = try? DiscoveryCodec.encodeBroadcast(BroadcastIdentity(
-                deviceId: localIdentity.deviceId,
-                deviceName: localIdentity.deviceName,
-                deviceType: localIdentity.deviceType,
-                protocolVersion: localIdentity.protocolVersion,
-                tcpPort: boundTCPPort
-            )) {
-                socket.send(packet, to: endpoint.host, port: configuration.udpPort)
-            }
-        }
+        // A modern Sethu peer answers with a unicast identity reply, which lets
+        // discovery complete even when LAN broadcasts are filtered.
+        sendIdentityUnicast(to: endpoint.host)
 
         let probe = await ManualProbe.probe(host: endpoint.host, port: endpoint.port)
         emit(.manualProbe(endpoint: endpoint, reachable: probe.reachable, message: probe.message))
@@ -225,11 +235,16 @@ public final class DiscoveryService: @unchecked Sendable {
 
     public func removeManualDevice(_ endpoint: ManualEndpoint) {
         lock.lock()
+        let before = manualEndpoints.count
         manualEndpoints.removeAll { $0 == endpoint }
+        let removedManual = manualEndpoints.count != before
         // Clean up a legacy synthetic entry if one exists from an older build.
         let legacyId = "manual:\(endpoint.host):\(endpoint.port)"
         let removed = devices.removeValue(forKey: legacyId)
         lock.unlock()
+        if removedManual {
+            persistManualEndpoints()
+        }
         if removed != nil {
             emit(.deviceLost(deviceId: legacyId))
         }
@@ -257,12 +272,106 @@ public final class DiscoveryService: @unchecked Sendable {
         }
     }
 
+    /// Sends this device's identity directly to one host on the discovery UDP
+    /// port (used by manual add-by-IP and its periodic retry timer).
+    private func sendIdentityUnicast(to host: String) {
+        lock.lock()
+        let socket = udpSocket
+        let port = boundTCPPort
+        lock.unlock()
+        guard let socket else { return }
+        guard let identity = try? BroadcastIdentity(
+            deviceId: localIdentity.deviceId,
+            deviceName: localIdentity.deviceName,
+            deviceType: localIdentity.deviceType,
+            protocolVersion: localIdentity.protocolVersion,
+            tcpPort: port
+        ), let packet = try? NetworkPacket.identityBroadcast(identity) else { return }
+        if let data = try? packet.encodeLine() {
+            socket.send(data, to: host, port: configuration.udpPort)
+        }
+    }
+
+    /// Direct unicast reply so a peer that cannot receive LAN broadcasts (or a
+    /// manual endpoint that only knows our IP) still learns our real device ID
+    /// and TCP port. Marked `discoveryReply` and rate-limited per address so
+    /// two Sethu peers never ping-pong replies.
+    private func sendDiscoveryReply(to address: String) {
+        let now = Date()
+        let allowed: Bool = lock.withLock {
+            if let last = discoveryReplyTimes[address], now.timeIntervalSince(last) < 1.0 {
+                return false
+            }
+            discoveryReplyTimes[address] = now
+            if discoveryReplyTimes.count > 64 {
+                discoveryReplyTimes = discoveryReplyTimes.filter { now.timeIntervalSince($0.value) < 30 }
+            }
+            return true
+        }
+        guard allowed else { return }
+        lock.lock()
+        let socket = udpSocket
+        let port = boundTCPPort
+        lock.unlock()
+        guard let socket else { return }
+        guard let identity = try? BroadcastIdentity(
+            deviceId: localIdentity.deviceId,
+            deviceName: localIdentity.deviceName,
+            deviceType: localIdentity.deviceType,
+            protocolVersion: localIdentity.protocolVersion,
+            tcpPort: port
+        ), let packet = try? NetworkPacket.identityBroadcast(identity, discoveryReply: true) else { return }
+        if let data = try? packet.encodeLine() {
+            socket.send(data, to: address, port: configuration.udpPort)
+        }
+    }
+
+    private func persistManualEndpoints() {
+        guard let manualEndpointsURL else { return }
+        let endpoints = lock.withLock { manualEndpoints }
+        do {
+            try FileManager.default.createDirectory(
+                at: manualEndpointsURL.deletingLastPathComponent(),
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700]
+            )
+            let data = try JSONEncoder().encode(endpoints)
+            try data.write(to: manualEndpointsURL, options: [.atomic])
+            try? FileManager.default.setAttributes(
+                [.posixPermissions: 0o600],
+                ofItemAtPath: manualEndpointsURL.path
+            )
+        } catch {
+            log.error("Failed to persist manual endpoints: \(String(describing: error), privacy: .public)")
+        }
+    }
+
+    private func probeManualEndpoints() {
+        let endpoints = manualEndpointSnapshot()
+        for endpoint in endpoints {
+            sendIdentityUnicast(to: endpoint.host)
+        }
+    }
+
+    private func startManualProbeTimer() {
+        let timer = DispatchSource.makeTimerSource(queue: timerQueue)
+        timer.schedule(deadline: .now() + 1, repeating: 3)
+        timer.setEventHandler { [weak self] in
+            self?.probeManualEndpoints()
+        }
+        timer.resume()
+        lock.lock()
+        manualProbeTimer = timer
+        lock.unlock()
+    }
+
     /// Processes a received UDP datagram (also callable directly from tests).
     public func handleUDPPacket(_ data: Data, from address: String) {
         do {
             let identity = try DiscoveryCodec.decodeBroadcast(data)
             guard identity.deviceId != localIdentity.deviceId else { return }
             guard let tcpPort = identity.tcpPort else { return }
+            let isReply = (try? NetworkPacket.decode(from: data))?.body["discoveryReply"]?.boolValue ?? false
             let device = DiscoveredDevice(
                 deviceId: identity.deviceId,
                 name: identity.deviceName,
@@ -275,6 +384,9 @@ public final class DiscoveryService: @unchecked Sendable {
             )
             log.info("Discovered device \(identity.deviceId, privacy: .public) at \(address, privacy: .public):\(tcpPort, privacy: .public)")
             upsert(device)
+            if !isReply {
+                sendDiscoveryReply(to: address)
+            }
         } catch {
             log.debug("Ignoring invalid UDP discovery packet: \(String(describing: error), privacy: .public)")
         }

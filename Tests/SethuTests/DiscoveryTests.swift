@@ -131,6 +131,49 @@ final class DiscoveryTests: XCTestCase {
         }
     }
 
+    func testDiscoveryReplyIdentityPacketCarriesHintFlag() throws {
+        let identity = try BroadcastIdentity(
+            deviceId: DeviceID.generate(),
+            deviceName: "Reply Mac",
+            deviceType: .desktop,
+            protocolVersion: 8,
+            tcpPort: 1716
+        )
+        let packet = try NetworkPacket.identityBroadcast(identity, discoveryReply: true)
+        XCTAssertEqual(packet.body["discoveryReply"]?.boolValue, true)
+        // The hint is optional wire metadata: BroadcastIdentity still decodes.
+        let decoded = try DiscoveryCodec.decodeBroadcast(try packet.encodeLine())
+        XCTAssertEqual(decoded.deviceId, identity.deviceId)
+        XCTAssertEqual(decoded.tcpPort, 1716)
+        let plain = try NetworkPacket.identityBroadcast(identity)
+        XCTAssertNil(plain.body["discoveryReply"])
+    }
+
+    func testManualEndpointsPersistAcrossServiceInstances() async throws {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sethu-manual-endpoints-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("manual-endpoints.json")
+        let local = try LocalIdentity(deviceId: DeviceID.generate(), deviceName: "Persist Mac")
+        let config = DiscoveryService.Configuration(
+            broadcastInterval: 3600,
+            enableUDP: false,
+            enableMDNS: false,
+            enableTCPListener: false
+        )
+        let first = DiscoveryService(localIdentity: local, configuration: config, manualEndpointsURL: url)
+        let endpoint = try await first.addManualDevice("127.0.0.1:1")
+        XCTAssertEqual(first.manualEndpointSnapshot(), [endpoint])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
+
+        let second = DiscoveryService(localIdentity: local, configuration: config, manualEndpointsURL: url)
+        XCTAssertEqual(second.manualEndpointSnapshot(), [endpoint])
+        second.removeManualDevice(endpoint)
+        let third = DiscoveryService(localIdentity: local, configuration: config, manualEndpointsURL: url)
+        XCTAssertTrue(third.manualEndpointSnapshot().isEmpty)
+    }
+
     // MARK: - Service behaviour
 
     func testDiscoveryBroadcastIncludesLocalDeviceNameAndType() throws {

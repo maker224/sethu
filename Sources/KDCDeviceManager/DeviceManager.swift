@@ -152,6 +152,7 @@ public actor DeviceManager {
     private var pairingSessions: [String: PairingSession] = [:]
     private var pairingEventTasks: [String: Task<Void, Never>] = [:]
     private var linkTasks: [String: Task<Void, Never>] = [:]
+    private var pluginTasks: [String: Task<Void, Never>] = [:]
     private var connectTasks: [String: Task<Void, Never>] = [:]
     private var reconnectTasks: [String: Task<Void, Never>] = [:]
     private var reconnectAttempts: [String: Int] = [:]
@@ -226,10 +227,28 @@ public actor DeviceManager {
             try discovery.start()
             boundPort = discovery.boundTCPPort
         }
+        // Persisted add-by-IP endpoints remain valid after relaunch: seed
+        // disconnected paired devices with the most recent manual endpoint so
+        // they can reconnect immediately without waiting for UDP discovery.
+        var manualConnectIds: [String] = []
+        if let endpoint = discovery?.manualEndpointSnapshot().last {
+            for (deviceId, device) in devices where device.isPaired {
+                guard links[deviceId] == nil, connectTasks[deviceId] == nil else { continue }
+                devices[deviceId]?.address = endpoint.host
+                devices[deviceId]?.tcpPort = endpoint.port
+                manualConnectIds.append(deviceId)
+            }
+        }
         for device in devices.values where device.isPaired {
             scheduleRelayConnect(deviceId: device.deviceId)
         }
         emitSnapshot()
+        for deviceId in manualConnectIds {
+            guard let device = devices[deviceId],
+                  device.address != nil, device.tcpPort != nil,
+                  links[deviceId] == nil, connectTasks[deviceId] == nil else { continue }
+            launchConnect(deviceId: deviceId)
+        }
     }
 
     public func stop() async {
@@ -248,6 +267,8 @@ public actor DeviceManager {
         pairingEventTasks.removeAll()
         for task in linkTasks.values { task.cancel() }
         linkTasks.removeAll()
+        for task in pluginTasks.values { task.cancel() }
+        pluginTasks.removeAll()
         for link in links.values { link.close() }
         links.removeAll()
         pairingSessions.removeAll()
@@ -545,6 +566,8 @@ public actor DeviceManager {
                 break
             case .sethuServiceStateUpdated(_, let modes):
                 device.pluginState.remoteSethuServices = modes
+            case .sethuAccessUpdated(_, let access):
+                device.pluginState.remoteSethuAccess = access
             case .handoffItemUpdated:
                 break
             }
@@ -586,7 +609,25 @@ public actor DeviceManager {
     @discardableResult
     public func addManualDevice(_ input: String) async throws -> ManualEndpoint {
         guard let discovery else { throw DeviceManagerError.discoveryUnavailable }
-        return try await discovery.addManualDevice(input)
+        let endpoint = try await discovery.addManualDevice(input)
+        // With pinned trust we already know the peer's identity, so a manual
+        // IP can dial it immediately instead of waiting for UDP discovery.
+        // If several paired devices exist, the wrong target rejects the
+        // pre-TLS identity handshake harmlessly and discovery restores it.
+        var candidates: [String] = []
+        for (deviceId, device) in devices where device.isPaired {
+            guard links[deviceId] == nil, connectTasks[deviceId] == nil else { continue }
+            devices[deviceId]?.address = endpoint.host
+            devices[deviceId]?.tcpPort = endpoint.port
+            candidates.append(deviceId)
+        }
+        if !candidates.isEmpty {
+            emitSnapshot()
+            for deviceId in candidates {
+                launchConnect(deviceId: deviceId)
+            }
+        }
+        return endpoint
     }
 
     public func manualEndpoints() -> [ManualEndpoint] {
@@ -1251,7 +1292,8 @@ public actor DeviceManager {
             pairingSessions[deviceId]?.handle(packet)
             return
         }
-        log.debug("Incoming \(packet.type, privacy: .public) from \(deviceId, privacy: .public)")
+        let trimmed = packet.type.trimmingCharacters(in: .whitespacesAndNewlines)
+        log.debug("Incoming \(trimmed, privacy: .public) from \(deviceId, privacy: .public)")
         let sortedPlugins = plugins.values.sorted { $0.descriptor.id < $1.descriptor.id }
         var routed = false
         for plugin in sortedPlugins {
@@ -1261,9 +1303,18 @@ public actor DeviceManager {
                 continue
             }
             routed = true
-            Task { [weak self] in
+            // Serialize handling per plugin + device so a burst of packets
+            // (notification post/cancel/resync, clipboard updates, SMS rows)
+            // is applied in wire order instead of racing across Tasks.
+            let queueKey = "\(deviceId)|\(plugin.descriptor.id)"
+            let previous = pluginTasks[queueKey]
+            let type = packet.type
+            let pluginId = plugin.descriptor.id
+            pluginTasks[queueKey] = Task { [weak self] in
+                _ = await previous?.value
+                guard !Task.isCancelled else { return }
                 await plugin.handlePacket(packet, from: deviceId)
-                await self?.notePacketRouted(deviceId: deviceId, type: packet.type, pluginId: plugin.descriptor.id)
+                await self?.notePacketRouted(deviceId: deviceId, type: type, pluginId: pluginId)
             }
         }
         if !routed {

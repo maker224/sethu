@@ -62,6 +62,10 @@ struct ContentView: View {
                         Label("Pasteboard Timeline", systemImage: "doc.on.clipboard")
                             .badge(model.pasteboardHistory.count)
                             .tag(SidebarSelection.pasteboard)
+                        SettingsLink {
+                            Label("Settings", systemImage: "gearshape")
+                        }
+                        .help("Open Sethu settings (⌘,)")
                         Label("Help", systemImage: "questionmark.circle")
                             .tag(SidebarSelection.help)
                     }

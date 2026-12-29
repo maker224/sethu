@@ -24,6 +24,9 @@ struct FocusFeedView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 header
+                if let warning = model.notificationAccessWarning {
+                    notificationAccessBanner(warning)
+                }
                 if model.focusSummaryPending {
                     focusSummaryBanner
                 }
@@ -100,6 +103,29 @@ struct FocusFeedView: View {
             .disabled(model.feedNotifications.isEmpty)
             .help("Clear cached feed history, thread replies and thumbnails")
         }
+    }
+
+    private func notificationAccessBanner(_ message: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "bell.badge.slash")
+                .foregroundStyle(.orange)
+                .font(.title3)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Phone notification access is off")
+                    .font(.callout.weight(.semibold))
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.orange.opacity(0.32), lineWidth: 1)
+        )
     }
 
     private var focusSummaryBanner: some View {

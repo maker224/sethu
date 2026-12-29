@@ -275,6 +275,20 @@ struct NotificationsPanel: View {
                 }
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                if let access = model.remoteAccessSummary(for: device) {
+                    Text("Phone access — \(access)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+                if device.pluginState.remoteSethuAccess["notifications"] == "disabled" {
+                    Label(
+                        "Notification Access is OFF on \(device.name). Open Sethu on the phone → Settings → Enable Sethu Feed, then notifications sync automatically.",
+                        systemImage: "exclamationmark.triangle.fill"
+                    )
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
                 if !apps.isEmpty {
                     Text("Active apps: \(apps.joined(separator: ", "))")
                         .font(.caption)
