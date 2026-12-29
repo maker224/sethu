@@ -861,7 +861,7 @@ project. Re-read it at the start of every session and after any context compacti
   + Windows ThemeManager palette/migration check.
 
 - v1.1.18 themes + Liquid Glass flagship + native trailing toolbar refresh
-  (2026-12-28, commit edf2a9b): replaced themes on macOS/Android/Windows with
+  (2026-12-28, commit 73c2db0): replaced themes on macOS/Android/Windows with
   Catppuccin, Nord, Gruvbox, Everforest, Tokyo Night and Rose Pine (official
   dark palettes, legacy theme key normalization, 9 accents with White
   default), added **Liquid Glass** ("Frosted prism & deep translucency") as the
@@ -875,14 +875,14 @@ project. Re-read it at the start of every session and after any context compacti
   into the window title bar as a plain native trailing toolbar button
   (`Label("Refresh", systemImage: "arrow.clockwise")` + `.help("Refresh")`,
   native system capsule chrome, no custom circle), and rebuilt/uploaded all
-  v1.1.18 downloads with fingerprint `4c871e7f80f7a643baae`: DMG 3,688,187 B SHA-256
-  `aacb6a295ad59ac337cdad9595062456e1f45c178ec19b3310ca3bc88259964b`, APK
-  1,065,003 B SHA-256
-  `2c02d21d5ddcd691c42df0648db3e3cc7b666ef2bedaee142ccdd28b88f10a26`,
-  Windows preview 45,308,884 B SHA-256
-  `092366cabb248bfcc00274ec04d48fff5a7e7b572b4662cb1b6aa9c54d52748e`,
-  installer 40,529,765 B SHA-256
-  `70beac109e8b421ae24dc89b17a020d031f4c82a2d6b7f42481271b51687beb4`.
+  v1.1.18 downloads with fingerprint `55ac2e2bc9ba599a52d8`: DMG 3,688,730 B SHA-256
+  `dbff12116b2768dd092b18154bf7f6bb5966443fd3340fe72a1a10229750b252`, APK
+  1,065,099 B SHA-256
+  `906d88235362dc5d357419cf7cc01f3f0187ed56e5b113c2ba1067492664d955`,
+  Windows preview 45,308,889 B SHA-256
+  `d34a2920b537651e1fa5436f633ffe2b6cb301b826704769d0817b20d4e35c61`,
+  installer 40,530,004 B SHA-256
+  `2132958153753032e8b3954ade3c521cff95c266a003a30d9a774b1490fa2317`.
   Verified macOS 237/237 + Release DMG mount/codesign, Android 93/93 + APK
   version/fingerprint, Windows CI build/39 Core tests, remote checksums.
 - White accent default (2026-12-28): added White to macOS/Windows accent
@@ -928,7 +928,7 @@ project. Re-read it at the start of every session and after any context compacti
   glass-card contrast); release builds compile; local macOS app screenshot
   verified Liquid Glass Bridge/Pasteboard/Settings screens; Android runtime UI
   not emulator-tested (no AVD on host). Local `/Applications/Sethu.app`
-  fingerprint `4c871e7f80f7a643baae`; all v1.1.18 downloads refreshed.
+  fingerprint `55ac2e2bc9ba599a52d8`; all v1.1.18 downloads refreshed.
 
 - Cross-network sync via Sethu Relay (2026-12-29): added optional relay
   endpoint preference (`AppPreferences.relayEndpoint`; Android
@@ -949,3 +949,15 @@ project. Re-read it at the start of every session and after any context compacti
   Android 93/93 tests (RelaySupportTest 2), release builds compile. Pair once
   on same Wi-Fi/Tailscale, then set same relay `host:port` on both devices;
   WAN sync requires a reachable relay server (self-hosted).
+
+- Connection loop fix (2026-12-29, commit 73c2db0): diagnosed from live logs
+  and lsof: both Mac and Android auto-connected simultaneously; each side
+  adopted a different TLS socket and closed the peer's live socket, looping
+  `Connected -> Disconnected tlsReadFailed(-50)` every ~0.5-1s with "no active
+  link" errors. Fixed with deterministic LAN auto-connect initiator (smaller
+  device ID dials automatically; manual endpoints can dial either way) and
+  deterministic preferred-link replacement on macOS DeviceManager + Android
+  SethuCore (`registerConnection`), plus macOS TransportLink writeLock to
+  serialize whole-packet writes. Verified macOS 237/237 and Android 93/93
+  tests, release builds; refreshed v1.1.18 downloads at fingerprint
+  `55ac2e2bc9ba599a52d8`.

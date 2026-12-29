@@ -1,7 +1,7 @@
 # Sethu 1.1.18 — Release Notes
 
 **Release date:** 2026-12-24
-**Refreshed:** 2026-12-29 (same version 1.1.18 / build 20; all downloads rebuilt from main commit `edf2a9b`)
+**Refreshed:** 2026-12-29 (same version 1.1.18 / build 20; all downloads rebuilt from main commit `73c2db0`)
 **Requires:** macOS 14 or newer (Apple silicon or Intel); Android 8.0+ (API 26+) for the Android companion; Windows 10/11 x64 for the Windows preview
 **Version:** macOS 1.1.18 (build 20) · Android 1.1.18 (versionCode 20) · Windows 1.1.18 (build 20)
 
@@ -10,7 +10,7 @@ update again on every click or offers a re-download of the version already
 installed.
 
 **2026-12-28 refresh:** all platform artifacts were rebuilt from the same main
-commit (`edf2a9b`) with source fingerprint `4c871e7f80f7a643baae` and include:
+commit (`73c2db0`) with source fingerprint `55ac2e2bc9ba599a52d8` and include:
 
 - **New developer themes (macOS, Android, Windows) + Liquid Glass flagship
   (macOS, Android):** all previous themes were replaced with six official dark
@@ -34,6 +34,7 @@ commit (`edf2a9b`) with source fingerprint `4c871e7f80f7a643baae` and include:
   top-left→bottom-right specular gradient rims across the header, cards,
   bottom bar, Bridge, Drop Vault and Remote surfaces, and a matching custom
   Liquid Glass swatch/subtitle card with luminous selected state.
+- **Android ↔ Mac connection stability fix (2026-12-29):** fixed the simultaneous LAN auto-connect race where both devices opened TLS links at the same time and each closed the socket the other kept, producing a connect/disconnect loop (`tlsReadFailed(-50)` / no active link). Only the lexicographically smaller device ID auto-initiates LAN connections now (manual endpoints can dial either way); both macOS and Android also prefer the same deterministic link direction if duplicate links do arrive. macOS `TransportLink` serializes whole-packet writes so concurrent plugin sends cannot interleave TLS records. Both devices should install this update (in-app Check for Updates / downloadables below).
 - **Cross-network sync via Sethu Relay (macOS + Android):** paired devices can now sync when they are on different Wi-Fi networks, different ISPs, or cellular. Add a self-hosted relay endpoint (`host:port`) under **Settings → Remote Sync** on both devices; devices connect outbound to the relay and splice through it using a deterministic initiator/acceptor role and an opaque pair key derived from both device IDs + pinned SPKI keys. Traffic stays mutually authenticated and end-to-end TLS-encrypted between the paired devices (certificate pinning unchanged); the relay only forwards bytes, never plaintext. Include `scripts/sethu-relay.py` (Python 3 stdlib, `python3 scripts/sethu-relay.py --port 9443`) and automatic reconnection/backoff; pair once on the same Wi-Fi, then sync remotely.
 - **Sethu Handoff** — private, local-first unified inbox across paired macOS
   and Android devices over LAN, manual IP, or Tailscale (`100.64.0.0/10`):
@@ -62,24 +63,24 @@ commit (`edf2a9b`) with source fingerprint `4c871e7f80f7a643baae` and include:
   stable numeric version (never offering `0.1.2` when `0.1.3` exists or a
   downgrade), plus Android/Windows updater fixes from 1.1.18.
 - Refreshed macOS/Android builds keep version/build `1.1.18` / `20` with new
-  fingerprint `4c871e7f80f7a643baae`, so installed 1.1.18 macOS/Android builds
+  fingerprint `55ac2e2bc9ba599a52d8`, so installed 1.1.18 macOS/Android builds
   detect the refreshed downloadable as an in-app update.
 
 ## Downloadables
 
 - `Sethu-1.1.18-unsigned.dmg` — macOS app, ad-hoc signed, not Developer ID
-  notarized. 3,688,187 bytes. SHA-256
-  `aacb6a295ad59ac337cdad9595062456e1f45c178ec19b3310ca3bc88259964b`
+  notarized. 3,688,730 bytes. SHA-256
+  `dbff12116b2768dd092b18154bf7f6bb5966443fd3340fe72a1a10229750b252`
 - `Sethu-1.1.18-android.apk` — Android companion, debug-signed for sideloading
-  (APK Signature Scheme v2, same signing key as previous releases). 1,065,003 bytes.
+  (APK Signature Scheme v2, same signing key as previous releases). 1,065,099 bytes.
   SHA-256
-  `2c02d21d5ddcd691c42df0648db3e3cc7b666ef2bedaee142ccdd28b88f10a26`
+  `906d88235362dc5d357419cf7cc01f3f0187ed56e5b113c2ba1067492664d955`
 - `Sethu-1.1.18-win-x64-preview.exe` — Windows preview app (self-contained
-  single-file x64). 45,308,884 bytes. SHA-256
-  `092366cabb248bfcc00274ec04d48fff5a7e7b572b4662cb1b6aa9c54d52748e`
+  single-file x64). 45,308,889 bytes. SHA-256
+  `d34a2920b537651e1fa5436f633ffe2b6cb301b826704769d0817b20d4e35c61`
 - `Sethu-Setup-1.1.18-win-x64.exe` — Windows Inno Setup installer.
-  40,529,765 bytes. SHA-256
-  `70beac109e8b421ae24dc89b17a020d031f4c82a2d6b7f42481271b51687beb4`
+  40,530,004 bytes. SHA-256
+  `2132958153753032e8b3954ade3c521cff95c266a003a30d9a774b1490fa2317`
 - `SHA256SUMS.txt` — combined checksums for all four files.
 
 Verify with `shasum -a 256 -c SHA256SUMS.txt`.
@@ -142,10 +143,10 @@ Verify with `shasum -a 256 -c SHA256SUMS.txt`.
   signs, and verifies as `versionName 1.1.18`, `versionCode 20`.
 - Windows: **39/39** Core xUnit tests pass; Windows app Debug build succeeds;
   CI silently installs/uninstalls the installer. Windows artifacts were rebuilt
-  from commit `edf2a9b` in CI run `52418695021`.
+  from commit `73c2db0` in CI run `52454133870`.
 - Artifacts verified: DMG Info.plist 1.1.18 build 20, fingerprint
-  `4c871e7f80f7a643baae`, codesign OK, checksums OK; APK versionName 1.1.18,
-  versionCode 20, BuildConfig/dex fingerprint `4c871e7f80f7a643baae`, checksum
+  `55ac2e2bc9ba599a52d8`, codesign OK, checksums OK; APK versionName 1.1.18,
+  versionCode 20, BuildConfig/dex fingerprint `55ac2e2bc9ba599a52d8`, checksum
   OK; Windows preview/installer checksums OK; combined `SHA256SUMS.txt`
   verifies.
 
@@ -183,4 +184,4 @@ Verify with `shasum -a 256 -c SHA256SUMS.txt`.
   providers may vary. No support for share-input-devices, virtual monitor, or
   ModemManager telephony.
 
-<!-- sethu-release: {"android":{"build":20,"fingerprint":"4c871e7f80f7a643baae","version":"1.1.18"},"macos":{"build":20,"fingerprint":"4c871e7f80f7a643baae","version":"1.1.18"}} -->
+<!-- sethu-release: {"android":{"build":20,"fingerprint":"55ac2e2bc9ba599a52d8","version":"1.1.18"},"macos":{"build":20,"fingerprint":"55ac2e2bc9ba599a52d8","version":"1.1.18"}} -->

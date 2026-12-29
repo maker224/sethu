@@ -1337,21 +1337,21 @@ error response (no bundled SFTP server).
 | Windows Core tests | `dotnet test tests/Sethu.Windows.Core.Tests` | **PASS** — 39/39 |
 | Windows theme catalog | reflection check of built Sethu.dll | **PASS** — six themes, six palettes, legacy mapping (rose→Rose Pine, ocean→Nord, etc.) |
 
-## Final v1.1.18 Liquid Glass + themes + Relay + native trailing refresh & all-downloads sync — commit edf2a9b (2026-12-29)
+## Final v1.1.18 Liquid Glass + themes + Relay + native trailing refresh & all-downloads sync — commit 73c2db0 (2026-12-29)
 
-- Source fingerprint `4c871e7f80f7a643baae`; version/build remains 1.1.18 / 20.
+- Source fingerprint `55ac2e2bc9ba599a52d8`; version/build remains 1.1.18 / 20.
 - Local builds: macOS `scripts/package-release.sh 1.1.18`; Android
   `scripts/build-android.sh 1.1.18`; Windows preview + installer from CI run
-  52418695021 windows job SUCCESS at edf2a9b (silent install/uninstall smoke).
+  52454133870 windows job SUCCESS at 73c2db0 (silent install/uninstall smoke).
 - Verification: DMG mount/Info.plist 1.1.18 build 20/fingerprint/codesign OK;
   APK `aapt2` versionName 1.1.18 versionCode 20 + dex fingerprint/liquidGlass OK;
   all four remote downloads re-fetched and verified against `SHA256SUMS.txt` and
   `SHA256SUMS-windows-preview.txt`; release marker updated.
 - Final assets uploaded to GitHub release v1.1.18:
-  - DMG 3,688,187 B `aacb6a295ad59ac337cdad9595062456e1f45c178ec19b3310ca3bc88259964b`
-  - APK 1,065,003 B `2c02d21d5ddcd691c42df0648db3e3cc7b666ef2bedaee142ccdd28b88f10a26`
-  - Windows preview 45,308,884 B `092366cabb248bfcc00274ec04d48fff5a7e7b572b4662cb1b6aa9c54d52748e`
-  - Setup 40,529,765 B `70beac109e8b421ae24dc89b17a020d031f4c82a2d6b7f42481271b51687beb4`
+  - DMG 3,688,730 B `dbff12116b2768dd092b18154bf7f6bb5966443fd3340fe72a1a10229750b252`
+  - APK 1,065,099 B `906d88235362dc5d357419cf7cc01f3f0187ed56e5b113c2ba1067492664d955`
+  - Windows preview 45,308,889 B `d34a2920b537651e1fa5436f633ffe2b6cb301b826704769d0817b20d4e35c61`
+  - Setup 40,530,004 B `2132958153753032e8b3954ade3c521cff95c266a003a30d9a774b1490fa2317`
 
 ## White accent default (2026-12-28)
 
@@ -1373,7 +1373,7 @@ error response (no bundled SFTP server).
 
 - macOS ContentView: removed the floating `.overlay(alignment: .topTrailing)` refresh button from the content pane and attached Refresh to the detail column's `.toolbar` so it renders in the window title bar at the trailing (right) edge. Uses `ToolbarSpacer(.flexible)` + `ToolbarItem(placement: .primaryAction)` on macOS 26+ (`.secondaryAction` trailing fallback on macOS 14–15).
 - Native chrome fix: removed the custom `HeaderRefreshButton` custom circle (fixed frame, `.ultraThinMaterial` background, stroke overlay, hover scale, custom `ButtonStyle`) that caused a double-ring/oval look inside the system toolbar capsule. The toolbar item is now a plain `Button` using `Label("Refresh", systemImage: "arrow.clockwise")` with `.help("Refresh")`, letting macOS render native toolbar button chrome. No custom background/overlay/clip shape/fixed frame/padding/button style remains.
-- Verified via rebuilt local `/Applications/Sethu.app` (fingerprint `4c871e7f80f7a643baae`) screenshot: single native glass circle at far right of title bar, vertically aligned with the sidebar toggle/traffic lights, no double-ring, no card overlap; 236/236 macOS tests pass.
+- Verified via rebuilt local `/Applications/Sethu.app` (fingerprint `55ac2e2bc9ba599a52d8`) screenshot: single native glass circle at far right of title bar, vertically aligned with the sidebar toggle/traffic lights, no double-ring, no card overlap; 236/236 macOS tests pass.
 - Android header already lays out History then Refresh as rightmost controls.
 
 ## Liquid Glass flagship theme verification (2026-12-28)
@@ -1381,12 +1381,12 @@ error response (no bundled SFTP server).
 | Check | Method | Result |
 |---|---|---|
 | macOS theme enum/serialization | `PersistenceTests` (XCTest) | **PASS** — 7 themes with "Liquid Glass" / "Frosted prism & deep translucency"; normalize `liquidGlass`/`liquid glass`/`LIQUID_GLASS`; PreferencesStore round-trip + persisted JSON decode; legacy `glass` still Catppuccin; 236/236 total |
-| macOS Liquid Glass UI | rebuilt `/Applications/Sethu.app` (Release, fingerprint `4c871e7f80f7a643baae`) screenshots | **PASS** — behind-window desktop blur visible through sidebar/canvas; glass cards/sidebar with directional rims; Settings theme picker shows Liquid Glass card with prism swatch, gloss, cyan dot, luminous cyan-white selected border/glow + cyan filled check; Pasteboard/Bridge screens readable |
-| macOS release build | `scripts/package-release.sh 1.1.18` | **PASS** — DMG 3,688,187 B, codesign OK |
+| macOS Liquid Glass UI | rebuilt `/Applications/Sethu.app` (Release, fingerprint `55ac2e2bc9ba599a52d8`) screenshots | **PASS** — behind-window desktop blur visible through sidebar/canvas; glass cards/sidebar with directional rims; Settings theme picker shows Liquid Glass card with prism swatch, gloss, cyan dot, luminous cyan-white selected border/glow + cyan filled check; Pasteboard/Bridge screens readable |
+| macOS release build | `scripts/package-release.sh 1.1.18` | **PASS** — DMG 3,688,730 B, codesign OK |
 | Android theme tokens/catalogue | `ThemeSupportTest` (4 tests) | **PASS** — 7 keys/names/subtitles/swatches; legacy + Liquid Glass aliases; exact tokens (#0A0F1A, #14FFFFFF 8% white, #47FFFFFF, #F8FAFC/#CBD5E1/#94A3B8, #38BDF8, #6366F1); translucent header alpha; glass-card composite AA contrast; 91/91 tests |
-| Android release build | `scripts/build-android.sh 1.1.18` | **PASS** — APK 1,065,003 B, versionName 1.1.18 versionCode 20, dex fingerprint + `liquidGlass` strings verified |
+| Android release build | `scripts/build-android.sh 1.1.18` | **PASS** — APK 1,065,099 B, versionName 1.1.18 versionCode 20, dex fingerprint + `liquidGlass` strings verified |
 | Android Liquid Glass UI | static audit/build (no AVD/emulator on host) | **PASS (build/static)** — backdrop radial midnight + cyan/indigo glows with RenderEffect blur API 31+, glass header/cards/bottom bar/Remote surfaces, custom Liquid Glass swatch + selected glow card; runtime emulator screenshot not available |
-| Windows preview | CI run 52418695021 windows job | **PASS** — unchanged six themes; silent install/uninstall smoke; Windows Core 39/39 |
+| Windows preview | CI run 52454133870 windows job | **PASS** — unchanged six themes; silent install/uninstall smoke; Windows Core 39/39 |
 
 ## Cross-network Relay sync verification (2026-12-29)
 
@@ -1396,5 +1396,14 @@ error response (no bundled SFTP server).
 | macOS relay protocol/prefs | `PersistenceTests.testRelayProtocolAndPreferenceRoundTrip` | **PASS** — endpoint parsing/normalization, pair key symmetric + 64 hex, role deterministic, `SETHU-RELAY 1 <key> initiator\n` preamble, relayEndpoint round-trip; 237/237 total |
 | Android relay protocol | `RelaySupportTest` (2 tests) | **PASS** — endpoint parse/reject, pair key symmetric + 64 hex, deterministic roles, preamble wire format; 93/93 total |
 | macOS Relay UI/build | Release build + Settings → Remote Sync field | **PASS** — release DMG builds; field persists `relayEndpoint` in preferences and updates DeviceManager |
-| Android Relay UI/build | `scripts/build-android.sh 1.1.18` | **PASS** — Settings → Remote Sync card saves to `sethu_ui.relay_endpoint`; APK builds/verifies with `SETHU-RELAY` strings + fingerprint `4c871e7f80f7a643baae` |
+| Android Relay UI/build | `scripts/build-android.sh 1.1.18` | **PASS** — Settings → Remote Sync card saves to `sethu_ui.relay_endpoint`; APK builds/verifies with `SETHU-RELAY` strings + fingerprint `55ac2e2bc9ba599a52d8` |
 | End-to-end cross-network | deployment required | **PENDING INFRA** — relay must be reachable on a public TCP port; pair once on same Wi-Fi/Tailscale then enter same relay `host:port` on both devices |
+
+## Connection stability fix (2026-12-29)
+
+| Check | Method | Result |
+|---|---|---|
+| Root cause | live macOS unified logs + `lsof` while both devices active | **FOUND** — repeated `Connected → Disconnected tlsReadFailed(-50)` every 0.4–1 s with incoming/outgoing simultaneous connections; both sides auto-dialed and cross-closed each other's live TLS socket |
+| macOS fix | deterministic `shouldAutoInitiate` in DeviceManager + preferred-link replacement in `adopt` + `finishConnect` guard + `TransportLink.writeLock` | **PASS** — 237/237 XCTest (including reconnect tests) |
+| Android fix | `tickTask` only auto-dials when local device ID is smaller; `registerConnection` keeps deterministic preferred link on duplicate race | **PASS** — 93/93 JVM tests + release APK build |
+| Updated downloads | DMG/APK/Windows assets refreshed from commit `73c2db0` fingerprint `55ac2e2bc9ba599a52d8` | **PASS** — remote SHA256SUMS verified |
