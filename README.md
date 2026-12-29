@@ -50,6 +50,7 @@ are negotiated on top of the Sethu core service channels.
   automatic legacy theme migration. The other six themes keep 9 selectable
   accent colors (White default). Windows preview retains the six themes with
   9 accents, live re-theme, and swatch/button pickers.
+- **Cross-network sync (macOS + Android):** paired devices can sync over different Wi-Fi networks, ISPs, or cellular through an optional self-hosted **Sethu Relay** — **Settings → Remote Sync** on both devices (`host:port`, default port 9443). Run `python3 scripts/sethu-relay.py --host 0.0.0.0 --port 9443` on a public host; the relay only splices TCP bytes while Sethu's mutual TLS and certificate pinning stay end-to-end between your devices. Pair once on the same Wi-Fi/Tailscale, then switch networks and sync automatically.
 - **macOS:** native `NSStatusItem` popover with live status icon and
   drag-and-drop targeting, spatial Bridge header, Context Rules, Live Drop &
   Vault, Adaptive Studio Remote controls, Grouped Focus Feed with inline media

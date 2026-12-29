@@ -861,7 +861,7 @@ project. Re-read it at the start of every session and after any context compacti
   + Windows ThemeManager palette/migration check.
 
 - v1.1.18 themes + Liquid Glass flagship + native trailing toolbar refresh
-  (2026-12-28, commit c955466): replaced themes on macOS/Android/Windows with
+  (2026-12-28, commit edf2a9b): replaced themes on macOS/Android/Windows with
   Catppuccin, Nord, Gruvbox, Everforest, Tokyo Night and Rose Pine (official
   dark palettes, legacy theme key normalization, 9 accents with White
   default), added **Liquid Glass** ("Frosted prism & deep translucency") as the
@@ -875,15 +875,15 @@ project. Re-read it at the start of every session and after any context compacti
   into the window title bar as a plain native trailing toolbar button
   (`Label("Refresh", systemImage: "arrow.clockwise")` + `.help("Refresh")`,
   native system capsule chrome, no custom circle), and rebuilt/uploaded all
-  v1.1.18 downloads with fingerprint `4cce15ba9ee401e70a97`: DMG 3,654,996 B SHA-256
-  `3c1ff977585a0b754e8ee8c1d98cedf86f1c9fb76ed24f16b262878ab9488a8b`, APK
-  1,061,875 B SHA-256
-  `4e3c0f9847f3ca420b71503dfbe82aa22efa7f10d033063526fbc13574c7e348`,
-  Windows preview 45,308,897 B SHA-256
-  `0e46a7e4a6f679017d0229a89e1c0bceda752cbae9ed9bc460d14e4219896acf`,
-  installer 40,530,234 B SHA-256
-  `429aa9e0dc1160c8110990c6027ec78e51a3d213c336aa1f3334082ca151f040`.
-  Verified macOS 236/236 + Release DMG mount/codesign, Android 91/91 + APK
+  v1.1.18 downloads with fingerprint `4c871e7f80f7a643baae`: DMG 3,688,187 B SHA-256
+  `aacb6a295ad59ac337cdad9595062456e1f45c178ec19b3310ca3bc88259964b`, APK
+  1,065,003 B SHA-256
+  `2c02d21d5ddcd691c42df0648db3e3cc7b666ef2bedaee142ccdd28b88f10a26`,
+  Windows preview 45,308,884 B SHA-256
+  `092366cabb248bfcc00274ec04d48fff5a7e7b572b4662cb1b6aa9c54d52748e`,
+  installer 40,529,765 B SHA-256
+  `70beac109e8b421ae24dc89b17a020d031f4c82a2d6b7f42481271b51687beb4`.
+  Verified macOS 237/237 + Release DMG mount/codesign, Android 93/93 + APK
   version/fingerprint, Windows CI build/39 Core tests, remote checksums.
 - White accent default (2026-12-28): added White to macOS/Windows accent
   palettes (9 total, White first) and made it default for new/reset
@@ -928,4 +928,24 @@ project. Re-read it at the start of every session and after any context compacti
   glass-card contrast); release builds compile; local macOS app screenshot
   verified Liquid Glass Bridge/Pasteboard/Settings screens; Android runtime UI
   not emulator-tested (no AVD on host). Local `/Applications/Sethu.app`
-  fingerprint `4cce15ba9ee401e70a97`; all v1.1.18 downloads refreshed.
+  fingerprint `4c871e7f80f7a643baae`; all v1.1.18 downloads refreshed.
+
+- Cross-network sync via Sethu Relay (2026-12-29): added optional relay
+  endpoint preference (`AppPreferences.relayEndpoint`; Android
+  `sethu_ui.relay_endpoint`) + **Settings → Remote Sync** field on macOS and
+  Remote Sync card on Android. `Sources/KDCTransport/RelayProtocol.swift` and
+  `Android/.../RelaySupport.java` parse `relay://host[:port]` / `host:port`
+  (default 9443), assign deterministic roles by device ID order (initiator =
+  pre-TLS sender/TLS server, acceptor = pre-TLS receiver/TLS client), derive an
+  opaque SHA-256 pair key from sorted device IDs + sorted pinned SPKI base64
+  strings, and emit `SETHU-RELAY 1 <pairKey> <role>\n`. `DeviceManager` and
+  `SethuCore` dial paired devices outbound through the relay with retry/backoff
+  when no LAN path exists, reusing the existing mutual-TLS/pinned-certificate
+  handshake end-to-end; `TransportLinkFactory.connect` gained optional
+  `preamble`, Android `connectOutbound`/`handleIncoming` gained relay variants.
+  `scripts/sethu-relay.py` is a stdlib asyncio TCP splicer that pairs matching
+  rooms and forwards bytes. Verified: relay script live splice test (two clients
+  exchanged bytes), macOS 237/237 tests (RelayProtocol + prefs round-trip),
+  Android 93/93 tests (RelaySupportTest 2), release builds compile. Pair once
+  on same Wi-Fi/Tailscale, then set same relay `host:port` on both devices;
+  WAN sync requires a reachable relay server (self-hosted).

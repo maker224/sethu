@@ -1,7 +1,7 @@
 # Sethu 1.1.18 — Release Notes
 
 **Release date:** 2026-12-24
-**Refreshed:** 2026-12-28 (same version 1.1.18 / build 20; all downloads rebuilt from main commit `c955466`)
+**Refreshed:** 2026-12-29 (same version 1.1.18 / build 20; all downloads rebuilt from main commit `edf2a9b`)
 **Requires:** macOS 14 or newer (Apple silicon or Intel); Android 8.0+ (API 26+) for the Android companion; Windows 10/11 x64 for the Windows preview
 **Version:** macOS 1.1.18 (build 20) · Android 1.1.18 (versionCode 20) · Windows 1.1.18 (build 20)
 
@@ -10,7 +10,7 @@ update again on every click or offers a re-download of the version already
 installed.
 
 **2026-12-28 refresh:** all platform artifacts were rebuilt from the same main
-commit (`c955466`) with source fingerprint `4cce15ba9ee401e70a97` and include:
+commit (`edf2a9b`) with source fingerprint `4c871e7f80f7a643baae` and include:
 
 - **New developer themes (macOS, Android, Windows) + Liquid Glass flagship
   (macOS, Android):** all previous themes were replaced with six official dark
@@ -34,6 +34,7 @@ commit (`c955466`) with source fingerprint `4cce15ba9ee401e70a97` and include:
   top-left→bottom-right specular gradient rims across the header, cards,
   bottom bar, Bridge, Drop Vault and Remote surfaces, and a matching custom
   Liquid Glass swatch/subtitle card with luminous selected state.
+- **Cross-network sync via Sethu Relay (macOS + Android):** paired devices can now sync when they are on different Wi-Fi networks, different ISPs, or cellular. Add a self-hosted relay endpoint (`host:port`) under **Settings → Remote Sync** on both devices; devices connect outbound to the relay and splice through it using a deterministic initiator/acceptor role and an opaque pair key derived from both device IDs + pinned SPKI keys. Traffic stays mutually authenticated and end-to-end TLS-encrypted between the paired devices (certificate pinning unchanged); the relay only forwards bytes, never plaintext. Include `scripts/sethu-relay.py` (Python 3 stdlib, `python3 scripts/sethu-relay.py --port 9443`) and automatic reconnection/backoff; pair once on the same Wi-Fi, then sync remotely.
 - **Sethu Handoff** — private, local-first unified inbox across paired macOS
   and Android devices over LAN, manual IP, or Tailscale (`100.64.0.0/10`):
   `sethu.handoff.item` / `.ack` / `.sync` capabilities, unified `HandoffItem`
@@ -61,24 +62,24 @@ commit (`c955466`) with source fingerprint `4cce15ba9ee401e70a97` and include:
   stable numeric version (never offering `0.1.2` when `0.1.3` exists or a
   downgrade), plus Android/Windows updater fixes from 1.1.18.
 - Refreshed macOS/Android builds keep version/build `1.1.18` / `20` with new
-  fingerprint `4cce15ba9ee401e70a97`, so installed 1.1.18 macOS/Android builds
+  fingerprint `4c871e7f80f7a643baae`, so installed 1.1.18 macOS/Android builds
   detect the refreshed downloadable as an in-app update.
 
 ## Downloadables
 
 - `Sethu-1.1.18-unsigned.dmg` — macOS app, ad-hoc signed, not Developer ID
-  notarized. 3,654,996 bytes. SHA-256
-  `3c1ff977585a0b754e8ee8c1d98cedf86f1c9fb76ed24f16b262878ab9488a8b`
+  notarized. 3,688,187 bytes. SHA-256
+  `aacb6a295ad59ac337cdad9595062456e1f45c178ec19b3310ca3bc88259964b`
 - `Sethu-1.1.18-android.apk` — Android companion, debug-signed for sideloading
-  (APK Signature Scheme v2, same signing key as previous releases). 1,061,875 bytes.
+  (APK Signature Scheme v2, same signing key as previous releases). 1,065,003 bytes.
   SHA-256
-  `4e3c0f9847f3ca420b71503dfbe82aa22efa7f10d033063526fbc13574c7e348`
+  `2c02d21d5ddcd691c42df0648db3e3cc7b666ef2bedaee142ccdd28b88f10a26`
 - `Sethu-1.1.18-win-x64-preview.exe` — Windows preview app (self-contained
-  single-file x64). 45,308,897 bytes. SHA-256
-  `0e46a7e4a6f679017d0229a89e1c0bceda752cbae9ed9bc460d14e4219896acf`
+  single-file x64). 45,308,884 bytes. SHA-256
+  `092366cabb248bfcc00274ec04d48fff5a7e7b572b4662cb1b6aa9c54d52748e`
 - `Sethu-Setup-1.1.18-win-x64.exe` — Windows Inno Setup installer.
-  40,530,234 bytes. SHA-256
-  `429aa9e0dc1160c8110990c6027ec78e51a3d213c336aa1f3334082ca151f040`
+  40,529,765 bytes. SHA-256
+  `70beac109e8b421ae24dc89b17a020d031f4c82a2d6b7f42481271b51687beb4`
 - `SHA256SUMS.txt` — combined checksums for all four files.
 
 Verify with `shasum -a 256 -c SHA256SUMS.txt`.
@@ -131,19 +132,20 @@ Verify with `shasum -a 256 -c SHA256SUMS.txt`.
 
 ## Tests
 
-- macOS: **236/236** XCTest tests pass (including 20 Handoff tests, seven-theme
-  enumeration/subtitles, Liquid Glass round-trip/migration + legacy
-  theme-name migration, plus all existing suites); Release build succeeds.
-- Android: **91/91** JVM unit tests pass (including 6 Handoff tests and 4
-  `ThemeSupportTest` catalog/migration/contrast/Liquid-Glass-token tests);
-  release APK builds, signs, and verifies as `versionName 1.1.18`,
-  `versionCode 20`.
+- macOS: **237/237** XCTest tests pass (including 20 Handoff tests, seven-theme
+  enumeration/subtitles, Liquid Glass round-trip/migration, Relay endpoint
+  parsing/pair-key/role/preamble + preferences round-trip, plus all existing
+  suites); Release build succeeds.
+- Android: **93/93** JVM unit tests pass (including 6 Handoff tests, 4
+  `ThemeSupportTest` catalog/migration/contrast/Liquid-Glass-token tests and 2
+  `RelaySupportTest` endpoint/pair-key/role/preamble tests); release APK builds,
+  signs, and verifies as `versionName 1.1.18`, `versionCode 20`.
 - Windows: **39/39** Core xUnit tests pass; Windows app Debug build succeeds;
   CI silently installs/uninstalls the installer. Windows artifacts were rebuilt
-  from commit `c955466` in CI run `52350049728`.
+  from commit `edf2a9b` in CI run `52418695021`.
 - Artifacts verified: DMG Info.plist 1.1.18 build 20, fingerprint
-  `4cce15ba9ee401e70a97`, codesign OK, checksums OK; APK versionName 1.1.18,
-  versionCode 20, BuildConfig/dex fingerprint `4cce15ba9ee401e70a97`, checksum
+  `4c871e7f80f7a643baae`, codesign OK, checksums OK; APK versionName 1.1.18,
+  versionCode 20, BuildConfig/dex fingerprint `4c871e7f80f7a643baae`, checksum
   OK; Windows preview/installer checksums OK; combined `SHA256SUMS.txt`
   verifies.
 
@@ -181,4 +183,4 @@ Verify with `shasum -a 256 -c SHA256SUMS.txt`.
   providers may vary. No support for share-input-devices, virtual monitor, or
   ModemManager telephony.
 
-<!-- sethu-release: {"android":{"build":20,"fingerprint":"4cce15ba9ee401e70a97","version":"1.1.18"},"macos":{"build":20,"fingerprint":"4cce15ba9ee401e70a97","version":"1.1.18"}} -->
+<!-- sethu-release: {"android":{"build":20,"fingerprint":"4c871e7f80f7a643baae","version":"1.1.18"},"macos":{"build":20,"fingerprint":"4c871e7f80f7a643baae","version":"1.1.18"}} -->

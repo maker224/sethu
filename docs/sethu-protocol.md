@@ -88,6 +88,30 @@ using the existing TLS side channel):
 - Manual peer-IP endpoints (including Tailscale `100.64.0.0/10`) reuse the
   existing discovery/reconnect path; no cloud relay or account is involved.
 
+## Cross-Network Relay
+
+Paired devices may connect through an optional self-hosted TCP relay when they
+are not on the same local network. Each device connects outbound to
+`relayHost:relayPort` and sends one ASCII preamble line:
+
+```
+SETHU-RELAY 1 <pairKey> <initiator|acceptor>\n
+```
+
+- `pairKey` is `SHA-256("sethu-relay-v1|" + sorted(deviceA, deviceB) + "|" +
+  sorted(spkiA_b64, spkiB_b64))`, making the room opaque to the relay.
+- Role is deterministic: the lexicographically smaller device ID is
+  `initiator` (pre-TLS sender / TLS server), the other is `acceptor` (pre-TLS
+  receiver / TLS client).
+- The relay splices the two TCP streams byte-for-byte; the normal Sethu
+  pre-TLS identity line, mutual TLS 1.2 handshake, pinned certificates and
+  post-TLS identity exchange run unchanged end-to-end. The relay never sees
+  plaintext or private keys.
+- Relay endpoint is configured under Settings → Remote Sync (`host:port`,
+  default port `9443`); reference server: `scripts/sethu-relay.py`.
+- Pairing itself still requires an initial local/Tailscale/manual-IP link;
+  after pairing, remote reconnects use the relay automatically with backoff.
+
 ## Capability Negotiation
 
 Post-TLS identity packets advertise `incomingCapabilities` and
