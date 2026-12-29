@@ -2,6 +2,12 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.1.22] - 2026-12-29
+
+- **Android LAN connection fallback:** fixed inability to connect/pair when macOS discovers the phone over UDP but inbound TCP to the phone times out (`SYN_SENT`/host unreachable due to Android VPN/firewall/AP isolation/doze). Added `ConnectSupport` policy: preferred paired initiator still dials immediately; non-preferred paired side dials after a 6s fallback; discovered unpaired Macs get a 4s Android outbound dial so fresh installs/reinstalls can pair even when Mac→phone TCP is blocked. 3 new `ConnectSupportTest` cases.
+- Includes all 1.1.21 audit, security, stability, UI smoothness and Android release-signing changes.
+- Version 1.1.22 build 24 / Android versionCode 24 / Windows 1.1.22.24; fingerprint `1753d28a814d9d95615f`; tests macOS 240/240, Android 102/102, Windows Core 39/39 via CI.
+
 ## [1.1.21] - 2026-12-29
 
 ### Security, stability & UI

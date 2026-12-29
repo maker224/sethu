@@ -189,6 +189,7 @@ public final class SethuCore {
     private final Map<String, Connection> connections = new LinkedHashMap<>();
     private final LinkedHashSet<String> manualHosts = new LinkedHashSet<>();
     private final LinkedHashMap<String, Long> connectAttempts = new LinkedHashMap<>();
+    private final LinkedHashMap<String, Long> discoveredFirstSeen = new LinkedHashMap<>();
     private final LinkedHashMap<String, Long> relayAttempts = new LinkedHashMap<>();
     private volatile String relayHost = "";
     private volatile int relayPort = RelaySupport.DEFAULT_PORT;
@@ -888,8 +889,10 @@ public final class SethuCore {
                 d.protocolVersion = version;
                 d.address = address;
                 d.tcpPort = port;
-                d.lastSeenMs = System.currentTimeMillis();
+                long nowMs = System.currentTimeMillis();
+                d.lastSeenMs = nowMs;
                 discovered.put(peerId, d);
+                discoveredFirstSeen.put(peerId, nowMs);
                 return true;
             }
             boolean changed = !existing.name.equals(name) || !existing.deviceType.equals(type)
@@ -6609,15 +6612,19 @@ public final class SethuCore {
         synchronized (lock) {
             // Prune stale discovery entries (but keep paired devices visible).
             discovered.entrySet().removeIf(entry -> now - entry.getValue().lastSeenMs > 45_000);
+            discoveredFirstSeen.keySet().removeIf(id -> !discovered.containsKey(id));
             for (Discovered d : discovered.values()) {
-                if (!paired.containsKey(d.deviceId)) continue;
-                // Deterministic LAN auto-connect: only the lexicographically
-                // smaller device ID dials; the other waits for the incoming
-                // link so both sides cannot cross-close simultaneous opens.
-                if (deviceId.compareTo(d.deviceId) > 0) continue;
                 if (now - d.lastSeenMs > 15_000) continue;
                 Connection existing = connections.get(d.deviceId);
                 if (existing != null && !existing.closed) continue;
+                boolean isPaired = paired.containsKey(d.deviceId);
+                Long firstSeen = discoveredFirstSeen.get(d.deviceId);
+                long age = firstSeen == null ? 0L : Math.max(0L, now - firstSeen);
+                // Preferred paired initiator dials immediately. Everyone else
+                // (including unpaired discovered Macs and the non-preferred
+                // side) gets a delayed fallback so a phone with blocked inbound
+                // TCP can still reach the Mac, and fresh installs can pair.
+                if (!ConnectSupport.shouldDialLan(deviceId, d.deviceId, isPaired, age)) continue;
                 Long lastAttempt = connectAttempts.get(d.deviceId);
                 if (lastAttempt != null && now - lastAttempt < 5000) continue;
                 connectAttempts.put(d.deviceId, now);
