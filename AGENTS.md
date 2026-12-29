@@ -961,3 +961,5 @@ project. Re-read it at the start of every session and after any context compacti
   serialize whole-packet writes. Verified macOS 237/237 and Android 93/93
   tests, release builds; refreshed v1.1.18 downloads at fingerprint
   `55ac2e2bc9ba599a52d8`.
+
+- v1.1.19 version bump (2026-12-29, commit 5dfc517): bumped macOS 1.1.19 build 21, Android 1.1.19 versionCode 21, Windows 1.1.19 assembly 1.1.19.21 / installer 1.1.19; updated `scripts/bump-version.sh` to bump Windows metadata too. Reason: in-app updater showed no visible new version for refreshed 1.1.18 builds. Fingerprint `9e6069786ffb5bd428cd`; assets: DMG 3,688,739 B `3cd62a1a...`, APK 1,065,099 B `53ff715f...`, Windows preview 45,308,889 B `f546c4a9...`, setup 40,529,854 B `fa0ebb35...`; macOS 237/237, Android 93/93, Windows CI 39/39.

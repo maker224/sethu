@@ -2,6 +2,17 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.1.19] - 2026-12-29
+
+### Added / Fixed
+
+- **New visible version 1.1.19 (build 21 / versionCode 21)** across macOS, Android and Windows so 1.1.18 installs detect the update; `scripts/bump-version.sh` now also bumps Windows metadata.
+- **Liquid Glass flagship theme** on macOS and Android (seventh theme: frosted translucency, behind-window vibrancy on macOS, radial midnight backdrop + RenderEffect blur on Android 12+, directional 1px specular rims, prism picker swatch, cyan `#38BDF8` + indigo `#6366F1` accents).
+- **Cross-network sync via Sethu Relay** (macOS + Android): optional self-hosted relay (`scripts/sethu-relay.py`, Settings → Remote Sync), opaque pair key from device IDs + pinned SPKI, end-to-end mutual TLS unchanged.
+- **Connection stability fix:** deterministic LAN auto-connect initiator (smaller device ID) and preferred-link replacement on macOS/Android fix the simultaneous-connect loop (`tlsReadFailed(-50)` / no active link); macOS serializes whole-packet TLS writes.
+- **Native trailing toolbar Refresh** on macOS; White default accent and 9 accents; native six developer themes.
+- **Tests:** macOS 237/237, Android 93/93, Windows Core 39/39; release artifacts rebuilt and verified at fingerprint `9e6069786ffb5bd428cd`.
+
 ## [Unreleased] - 2026-12-28
 
 ### Added — Sethu Handoff
