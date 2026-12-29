@@ -37,8 +37,8 @@ This release increments the visible version to **1.1.21 / build 23 / versionCode
 
 ## Downloadables
 
-- `Sethu-1.1.21-unsigned.dmg` — macOS app, ad-hoc signed, not Developer ID notarized. 3,736,729 bytes. SHA-256 `4ab3f96c8602c6ddd7299967ea4a486269bc4f6fcf1d86334cfadcae17685009`
-- `Sethu-1.1.21-android.apk` — Android companion, release-signed. 1,073,203 bytes. SHA-256 `7208f8fa2faa277fa0dddc337f0fde2dbcecb5d7c92bb0f3e36bcbaa69e53340`
+- `Sethu-1.1.21-unsigned.dmg` — macOS app, ad-hoc signed, not Developer ID notarized. 3,750,688 bytes. SHA-256 `f902846e6f078ae4178c36b21c794a42a275dabaa4cbf91e56d17816ccb462da`
+- `Sethu-1.1.21-android.apk` — Android companion, release-signed. 1,073,203 bytes. SHA-256 `43ffad16d9ee9b4bf43a195d632134075760b72854901768c61c41c7d18374a0`
 - `Sethu-1.1.21-win-x64-preview.exe` — Windows preview app (self-contained x64). Built by GitHub Actions release workflow.
 - `Sethu-Setup-1.1.21-win-x64.exe` — Windows Inno Setup installer. Built by GitHub Actions release workflow.
 - `SHA256SUMS.txt` — combined checksums for all four files.
@@ -50,7 +50,7 @@ Verify with `shasum -a 256 -c SHA256SUMS.txt`.
 - macOS: **240/240** XCTest tests pass; Release build succeeds with zero code warnings.
 - Android: **99/99** JVM unit tests pass; release APK builds and verifies as `versionName 1.1.21`, `versionCode 23`; `:app:lintRelease` reports 0 errors (remaining warnings are localization/style/draw-allocation debt).
 - Windows: **39/39** Core tests pass via CI; preview/installer built by GitHub Actions release workflow with silent install/uninstall smoke test.
-- Source fingerprint `a6df6ad316fda6a753dc`.
+- Source fingerprint `66b44da7a68e494b43e9`.
 
 ## Install
 
@@ -58,4 +58,4 @@ Verify with `shasum -a 256 -c SHA256SUMS.txt`.
 2. Android: **Settings → Check for Updates → Update Now** (or install `Sethu-1.1.21-android.apk`; debug-signed 1.1.20 users must uninstall/reinstall once).
 3. Windows: run `Sethu-Setup-1.1.21-win-x64.exe` (or `Sethu-1.1.21-win-x64-preview.exe`).
 
-<!-- sethu-release: {"android":{"build":23,"fingerprint":"a6df6ad316fda6a753dc","version":"1.1.21"},"macos":{"build":23,"fingerprint":"a6df6ad316fda6a753dc","version":"1.1.21"}} -->
+<!-- sethu-release: {"android":{"build":23,"fingerprint":"66b44da7a68e494b43e9","version":"1.1.21"},"macos":{"build":23,"fingerprint":"66b44da7a68e494b43e9","version":"1.1.21"}} -->
