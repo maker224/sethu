@@ -112,4 +112,33 @@ print(
     f"macOS {old_marketing} (build {old_mac_build}) -> {version} (build {new_build})\n"
     f"Android {old_android_name} (versionCode {old_android_code}) -> {version} (versionCode {new_code})"
 )
+
+# Also keep Windows preview/installer version metadata in sync.
+import pathlib
+win_files = {
+    "Windows/src/Sethu.Windows.App/Sethu.Windows.App.csproj": [
+        (r"<Version>[^<]+</Version>", f"<Version>{version}</Version>"),
+        (r"<AssemblyVersion>[^<]+</AssemblyVersion>", f"<AssemblyVersion>{version}.{new_build}</AssemblyVersion>"),
+        (r"<FileVersion>[^<]+</FileVersion>", f"<FileVersion>{version}.{new_build}</FileVersion>"),
+        (r"<InformationalVersion>[^<]+</InformationalVersion>",
+         f"<InformationalVersion>{version}-windows-preview</InformationalVersion>"),
+    ],
+    "Windows/src/Sethu.Windows.App/app.manifest": [
+        (r'assemblyIdentity version="[^"]+"', f'assemblyIdentity version="{version}.{new_build}"'),
+    ],
+    "Windows/installer/sethu.iss": [
+        (r'#define MyAppVersion "[^"]+"', f'#define MyAppVersion "{version}"'),
+    ],
+    "Windows/src/Sethu.Windows.Core/WindowsUpdateChecker.cs": [
+        (r'return "\d+\.\d+\.\d+";', f'return "{version}";'),
+    ],
+}
+for rel, replacements in win_files.items():
+    path = pathlib.Path(rel)
+    if not path.exists():
+        continue
+    text = path.read_text(encoding="utf-8")
+    for pattern, replacement in replacements:
+        text = re.sub(pattern, replacement, text)
+    path.write_text(text, encoding="utf-8")
 PY
