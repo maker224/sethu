@@ -660,6 +660,15 @@ public actor DeviceManager {
         }
     }
 
+    /// Deterministic LAN auto-connect: only the lexicographically smaller
+    /// device ID dials automatically. Manual endpoints may dial either way.
+    /// The other side waits for the incoming link, avoiding simultaneous-open
+    /// connection races on both new and older builds.
+    private func shouldAutoInitiate(to deviceId: String, discovered: DiscoveredDevice?) -> Bool {
+        if discovered?.source == .manual { return true }
+        return localIdentity.deviceId < deviceId
+    }
+
     private func updateDiscoveredDevice(_ discovered: DiscoveredDevice) {
         let paired = (try? store.isPaired(discovered.deviceId)) ?? false
         if !paired {
@@ -728,6 +737,7 @@ public actor DeviceManager {
 
         guard running else { return }
         guard configuration.autoConnect else { return }
+        guard shouldAutoInitiate(to: discovered.deviceId, discovered: discovered) else { return }
         if links[discovered.deviceId] == nil, connectTasks[discovered.deviceId] == nil {
             reconnectTasks[discovered.deviceId]?.cancel()
             reconnectTasks[discovered.deviceId] = nil
@@ -804,7 +814,7 @@ public actor DeviceManager {
             }
             await adopt(link: link)
         case .failure(let message):
-            guard running else { return }
+            guard running, links[deviceId] == nil else { return }
             if var device = devices[deviceId] {
                 device.state = .failed(message)
                 devices[deviceId] = device
@@ -901,9 +911,32 @@ public actor DeviceManager {
         let deviceId = link.peerIdentity.deviceId
         // Preferred-link rule: an existing connected link wins; duplicate
         // incoming/outgoing links for the same device are closed.
-        if links[deviceId] != nil {
-            link.close()
-            return
+        // Deterministic preferred link: only the lexicographically smaller
+        // device ID initiates. If both devices auto-connect at the same time,
+        // prefer that socket consistently on both sides instead of each side
+        // keeping a different one and cross-closing both (the endless
+        // connect/disconnect loop). A lone link is always adopted so explicit
+        // connects/manual hosts still work when only one side dials.
+        let preferredLocalInitiator = RelayProtocol.role(
+            localDeviceId: localIdentity.deviceId,
+            peerDeviceId: deviceId
+        ) == .initiator
+        let newIsPreferred = link.isInitiator == preferredLocalInitiator
+        if let existing = links[deviceId] {
+            let existingIsPreferred = existing.isInitiator == preferredLocalInitiator
+            if existingIsPreferred || !newIsPreferred {
+                link.close()
+                return
+            }
+            // Replace the non-preferred socket with the preferred one; the old
+            // read loop sees `links[deviceId] !== oldLink` and exits quietly.
+            links.removeValue(forKey: deviceId)
+            linkTasks.removeValue(forKey: deviceId)?.cancel()
+            linkTasks[deviceId] = nil
+            pairingEventTasks.removeValue(forKey: deviceId)?.cancel()
+            pairingEventTasks[deviceId] = nil
+            pairingSessions.removeValue(forKey: deviceId)
+            existing.close()
         }
         pruneStaleUnpairedDuplicates(
             keeping: deviceId,
@@ -1020,6 +1053,7 @@ public actor DeviceManager {
     private func scheduleReconnect(deviceId: String) {
         guard running, configuration.autoReconnect else { return }
         guard let device = devices[deviceId], device.isPaired else { return }
+        guard shouldAutoInitiate(to: deviceId, discovered: device.discovered) else { return }
         guard links[deviceId] == nil, connectTasks[deviceId] == nil else { return }
         guard device.address != nil, device.tcpPort != nil else { return }
 
@@ -1046,6 +1080,7 @@ public actor DeviceManager {
         guard running, configuration.autoReconnect else { return }
         guard links[deviceId] == nil, connectTasks[deviceId] == nil else { return }
         guard let device = devices[deviceId], device.address != nil, device.tcpPort != nil else { return }
+        guard shouldAutoInitiate(to: deviceId, discovered: device.discovered) else { return }
         launchConnect(deviceId: deviceId)
     }
 
@@ -1190,7 +1225,8 @@ public actor DeviceManager {
         discovery?.broadcastIdentity()
         for (deviceId, device) in devices where device.isPaired {
             guard links[deviceId] == nil, connectTasks[deviceId] == nil else { continue }
-            if device.address != nil, device.tcpPort != nil {
+            if device.address != nil, device.tcpPort != nil,
+               shouldAutoInitiate(to: deviceId, discovered: device.discovered) {
                 reconnectTasks[deviceId]?.cancel()
                 reconnectTasks[deviceId] = nil
                 launchConnect(deviceId: deviceId)

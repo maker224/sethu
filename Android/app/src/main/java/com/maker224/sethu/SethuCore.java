@@ -1407,11 +1407,28 @@ public final class SethuCore {
     }
 
     private void registerConnection(Connection connection) {
+        // Deterministic preferred link: only the lexicographically smaller
+        // device ID initiates. If both devices auto-connect simultaneously,
+        // both sides keep the same preferred socket instead of cross-closing
+        // duplicate links in an endless connect/disconnect loop. A lone link
+        // is always accepted so explicit connects/manual hosts still work.
+        boolean preferredInitiator = "initiator".equals(RelaySupport.role(deviceId, connection.deviceId));
         boolean accepted;
+        Connection replaced = null;
         synchronized (lock) {
             Connection existing = connections.get(connection.deviceId);
             if (existing != null && !existing.closed) {
-                accepted = false;
+                boolean existingPreferred = existing.initiator == preferredInitiator;
+                boolean newPreferred = connection.initiator == preferredInitiator;
+                if (existingPreferred || !newPreferred) {
+                    accepted = false;
+                } else {
+                    replaced = existing;
+                    connections.put(connection.deviceId, connection);
+                    accepted = true;
+                    lastPeerSeenMs = System.currentTimeMillis();
+                    relayAttempts.remove(connection.deviceId);
+                }
             } else {
                 connections.put(connection.deviceId, connection);
                 accepted = true;
@@ -1422,6 +1439,11 @@ public final class SethuCore {
         if (!accepted) {
             connection.closeTransport();
             return;
+        }
+        if (replaced != null) {
+            // Old read loop sees connections.get(peerId) != oldConnection and
+            // exits quietly without touching the newly adopted link.
+            replaced.closeTransport();
         }
         log((connection.initiator ? "Connected to " : "Accepted connection from ")
                 + connection.name + (connection.isPaired ? " (paired)" : " (unpaired)"));
@@ -6262,6 +6284,10 @@ public final class SethuCore {
             discovered.entrySet().removeIf(entry -> now - entry.getValue().lastSeenMs > 45_000);
             for (Discovered d : discovered.values()) {
                 if (!paired.containsKey(d.deviceId)) continue;
+                // Deterministic LAN auto-connect: only the lexicographically
+                // smaller device ID dials; the other waits for the incoming
+                // link so both sides cannot cross-close simultaneous opens.
+                if (deviceId.compareTo(d.deviceId) > 0) continue;
                 if (now - d.lastSeenMs > 15_000) continue;
                 Connection existing = connections.get(d.deviceId);
                 if (existing != null && !existing.closed) continue;

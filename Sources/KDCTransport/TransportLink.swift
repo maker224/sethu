@@ -14,6 +14,9 @@ public final class TransportLink: @unchecked Sendable {
     let tlsIdentity: TLSIdentity
     let channel: TLSChannel
     private let lock = NSLock()
+    /// Serializes whole-packet writes so concurrent plugin sends cannot
+    /// interleave TLS records or JSON lines on the shared channel.
+    private let writeLock = NSLock()
 
     private static let unpairedAllowedTypes: Set<String> = [
         PacketTypes.identity,
@@ -51,6 +54,8 @@ public final class TransportLink: @unchecked Sendable {
         if !isPaired && !Self.unpairedAllowedTypes.contains(packet.type) {
             throw TransportError.packetNotAllowedWhileUnpaired(packet.type)
         }
+        writeLock.lock()
+        defer { writeLock.unlock() }
         try channel.send(packet)
     }
 
