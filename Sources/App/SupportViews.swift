@@ -270,6 +270,34 @@ struct SettingsView: View {
                     .padding(4)
                 }
 
+                GroupBox("Remote Sync") {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Label("Sync across different Wi-Fi networks or cellular", systemImage: "network")
+                            .font(.callout.weight(.medium))
+                        Text("Pair once on the same Wi-Fi, then enter a Sethu Relay (host:port) to connect across networks. Traffic stays mutually authenticated and end-to-end encrypted between paired devices; the relay only forwards bytes.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                        HStack(spacing: 8) {
+                            TextField("relay.example.com:9443", text: $model.relayAddress)
+                                .textFieldStyle(.roundedBorder)
+                                .accessibilityLabel("Sethu relay server address")
+                            Button("Save Relay") { model.updateRelayEndpoint(model.relayAddress) }
+                                .accessibilityLabel("Save relay server")
+                        }
+                        if let message = model.relayMessage {
+                            Label(message, systemImage: "info.circle")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Text("Self-host the relay with scripts/sethu-relay.py (Python 3, standard library).")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+                    .padding(4)
+                }
+
                 GroupBox("Files") {
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 2) {
@@ -566,7 +594,7 @@ struct OnboardingView: View {
 
                 GroupBox("4. Find your device") {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Make sure your phone is on the same Wi-Fi network and Sethu is open on both devices.")
+                        Text("Make sure Sethu is open on both devices on the same Wi-Fi, or configure a Sethu Relay under Settings → Remote Sync to sync across different networks.")
                             .font(.callout)
                         if let identity = model.localIdentity {
                             Text("Computer IP for the phone: \(LANAddress.current() ?? "check Wi-Fi / Local Network permission")")

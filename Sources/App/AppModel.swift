@@ -30,6 +30,8 @@ final class AppModel {
     var discoveryError: String?
     var manualAddress: String = ""
     var manualMessage: String?
+    var relayAddress: String = ""
+    var relayMessage: String?
     var manualEndpoints: [ManualEndpoint] = []
     var pendingPairing: PendingPairing?
     var pluginDescriptors: [PluginDescriptor] = []
@@ -124,6 +126,10 @@ final class AppModel {
             try? preferencesStore.save(loadedPreferences)
         }
         preferences = loadedPreferences
+        relayAddress = loadedPreferences.relayEndpoint ?? ""
+        relayMessage = loadedPreferences.relayEndpoint == nil
+            ? nil
+            : "Remote relay saved: \(loadedPreferences.relayEndpoint ?? "")"
         downloadDirectoryPath = loadedPreferences.downloadDirectoryPath ?? defaultDownloads.path
         launchAtLogin = launchManager.isEnabled
         applyAppAppearance()
@@ -138,12 +144,17 @@ final class AppModel {
             let pluginSettings = PluginSettingsStore.defaultStore()
             let discoveryService = DiscoveryService(localIdentity: identity)
             discovery = discoveryService
+            let initialRelay: RelayEndpoint? = {
+                guard let raw = loadedPreferences.relayEndpoint, !raw.isEmpty else { return nil }
+                return try? RelayEndpoint.parse(raw)
+            }()
             let manager = DeviceManager(
                 localIdentity: identity,
                 tlsIdentity: tlsIdentity,
                 store: pairedStore,
                 pluginSettings: pluginSettings,
-                discovery: discoveryService
+                discovery: discoveryService,
+                relayEndpoint: initialRelay
             )
             self.manager = manager
 
@@ -411,6 +422,30 @@ final class AppModel {
             await manager?.removeManualDevice(endpoint)
             manualEndpoints = await manager?.manualEndpoints() ?? []
             manualMessage = "Removed \(endpoint.host):\(endpoint.port)"
+        }
+    }
+
+    /// Saves the optional self-hosted relay endpoint and lets paired devices
+    /// connect across different networks (Wi-Fi/cellular).
+    func updateRelayEndpoint(_ input: String) {
+        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            preferences.relayEndpoint = nil
+            relayAddress = ""
+            relayMessage = "Remote relay disabled — sync uses the same Wi-Fi or manual IP/Tailscale."
+            try? preferencesStore.save(preferences)
+            Task { await manager?.updateRelayEndpoint(nil) }
+            return
+        }
+        do {
+            let endpoint = try RelayEndpoint.parse(trimmed)
+            preferences.relayEndpoint = endpoint.display
+            relayAddress = endpoint.display
+            relayMessage = "Remote relay saved: \(endpoint.display). Paired devices can now connect across different networks."
+            try? preferencesStore.save(preferences)
+            Task { await manager?.updateRelayEndpoint(endpoint) }
+        } catch {
+            relayMessage = "Enter a relay like relay.example.com:9443"
         }
     }
 
@@ -1954,6 +1989,9 @@ final class AppModel {
             focusSummaryPending = false
             try? preferencesStore.reset(legacyDownloadPath: defaultDownloads.path)
             preferences = preferencesStore.load(legacyDownloadPath: defaultDownloads.path)
+            relayAddress = ""
+            relayMessage = nil
+            Task { await manager?.updateRelayEndpoint(nil) }
             applyAppAppearance()
             downloadDirectoryPath = preferences.downloadDirectoryPath ?? defaultDownloads.path
             sharePlugin?.setDestinationDirectory(URL(fileURLWithPath: downloadDirectoryPath, isDirectory: true))

@@ -58,6 +58,48 @@ final class PersistenceTests: XCTestCase {
 
     // MARK: - Preferences
 
+    func testRelayProtocolAndPreferenceRoundTrip() throws {
+        let endpoint = try RelayEndpoint.parse("relay://Relay.Example.com:9443/")
+        XCTAssertEqual(endpoint.display, "Relay.Example.com:9443")
+        XCTAssertEqual(try RelayEndpoint.parse("relay.example.com").port, 9443)
+        XCTAssertThrowsError(try RelayEndpoint.parse("bad host"))
+        XCTAssertThrowsError(try RelayEndpoint.parse("relay.example.com:0"))
+
+        let key1 = RelayProtocol.pairKey(
+            localDeviceId: "device-a",
+            peerDeviceId: "device-b",
+            localPublicKeySPKI: Data([1, 2, 3]),
+            peerPublicKeySPKI: Data([4, 5, 6])
+        )
+        let key2 = RelayProtocol.pairKey(
+            localDeviceId: "device-b",
+            peerDeviceId: "device-a",
+            localPublicKeySPKI: Data([4, 5, 6]),
+            peerPublicKeySPKI: Data([1, 2, 3])
+        )
+        XCTAssertEqual(key1, key2)
+        XCTAssertEqual(key1.count, 64)
+        XCTAssertEqual(RelayProtocol.role(localDeviceId: "device-a", peerDeviceId: "device-b"), .initiator)
+        XCTAssertEqual(RelayProtocol.role(localDeviceId: "device-b", peerDeviceId: "device-a"), .acceptor)
+        XCTAssertEqual(
+            String(data: RelayProtocol.preamble(pairKey: key1, role: .initiator), encoding: .utf8),
+            "SETHU-RELAY 1 \(key1) initiator\n"
+        )
+
+        let dir = tempDir("relay-prefs")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = PreferencesStore(directoryURL: dir)
+        let prefs = AppPreferences(
+            downloadDirectoryPath: "/tmp/downloads",
+            appearance: .catppuccin,
+            accentColor: .white,
+            relayEndpoint: "relay.example.com:9443"
+        )
+        try store.save(prefs)
+        XCTAssertEqual(store.load(), prefs)
+        XCTAssertEqual(store.load().relayEndpoint, "relay.example.com:9443")
+    }
+
     func testPreferencesRoundTripMigrationAndCorruptRecovery() throws {
         let dir = tempDir("prefs")
         defer { try? FileManager.default.removeItem(at: dir) }

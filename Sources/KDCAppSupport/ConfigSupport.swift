@@ -333,6 +333,8 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     public var accentColor: AppAccentColor
     /// Opt-in FSEvents watcher for newly taken macOS screenshots.
     public var handoffAutoScreenshots: Bool
+    /// Optional self-hosted Sethu Relay (`host:port`) for cross-network sync.
+    public var relayEndpoint: String?
     /// Optional Flowlist URL scheme template; `{text}` is replaced with encoded item text.
     public var handoffFlowlistURLTemplate: String?
     /// Optional JSONL file hook for external Flowlist automation.
@@ -344,6 +346,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         appearance: AppearanceMode = .catppuccin,
         accentColor: AppAccentColor = .white,
         handoffAutoScreenshots: Bool = false,
+        relayEndpoint: String? = nil,
         handoffFlowlistURLTemplate: String? = nil,
         handoffFlowlistHookPath: String? = nil
     ) {
@@ -352,6 +355,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         self.appearance = appearance
         self.accentColor = accentColor
         self.handoffAutoScreenshots = handoffAutoScreenshots
+        self.relayEndpoint = relayEndpoint
         self.handoffFlowlistURLTemplate = handoffFlowlistURLTemplate
         self.handoffFlowlistHookPath = handoffFlowlistHookPath
     }
@@ -362,6 +366,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         case appearance
         case accentColor
         case handoffAutoScreenshots
+        case relayEndpoint
         case handoffFlowlistURLTemplate
         case handoffFlowlistHookPath
     }
@@ -374,6 +379,7 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         self.appearance = try container.decodeIfPresent(AppearanceMode.self, forKey: .appearance) ?? .catppuccin
         self.accentColor = try container.decodeIfPresent(AppAccentColor.self, forKey: .accentColor) ?? .white
         self.handoffAutoScreenshots = try container.decodeIfPresent(Bool.self, forKey: .handoffAutoScreenshots) ?? false
+        self.relayEndpoint = try container.decodeIfPresent(String.self, forKey: .relayEndpoint)
         self.handoffFlowlistURLTemplate = try container.decodeIfPresent(String.self, forKey: .handoffFlowlistURLTemplate)
         self.handoffFlowlistHookPath = try container.decodeIfPresent(String.self, forKey: .handoffFlowlistHookPath)
     }

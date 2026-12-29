@@ -252,6 +252,7 @@ public final class MainActivity extends Activity {
     private TextView eventsText;
     private EditText nameInput;
     private EditText manualInput;
+    private EditText relayInput;
     private Button notificationButton;
     private Button callSyncButton;
     private Button smsButton;
@@ -2147,7 +2148,7 @@ public final class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         content.addView(cardsContainer);
         emptyDevicesText = textView(
-                "Looking for your Mac on Wi-Fi…\nKeep Sethu open on the MacBook and connect both devices to the same network.",
+                "Looking for your Mac on Wi-Fi…\nKeep Sethu open on both devices on the same Wi-Fi, or configure Remote Sync Relay in Settings to connect across different networks.",
                 13f, COLOR_MUTED, false);
         emptyDevicesText.setGravity(Gravity.CENTER);
         emptyDevicesText.setPadding(dp(14), dp(20), dp(14), dp(20));
@@ -2373,6 +2374,49 @@ public final class MainActivity extends Activity {
             themeCard.addView(pair);
         }
         content.addView(themeCard);
+
+        LinearLayout relayCard = cardContainer();
+        relayCard.addView(textView("REMOTE SYNC · DIFFERENT NETWORKS", 11f, COLOR_MUTED, true));
+        TextView relayHint = textView(
+                "Pair once on the same Wi-Fi, then sync over cellular or another Wi-Fi through an encrypted Sethu Relay. The relay only splices bytes; mutual TLS and pinned certificates stay end-to-end between your paired devices.",
+                12f, COLOR_MUTED, false);
+        LinearLayout.LayoutParams relayHintParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        relayHintParams.topMargin = dp(4);
+        relayCard.addView(relayHint, relayHintParams);
+        relayInput = new EditText(this);
+        relayInput.setHint("relay.example.com:9443");
+        relayInput.setSingleLine(true);
+        relayInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        relayInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        relayInput.setTextSize(14f);
+        relayInput.setText(getSharedPreferences("sethu_ui", MODE_PRIVATE).getString("relay_endpoint", ""));
+        styleInput(relayInput);
+        LinearLayout relayRow = row();
+        relayRow.addView(relayInput, weighted());
+        Button saveRelay = button("Save relay", true, false);
+        saveRelay.setOnClickListener(v -> {
+            String value = relayInput.getText().toString().trim();
+            String error = core.setRelayEndpoint(value);
+            if (error != null) {
+                Toast.makeText(this, error, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            relayInput.clearFocus();
+            hideKeyboard(relayInput);
+            Toast.makeText(this, value.isEmpty() ? "Remote relay disabled" : "Remote relay saved", Toast.LENGTH_SHORT).show();
+            refresh();
+        });
+        relayRow.addView(saveRelay, weighted());
+        relayCard.addView(relayRow);
+        TextView relayNote = textView(
+                "Self-host with scripts/sethu-relay.py (Python 3, standard library). Set the same relay on both paired devices.",
+                11f, COLOR_MUTED, false);
+        LinearLayout.LayoutParams relayNoteParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        relayNoteParams.topMargin = dp(4);
+        relayCard.addView(relayNote, relayNoteParams);
+        content.addView(relayCard);
 
         LinearLayout permissionsCard = cardContainer();
         permissionsCard.addView(textView("SETHU SERVICE PERMISSIONS", 11f, COLOR_MUTED, true));
@@ -3492,7 +3536,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout startCard = cardContainer();
         startCard.addView(textView("GETTING STARTED", 11f, COLOR_MUTED, true));
-        startCard.addView(helpText("• Keep Sethu open on both the Mac and this phone on the same Wi-Fi network."));
+        startCard.addView(helpText("• Keep Sethu open on both the Mac and this phone on the same Wi-Fi, or configure Remote Sync Relay in Settings to sync across different networks."));
         startCard.addView(helpText("• Open Devices to connect and pair using the matching verification code."));
         startCard.addView(helpText("• If discovery is blocked, add your Mac's IP address under Connect by IP."));
         content.addView(startCard);

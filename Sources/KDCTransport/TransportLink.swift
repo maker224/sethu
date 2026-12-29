@@ -79,12 +79,16 @@ public enum TransportLinkFactory {
         expectedPeer: PeerTrustPolicy,
         expectedPeerProtocolVersion: Int = DeviceIdentity.currentProtocolVersion,
         isPaired: Bool = false,
+        preamble: Data? = nil,
         timeout: TimeInterval = 10
     ) throws -> TransportLink {
         let socket = try TransportSocket.connect(host: host, port: port, timeout: timeout)
         socket.setReceiveTimeout(seconds: timeout)
         var channel: TLSChannel?
         do {
+            if let preamble {
+                try socket.sendAll(preamble)
+            }
             let targeted = try TargetedIdentity(
                 deviceId: localIdentity.deviceId,
                 protocolVersion: localIdentity.protocolVersion,

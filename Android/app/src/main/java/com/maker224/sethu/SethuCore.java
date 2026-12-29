@@ -181,6 +181,10 @@ public final class SethuCore {
     private final Map<String, Connection> connections = new LinkedHashMap<>();
     private final LinkedHashSet<String> manualHosts = new LinkedHashSet<>();
     private final LinkedHashMap<String, Long> connectAttempts = new LinkedHashMap<>();
+    private final LinkedHashMap<String, Long> relayAttempts = new LinkedHashMap<>();
+    private volatile String relayHost = "";
+    private volatile int relayPort = RelaySupport.DEFAULT_PORT;
+    private volatile boolean relayEnabled = false;
     private final ArrayList<SethuState.EventItem> events = new ArrayList<>();
     private final ArrayList<SethuState.TransferUi> transfers = new ArrayList<>();
     private final ArrayList<SethuState.PasteboardItemUi> pasteboardHistory = new ArrayList<>();
@@ -510,6 +514,7 @@ public final class SethuCore {
 
             loadPaired();
             loadManualHosts();
+            loadRelayEndpoint();
             loadTransfers();
             loadPasteboardHistory();
             loadFeedHistory();
@@ -1054,6 +1059,98 @@ public final class SethuCore {
         return removed;
     }
 
+    // MARK: - Cross-network relay
+
+    private void loadRelayEndpoint() {
+        String raw = app.getSharedPreferences("sethu_ui", Context.MODE_PRIVATE)
+                .getString("relay_endpoint", "");
+        applyRelayEndpoint(raw);
+    }
+
+    private void applyRelayEndpoint(String raw) {
+        RelaySupport.Endpoint endpoint = RelaySupport.parseEndpoint(raw);
+        if (endpoint == null) {
+            relayEnabled = false;
+            relayHost = "";
+            relayPort = RelaySupport.DEFAULT_PORT;
+        } else {
+            relayEnabled = true;
+            relayHost = endpoint.host;
+            relayPort = endpoint.port;
+        }
+        synchronized (lock) {
+            relayAttempts.clear();
+        }
+    }
+
+    /**
+     * Saves or clears the Sethu Relay endpoint used for cross-network sync.
+     * @return null on success, or a user-facing validation error.
+     */
+    public String setRelayEndpoint(String raw) {
+        String value = raw == null ? "" : raw.trim();
+        if (value.isEmpty()) {
+            app.getSharedPreferences("sethu_ui", Context.MODE_PRIVATE)
+                    .edit().putString("relay_endpoint", "").apply();
+            applyRelayEndpoint("");
+            log("Remote relay disabled");
+            notifyChanged();
+            return null;
+        }
+        RelaySupport.Endpoint endpoint = RelaySupport.parseEndpoint(value);
+        if (endpoint == null) return "Enter a relay like relay.example.com:9443";
+        String display = endpoint.display();
+        app.getSharedPreferences("sethu_ui", Context.MODE_PRIVATE)
+                .edit().putString("relay_endpoint", display).apply();
+        applyRelayEndpoint(display);
+        log("Remote relay set to " + display);
+        notifyChanged();
+        return null;
+    }
+
+    public String getRelayEndpoint() {
+        if (!relayEnabled) return "";
+        return relayHost.indexOf(':') >= 0
+                ? "[" + relayHost + "]:" + relayPort
+                : relayHost + ":" + relayPort;
+    }
+
+    private void connectRelayOutbound(PairedRecord record) {
+        if (record == null || !relayEnabled) return;
+        String host = relayHost;
+        int port = relayPort;
+        if (host == null || host.isEmpty()) return;
+        synchronized (lock) {
+            Connection existing = connections.get(record.deviceId);
+            if (existing != null && !existing.closed) return;
+        }
+        if (crypto == null) return;
+        String ownSpki = Base64.encodeToString(crypto.publicKeySPKI, Base64.NO_WRAP);
+        String pairKey = RelaySupport.pairKey(deviceId, record.deviceId, ownSpki, record.publicKeySpkiB64);
+        String role = RelaySupport.role(deviceId, record.deviceId);
+        byte[] preamble = RelaySupport.preamble(pairKey, role);
+        Discovered target = new Discovered();
+        target.deviceId = record.deviceId;
+        target.name = record.name;
+        target.address = host;
+        target.tcpPort = port;
+        target.protocolVersion = DeviceIdentity.PROTOCOL_VERSION;
+        if ("initiator".equals(role)) {
+            connectOutbound(target, host, port, preamble);
+        } else {
+            Socket socket = new Socket();
+            try {
+                socket.connect(new InetSocketAddress(host, port), 7000);
+                socket.setTcpNoDelay(true);
+                socket.setSoTimeout(10_000);
+                handleIncoming(socket, preamble);
+            } catch (Exception e) {
+                try { socket.close(); } catch (Exception ignored) {}
+                log("Relay connect failed (" + record.name + "): " + friendlyMessage(e));
+            }
+        }
+    }
+
     // MARK: - TCP listener / connections
 
     private void startTcpListener() {
@@ -1106,10 +1203,19 @@ public final class SethuCore {
     }
 
     private void handleIncoming(Socket socket) {
+        handleIncoming(socket, null);
+    }
+
+    private void handleIncoming(Socket socket, byte[] preamble) {
         TlsConnection tls = null;
         try {
             socket.setTcpNoDelay(true);
             socket.setSoTimeout(10_000);
+            if (preamble != null && preamble.length > 0) {
+                OutputStream preOut = socket.getOutputStream();
+                preOut.write(preamble);
+                preOut.flush();
+            }
             String line = readPlainLine(socket.getInputStream(), MAX_PLAINTEXT_LINE);
             if (line == null || line.isEmpty()) throw new EOFException("no pre-TLS identity");
             NetworkPacket pre = NetworkPacket.parse(line);
@@ -1245,12 +1351,21 @@ public final class SethuCore {
     }
 
     private void connectOutbound(Discovered target) {
+        connectOutbound(target, target.address, target.tcpPort, null);
+    }
+
+    private void connectOutbound(Discovered target, String host, int port, byte[] preamble) {
         Socket socket = new Socket();
         TlsConnection tls = null;
         try {
-            socket.connect(new InetSocketAddress(target.address, target.tcpPort), 7000);
+            socket.connect(new InetSocketAddress(host, port), 7000);
             socket.setTcpNoDelay(true);
             socket.setSoTimeout(10_000);
+            if (preamble != null && preamble.length > 0) {
+                OutputStream preOut = socket.getOutputStream();
+                preOut.write(preamble);
+                preOut.flush();
+            }
             NetworkPacket pre = buildPreTlsIdentityPacket(target.deviceId, target.protocolVersion);
             OutputStream out = socket.getOutputStream();
             out.write(pre.encodeLine().getBytes(StandardCharsets.UTF_8));
@@ -1301,6 +1416,7 @@ public final class SethuCore {
                 connections.put(connection.deviceId, connection);
                 accepted = true;
                 lastPeerSeenMs = System.currentTimeMillis();
+                relayAttempts.remove(connection.deviceId);
             }
         }
         if (!accepted) {
@@ -1355,6 +1471,7 @@ public final class SethuCore {
             wasActive = connections.get(connection.deviceId) == connection;
             if (wasActive) connections.remove(connection.deviceId);
             connectAttempts.remove(connection.deviceId);
+            relayAttempts.remove(connection.deviceId);
         }
         connection.closeTransport();
         if (wasActive) {
@@ -6162,6 +6279,28 @@ public final class SethuCore {
             copy.tcpPort = d.tcpPort;
             copy.protocolVersion = d.protocolVersion;
             workers.execute(() -> connectOutbound(copy));
+        }
+        if (!relayEnabled) return;
+        List<PairedRecord> relayTargets = new ArrayList<>();
+        synchronized (lock) {
+            for (PairedRecord record : paired.values()) {
+                Connection existing = connections.get(record.deviceId);
+                if (existing != null && !existing.closed) continue;
+                Discovered live = discovered.get(record.deviceId);
+                if (live != null && now - live.lastSeenMs <= 15_000) continue;
+                Long lastAttempt = relayAttempts.get(record.deviceId);
+                if (lastAttempt != null && now - lastAttempt < 8000L) continue;
+                relayAttempts.put(record.deviceId, now);
+                PairedRecord copy = new PairedRecord();
+                copy.deviceId = record.deviceId;
+                copy.name = record.name;
+                copy.publicKeySpkiB64 = record.publicKeySpkiB64;
+                copy.pairedAtMs = record.pairedAtMs;
+                relayTargets.add(copy);
+            }
+        }
+        for (PairedRecord record : relayTargets) {
+            workers.execute(() -> connectRelayOutbound(record));
         }
     }
 

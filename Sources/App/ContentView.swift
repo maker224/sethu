@@ -22,7 +22,7 @@ struct ContentView: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Label("No devices yet", systemImage: "iphone")
                                     .foregroundStyle(.secondary)
-                                Text("Open Sethu on your phone on the same Wi-Fi, or add the device by IP below.")
+                                Text("Open Sethu on your phone on the same Wi-Fi, add its IP below, or configure Remote Sync Relay in Settings to connect across different networks.")
                                     .font(.caption)
                                     .foregroundStyle(.tertiary)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -453,7 +453,7 @@ struct HelpView: View {
                     .font(.largeTitle.weight(.semibold))
                 GroupBox("Getting connected") {
                     VStack(alignment: .leading, spacing: 6) {
-                        Label("Install Sethu on your phone and connect both devices to the same Wi-Fi network.", systemImage: "wifi")
+                        Label("Install Sethu on your phone and connect both devices to the same Wi-Fi network, or use Remote Sync Relay in Settings for different networks.", systemImage: "wifi")
                         Label("Wait for the phone to appear under Devices, select it and click Pair.", systemImage: "link")
                         Label("Compare the 8-character pairing code on both devices and accept.", systemImage: "lock.shield")
                         Label("If discovery is blocked, add the phone or computer IP manually in the sidebar.", systemImage: "plus.circle")

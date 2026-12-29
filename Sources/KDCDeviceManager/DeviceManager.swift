@@ -156,6 +156,9 @@ public actor DeviceManager {
     private var reconnectTasks: [String: Task<Void, Never>] = [:]
     private var reconnectAttempts: [String: Int] = [:]
     private var discoveryTask: Task<Void, Never>?
+    private var relayEndpoint: RelayEndpoint?
+    private var relayTasks: [String: Task<Void, Never>] = [:]
+    private var relayAttempts: [String: Int] = [:]
     private var running = false
     private var boundPort: UInt16?
 
@@ -165,7 +168,8 @@ public actor DeviceManager {
         store: PairedDeviceStore,
         pluginSettings: PluginSettingsStore,
         discovery: DiscoveryService? = nil,
-        configuration: DeviceManagerConfiguration = DeviceManagerConfiguration()
+        configuration: DeviceManagerConfiguration = DeviceManagerConfiguration(),
+        relayEndpoint: RelayEndpoint? = nil
     ) {
         self.localIdentity = localIdentity
         self.tlsIdentity = tlsIdentity
@@ -173,6 +177,7 @@ public actor DeviceManager {
         self.pluginSettings = pluginSettings
         self.discovery = discovery
         self.configuration = configuration
+        self.relayEndpoint = relayEndpoint
         var captured: AsyncStream<DeviceManagerEvent>.Continuation!
         self.events = AsyncStream { continuation in
             captured = continuation
@@ -227,6 +232,9 @@ public actor DeviceManager {
             try discovery.start()
             boundPort = discovery.boundTCPPort
         }
+        for device in devices.values where device.isPaired {
+            scheduleRelayConnect(deviceId: device.deviceId)
+        }
         emitSnapshot()
     }
 
@@ -240,6 +248,8 @@ public actor DeviceManager {
         reconnectTasks.removeAll()
         for task in connectTasks.values { task.cancel() }
         connectTasks.removeAll()
+        for task in relayTasks.values { task.cancel() }
+        relayTasks.removeAll()
         for task in pairingEventTasks.values { task.cancel() }
         pairingEventTasks.removeAll()
         for task in linkTasks.values { task.cancel() }
@@ -275,6 +285,19 @@ public actor DeviceManager {
     public func updateLocalIdentity(_ identity: LocalIdentity) {
         localIdentity = identity
         emitSnapshot()
+    }
+
+    /// Updates the optional cross-network relay endpoint and immediately
+    /// schedules relay attempts for all paired devices.
+    public func updateRelayEndpoint(_ endpoint: RelayEndpoint?) {
+        relayEndpoint = endpoint
+        for task in relayTasks.values { task.cancel() }
+        relayTasks.removeAll()
+        relayAttempts.removeAll()
+        guard endpoint != nil else { return }
+        for (deviceId, device) in devices where device.isPaired {
+            scheduleRelayConnect(deviceId: deviceId)
+        }
     }
 
     public func unpairAll() async {
@@ -598,6 +621,9 @@ public actor DeviceManager {
         connectTasks[otherId] = nil
         reconnectTasks.removeValue(forKey: otherId)?.cancel()
         reconnectTasks[otherId] = nil
+        relayTasks.removeValue(forKey: otherId)?.cancel()
+        relayTasks[otherId] = nil
+        relayAttempts.removeValue(forKey: otherId)
         pairingEventTasks.removeValue(forKey: otherId)?.cancel()
         pairingEventTasks[otherId] = nil
         pairingSessions.removeValue(forKey: otherId)
@@ -787,6 +813,7 @@ public actor DeviceManager {
             if let device = devices[deviceId], device.isPaired, configuration.autoReconnect {
                 scheduleReconnect(deviceId: deviceId)
             }
+            scheduleRelayConnect(deviceId: deviceId)
         }
     }
 
@@ -887,6 +914,9 @@ public actor DeviceManager {
         reconnectTasks[deviceId]?.cancel()
         reconnectTasks[deviceId] = nil
         reconnectAttempts[deviceId] = 0
+        relayTasks[deviceId]?.cancel()
+        relayTasks[deviceId] = nil
+        relayAttempts[deviceId] = 0
 
         let session = PairingSession(
             link: link,
@@ -982,6 +1012,7 @@ public actor DeviceManager {
         if running, configuration.autoReconnect, let device = devices[deviceId], device.isPaired {
             scheduleReconnect(deviceId: deviceId)
         }
+        scheduleRelayConnect(deviceId: deviceId)
     }
 
     // MARK: - Reconnect with backoff
@@ -1018,6 +1049,140 @@ public actor DeviceManager {
         launchConnect(deviceId: deviceId)
     }
 
+    // MARK: - Cross-network relay fallback
+
+    private func scheduleRelayConnect(deviceId: String) {
+        guard running, relayEndpoint != nil else { return }
+        guard let device = devices[deviceId], device.isPaired else { return }
+        guard links[deviceId] == nil, connectTasks[deviceId] == nil else { return }
+        guard relayTasks[deviceId] == nil else { return }
+        let attempt = relayAttempts[deviceId] ?? 0
+        let delay = min(30.0, pow(2.0, Double(min(attempt, 5))))
+        relayAttempts[deviceId] = attempt + 1
+        relayTasks[deviceId] = Task { [weak self] in
+            do {
+                try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            } catch {
+                return
+            }
+            guard !Task.isCancelled else { return }
+            await self?.launchRelayConnect(deviceId: deviceId)
+        }
+    }
+
+    private func launchRelayConnect(deviceId: String) {
+        relayTasks[deviceId] = nil
+        guard running, let endpoint = relayEndpoint else { return }
+        guard links[deviceId] == nil, connectTasks[deviceId] == nil else { return }
+        guard let device = devices[deviceId], device.isPaired,
+              let paired = try? store.load(deviceId: deviceId) else { return }
+
+        let localIdentity = self.localIdentity
+        let tlsIdentity = self.tlsIdentity
+        let capabilities = localCapabilities()
+        let policy = store.trustPolicy(for: deviceId)
+        let role = RelayProtocol.role(
+            localDeviceId: localIdentity.deviceId,
+            peerDeviceId: deviceId
+        )
+        let pairKey = RelayProtocol.pairKey(
+            localDeviceId: localIdentity.deviceId,
+            peerDeviceId: deviceId,
+            localPublicKeySPKI: tlsIdentity.publicKeySPKI,
+            peerPublicKeySPKI: paired.publicKeySPKI
+        )
+        let preamble = RelayProtocol.preamble(pairKey: pairKey, role: role)
+        let expectedProtocolVersion = device.protocolVersion
+        let timeout = max(configuration.connectTimeout, 20)
+        let store = self.store
+
+        if devices[deviceId]?.state != .connected {
+            devices[deviceId]?.state = .connecting
+            emitSnapshot()
+        }
+
+        let task = Task.detached { [weak self] in
+            do {
+                let link: TransportLink
+                switch role {
+                case .initiator:
+                    link = try TransportLinkFactory.connect(
+                        host: endpoint.host,
+                        port: endpoint.port,
+                        localIdentity: localIdentity,
+                        tlsIdentity: tlsIdentity,
+                        capabilities: capabilities,
+                        expectedPeer: policy,
+                        expectedPeerProtocolVersion: expectedProtocolVersion,
+                        isPaired: true,
+                        preamble: preamble,
+                        timeout: timeout
+                    )
+                case .acceptor:
+                    let socket = try TransportSocket.connect(
+                        host: endpoint.host,
+                        port: endpoint.port,
+                        timeout: timeout
+                    )
+                    socket.setReceiveTimeout(seconds: timeout)
+                    do {
+                        try socket.sendAll(preamble)
+                        let connection = AcceptedConnection(
+                            socket: socket,
+                            remoteAddress: endpoint.host,
+                            remotePort: endpoint.port
+                        )
+                        link = try TransportLinkFactory.accept(
+                            connection: connection,
+                            localIdentity: localIdentity,
+                            tlsIdentity: tlsIdentity,
+                            capabilities: capabilities,
+                            trustPolicyProvider: { id in store.trustPolicy(for: id) },
+                            isPairedProvider: { id in (try? store.isPaired(id)) ?? false },
+                            timeout: timeout
+                        )
+                    } catch {
+                        socket.close()
+                        throw error
+                    }
+                }
+                await self?.finishRelayConnect(deviceId: deviceId, outcome: .success(link))
+            } catch {
+                await self?.finishRelayConnect(
+                    deviceId: deviceId,
+                    outcome: .failure(String(describing: error))
+                )
+            }
+        }
+        connectTasks[deviceId] = task
+    }
+
+    private func finishRelayConnect(deviceId: String, outcome: ConnectOutcome) async {
+        connectTasks[deviceId] = nil
+        switch outcome {
+        case .success(let link):
+            guard running else {
+                link.close()
+                return
+            }
+            relayAttempts[deviceId] = 0
+            await adopt(link: link)
+        case .failure(let message):
+            guard running, links[deviceId] == nil else { return }
+            if var device = devices[deviceId], device.state != .connected {
+                device.state = .failed("Remote relay: \(message)")
+                devices[deviceId] = device
+                emitSnapshot()
+            }
+            if let device = devices[deviceId],
+               device.address != nil, device.tcpPort != nil,
+               configuration.autoReconnect {
+                scheduleReconnect(deviceId: deviceId)
+            }
+            scheduleRelayConnect(deviceId: deviceId)
+        }
+    }
+
     /// Called on system wake (or manually): reconnects known paired devices and
     /// triggers a fresh discovery broadcast.
     public func handleWake() {
@@ -1025,10 +1190,12 @@ public actor DeviceManager {
         discovery?.broadcastIdentity()
         for (deviceId, device) in devices where device.isPaired {
             guard links[deviceId] == nil, connectTasks[deviceId] == nil else { continue }
-            guard device.address != nil, device.tcpPort != nil else { continue }
-            reconnectTasks[deviceId]?.cancel()
-            reconnectTasks[deviceId] = nil
-            launchConnect(deviceId: deviceId)
+            if device.address != nil, device.tcpPort != nil {
+                reconnectTasks[deviceId]?.cancel()
+                reconnectTasks[deviceId] = nil
+                launchConnect(deviceId: deviceId)
+            }
+            scheduleRelayConnect(deviceId: deviceId)
         }
     }
 
