@@ -324,9 +324,13 @@ final class AppModel {
         case .deviceConnected(let deviceId, let identity, let isPaired):
             clearPluginError(for: deviceId)
             log.info("Connected to \(deviceId, privacy: .public) (\(identity.deviceName, privacy: .public), paired: \(isPaired, privacy: .public))")
+            // Re-read the manager snapshot so the Connection panel never stays
+            // on a stale "waiting" state after the link is live.
+            Task { [weak self] in await self?.refresh() }
         case .deviceDisconnected(let deviceId, let reason):
             clearPluginError(for: deviceId)
             log.info("Disconnected from \(deviceId, privacy: .public): \(reason ?? "unknown", privacy: .public)")
+            Task { [weak self] in await self?.refresh() }
         case .pairingRequest(let deviceId, let code, let deadline, let incoming):
             pendingPairing = PendingPairing(deviceId: deviceId, code: code, deadline: deadline, incoming: incoming)
         case .pairingCompleted(let device):

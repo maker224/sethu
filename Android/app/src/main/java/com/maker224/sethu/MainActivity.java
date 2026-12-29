@@ -1669,7 +1669,7 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams linkParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         linkParams.topMargin = dp(10);
-        bridgeLinkText = textView("Waiting for Mac on Wi-Fi", 12f, COLOR_TEXT, true);
+        bridgeLinkText = textView("Waiting for Mac…", 12f, COLOR_TEXT, true);
         bridgeLinkText.setSingleLine(true);
         bridgeLinkText.setEllipsize(TextUtils.TruncateAt.END);
         linkRow.addView(bridgeLinkText, new LinearLayout.LayoutParams(
@@ -1854,7 +1854,18 @@ public final class MainActivity extends Activity {
     private void updateBridgeUi(SethuState.UiSnapshot snapshot) {
         if (bridgeBeamView == null || snapshot == null) return;
         SethuState.BridgeUi bridge = snapshot.bridge;
-        boolean linked = bridge.connected && bridge.paired;
+        SethuState.DeviceUi livePaired = null;
+        if (snapshot.devices != null) {
+            for (SethuState.DeviceUi d : snapshot.devices) {
+                if (d.connectedPaired) { livePaired = d; break; }
+            }
+        }
+        boolean connected = bridge.connected || livePaired != null;
+        boolean paired = bridge.paired || livePaired != null;
+        boolean metricsCapable = bridge.metricsCapable || (livePaired != null
+                && livePaired.peerCapabilities != null
+                && livePaired.peerCapabilities.contains(NetworkPacket.TYPE_SETHU_BRIDGE_METRICS));
+        boolean linked = connected && paired;
         boolean dnd = bridge.localDnd || bridge.remoteDnd;
         bridgeBeamView.setState(linked, dnd, bridge.callActive, bridge.stepAwayActive);
 
@@ -1882,22 +1893,26 @@ public final class MainActivity extends Activity {
         }
         if (bridgeLinkText != null) {
             String link;
-            if (!bridge.connected) link = "Waiting for Mac on Wi-Fi";
-            else if (!bridge.paired) link = "Connected — pairing required";
-            else if (!bridge.metricsCapable) link = "Connected • Sethu compatibility mode";
-            else link = "Direct LAN • TLS 1.2";
+            if (!connected) link = "Waiting for Mac…";
+            else if (!paired) link = "Connected — pairing required";
+            else if (!metricsCapable) link = "Connected • Sethu compatibility mode";
+            else link = "Connected • TLS 1.2";
             bridgeLinkText.setText(link);
         }
         if (bridgeLatencyText != null) {
-            bridgeLatencyText.setText(bridge.connected && bridge.paired && bridge.metricsCapable
+            bridgeLatencyText.setText(connected && paired && metricsCapable
                     ? bridge.latencyMs + " ms" : "— ms");
         }
         if (bridgeThroughputText != null) {
             bridgeThroughputText.setText(String.format(Locale.US, "%.1f MB/s", bridge.throughputMbps));
         }
         if (bridgeBatteryText != null) {
-            String mac = bridge.macBattery >= 0
-                    ? bridge.macBattery + "%" + (bridge.macCharging ? "⚡" : "") : "—";
+            int bridgeMacBattery = bridge.macBattery >= 0 ? bridge.macBattery
+                    : (livePaired != null ? livePaired.remoteBatteryCharge : -1);
+            boolean bridgeMacCharging = bridge.macCharging
+                    || (livePaired != null && livePaired.remoteBatteryCharging);
+            String mac = bridgeMacBattery >= 0
+                    ? bridgeMacBattery + "%" + (bridgeMacCharging ? "⚡" : "") : "—";
             String phone = bridge.androidBattery >= 0
                     ? bridge.androidBattery + "%" + (bridge.androidCharging ? "⚡" : "") : "—";
             String signal = bridge.signalLevel >= 0 ? " · Signal " + bridge.signalLevel + "/4" : "";
@@ -2074,11 +2089,27 @@ public final class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         listenParams.topMargin = dp(6);
         statusCard.addView(listenText, listenParams);
+        LinearLayout clipboardRow = new LinearLayout(this);
+        clipboardRow.setOrientation(LinearLayout.HORIZONTAL);
+        clipboardRow.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView clipboardIcon = new ImageView(this);
+        clipboardIcon.setImageResource(R.drawable.ic_widget_clipboard);
+        clipboardIcon.setColorFilter(COLOR_MUTED);
+        clipboardIcon.setContentDescription("Clipboard preview");
+        LinearLayout.LayoutParams clipboardIconParams = new LinearLayout.LayoutParams(dp(15), dp(15));
+        clipboardIconParams.rightMargin = dp(6);
+        clipboardRow.addView(clipboardIcon, clipboardIconParams);
         clipboardText = textView("", 12f, COLOR_MUTED, false);
+        clipboardText.setSingleLine(true);
+        clipboardText.setMaxLines(1);
+        clipboardText.setEllipsize(TextUtils.TruncateAt.END);
+        clipboardText.setLayoutParams(new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        clipboardRow.addView(clipboardText);
         LinearLayout.LayoutParams clipboardParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         clipboardParams.topMargin = dp(4);
-        statusCard.addView(clipboardText, clipboardParams);
+        statusCard.addView(clipboardRow, clipboardParams);
         stopRingingButton = button("Stop ringing", true, true);
         LinearLayout.LayoutParams stopParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -3759,8 +3790,7 @@ public final class MainActivity extends Activity {
         deviceIdText.setText("Device ID: " + (snapshot.deviceId.isEmpty() ? "…" : snapshot.deviceId));
         listenText.setText("Discovery UDP 1716 • TCP listener " + snapshot.listenPort
                 + (snapshot.ringing ? " • FIND MY PHONE RINGING" : ""));
-        clipboardText.setText("Clipboard: " + (snapshot.localClipboard.isEmpty()
-                ? "(empty)" : shorten(snapshot.localClipboard, 140)));
+        clipboardText.setText(ClipboardPreviewSupport.format(snapshot.localClipboard));
         String snapshotName = snapshot.deviceName == null ? "" : snapshot.deviceName;
         if (!initialNameLoaded && snapshot.initialized) {
             if (!nameInput.hasFocus() || nameInput.getText().toString().isEmpty()) {
@@ -5346,7 +5376,7 @@ public final class MainActivity extends Activity {
                 else if ("TIMED_OUT".equals(d.pairState)) status = "Connected • Pairing timed out";
                 else status = "Connected • Not paired";
             } else if (d.paired) {
-                status = "Paired • Waiting for Mac on same Wi-Fi";
+                status = "Paired • Waiting for Mac…";
             } else if (d.discovered) {
                 status = "Discovered • Not paired";
             } else {
@@ -5360,7 +5390,7 @@ public final class MainActivity extends Activity {
                 addressView.setText(d.address + ":" + d.tcpPort + "  •  "
                         + (d.initiator ? "outbound link" : (d.connected ? "inbound link" : "Sethu peer")));
             } else if (d.paired) {
-                addressView.setText("Open Sethu on your Mac on the same Wi-Fi, or add its IP above.");
+                addressView.setText("Open Sethu on your Mac on the same Wi-Fi, or connect via Remote Sync Relay / add its IP above.");
             } else {
                 addressView.setText("Not currently discovered.");
             }

@@ -152,9 +152,9 @@ struct DeviceDetailView: View {
                         .accessibilityLabel("Connect to \(device.name)")
                         .help("Connect to \(device.name)")
                     } else {
-                        Label("Waiting for \(device.name) on Wi-Fi", systemImage: "wifi.exclamationmark")
+                        Label("Waiting for \(device.name) to reconnect…", systemImage: "wifi.exclamationmark")
                             .foregroundStyle(.secondary)
-                            .help("The device has no known network address yet. Wait for discovery or add its IP in the sidebar.")
+                            .help("The device has no active link yet. Wait for Wi-Fi discovery, Remote Sync Relay, or add its IP in the sidebar.")
                     }
                 }
                 if device.state == .connected && !device.isPaired {
@@ -298,7 +298,7 @@ struct DeviceDetailView: View {
                         .buttonStyle(.borderedProminent)
                         .help("Connect to \(device.name) at \(device.address ?? ""):\(device.tcpPort.map(String.init) ?? "")")
                 } else {
-                    Label("Waiting for the device on Wi-Fi. Add its IP in the sidebar or wait for discovery; it will reconnect automatically.", systemImage: "wifi.exclamationmark")
+                    Label("Waiting for the device to reconnect. Open Sethu on the phone, use Remote Sync Relay for different networks, or add its IP in the sidebar; it reconnects automatically.", systemImage: "wifi.exclamationmark")
                         .font(.callout)
                         .foregroundStyle(.orange)
                 }
