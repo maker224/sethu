@@ -83,6 +83,7 @@ struct PasteboardTimelineView: View {
             }
             .padding(24)
             .frame(maxWidth: 920, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }

@@ -64,6 +64,7 @@ struct DeviceDetailView: View {
                 }
                 .padding(20)
                 .frame(maxWidth: 900, alignment: .leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         } else {
             VStack(spacing: 12) {

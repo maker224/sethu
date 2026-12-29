@@ -142,9 +142,15 @@ struct MenuBarPopoverView: View {
                 iconAction("Open Full Window", icon: "macwindow") {
                     onOpenWindow(nil)
                 }
-                iconAction("Open Settings", icon: "gearshape") {
-                    onOpenWindow("settings")
+                SettingsLink {
+                    Image(systemName: "gearshape")
+                        .font(.system(size: 12, weight: .semibold))
+                        .frame(width: 26, height: 24)
+                        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
+                .buttonStyle(.plain)
+                .help("Open Settings")
+                .accessibilityLabel("Open Settings")
             }
         }
     }

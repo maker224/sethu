@@ -51,6 +51,24 @@ struct MainWindowRoot: View {
     }
 }
 
+struct SettingsWindowRoot: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        SettingsWindowView(model: model)
+            .tint(model.effectiveAccentColor)
+            .environment(\.appTheme, model.preferences.appearance)
+            .environment(\.appAccent, model.effectiveAccentColor)
+            .groupBoxStyle(ThemedGroupBoxStyle(theme: model.preferences.appearance, accent: model.effectiveAccentColor))
+            .buttonBorderShape(.roundedRectangle(radius: 10))
+            .glassCompatibleDefaultButtons(for: model.preferences.appearance)
+            .background(ThemeBackground(theme: model.preferences.appearance))
+            .task {
+                model.start()
+            }
+    }
+}
+
 @main
 struct SethuApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
@@ -81,6 +99,10 @@ struct SethuApp: App {
                 }
                 .disabled(!appDelegate.model.devices.contains(where: { $0.state == .connected }))
             }
+        }
+
+        Settings {
+            SettingsWindowRoot(model: appDelegate.model)
         }
 
         Window("Drop Shelf", id: "drop-shelf") {
