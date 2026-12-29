@@ -42,6 +42,8 @@ public enum TransportError: Error, Equatable, Sendable {
     case invalidPreTLSIdentity(String)
     case targetDeviceMismatch(expected: String, actual: String)
     case targetProtocolVersionMismatch(expected: Int, actual: Int)
+    case selfConnection
+    case unpairedHandshakeTimedOut
     case postTLSIdentityMismatch(field: String, expected: String, actual: String)
     case missingPeerCertificate
     case peerCertificateMismatch(expected: String, actual: String)
@@ -55,4 +57,5 @@ public enum TransportError: Error, Equatable, Sendable {
     case payloadSizeMismatch(expected: Int64, actual: Int64)
     case payloadTimeout
     case payloadCancelled
+    case payloadUnsupportedOnRelay
 }

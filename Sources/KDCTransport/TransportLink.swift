@@ -10,6 +10,9 @@ public final class TransportLink: @unchecked Sendable {
     public let remotePort: UInt16
     public let isInitiator: Bool
     public var isPaired: Bool
+    /// True when this link is spliced through the optional Sethu Relay.
+    /// Payload side-channel transfers require a direct LAN/Tailscale route.
+    public var isRelay: Bool = false
 
     let tlsIdentity: TLSIdentity
     let channel: TLSChannel
@@ -87,6 +90,9 @@ public enum TransportLinkFactory {
         preamble: Data? = nil,
         timeout: TimeInterval = 10
     ) throws -> TransportLink {
+        guard expectedPeer.expectedDeviceId != localIdentity.deviceId else {
+            throw TransportError.selfConnection
+        }
         let socket = try TransportSocket.connect(host: host, port: port, timeout: timeout)
         socket.setReceiveTimeout(seconds: timeout)
         var channel: TLSChannel?
@@ -170,6 +176,9 @@ public enum TransportLinkFactory {
                     expected: localIdentity.deviceId,
                     actual: targeted.targetDeviceId
                 )
+            }
+            guard targeted.deviceId != localIdentity.deviceId else {
+                throw TransportError.selfConnection
             }
             guard targeted.targetProtocolVersion == localIdentity.protocolVersion else {
                 throw TransportError.targetProtocolVersionMismatch(

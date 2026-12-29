@@ -207,7 +207,10 @@ public final class UpdateCheckerTest {
         assertEquals(expected, actual);
         assertTrue(UpdateChecker.matchesSha256Digest("sha256:" + expected, actual));
         assertTrue(UpdateChecker.matchesSha256Digest(expected.toUpperCase(), actual));
-        assertTrue(UpdateChecker.matchesSha256Digest("", "anything"));
+        assertFalse(UpdateChecker.matchesSha256Digest("", "anything"));
+        assertFalse(UpdateChecker.matchesSha256Digest(null, actual));
+        assertFalse(UpdateChecker.matchesSha256Digest(" ", actual));
+        assertFalse(UpdateChecker.matchesSha256Digest("sha256:abcd", actual));
         assertFalse(UpdateChecker.matchesSha256Digest("sha256:deadbeef", actual));
     }
 

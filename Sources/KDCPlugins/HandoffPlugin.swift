@@ -41,8 +41,9 @@ public final class HandoffPlugin: PacketPlugin, @unchecked Sendable {
     private var connectedCapableDevices: Set<String> = []
     private var peerCapabilitiesByDevice: [String: Capabilities] = [:]
     private var flushingDevices: Set<String> = []
-    private var ackWaiters: [String: CheckedContinuation<Bool, Never>] = [:]
     private var earlyAcks: Set<String> = []
+    private var retryState: [String: (attempts: Int, notBefore: Date)] = [:]
+    private static let maxAckAttempts = 5
 
     public init(
         queueURL: URL = HandoffQueueStore.defaultQueueURL(),
@@ -89,6 +90,7 @@ public final class HandoffPlugin: PacketPlugin, @unchecked Sendable {
             connectedCapableDevices.removeAll()
             peerCapabilitiesByDevice.removeAll()
             flushingDevices.removeAll()
+            retryState.removeAll()
         }
     }
 
@@ -99,6 +101,7 @@ public final class HandoffPlugin: PacketPlugin, @unchecked Sendable {
             peerCapabilitiesByDevice[deviceId] = peerCapabilities
             if canSend {
                 connectedCapableDevices.insert(deviceId)
+                retryState.removeValue(forKey: deviceId)
             } else {
                 connectedCapableDevices.remove(deviceId)
             }
@@ -229,7 +232,40 @@ public final class HandoffPlugin: PacketPlugin, @unchecked Sendable {
     }
 
     public func clearAll() {
+        deleteIncomingFiles(queue.allItems)
         queue.clearAll()
+        lock.withLock { retryState.removeAll() }
+    }
+
+    /// Removes queue/inbox items for a forgotten device (or everything when
+    /// `deviceId` is nil) and deletes received attachment files. Outgoing
+    /// source files owned by the user are never deleted.
+    public func purge(deviceId: String?) {
+        let removed = queue.removeItems(forDeviceId: deviceId)
+        let incomingFiles = removed.filter { $0.targetDeviceId == nil || $0.targetDeviceId?.isEmpty == true }
+        deleteIncomingFiles(incomingFiles)
+        lock.withLock {
+            if let deviceId {
+                retryState.removeValue(forKey: deviceId)
+                earlyAcks.removeAll()
+            } else {
+                retryState.removeAll()
+                earlyAcks.removeAll()
+            }
+        }
+    }
+
+    private func deleteIncomingFiles(_ items: [HandoffItem]) {
+        let directory = lock.withLock { destinationDirectory }.standardizedFileURL.path
+        let prefix = directory.hasSuffix("/") ? directory : directory + "/"
+        for item in items {
+            guard item.sourceDeviceId != item.targetDeviceId,
+                  item.targetDeviceId == nil || item.targetDeviceId?.isEmpty == true,
+                  let path = item.localPath, !path.isEmpty else { continue }
+            let standardized = URL(fileURLWithPath: path).standardizedFileURL.path
+            guard standardized.hasPrefix(prefix) else { continue }
+            try? fileManager.removeItem(atPath: standardized)
+        }
     }
 
     public func pendingCount() -> Int {
@@ -266,23 +302,59 @@ public final class HandoffPlugin: PacketPlugin, @unchecked Sendable {
                   attachment.byteSize <= Self.maxFileSize,
                   packet.payloadSize == attachment.byteSize else { return }
             do {
-                let data = try await currentContext.receivePayload(packet, deviceId, nil, nil)
-                guard Int64(data.count) == attachment.byteSize else { return }
-                if let expected = attachment.checksumSHA256, !expected.isEmpty,
-                   expected.lowercased() != HandoffChecksums.sha256Hex(of: data).lowercased() {
-                    return
+                let savedURL: URL
+                let receivedBytes: Int64
+                if let streamReceive = currentContext.receivePayloadToFile {
+                    // Bounded-memory path: stream directly to a temporary file
+                    // in the Handoff destination directory, then verify and move.
+                    let directory = lock.withLock { destinationDirectory }
+                    try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+                    let tempURL = directory.appendingPathComponent(
+                        ".incoming-\(item.id)-\(UUID().uuidString).part",
+                        isDirectory: false
+                    )
+                    defer { try? fileManager.removeItem(at: tempURL) }
+                    let written = try await streamReceive(packet, deviceId, tempURL, nil, nil)
+                    guard written == attachment.byteSize else { return }
+                    if duplicate {
+                        await sendAck(id: item.id, duplicate: true, ocrText: item.ocrText, to: deviceId, context: currentContext)
+                        return
+                    }
+                    let checksums = try HandoffChecksums.fileChecksums(at: tempURL)
+                    if let expected = attachment.checksumSHA256, !expected.isEmpty,
+                       expected.lowercased() != checksums.sha256.lowercased() { return }
+                    if let expected = attachment.checksumCRC32, !expected.isEmpty,
+                       expected.lowercased() != checksums.crc32.lowercased() { return }
+                    let finalURL = ShareFilenameSanitizer.uniqueURL(
+                        in: directory,
+                        filename: attachment.filename,
+                        fileManager: fileManager
+                    )
+                    try fileManager.moveItem(at: tempURL, to: finalURL)
+                    savedURL = finalURL
+                    receivedBytes = written
+                } else {
+                    let data = try await currentContext.receivePayload(packet, deviceId, nil, nil)
+                    guard Int64(data.count) == attachment.byteSize else { return }
+                    if duplicate {
+                        // A duplicate still has to drain the sender's payload
+                        // stream, but skips checksumming, OCR and disk writes.
+                        await sendAck(id: item.id, duplicate: true, ocrText: item.ocrText, to: deviceId, context: currentContext)
+                        return
+                    }
+                    if let expected = attachment.checksumSHA256, !expected.isEmpty,
+                       expected.lowercased() != HandoffChecksums.sha256Hex(of: data).lowercased() {
+                        return
+                    }
+                    if let expected = attachment.checksumCRC32, !expected.isEmpty,
+                       expected.lowercased() != HandoffChecksums.crc32Hex(of: data).lowercased() {
+                        return
+                    }
+                    savedURL = try saveIncomingFile(data: data, filename: attachment.filename)
+                    receivedBytes = Int64(data.count)
                 }
-                if let expected = attachment.checksumCRC32, !expected.isEmpty,
-                   expected.lowercased() != HandoffChecksums.crc32Hex(of: data).lowercased() {
-                    return
-                }
-                if duplicate {
-                    await sendAck(id: item.id, duplicate: true, ocrText: item.ocrText, to: deviceId, context: currentContext)
-                    return
-                }
-                let savedURL = try saveIncomingFile(data: data, filename: attachment.filename)
                 var storedAttachment = attachment
-                storedAttachment.byteSize = Int64(data.count)
+                storedAttachment.byteSize = receivedBytes
                 storedAttachment.payloadTransferInfo = packet.payloadTransferInfo
                 item.attachment = storedAttachment
                 item.localPath = savedURL.path
@@ -317,9 +389,13 @@ public final class HandoffPlugin: PacketPlugin, @unchecked Sendable {
         guard let id = packet.body["id"]?.stringValue, !id.isEmpty else { return }
         guard let existing = queue.item(id: id) else { return }
         let target = existing.targetDeviceId ?? ""
-        // Only the peer an item was queued for may acknowledge it.
-        guard target.isEmpty || target == deviceId else { return }
+        // Only the exact peer an item was queued for may acknowledge it, and
+        // only while it is actually in flight. Queued/orphan items must never
+        // be marked delivered by an unsolicited ack.
+        guard !target.isEmpty, target == deviceId else { return }
+        guard existing.status == .transferring else { return }
         guard let updated = queue.applyAck(id: id) else { return }
+        _ = lock.withLock { retryState.removeValue(forKey: deviceId) }
         if let ocrText = packet.body["ocrText"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
            !ocrText.isEmpty, updated.ocrText != ocrText {
             _ = queue.update(id: id) { item in item.ocrText = ocrText }
@@ -343,13 +419,24 @@ public final class HandoffPlugin: PacketPlugin, @unchecked Sendable {
             lock.withLock { _ = flushingDevices.remove(deviceId) }
             if lock.withLock({ connectedCapableDevices.contains(deviceId) }),
                queue.nextQueuedOutgoing(for: deviceId) != nil {
+                let delay = lock.withLock { () -> TimeInterval in
+                    guard let state = retryState[deviceId] else { return 0 }
+                    return max(0, state.notBefore.timeIntervalSince(now()))
+                }
                 Task { [weak self] in
+                    if delay > 0 {
+                        try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                    }
                     await self?.flushPending(for: deviceId)
                 }
             }
         }
 
         while lock.withLock({ connectedCapableDevices.contains(deviceId) }) {
+            if lock.withLock({ () -> Bool in
+                guard let state = retryState[deviceId] else { return false }
+                return state.notBefore > now()
+            }) { break }
             guard let next = queue.nextQueuedOutgoing(for: deviceId) else { break }
             guard let transferring = queue.update(id: next.id, { item in
                 item.status = .transferring
@@ -379,7 +466,23 @@ public final class HandoffPlugin: PacketPlugin, @unchecked Sendable {
 
             let acknowledged = await waitForAck(id: next.id, timeout: Self.ackTimeout)
             if !acknowledged {
-                if let requeued = queue.update(id: next.id, { item in
+                let attempts = lock.withLock { () -> Int in
+                    let nextAttempt = (retryState[deviceId]?.attempts ?? 0) + 1
+                    let backoff = min(300.0, Self.ackTimeout * pow(2.0, Double(nextAttempt - 1)))
+                    retryState[deviceId] = (nextAttempt, now().addingTimeInterval(backoff))
+                    return nextAttempt
+                }
+                if attempts >= Self.maxAckAttempts {
+                    if let failed = queue.update(id: next.id, { item in
+                        if item.status == .transferring {
+                            item.status = .failed
+                            item.errorMessage = "No delivery acknowledgement after \(attempts) attempts"
+                        }
+                    }) {
+                        await publish(failed)
+                    }
+                    _ = lock.withLock { retryState.removeValue(forKey: deviceId) }
+                } else if let requeued = queue.update(id: next.id, { item in
                     if item.status == .transferring {
                         item.status = .queued
                         item.errorMessage = "Waiting for delivery acknowledgement"
@@ -432,64 +535,39 @@ public final class HandoffPlugin: PacketPlugin, @unchecked Sendable {
     }
 
     private func waitForAck(id: String, timeout: TimeInterval) async -> Bool {
-        if let status = queue.item(id: id)?.status, status == .delivered || status == .consumed {
-            _ = lock.withLock { earlyAcks.remove(id) }
-            return true
-        }
-        if lock.withLock({ earlyAcks.remove(id) != nil }) { return true }
-        return await withTaskGroup(of: Bool.self) { group in
-            group.addTask { [weak self] in
-                await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
-                    guard let self else {
-                        continuation.resume(returning: false)
-                        return
-                    }
-                    let already = self.lock.withLock { () -> Bool in
-                        if self.earlyAcks.remove(id) != nil { return true }
-                        self.ackWaiters[id] = continuation
-                        return false
-                    }
-                    if already { continuation.resume(returning: true) }
+        let deadline = now().addingTimeInterval(timeout)
+        while true {
+            if let status = queue.item(id: id)?.status {
+                if status == .delivered || status == .consumed {
+                    _ = lock.withLock { earlyAcks.remove(id) }
+                    return true
                 }
+                // Disconnect/replacement requeued the item: stop waiting so the
+                // flush loop releases the device and a reconnect can resend.
+                if status != .transferring { return false }
             }
-            group.addTask {
-                let nanos = UInt64(max(0.01, timeout) * 1_000_000_000)
-                try? await Task.sleep(nanoseconds: nanos)
-                return false
-            }
-            let result = await group.next() ?? false
-            group.cancelAll()
-            resolveAckWaiter(id: id, value: false)
-            return result
+            if lock.withLock({ earlyAcks.remove(id) != nil }) { return true }
+            if now() >= deadline || Task.isCancelled { return false }
+            try? await Task.sleep(nanoseconds: 40_000_000)
         }
     }
 
     private func resolveAckWaiter(id: String, value: Bool) {
-        let waiter = lock.withLock { () -> CheckedContinuation<Bool, Never>? in
-            if let waiter = ackWaiters.removeValue(forKey: id) { return waiter }
-            if value { earlyAcks.insert(id) }
-            return nil
-        }
-        waiter?.resume(returning: value)
+        if value { lock.withLock { _ = earlyAcks.insert(id) } }
     }
 
     private func failAckWaiters(for deviceId: String) {
-        let ids = lock.withLock { () -> [String] in
-            let queued = queue.allItems.filter { $0.targetDeviceId == deviceId }.map(\.id)
-            return queued
-        }
-        for id in ids {
-            resolveAckWaiter(id: id, value: false)
-        }
+        // waitForAck polls the queue status and its own deadline, so a
+        // disconnect cannot strand a checked continuation. Clear only retry
+        // backoff for a fresh reconnect and wake waiters via status checks.
+        _ = lock.withLock { retryState.removeValue(forKey: deviceId) }
     }
 
     private func failAllAckWaiters() {
-        let waiters = lock.withLock { () -> [CheckedContinuation<Bool, Never>] in
-            let values = Array(ackWaiters.values)
-            ackWaiters.removeAll()
-            return values
+        lock.withLock {
+            earlyAcks.removeAll()
+            retryState.removeAll()
         }
-        for waiter in waiters { waiter.resume(returning: false) }
     }
 
     // MARK: - Helpers

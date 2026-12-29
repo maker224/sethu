@@ -183,7 +183,7 @@ final class PairingTests: XCTestCase {
         // Persisted on both sides.
         XCTAssertEqual(try storeA.load(deviceId: b.identity.deviceId), pairedA)
         XCTAssertEqual(try storeB.load(deviceId: a.identity.deviceId), pairedB)
-        XCTAssertEqual(try storeA.trustPolicy(for: b.identity.deviceId).pinnedCertificateDER, b.certificate.certificateDER)
+        XCTAssertEqual(storeA.trustPolicy(for: b.identity.deviceId).pinnedCertificateDER, b.certificate.certificateDER)
 
         // Events emitted for UI.
         try await Task.sleep(nanoseconds: 100_000_000)
@@ -198,6 +198,44 @@ final class PairingTests: XCTestCase {
         let ping = try NetworkPacket(type: PacketTypes.ping, body: ["message": .string("paired")])
         try linkA.send(ping)
         XCTAssertEqual(try linkB.readNextPacket(), ping)
+    }
+
+    func testSelfPairingRejectedAndTimestampEchoNeverAutoCompletes() async throws {
+        let a = try makePeer(name: "Alice Mac")
+        let b = try makePeer(name: "Bob Phone")
+        let (linkA, linkB, listener) = try await establishUnpairedLinks(a: a, b: b)
+        defer { linkA.close(); linkB.close(); listener.stop() }
+
+        // A peer claiming our own device ID must not be able to start pairing.
+        let selfIdentity = try LocalIdentity(deviceId: b.identity.deviceId, deviceName: "Self", deviceType: .desktop)
+        let selfSession = PairingSession(link: linkA, localIdentity: selfIdentity, store: tempStore(), timeout: 5)
+        XCTAssertThrowsError(try selfSession.requestPairing()) { error in
+            XCTAssertEqual(error as? PairingError, .selfPairing)
+        }
+        XCTAssertEqual(selfSession.currentState, .idle)
+
+        // Echoing the initiator's plaintext timestamp must show an incoming
+        // prompt, never auto-complete pairing without explicit user accept.
+        let now = Date(timeIntervalSince1970: 1_766_300_000)
+        let storeA = tempStore()
+        let sessionA = PairingSession(link: linkA, localIdentity: a.identity, store: storeA, timeout: 5, now: { now })
+        try sessionA.requestPairing()
+        let request = try XCTUnwrap(try linkB.readNextPacket())
+        XCTAssertEqual(request.type, PacketTypes.pair)
+        // Peer echoes our timestamp back without a user decision on this side.
+        try linkB.send(request)
+        let echoed = try XCTUnwrap(try linkA.readNextPacket())
+        sessionA.handle(echoed)
+        guard case .incomingRequest = sessionA.currentState else {
+            return XCTFail("echoed timestamp must become an explicit incoming prompt")
+        }
+        XCTAssertFalse(linkA.isPaired)
+        XCTAssertEqual(try storeA.loadAll().count, 0)
+
+        // Only explicit user accept completes pairing.
+        try sessionA.acceptIncomingRequest()
+        XCTAssertTrue(linkA.isPaired)
+        XCTAssertEqual(try storeA.loadAll().count, 1)
     }
 
     func testPairingInitiatedByOtherSide() async throws {
@@ -308,7 +346,7 @@ final class PairingTests: XCTestCase {
 
         let timedOut = await waitUntil { if case .timedOut = sessionA.currentState { return true }; return false }
         XCTAssertTrue(timedOut, "requesting state should time out")
-        XCTAssertEqual(try sessionA.currentState, .timedOut)
+        XCTAssertEqual(sessionA.currentState, .timedOut)
         XCTAssertFalse(linkA.isPaired)
         // A sends pair:false on timeout so the peer stops waiting.
         let reject = try XCTUnwrap(try linkB.readNextPacket())

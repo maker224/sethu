@@ -28,7 +28,7 @@ private func kdcMDNSBrowseCallback(
           let context,
           let serviceName else { return }
     let browser = Unmanaged<MDNSBrowser>.fromOpaque(context).takeUnretainedValue()
-    browser.handleBrowseReply(flags: flags, serviceName: String(cString: serviceName))
+    browser.handleBrowseReply(flags: flags, serviceName: kdcDecodeCString(serviceName))
 }
 
 /// Advertises `_sethu._udp` with service name = deviceId and TXT records

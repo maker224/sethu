@@ -55,8 +55,7 @@ public final class AutomationPlugin: PacketPlugin, @unchecked Sendable {
     private var stepAwayMediaPaused = false
     private var stepAwayOrigin = ""
     private var stepAwayRequestedAt: TimeInterval = 0
-    private var lanDropTimer = GracePeriodTimer(graceSeconds: 20)
-    private var lanDropPeer: String?
+    private var lanDropTimers: [String: GracePeriodTimer] = [:]
 
     public init(
         batteryProvider: any BatteryProvider = SystemBatteryProvider(),
@@ -109,8 +108,7 @@ public final class AutomationPlugin: PacketPlugin, @unchecked Sendable {
             lastHeartbeatSentMs.removeAll()
             lastLatencyMs.removeAll()
             runtimeByDevice.removeAll()
-            lanDropTimer.cancel()
-            lanDropPeer = nil
+            lanDropTimers.removeAll()
         }
         if callAutomation.isActive {
             let actions = lock.withLock {
@@ -149,20 +147,18 @@ public final class AutomationPlugin: PacketPlugin, @unchecked Sendable {
     // MARK: - Device lifecycle
 
     public func deviceConnected(deviceId: String, peerCapabilities: Capabilities) async {
+        // A peer (including the same phone after an app reset / new device ID)
+        // reconnecting cancels any pending LAN-drop grace timers so the Mac
+        // does not lock while the user is actively reconnecting.
         let supportsMetrics = peerCapabilities.incoming.contains(PacketTypes.sethuBridgeMetrics)
-            || peerCapabilities.outgoing.contains(PacketTypes.sethuBridgeMetrics)
         let supportsAutomation = peerCapabilities.incoming.contains(PacketTypes.sethuAutomationEvent)
-            || peerCapabilities.outgoing.contains(PacketTypes.sethuAutomationEvent)
         let cancelledLanLock: Bool = lock.withLock {
             connectedDevices.insert(deviceId)
             if supportsMetrics { _ = metricsCapable.insert(deviceId) } else { metricsCapable.remove(deviceId) }
             if supportsAutomation { _ = automationCapable.insert(deviceId) } else { automationCapable.remove(deviceId) }
-            if lanDropPeer == deviceId {
-                lanDropTimer.cancel()
-                lanDropPeer = nil
-                return true
-            }
-            return false
+            let hadArmedTimer = lanDropTimers.values.contains { $0.isArmed }
+            lanDropTimers.removeAll()
+            return hadArmedTimer
         }
         if cancelledLanLock {
             await logActivity(rule: "proximityLock", message: "Automation: LAN reconnect — auto-lock grace period cancelled", deviceId: deviceId)
@@ -191,15 +187,12 @@ public final class AutomationPlugin: PacketPlugin, @unchecked Sendable {
             automationCapable.remove(deviceId)
             lastHeartbeatSentMs.removeValue(forKey: deviceId)
             if rules.lanAutoLock, rules.lanDropGraceSeconds > 0 {
-                lanDropPeer = deviceId
-                lanDropTimer = GracePeriodTimer(graceSeconds: rules.lanDropGraceSeconds)
-                lanDropTimer.arm(now: now())
+                var timer = GracePeriodTimer(graceSeconds: rules.lanDropGraceSeconds)
+                timer.arm(now: now())
+                lanDropTimers[deviceId] = timer
                 return (true, rules.lanDropGraceSeconds)
             }
-            if lanDropPeer == deviceId {
-                lanDropTimer.cancel()
-                lanDropPeer = nil
-            }
+            lanDropTimers.removeValue(forKey: deviceId)
             return (false, 0)
         }
         if armed.0 {
@@ -314,6 +307,16 @@ public final class AutomationPlugin: PacketPlugin, @unchecked Sendable {
         return updated
     }
 
+    /// Clears all opt-in automation rules (used by Reset All Data).
+    public func resetRules() async {
+        lock.withLock {
+            rules = .allOff
+            rulesStore.save(rules)
+            lanDropTimers.removeAll()
+        }
+        await refreshSuppression()
+    }
+
     public func setLanDropGraceSeconds(_ seconds: TimeInterval) async -> AutomationRules {
         let clamped = min(30, max(15, seconds))
         let updated: AutomationRules = lock.withLock {
@@ -344,28 +347,15 @@ public final class AutomationPlugin: PacketPlugin, @unchecked Sendable {
     private func handleAutomationEvent(_ packet: NetworkPacket, from deviceId: String) async {
         let event = AutomationEvent(body: packet.body)
         guard !event.rule.isEmpty else { return }
-        if let enabled = event.enabled {
-            let changed: Bool = lock.withLock {
-                var didChange = rules.setEnabled(enabled, forRule: event.rule)
-                if let grace = event.graceSeconds {
-                    let clamped = min(30, max(15, TimeInterval(grace)))
-                    if rules.lanDropGraceSeconds != clamped {
-                        rules.lanDropGraceSeconds = clamped
-                        didChange = true
-                    }
-                }
-                if didChange { rulesStore.save(rules) }
-                return didChange
-            }
-            if changed {
-                let graceNote = event.graceSeconds.map { " (LAN grace \(min(30, max(15, $0)))s)" } ?? ""
-                await logActivity(
-                    rule: event.rule,
-                    message: "Automation: Context Rule \(event.rule) \(enabled ? "enabled" : "disabled") from paired device\(graceNote)",
-                    deviceId: deviceId
-                )
-                await refreshSuppression()
-            }
+        if event.enabled != nil {
+            // Opt-in rules are local-only. A paired peer may trigger a rule
+            // the user already enabled, but it must never toggle local
+            // permissions/automation configuration on the Mac.
+            await logActivity(
+                rule: event.rule,
+                message: "Automation: ignored remote rule-change request for \(event.rule) — rules are local-only",
+                deviceId: deviceId
+            )
             return
         }
         switch event.rule {
@@ -377,7 +367,7 @@ public final class AutomationPlugin: PacketPlugin, @unchecked Sendable {
             if event.active {
                 let allowed = lock.withLock { rules.stepAwayLock }
                 if allowed {
-                    await beginStepAway(origin: "Step Away from paired device", notifyPeers: false)
+                    _ = await beginStepAway(origin: "Step Away from paired device", notifyPeers: false)
                 } else {
                     await logActivity(rule: "stepAway", message: "Automation: Step Away ignored — enable Step Away Lock on this Mac first", deviceId: deviceId)
                 }
@@ -434,13 +424,15 @@ public final class AutomationPlugin: PacketPlugin, @unchecked Sendable {
             let mediaPlaying = await mediaIsPlaying()
             let outputs = audioController.outputs()
             let output = outputs.first(where: { $0.enabled }) ?? outputs.first
-            let audioMuted = output?.muted ?? false
+            // If there is no controllable output, treat audio as already muted
+            // so the plugin never claims to have muted something it cannot
+            // restore later.
+            let audioMuted = output?.muted ?? true
             let actions: CallAutomationActions = lock.withLock {
                 let planned = callAutomation.begin(mediaWasPlaying: mediaPlaying, audioMuted: audioMuted, micMuted: true)
                 if planned.muteAudio { callOutputName = output?.name }
                 return planned
             }
-            guard actions != .none else { return }
             if actions.pauseMedia { await mediaController.pauseAll() }
             if actions.muteAudio, let name = lock.withLock({ callOutputName }) {
                 _ = audioController.setMuted(true, for: name)
@@ -453,17 +445,20 @@ public final class AutomationPlugin: PacketPlugin, @unchecked Sendable {
             await refreshSuppression()
             await updateRuntimeForDevice(deviceId)
         } else {
-            let ended: (actions: CallAutomationActions, outputName: String?) = lock.withLock {
+            let ended: (wasActive: Bool, actions: CallAutomationActions, outputName: String?) = lock.withLock {
+                let wasActive = callAutomation.isActive
                 let planned = callAutomation.end()
                 let name = callOutputName
                 if planned.restoreAudioMuted != nil { callOutputName = nil }
-                return (planned, name)
+                if !wasActive { callOutputName = nil }
+                return (wasActive, planned, name)
             }
+            guard ended.wasActive else { return }
             let actions = ended.actions
-            guard actions != .none else { return }
             if actions.resumeMedia { await mediaController.resumeAll() }
-            if let restore = actions.restoreAudioMuted,
-               let name = ended.outputName ?? audioController.outputs().first(where: { $0.enabled })?.name {
+            // Restore only the exact output that was muted by the plugin; do
+            // not fall back to an unrelated device/audio output.
+            if let restore = actions.restoreAudioMuted, let name = ended.outputName {
                 _ = audioController.setMuted(restore, for: name)
             }
             await logActivity(
@@ -506,7 +501,7 @@ public final class AutomationPlugin: PacketPlugin, @unchecked Sendable {
         let alreadyLocked = screenLocker.isLocked()
         let requested = alreadyLocked ? true : await screenLocker.lock()
         if alreadyLocked {
-            _ = lock.withLock { stepAway.confirmLocked() }
+            lock.withLock { stepAway.confirmLocked() }
         }
         if !requested, !screenLocker.isLocked() {
             await finishStepAway(reason: "macOS lock unavailable (grant Accessibility permission)")
@@ -561,24 +556,36 @@ public final class AutomationPlugin: PacketPlugin, @unchecked Sendable {
         let nowMs = Int64(nowDate.timeIntervalSince1970 * 1000)
         let interval = nowDate.timeIntervalSince1970
 
-        // 1. LAN-drop grace timer.
-        let lan: (fire: Bool, peer: String?, stepAwayAllowed: Bool) = lock.withLock {
-            guard lanDropTimer.isArmed else { return (false, nil, rules.stepAwayLock) }
+        // 1. LAN-drop grace timers (tracked per disconnected peer so one
+        // device's disconnect cannot overwrite another's pending timer).
+        let lan: (fired: [String], stepAwayAllowed: Bool) = lock.withLock {
+            guard !lanDropTimers.isEmpty else { return ([], rules.stepAwayLock) }
             if !rules.lanAutoLock {
-                lanDropTimer.cancel()
-                lanDropPeer = nil
-                return (false, nil, rules.stepAwayLock)
+                lanDropTimers.removeAll()
+                return ([], rules.stepAwayLock)
             }
-            let shouldFire = lanDropTimer.shouldFire(now: nowDate)
-            let peer = lanDropPeer
-            if shouldFire { lanDropPeer = nil }
-            return (shouldFire, peer, rules.stepAwayLock)
+            var fired: [String] = []
+            for (peer, var timer) in lanDropTimers {
+                if timer.shouldFire(now: nowDate) {
+                    fired.append(peer)
+                    lanDropTimers.removeValue(forKey: peer)
+                } else {
+                    lanDropTimers[peer] = timer
+                }
+            }
+            return (fired.sorted(), rules.stepAwayLock)
         }
-        if lan.fire {
+        if !lan.fired.isEmpty {
             if lan.stepAwayAllowed {
-                await lockForLanDrop(peerId: lan.peer)
+                // One lock is enough when multiple paired phones drop within
+                // the same grace window; log each expired peer.
+                for peer in lan.fired {
+                    await lockForLanDrop(peerId: peer)
+                }
             } else {
-                await logActivity(rule: "proximityLock", message: "Automation: LAN-drop auto-lock skipped — Step Away Lock opt-in is off", deviceId: lan.peer)
+                for peer in lan.fired {
+                    await logActivity(rule: "proximityLock", message: "Automation: LAN-drop auto-lock skipped — Step Away Lock opt-in is off", deviceId: peer)
+                }
             }
         }
 

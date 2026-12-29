@@ -87,7 +87,26 @@ public final class ClipboardPlugin: PacketPlugin, @unchecked Sendable {
               let decoded = try? JSONDecoder().decode([PasteboardHistoryItem].self, from: data) else {
             return []
         }
-        return Array(decoded.sorted { $0.timestamp > $1.timestamp }.prefix(20))
+        // Scrub any legacy OTP entries written by older builds: verification
+        // codes are transient HUD-only and must never remain on disk.
+        return Array(decoded
+            .filter { $0.kind != .otp && OTPDetector.detect(in: $0.text) == nil }
+            .sorted { $0.timestamp > $1.timestamp }
+            .prefix(20))
+    }
+
+    /// Removes persisted clipboard history for one forgotten device, or all
+    /// history when `deviceId` is nil. Used by Forget Device / reset flows.
+    public func purge(deviceId: String?) {
+        let snapshot: [PasteboardHistoryItem] = lock.withLock {
+            if let deviceId {
+                history.removeAll { $0.sourceDeviceId == deviceId }
+            } else {
+                history.removeAll()
+            }
+            return history
+        }
+        persistHistory(snapshot)
     }
 
     private func persistHistory(_ items: [PasteboardHistoryItem]) {
@@ -114,6 +133,9 @@ public final class ClipboardPlugin: PacketPlugin, @unchecked Sendable {
     private func recordHistory(_ text: String, sourceDeviceId: String?, sourceApp: String? = nil) -> PasteboardHistoryItem? {
         let cleaned = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleaned.isEmpty else { return nil }
+        // OTPs are transient: show them in the HUD only. Never persist them
+        // to the Clipboard Timeline or broadcast them as history events.
+        guard OTPDetector.detect(in: cleaned) == nil else { return nil }
         let item = PasteboardHistoryItem(
             kind: PasteboardItemKind.classify(text),
             text: text,
@@ -182,9 +204,12 @@ public final class ClipboardPlugin: PacketPlugin, @unchecked Sendable {
     public func deviceConnected(deviceId: String, peerCapabilities: Capabilities) async {
         lock.withLock {
             _ = connectedDevices.insert(deviceId)
-            if peerCapabilities.incoming.contains(PacketTypes.sethuPasteboardHistory)
-                || peerCapabilities.outgoing.contains(PacketTypes.sethuPasteboardHistory) {
+            // We may only send history when the peer advertises that it can
+            // receive it; outgoing-only is the peer telling us it sends history.
+            if peerCapabilities.incoming.contains(PacketTypes.sethuPasteboardHistory) {
                 _ = historyCapableDevices.insert(deviceId)
+            } else {
+                historyCapableDevices.remove(deviceId)
             }
         }
         let supportsClipboard = peerCapabilities.incoming.contains(PacketTypes.clipboardConnect)
@@ -228,6 +253,9 @@ public final class ClipboardPlugin: PacketPlugin, @unchecked Sendable {
         case PacketTypes.sethuPasteboardHistory:
             let item = PasteboardHistoryItem(body: packet.body, deviceId: deviceId)
             guard !item.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            // Ignore hostile/buggy peers that still send OTP history entries;
+            // never persist or republish them.
+            guard item.kind != .otp, OTPDetector.detect(in: item.text) == nil else { return }
             let snapshot: [PasteboardHistoryItem] = lock.withLock {
                 if let idx = history.firstIndex(where: { $0.id == item.id || $0.text == item.text }) {
                     history.remove(at: idx)
@@ -308,6 +336,10 @@ public final class ClipboardPlugin: PacketPlugin, @unchecked Sendable {
         }
         let currentContext = lock.withLock { context }
         await currentContext?.publish(.clipboardReceived(deviceId: deviceId, text: content))
+        if let code = OTPDetector.detect(in: content) {
+            await currentContext?.publish(.otpDetected(deviceId: deviceId, code: code, sourceApp: "Clipboard"))
+            return
+        }
         if let item = recordHistory(content, sourceDeviceId: deviceId) {
             await publishHistoryItem(item, deviceId: deviceId)
         }

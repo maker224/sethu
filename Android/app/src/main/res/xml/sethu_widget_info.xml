@@ -7,7 +7,7 @@
     android:maxResizeWidth="320dp"
     android:maxResizeHeight="220dp"
     android:resizeMode="horizontal|vertical"
-    android:updatePeriodMillis="0"
+    android:updatePeriodMillis="1800000"
     android:initialLayout="@layout/widget_sethu_small"
     android:widgetCategory="home_screen"
     android:description="@string/widget_description" />

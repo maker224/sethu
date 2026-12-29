@@ -306,11 +306,16 @@ final class UpdateChecker {
     }
 
     static boolean matchesSha256Digest(String expectedDigest, String actualSha256Hex) {
-        if (expectedDigest == null) return true;
+        // Fail closed: an update without a well-formed SHA-256 digest must
+        // never bypass integrity verification.
+        if (expectedDigest == null || actualSha256Hex == null) return false;
         String expected = expectedDigest.trim().toLowerCase(Locale.US);
-        if (expected.isEmpty()) return true;
         if (expected.startsWith("sha256:")) expected = expected.substring("sha256:".length()).trim();
-        return expected.equals(actualSha256Hex == null ? "" : actualSha256Hex.trim().toLowerCase(Locale.US));
+        String actual = actualSha256Hex.trim().toLowerCase(Locale.US);
+        if (!expected.matches("[0-9a-f]{64}") || !actual.matches("[0-9a-f]{64}")) return false;
+        return MessageDigest.isEqual(
+                expected.getBytes(StandardCharsets.US_ASCII),
+                actual.getBytes(StandardCharsets.US_ASCII));
     }
 
     private static final Pattern ANDROID_VERSION_CODE_PATTERN = Pattern.compile(

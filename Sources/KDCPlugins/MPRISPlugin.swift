@@ -402,7 +402,7 @@ public final class MPRISPlugin: PacketPlugin, @unchecked Sendable {
     }
 
     public func deviceDisconnected(deviceId: String) async {
-        lock.withLock { connectedDevices.remove(deviceId) }
+        _ = lock.withLock { connectedDevices.remove(deviceId) }
     }
 
     // MARK: - Local control (phone -> Mac)

@@ -917,7 +917,7 @@ struct RemoteInputPanel: View {
                     if device.pluginState.digitizerActive {
                         Label("Drawing tablet active", systemImage: "pencil.tip")
                     }
-                    if let ringing = device.pluginState.ringingDeviceId {
+                    if device.pluginState.ringingDeviceId != nil {
                         Label("Find This Device ringing", systemImage: "bell.and.waves.left.and.right")
                             .foregroundStyle(.orange)
                     }

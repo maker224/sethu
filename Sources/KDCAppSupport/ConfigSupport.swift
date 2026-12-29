@@ -21,7 +21,7 @@ public protocol SecretStoring: Sendable {
 /// callers fall back to 0600 files instead of blocking on UI.
 public enum KeychainPromptGuard {
     public static func disableForProcess() {
-        SecKeychainSetUserInteractionAllowed(false)
+        _ = kdcSecKeychainSetUserInteractionAllowed(DarwinBoolean(false))
     }
 }
 
@@ -45,11 +45,11 @@ public struct KeychainSecretStore: SecretStoring {
         Self.interactionLock.lock()
         defer { Self.interactionLock.unlock() }
         var previous = DarwinBoolean(true)
-        let hadPrevious = SecKeychainGetUserInteractionAllowed(&previous) == errSecSuccess
-        SecKeychainSetUserInteractionAllowed(false)
+        let hadPrevious = kdcSecKeychainGetUserInteractionAllowed(&previous) == errSecSuccess
+        _ = kdcSecKeychainSetUserInteractionAllowed(DarwinBoolean(false))
         defer {
             if hadPrevious {
-                SecKeychainSetUserInteractionAllowed(previous.boolValue)
+                _ = kdcSecKeychainSetUserInteractionAllowed(previous)
             }
         }
         return body()

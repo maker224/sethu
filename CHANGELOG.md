@@ -2,6 +2,17 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.1.21] - 2026-12-29
+
+### Security, stability & UI
+
+- **Security/privacy:** OTPs no longer persist in clipboard history; Forget Device purges clipboard history, Handoff queue/inbox files, transfer records, in-memory plugin state and plugin settings; pairing blocks self-pairing, timestamp-echo bypass, send/state races, expiry bypass and rejected-peer re-prompts; incoming `open:true`/URL auto-open disabled by default and restricted to safe preview types; Android private key Keystore-wrapped, pairing codes redacted, constant-time pin compare, bounded unpaired sockets; Android updater fails closed on missing/malformed digest and restricts HTTPS redirects to GitHub release hosts.
+- **Transfer/Handoff/automation:** Share progress O(n²) hashing fixed; attachments stream to disk instead of 2 GiB RAM buffering; Handoff retry backoff/ack races/authorization fixed; automation rules local-only, LAN-drop timers per device, call-mute runtime fixed; relay payloads fail fast with clear UI caveat; relay/compatibility labels corrected.
+- **Android fixes:** API 26–28 crashes fixed (`GradientDrawable` padding, clipboard clear, telephony signal level); notification post/remove race fixed with serialized worker; feed overflow/jank fixed (expandable long body, scrollable action row, revision signature); widget receiver protected, state change signature stabilized, offline refresh; periodic tasks use fixed delay; SMS attachment stream leak fixed; full `lintRelease` 0 errors.
+- **UI smoothness:** Android transfer cards reused in place, cached gradients/shaders/backdrop/sparkline allocations, larger localized widget text; macOS Release build warning-clean; menu bar popover theme/accent updates immediately; macOS/Android relay and Sethu-peer copy corrected.
+- **Android release signing:** releases now use a dedicated Sethu release key instead of the public debug keystore. Existing debug-signed 1.1.20 installs require a one-time uninstall/reinstall for 1.1.21.
+- **Version:** 1.1.21 build 23 / Android versionCode 23 / Windows 1.1.21.23; fingerprint `a6df6ad316fda6a753dc`; tests macOS 240/240, Android 99/99, Windows Core 39/39 via CI.
+
 ## [1.1.20] - 2026-12-29
 
 - **Android connection/Bridge status fix:** `updateBridgeUi` now falls back to live paired `snapshot.devices` when the bridge snapshot lags (connected devices no longer show WAITING / "Waiting for Mac"); waiting text no longer claims Wi-Fi only. macOS AppModel forces a snapshot refresh on connect/disconnect so the Connection panel clears stale waiting text.

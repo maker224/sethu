@@ -2,6 +2,8 @@ package com.maker224.sethu;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
 import android.util.Base64;
 
 import java.io.ByteArrayInputStream;
@@ -28,6 +30,10 @@ import java.util.List;
 import java.util.Locale;
 import java.util.TimeZone;
 
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
 import javax.net.ssl.TrustManager;
@@ -53,20 +59,34 @@ public final class SethuCrypto {
         }
     }
 
+    private static final String KEYSTORE_PROVIDER = "AndroidKeyStore";
+    private static final String WRAP_KEY_ALIAS = "sethu_identity_wrap_v1";
+    private static final String PREF_ENCRYPTED_KEY = "privateKeyEncrypted";
+
     public static Material loadOrCreate(Context context, String deviceId) throws Exception {
         SharedPreferences prefs = context.getSharedPreferences("sethu_identity", Context.MODE_PRIVATE);
         String certB64 = prefs.getString("certificate", null);
-        String keyB64 = prefs.getString("privateKey", null);
-        if (certB64 != null && keyB64 != null) {
+        String encryptedKeyB64 = prefs.getString(PREF_ENCRYPTED_KEY, null);
+        String legacyKeyB64 = prefs.getString("privateKey", null);
+        if (certB64 != null && (encryptedKeyB64 != null || legacyKeyB64 != null)) {
             try {
                 byte[] certDer = Base64.decode(certB64, Base64.NO_WRAP);
-                byte[] keyDer = Base64.decode(keyB64, Base64.NO_WRAP);
+                byte[] keyDer = encryptedKeyB64 != null
+                        ? decryptPrivateKey(encryptedKeyB64)
+                        : Base64.decode(legacyKeyB64, Base64.NO_WRAP);
                 X509Certificate cert = parseCertificate(certDer);
                 PrivateKey privateKey = KeyFactory.getInstance("RSA")
                         .generatePrivate(new PKCS8EncodedKeySpec(keyDer));
                 String cn = commonName(cert);
                 if (!deviceId.equals(cn)) throw new IllegalStateException("certificate CN mismatch");
                 Material material = buildMaterial(privateKey, cert, certDer);
+                // Migrate legacy plaintext private keys to Keystore-wrapped storage.
+                if (encryptedKeyB64 == null) {
+                    prefs.edit()
+                            .putString(PREF_ENCRYPTED_KEY, encryptPrivateKey(keyDer))
+                            .remove("privateKey")
+                            .apply();
+                }
                 return material;
             } catch (Exception ignored) {
                 // Corrupt/wrong stored identity: regenerate below.
@@ -75,9 +95,51 @@ public final class SethuCrypto {
         Material created = generate(deviceId);
         prefs.edit()
                 .putString("certificate", Base64.encodeToString(created.certificateDER, Base64.NO_WRAP))
-                .putString("privateKey", Base64.encodeToString(created.privateKey.getEncoded(), Base64.NO_WRAP))
+                .putString(PREF_ENCRYPTED_KEY, encryptPrivateKey(created.privateKey.getEncoded()))
+                .remove("privateKey")
                 .apply();
         return created;
+    }
+
+    private static SecretKey wrappingKey() throws Exception {
+        KeyStore keyStore = KeyStore.getInstance(KEYSTORE_PROVIDER);
+        keyStore.load(null);
+        if (keyStore.containsAlias(WRAP_KEY_ALIAS)) {
+            return (SecretKey) keyStore.getKey(WRAP_KEY_ALIAS, null);
+        }
+        KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE_PROVIDER);
+        generator.init(new KeyGenParameterSpec.Builder(
+                WRAP_KEY_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build());
+        return generator.generateKey();
+    }
+
+    private static String encryptPrivateKey(byte[] plaintext) throws Exception {
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.ENCRYPT_MODE, wrappingKey());
+        byte[] iv = cipher.getIV();
+        byte[] ciphertext = cipher.doFinal(plaintext);
+        byte[] combined = new byte[1 + iv.length + ciphertext.length];
+        combined[0] = (byte) iv.length;
+        System.arraycopy(iv, 0, combined, 1, iv.length);
+        System.arraycopy(ciphertext, 0, combined, 1 + iv.length, ciphertext.length);
+        return Base64.encodeToString(combined, Base64.NO_WRAP);
+    }
+
+    private static byte[] decryptPrivateKey(String encoded) throws Exception {
+        byte[] combined = Base64.decode(encoded, Base64.NO_WRAP);
+        if (combined.length < 2) throw new IllegalStateException("invalid wrapped key");
+        int ivLength = combined[0] & 0xFF;
+        if (ivLength <= 0 || 1 + ivLength >= combined.length) throw new IllegalStateException("invalid wrapped key");
+        byte[] iv = new byte[ivLength];
+        System.arraycopy(combined, 1, iv, 0, ivLength);
+        Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+        cipher.init(Cipher.DECRYPT_MODE, wrappingKey(), new GCMParameterSpec(128, iv));
+        return cipher.doFinal(combined, 1 + ivLength, combined.length - 1 - ivLength);
     }
 
     public static Material generate(String deviceId) throws Exception {

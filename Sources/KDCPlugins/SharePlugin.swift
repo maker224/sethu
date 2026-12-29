@@ -123,8 +123,8 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
         // The custom capability advertises that this Mac can accept Sethu's
         // inverted payload role (Mac = TLS server, Android = TLS client), which
         // matches the role pairing that works across older Android TLS stacks.
-        incomingPacketTypes: [PacketTypes.shareRequest, PacketTypes.shareRequestUpdate, PacketTypes.sethuVaultSync, SharePlugin.invertedPayloadCapability],
-        outgoingPacketTypes: [PacketTypes.shareRequest, PacketTypes.shareRequestUpdate, PacketTypes.sethuVaultSync, SharePlugin.invertedPayloadCapability]
+        incomingPacketTypes: [PacketTypes.shareRequest, PacketTypes.shareRequestUpdate, SharePlugin.invertedPayloadCapability],
+        outgoingPacketTypes: [PacketTypes.shareRequest, PacketTypes.shareRequestUpdate, SharePlugin.invertedPayloadCapability]
     )
 
     public static let invertedPayloadCapability = "sethu.vault.payload.inverted"
@@ -147,16 +147,25 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
     private var pausedTransfers: Set<String> = []
     private var context: PluginContext?
     private var pendingBatch: [String: (numberOfFiles: Int?, totalPayloadSize: Int64?)] = [:]
+    private var batchRemaining: [String: Int] = [:]
     private var cancelledTransfers: Set<String> = []
     private var transfers: [String: ShareTransfer] = [:]
     private var publishTail: Task<Void, Never>?
+    private var progressChecksums: [String: String] = [:]
+    private var lastProgressPersistAt: [String: Date] = [:]
+    private var lastProgressPublishAt: [String: Date] = [:]
+    private static let progressPersistInterval: TimeInterval = 1.0
+    private static let progressPublishInterval: TimeInterval = 0.1
+    private static let safeAutoOpenExtensions: Set<String> = [
+        "png", "jpg", "jpeg", "gif", "heic", "webp", "txt", "md", "rtf", "csv"
+    ]
 
     public init(
         destinationDirectory: URL? = nil,
         clipboard: any ClipboardAccess = SystemClipboard(),
         urlOpener: any ShareURLOpening = SystemShareURLOpener(),
         maxFileSize: Int64 = 2 * 1024 * 1024 * 1024,
-        autoOpenURLs: Bool = true,
+        autoOpenURLs: Bool = false,
         copyReceivedTextToClipboard: Bool = true,
         autoOpenReceivedFiles: Bool = false,
         fileManager: FileManager = .default,
@@ -183,6 +192,13 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
         if let historyURL {
             transfers = Self.loadHistory(from: historyURL)
         }
+        if let progressStore {
+            // Clean abandoned resume records from crashed/cancelled transfers.
+            let cutoff = now().addingTimeInterval(-7 * 24 * 60 * 60)
+            for record in progressStore.all() where record.updatedAt < cutoff {
+                progressStore.remove(transferId: record.transferId)
+            }
+        }
     }
 
     /// Updates the folder incoming files are saved into.
@@ -208,12 +224,19 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
         lock.withLock {
             context = nil
             pendingBatch.removeAll()
+            batchRemaining.removeAll()
             cancelledTransfers.removeAll()
+            progressChecksums.removeAll()
+            lastProgressPersistAt.removeAll()
+            lastProgressPublishAt.removeAll()
         }
     }
 
     public func deviceDisconnected(deviceId: String) async {
-        lock.withLock { pendingBatch.removeValue(forKey: deviceId) }
+        lock.withLock {
+            pendingBatch.removeValue(forKey: deviceId)
+            batchRemaining.removeValue(forKey: deviceId)
+        }
     }
 
     /// Recent aggregate transfer throughput for the Spatial Bridge heartbeat.
@@ -273,7 +296,15 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
 
     private func persistProgress(_ transfer: ShareTransfer) {
         guard let progressStore, transfer.direction == .outgoing else { return }
-        let checksum = transfer.sourceURL.flatMap { TransferChunkPlanner.sha256Hex(ofFileAt: $0) } ?? ""
+        // Hashing the whole file on every 64 KiB progress callback made large
+        // transfers O(n^2). The checksum is computed at most once per transfer.
+        let checksum: String
+        if let cached = lock.withLock({ progressChecksums[transfer.id] }) {
+            checksum = cached
+        } else {
+            checksum = transfer.sourceURL.flatMap { TransferChunkPlanner.sha256Hex(ofFileAt: $0) } ?? ""
+            lock.withLock { progressChecksums[transfer.id] = checksum }
+        }
         progressStore.save(TransferResumeRecord(
             transferId: transfer.id,
             filename: transfer.filename,
@@ -283,6 +314,48 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
             direction: transfer.direction.rawValue,
             updatedAt: now()
         ))
+    }
+
+    private func clearProgressState(for transferId: String) {
+        lock.withLock {
+            progressChecksums.removeValue(forKey: transferId)
+            lastProgressPersistAt.removeValue(forKey: transferId)
+            lastProgressPublishAt.removeValue(forKey: transferId)
+        }
+    }
+
+    /// Removes transfer history, progress records and cached metadata for a
+    /// forgotten device. Downloaded files the user received are not deleted.
+    public func purge(deviceId: String?) {
+        let removed = lock.withLock { () -> [String] in
+            let ids = transfers.values
+                .filter { deviceId == nil || $0.deviceId == deviceId }
+                .map(\.id)
+            for id in ids {
+                transfers.removeValue(forKey: id)
+                pausedTransfers.remove(id)
+                cancelledTransfers.remove(id)
+                progressChecksums.removeValue(forKey: id)
+                lastProgressPersistAt.removeValue(forKey: id)
+                lastProgressPublishAt.removeValue(forKey: id)
+            }
+            if let deviceId {
+                pendingBatch.removeValue(forKey: deviceId)
+                batchRemaining.removeValue(forKey: deviceId)
+            } else {
+                pendingBatch.removeAll()
+                batchRemaining.removeAll()
+            }
+            persistHistoryLocked()
+            return ids
+        }
+        if let progressStore {
+            if deviceId != nil {
+                for id in removed { progressStore.remove(transferId: id) }
+            } else {
+                progressStore.removeAll()
+            }
+        }
     }
 
     public func revealInFinder(transferId: String) {
@@ -424,6 +497,9 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
         }
 
         let transferId = transfer.id
+        // Compute the resume checksum once, off the per-chunk progress path.
+        let checksum = TransferChunkPlanner.sha256Hex(ofFileAt: fileURL) ?? ""
+        lock.withLock { progressChecksums[transferId] = checksum }
         let progressClosure: @Sendable (Int64, Int64) -> Void = { [weak self] done, total in
             guard let self else { return }
             progress?(done, total)
@@ -456,6 +532,7 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
                 return current
             }
             progressStore?.remove(transferId: transferId)
+            clearProgressState(for: transferId)
             await publishTransfer(transfer, context: currentContext)
             return transfer
         } catch {
@@ -471,6 +548,7 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
                 return current
             }
             progressStore?.remove(transferId: transferId)
+            clearProgressState(for: transferId)
             await publishTransfer(transfer, context: currentContext)
             throw error
         }
@@ -494,6 +572,34 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
         let totalPayloadSize = packet.body["totalPayloadSize"]?.intValue
         lock.withLock {
             pendingBatch[deviceId] = (numberOfFiles: numberOfFiles, totalPayloadSize: totalPayloadSize)
+            if let numberOfFiles, numberOfFiles > 0 {
+                batchRemaining[deviceId] = numberOfFiles
+            } else {
+                batchRemaining.removeValue(forKey: deviceId)
+            }
+        }
+    }
+
+    /// Called once a batch member finishes (completed, failed, or cancelled).
+    /// Clears stale batch metadata so it never leaks into later single-file
+    /// transfers from the same device.
+    private func finishBatchTransfer(deviceId: String, explicitCount: Int?) {
+        lock.withLock {
+            if let explicitCount, explicitCount > 0, batchRemaining[deviceId] == nil {
+                batchRemaining[deviceId] = explicitCount
+            }
+            if explicitCount == nil, batchRemaining[deviceId] == nil {
+                // Single-file transfer: clear any stale batch summary.
+                pendingBatch.removeValue(forKey: deviceId)
+                return
+            }
+            guard let remaining = batchRemaining[deviceId] else { return }
+            if remaining <= 1 {
+                batchRemaining.removeValue(forKey: deviceId)
+                pendingBatch.removeValue(forKey: deviceId)
+            } else {
+                batchRemaining[deviceId] = remaining - 1
+            }
         }
     }
 
@@ -553,6 +659,7 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
             transfer.state = .failed("File exceeds maximum size of \(maxFileSize) bytes")
             storeTransfer(transfer)
             await publishTransfer(transfer, context: currentContext)
+            finishBatchTransfer(deviceId: deviceId, explicitCount: packet.body["numberOfFiles"]?.intValue.map { Int($0) })
             return
         }
 
@@ -565,11 +672,42 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
         }
 
         do {
-            let data = try await currentContext.receivePayload(packet, deviceId, progressClosure, shouldCancel)
-            let savedURL = try writeIncomingFile(data: data, filename: filename)
+            let savedURL: URL
+            let receivedBytes: Int64
+            if let streamReceive = currentContext.receivePayloadToFile {
+                // Stream directly to disk so a large incoming file never sits
+                // in RAM. The temp file lives in the destination directory so
+                // the final move is atomic on the same volume.
+                let tempURL: URL = try lock.withLock {
+                    try fileManager.createDirectory(at: destinationDirectory, withIntermediateDirectories: true)
+                    return destinationDirectory.appendingPathComponent(
+                        ".incoming-\(transferId)-\(UUID().uuidString).part",
+                        isDirectory: false
+                    )
+                }
+                defer { try? fileManager.removeItem(at: tempURL) }
+                let written = try await streamReceive(packet, deviceId, tempURL, progressClosure, shouldCancel)
+                guard written == payloadSize else {
+                    throw TransportError.payloadSizeMismatch(expected: payloadSize, actual: written)
+                }
+                savedURL = try lock.withLock {
+                    let destination = ShareFilenameSanitizer.uniqueURL(
+                        in: destinationDirectory,
+                        filename: filename,
+                        fileManager: fileManager
+                    )
+                    try fileManager.moveItem(at: tempURL, to: destination)
+                    return destination
+                }
+                receivedBytes = written
+            } else {
+                let data = try await currentContext.receivePayload(packet, deviceId, progressClosure, shouldCancel)
+                savedURL = try writeIncomingFile(data: data, filename: filename)
+                receivedBytes = Int64(data.count)
+            }
             transfer = lock.withLock {
                 var current = transfers[transferId] ?? transfer
-                current.bytesTransferred = Int64(data.count)
+                current.bytesTransferred = receivedBytes
                 current.state = .completed
                 current.savedURL = savedURL
                 transfers[transferId] = current
@@ -577,9 +715,12 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
                 return current
             }
             await publishTransfer(transfer, context: currentContext)
-            if packet.body["open"]?.boolValue == true || autoOpenReceivedFiles {
+            // Never honour a remote `open: true` request. Opening is opt-in
+            // locally and limited to non-executable preview-friendly types.
+            if autoOpenReceivedFiles, Self.isSafeToAutoOpen(url: savedURL) {
                 urlOpener.open(savedURL)
             }
+            finishBatchTransfer(deviceId: deviceId, explicitCount: packet.body["numberOfFiles"]?.intValue.map { Int($0) })
         } catch {
             let isCancelled = (error as? TransportError) == .payloadCancelled || shouldCancel()
             transfer = lock.withLock {
@@ -590,7 +731,13 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
                 return current
             }
             await publishTransfer(transfer, context: currentContext)
+            finishBatchTransfer(deviceId: deviceId, explicitCount: packet.body["numberOfFiles"]?.intValue.map { Int($0) })
         }
+    }
+
+    private static func isSafeToAutoOpen(url: URL) -> Bool {
+        let ext = url.pathExtension.lowercased()
+        return !ext.isEmpty && safeAutoOpenExtensions.contains(ext)
     }
 
     private func writeIncomingFile(data: Data, filename: String) throws -> URL {
@@ -679,15 +826,23 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
     }
 
     private func updateProgress(id: String, bytes: Int64, total: Int64) {
-        let update: (ShareTransfer, PluginContext?)? = lock.withLock {
+        let nowDate = now()
+        let update: (transfer: ShareTransfer, context: PluginContext?, persist: Bool, publish: Bool)? = lock.withLock {
             guard var current = transfers[id], current.state == .inProgress else { return nil }
             current.bytesTransferred = min(bytes, current.totalBytes)
             transfers[id] = current
-            return (current, context)
+            let isFinal = bytes >= total
+            let lastPersist = lastProgressPersistAt[id] ?? .distantPast
+            let shouldPersist = isFinal || nowDate.timeIntervalSince(lastPersist) >= Self.progressPersistInterval
+            if shouldPersist { lastProgressPersistAt[id] = nowDate }
+            let lastPublish = lastProgressPublishAt[id] ?? .distantPast
+            let shouldPublish = isFinal || nowDate.timeIntervalSince(lastPublish) >= Self.progressPublishInterval
+            if shouldPublish { lastProgressPublishAt[id] = nowDate }
+            return (current, context, shouldPersist, shouldPublish)
         }
-        guard let (transfer, currentContext) = update else { return }
-        persistProgress(transfer)
-        guard let currentContext else { return }
-        _ = enqueueTransferPublish(transfer, context: currentContext)
+        guard let update else { return }
+        if update.persist { persistProgress(update.transfer) }
+        guard let currentContext = update.context, update.publish else { return }
+        _ = enqueueTransferPublish(update.transfer, context: currentContext)
     }
 }

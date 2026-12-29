@@ -458,7 +458,7 @@ struct MenuBarPopoverView: View {
                     .lineLimit(2)
             }
             HStack(spacing: 6) {
-                Label("Direct LAN · encrypted TLS", systemImage: "lock.shield")
+                Label(model.activeUsesRelay ? "Sethu Relay · encrypted TLS" : "Direct LAN · encrypted TLS", systemImage: "lock.shield")
                     .font(.system(size: 9))
                     .foregroundStyle(.tertiary)
                 Spacer()
@@ -637,6 +637,9 @@ final class StatusBarController: NSObject {
     private let popover = NSPopover()
     private var timer: Timer?
     private var lastIconState: MenuBarIconState?
+    private var hostingController: NSHostingController<AnyView>?
+    private var lastPopoverTheme: AppearanceMode?
+    private var lastPopoverAccent: AppAccentColor?
     private weak var dropOverlay: StatusItemDropOverlay?
 
     init(model: AppModel) {
@@ -679,6 +682,16 @@ final class StatusBarController: NSObject {
     private func configurePopover() {
         popover.behavior = .transient
         popover.animates = true
+        let hosting = NSHostingController(rootView: makePopoverRoot())
+        hosting.sizingOptions = [.preferredContentSize]
+        hostingController = hosting
+        lastPopoverTheme = model.preferences.appearance
+        lastPopoverAccent = model.preferences.accentColor
+        popover.contentViewController = hosting
+        popover.contentSize = NSSize(width: 380, height: 600)
+    }
+
+    private func makePopoverRoot() -> AnyView {
         let root = MenuBarPopoverView(model: model) { [weak self] route in
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -688,10 +701,19 @@ final class StatusBarController: NSObject {
         }
         .environment(\.appTheme, model.preferences.appearance)
         .environment(\.appAccent, model.effectiveAccentColor)
-        let hosting = NSHostingController(rootView: root)
-        hosting.sizingOptions = [.preferredContentSize]
-        popover.contentViewController = hosting
-        popover.contentSize = NSSize(width: 380, height: 600)
+        return AnyView(root)
+    }
+
+    /// Rebuilds the popover's SwiftUI root when the user changes theme or
+    /// accent so subviews reading @Environment(\.appTheme/accent) update
+    /// immediately instead of keeping the launch-time values.
+    private func refreshPopoverEnvironmentIfNeeded() {
+        let theme = model.preferences.appearance
+        let accent = model.preferences.accentColor
+        guard theme != lastPopoverTheme || accent != lastPopoverAccent else { return }
+        lastPopoverTheme = theme
+        lastPopoverAccent = accent
+        hostingController?.rootView = makePopoverRoot()
     }
 
     private func togglePopover() {
@@ -705,6 +727,7 @@ final class StatusBarController: NSObject {
     }
 
     private func refreshIconIfNeeded(force: Bool = false) {
+        refreshPopoverEnvironmentIfNeeded()
         let state = model.menuBarIconState
         guard force || state != lastIconState else { return }
         lastIconState = state

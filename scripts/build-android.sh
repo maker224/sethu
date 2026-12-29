@@ -10,8 +10,11 @@
 #                    ~/Library/Android/sdk on macOS)
 #   DIST_DIR         Output directory (default: dist)
 #
-# The APK is signed with the standard Android debug keystore (auto-created if
-# missing) because this project does not ship a private release keystore.
+# The release APK is signed with a dedicated release keystore stored outside
+# the repository (default: ~/.android/sethu-release.keystore, auto-created if
+# missing). Override with SETHU_RELEASE_STORE_FILE / SETHU_RELEASE_STORE_PASSWORD
+# / SETHU_RELEASE_KEY_ALIAS / SETHU_RELEASE_KEY_PASSWORD. Never ship a release
+# signed with the public Android debug key.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
@@ -72,25 +75,39 @@ fi
 export ANDROID_HOME
 export ANDROID_SDK_ROOT="$ANDROID_HOME"
 
-# Android Gradle Plugin auto-creates a debug keystore, but create it explicitly
-# so fresh CI runners and local machines behave identically.
-KEYSTORE="$HOME/.android/debug.keystore"
-if [ ! -f "$KEYSTORE" ]; then
-    mkdir -p "$HOME/.android"
-    "$JAVA_HOME/bin/keytool" -genkeypair -v -keystore "$KEYSTORE" \
-        -storepass android -alias androiddebugkey -keypass android \
-        -keyalg RSA -keysize 2048 -validity 10000 \
-        -dname "CN=Android Debug,O=Android,C=US" >/dev/null 2>&1
+# Generate a dedicated local release keystore when none is provided. Keep it
+# outside the repo and back it up: future updates must be signed by the same
+# key (unlike the old public debug signing key).
+RELEASE_KEYSTORE="${SETHU_RELEASE_STORE_FILE:-$HOME/.android/sethu-release.keystore}"
+RELEASE_STORE_PASS="${SETHU_RELEASE_STORE_PASSWORD:-sethu-release}"
+RELEASE_KEY_ALIAS="${SETHU_RELEASE_KEY_ALIAS:-sethu}"
+RELEASE_KEY_PASS="${SETHU_RELEASE_KEY_PASSWORD:-sethu-release}"
+if [ ! -f "$RELEASE_KEYSTORE" ]; then
+    mkdir -p "$(dirname "$RELEASE_KEYSTORE")"
+    chmod 700 "$(dirname "$RELEASE_KEYSTORE")" 2>/dev/null || true
+    "$JAVA_HOME/bin/keytool" -genkeypair -v -keystore "$RELEASE_KEYSTORE" \
+        -storepass "$RELEASE_STORE_PASS" -alias "$RELEASE_KEY_ALIAS" \
+        -keypass "$RELEASE_KEY_PASS" -keyalg RSA -keysize 2048 -validity 10000 \
+        -dname "CN=Sethu Release,O=Sethu,C=US" >/dev/null 2>&1
+    chmod 600 "$RELEASE_KEYSTORE" 2>/dev/null || true
 fi
+export SETHU_RELEASE_STORE_FILE="$RELEASE_KEYSTORE"
+export SETHU_RELEASE_STORE_PASSWORD="$RELEASE_STORE_PASS"
+export SETHU_RELEASE_KEY_ALIAS="$RELEASE_KEY_ALIAS"
+export SETHU_RELEASE_KEY_PASSWORD="$RELEASE_KEY_PASS"
 
-echo "==> Building Sethu Android $VERSION (versionCode $PROJECT_VERSION_CODE, debug-signed sideload APK)"
+echo "==> Building Sethu Android $VERSION (versionCode $PROJECT_VERSION_CODE, release-signed APK)"
 FINGERPRINT="$(python3 "$ROOT/scripts/release_metadata.py" fingerprint)"
 echo "    Source fingerprint $FINGERPRINT"
 (
     cd Android
     ./gradlew --no-daemon :app:testReleaseUnitTest :app:assembleRelease \
         -PsethuVersionName="$VERSION" -PsethuVersionCode="$PROJECT_VERSION_CODE" \
-        -PsethuBuildFingerprint="$FINGERPRINT"
+        -PsethuBuildFingerprint="$FINGERPRINT" \
+        -PsethuReleaseStoreFile="$SETHU_RELEASE_STORE_FILE" \
+        -PsethuReleaseStorePassword="$SETHU_RELEASE_STORE_PASSWORD" \
+        -PsethuReleaseKeyAlias="$SETHU_RELEASE_KEY_ALIAS" \
+        -PsethuReleaseKeyPassword="$SETHU_RELEASE_KEY_PASSWORD"
 )
 
 APK_SOURCE="$ROOT/Android/app/build/outputs/apk/release/app-release.apk"

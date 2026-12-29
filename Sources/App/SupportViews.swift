@@ -289,7 +289,7 @@ struct SettingsView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Label("Sync across different Wi-Fi networks or cellular", systemImage: "network")
                             .font(.callout.weight(.medium))
-                        Text("Pair once on the same Wi-Fi, then enter a Sethu Relay (host:port) to connect across networks. Traffic stays mutually authenticated and end-to-end encrypted between paired devices; the relay only forwards bytes.")
+                        Text("Pair once on the same Wi-Fi, then enter a Sethu Relay (host:port) to sync messages and control across networks. Traffic stays mutually authenticated and end-to-end encrypted between paired devices; the relay only forwards bytes. Relay currently carries the main link only — file/attachment payloads (Share, Handoff files, SMS attachments, thumbnails) still need direct LAN or Tailscale.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -610,7 +610,7 @@ struct OnboardingView: View {
 
                 GroupBox("4. Find your device") {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Make sure Sethu is open on both devices on the same Wi-Fi, or configure a Sethu Relay under Settings → Remote Sync to sync across different networks.")
+                        Text("Make sure Sethu is open on both devices on the same Wi-Fi, or configure a Sethu Relay under Settings → Remote Sync to sync messages across different networks. File and attachment payloads still require direct LAN or Tailscale.")
                             .font(.callout)
                         if let identity = model.localIdentity {
                             Text("Computer IP for the phone: \(LANAddress.current() ?? "check Wi-Fi / Local Network permission")")
@@ -676,7 +676,7 @@ enum LANAddress {
                     var sinAddress = pointer.pointee.sin_addr
                     inet_ntop(AF_INET, &sinAddress, &buffer, socklen_t(INET_ADDRSTRLEN))
                 }
-                let ip = String(cString: buffer)
+                let ip = String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
                 if ip.hasPrefix("192.168.") || ip.hasPrefix("10.") || ip.hasPrefix("172.") {
                     results.append(ip)
                 }

@@ -61,7 +61,7 @@ public final class TelephonyPlugin: PacketPlugin, @unchecked Sendable {
         let text: String
         switch event.event.lowercased() {
         case "ringing":
-            if let name = event.contactName, let number = event.phoneNumber, !number.isEmpty {
+            if event.contactName != nil, let number = event.phoneNumber, !number.isEmpty {
                 text = "Incoming call from \(number)"
             } else if event.contactName == nil, let number = event.phoneNumber, !number.isEmpty {
                 text = "Incoming call from \(number)"

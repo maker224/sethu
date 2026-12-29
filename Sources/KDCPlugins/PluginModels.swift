@@ -321,10 +321,14 @@ public struct DeviceNotification: Codable, Sendable, Equatable, Identifiable {
 
     public init?(body: [String: JSONValue], deviceId: String, now: Date = Date()) {
         guard let id = body["id"]?.stringValue, !id.isEmpty else { return nil }
-        let appName = body["appName"]?.stringValue ?? ""
-        let title = body["title"]?.stringValue ?? ""
-        let text = body["text"]?.stringValue ?? ""
-        let ticker = body["ticker"]?.stringValue
+        func capped(_ value: String?, _ max: Int) -> String {
+            guard let value else { return "" }
+            return value.count <= max ? value : String(value.prefix(max))
+        }
+        let appName = capped(body["appName"]?.stringValue, 120)
+        let title = capped(body["title"]?.stringValue, 512)
+        let text = capped(body["text"]?.stringValue, 16_000)
+        let ticker = body["ticker"]?.stringValue.map { $0.count <= 1_024 ? $0 : String($0.prefix(1_024)) }
         let time: Date?
         if let millis = body["time"]?.intValue {
             time = Date(timeIntervalSince1970: Double(millis) / 1000.0)
@@ -334,21 +338,26 @@ public struct DeviceNotification: Codable, Sendable, Equatable, Identifiable {
         let isClearable = body["isClearable"]?.boolValue ?? true
         let silent = body["silent"]?.boolValue ?? false
         let onlyOnce = body["onlyOnce"]?.boolValue
-        let groupName = body["groupName"]?.stringValue
-        let payloadHash = body["payloadHash"]?.stringValue
+        let groupName = body["groupName"]?.stringValue.map { $0.count <= 200 ? $0 : String($0.prefix(200)) }
+        let payloadHash = body["payloadHash"]?.stringValue.map { $0.count <= 128 ? $0 : String($0.prefix(128)) }
         var conversation: [NotificationMessage] = []
         if let entries = body["conversation"]?.arrayValue {
-            for entry in entries {
+            for entry in entries.prefix(50) {
                 guard case .object(let message) = entry,
                       let sender = message["sender"]?.stringValue,
                       let content = message["content"]?.stringValue else { continue }
-                conversation.append(NotificationMessage(sender: sender, content: content))
+                conversation.append(NotificationMessage(
+                    sender: capped(sender, 120),
+                    content: capped(content, 2_000)
+                ))
             }
         }
-        let actions = body["actions"]?.arrayValue?.compactMap(\.stringValue) ?? []
-        let requestReplyId = body["requestReplyId"]?.stringValue
+        let actions = (body["actions"]?.arrayValue?.compactMap(\.stringValue) ?? [])
+            .prefix(8)
+            .map { capped($0, 80) }
+        let requestReplyId = body["requestReplyId"]?.stringValue.map { $0.count <= 128 ? $0 : String($0.prefix(128)) }
         self.init(
-            id: id,
+            id: String(id.prefix(128)),
             deviceId: deviceId,
             appName: appName,
             title: title,
@@ -361,7 +370,7 @@ public struct DeviceNotification: Codable, Sendable, Equatable, Identifiable {
             groupName: groupName,
             payloadHash: payloadHash,
             conversation: conversation,
-            actions: actions,
+            actions: Array(actions),
             requestReplyId: requestReplyId,
             isLocal: false
         )

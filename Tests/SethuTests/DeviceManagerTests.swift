@@ -113,13 +113,14 @@ private struct TestPeer {
 private final class PeerServer: @unchecked Sendable {
     let peer: TestPeer
     let listener: TCPListener
-    let links = LinkBox()
+    let links: LinkBox
 
     init(peer: TestPeer, paired: Bool = true, onAccept: (@Sendable (TransportLink) -> Void)? = nil) throws {
         self.peer = peer
+        let box = LinkBox()
+        self.links = box
         var boundPort: UInt16 = 0
         let base = UInt16.random(in: 44_000...60_000)
-        var listenerRef: TCPListener?
         let created = try TCPListener(portRange: base...(base + 4)) { connection in
             DispatchQueue.global().async {
                 do {
@@ -138,19 +139,15 @@ private final class PeerServer: @unchecked Sendable {
                     link.isPaired = paired
                     // Note: links box is captured after init below; use onAccept.
                     onAccept?(link)
-                    if let box = PeerServerLinkBoxRegistry.shared.box(for: listenerRef) {
-                        box.append(link)
-                    }
+                    box.append(link)
                 } catch {
                     // Test peer rejects failed handshakes.
                 }
             }
         }
-        listenerRef = created
         self.listener = created
         boundPort = created.boundPort
         _ = boundPort
-        PeerServerLinkBoxRegistry.shared.register(box: links, for: created)
     }
 
     var port: UInt16 { listener.boundPort }
@@ -158,7 +155,6 @@ private final class PeerServer: @unchecked Sendable {
     func stop() {
         listener.stop()
         for link in links.all { link.close() }
-        PeerServerLinkBoxRegistry.shared.unregister(listener)
     }
 }
 
@@ -337,6 +333,7 @@ final class DeviceManagerTests: XCTestCase {
         let afterOptional = await manager.device(remoteId)
         let after = try XCTUnwrap(afterOptional)
         XCTAssertFalse(after.isPaired)
+        XCTAssertEqual(after.pluginState, DevicePluginState(), "unpair must clear in-memory peer plugin data")
     }
 
     func testStaleUnpairedSessionRowsAreRemovedWhenReplacedOrLost() async throws {
@@ -415,8 +412,8 @@ final class DeviceManagerTests: XCTestCase {
         defer { Task { await manager.stop() } }
 
         let snapshot = await manager.snapshot()
-        XCTAssertEqual(snapshot.devices.map(\.deviceId), [newPhone.identity.deviceId])
-        XCTAssertEqual(try store.loadAll().map(\.deviceId), [newPhone.identity.deviceId])
+        XCTAssertEqual(Set(snapshot.devices.map(\.deviceId)), Set([oldPhone.identity.deviceId, newPhone.identity.deviceId]))
+        XCTAssertEqual(Set(try store.loadAll().map(\.deviceId)), Set([oldPhone.identity.deviceId, newPhone.identity.deviceId]))
     }
 
     func testConnectToOfflineDeviceWithoutEndpointThrowsGuidance() async throws {

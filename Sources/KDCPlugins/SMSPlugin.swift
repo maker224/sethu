@@ -73,7 +73,7 @@ public final class SMSPlugin: PacketPlugin, @unchecked Sendable {
     }
 
     public func deviceDisconnected(deviceId: String) async {
-        lock.withLock { connectedDevices.remove(deviceId) }
+        _ = lock.withLock { connectedDevices.remove(deviceId) }
     }
 
     public func handlePacket(_ packet: NetworkPacket, from deviceId: String) async {

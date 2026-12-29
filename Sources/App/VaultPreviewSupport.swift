@@ -8,6 +8,7 @@ final class QuickLookPreviewController: NSObject, QLPreviewPanelDataSource, QLPr
     static let shared = QuickLookPreviewController()
     private var url: URL?
 
+    @MainActor
     func show(url: URL, fileExists: Bool) {
         guard fileExists else { return }
         self.url = url

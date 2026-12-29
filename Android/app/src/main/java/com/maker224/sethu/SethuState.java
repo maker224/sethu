@@ -33,6 +33,7 @@ public final class SethuState {
         public int remoteBatteryCharge = Integer.MIN_VALUE;
         public boolean remoteBatteryCharging = false;
         public long remoteBatteryUpdatedMs = 0;
+        public boolean relay = false;
         public boolean peerSupportsPing = false;
         public boolean peerSupportsFindMyPhone = false;
         public boolean peerSupportsNotifications = false;
@@ -217,6 +218,7 @@ public final class SethuState {
         public List<FeedNotificationUi> feedNotifications = new ArrayList<>();
         public boolean feedFocusSummaryPending = false;
         public int feedFocusQueuedCount = 0;
+        public long feedRevision = 0L;
     }
 
     private SethuState() {}

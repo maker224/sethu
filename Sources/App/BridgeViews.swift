@@ -82,8 +82,9 @@ struct SpatialBridgeView: View {
     private var linkTitle: String {
         if !connected { return "Waiting for \(device.name)" }
         if !paired { return "Connected — pairing required" }
-        if metrics == nil { return "Connected • Sethu compatibility mode" }
-        return "Direct LAN • TLS 1.2"
+        let route = model.usesRelay(device) ? "Sethu Relay" : "Direct LAN/Tailscale"
+        if metrics == nil { return "Connected • \(route) • Sethu peer" }
+        return "\(route) • TLS 1.2"
     }
     private var throughputText: String {
         let throughput = max(model.bridgeLocalThroughputMbps, metrics?.throughputMbps ?? 0)

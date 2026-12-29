@@ -215,6 +215,9 @@ extension TransportLink {
         payloadSize: Int64,
         _ writeBody: (NetworkPacket, TLSChannel) throws -> Void
     ) throws -> NetworkPacket {
+        // The relay currently splices only the main link; fail fast with a
+        // clear error instead of dialling an unreachable LAN payload port.
+        guard !isRelay else { throw TransportError.payloadUnsupportedOnRelay }
         let box = AcceptedConnectionBox()
         let listener = try makePayloadListener(box: box)
         defer { listener.stop() }
@@ -250,11 +253,34 @@ extension TransportLink {
         return packet
     }
 
-    private func receivePayloadSync(
+    /// Receives a payload directly into a file on disk with bounded memory.
+    /// The peer-supplied size is still enforced exactly; on any failure the
+    /// partially written destination file is removed.
+    public func receivePayloadToFile(
         for packet: NetworkPacket,
-        progress: (@Sendable (Int64, Int64) -> Void)?,
-        shouldCancel: (@Sendable () -> Bool)?
-    ) throws -> Data {
+        to destinationURL: URL,
+        progress: (@Sendable (Int64, Int64) -> Void)? = nil,
+        shouldCancel: (@Sendable () -> Bool)? = nil
+    ) async throws -> Int64 {
+        try await withCheckedThrowingContinuation { continuation in
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    let written = try self.receivePayloadToFileSync(
+                        for: packet,
+                        to: destinationURL,
+                        progress: progress,
+                        shouldCancel: shouldCancel
+                    )
+                    continuation.resume(returning: written)
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+
+    private func openPayloadReceiveChannel(for packet: NetworkPacket) throws -> (TLSChannel, Int64) {
+        guard !isRelay else { throw TransportError.payloadUnsupportedOnRelay }
         guard let size = packet.payloadSize, size >= 0,
               let portValue = packet.payloadTransferInfo?["port"]?.intValue,
               let port = UInt16(exactly: portValue), port > 0 else {
@@ -273,12 +299,73 @@ extension TransportLink {
             identity: tlsIdentity,
             role: invertedRole ? .server : .client
         )
-        defer { payloadChannel.close() }
+        do {
+            _ = try payloadChannel.handshake(policy: PeerTrustPolicy(
+                expectedDeviceId: peerIdentity.deviceId,
+                pinnedCertificateDER: peerCertificate.certificateDER
+            ), timeout: 30)
+        } catch {
+            payloadChannel.close()
+            throw error
+        }
+        return (payloadChannel, size)
+    }
 
-        _ = try payloadChannel.handshake(policy: PeerTrustPolicy(
-            expectedDeviceId: peerIdentity.deviceId,
-            pinnedCertificateDER: peerCertificate.certificateDER
-        ), timeout: 30)
+    private func receivePayloadToFileSync(
+        for packet: NetworkPacket,
+        to destinationURL: URL,
+        progress: (@Sendable (Int64, Int64) -> Void)?,
+        shouldCancel: (@Sendable () -> Bool)?
+    ) throws -> Int64 {
+        let (payloadChannel, size) = try openPayloadReceiveChannel(for: packet)
+        defer { payloadChannel.close() }
+        let fileManager = FileManager.default
+        try fileManager.createDirectory(
+            at: destinationURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        guard fileManager.createFile(atPath: destinationURL.path, contents: nil) else {
+            throw TransportError.ioFailed("Could not create payload destination file")
+        }
+        let handle: FileHandle
+        do {
+            handle = try FileHandle(forWritingTo: destinationURL)
+        } catch {
+            try? fileManager.removeItem(at: destinationURL)
+            throw TransportError.ioFailed("Could not open payload destination file")
+        }
+        var received: Int64 = 0
+        do {
+            var remaining = size
+            while remaining > 0 {
+                if shouldCancel?() == true {
+                    throw TransportError.payloadCancelled
+                }
+                let request = Int(min(remaining, 64 * 1024))
+                guard let chunk = try payloadChannel.readRaw(maxBytes: request), !chunk.isEmpty else {
+                    throw TransportError.payloadSizeMismatch(expected: size, actual: received)
+                }
+                try handle.write(contentsOf: chunk)
+                received += Int64(chunk.count)
+                remaining -= Int64(chunk.count)
+                progress?(received, size)
+            }
+            try handle.close()
+            return received
+        } catch {
+            try? handle.close()
+            try? fileManager.removeItem(at: destinationURL)
+            throw error
+        }
+    }
+
+    private func receivePayloadSync(
+        for packet: NetworkPacket,
+        progress: (@Sendable (Int64, Int64) -> Void)?,
+        shouldCancel: (@Sendable () -> Bool)?
+    ) throws -> Data {
+        let (payloadChannel, size) = try openPayloadReceiveChannel(for: packet)
+        defer { payloadChannel.close() }
 
         var data = Data()
         if size > 0 { data.reserveCapacity(Self.initialReserveCapacity(for: size)) }

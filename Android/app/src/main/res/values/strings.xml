@@ -11,4 +11,7 @@
     <string name="widget_action_remote">Remote</string>
     <string name="tile_label">Sethu</string>
     <string name="handoff_share_target">Send to Sethu Handoff</string>
+    <string name="widget_default_title">Sethu</string>
+    <string name="widget_default_offline">Offline</string>
+    <string name="widget_default_waiting">Waiting for Mac</string>
 </resources>

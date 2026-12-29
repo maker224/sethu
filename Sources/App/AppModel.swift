@@ -160,7 +160,7 @@ final class AppModel {
 
             eventTask = Task { [weak self] in
                 for await event in manager.events {
-                    await self?.handle(event)
+                    self?.handle(event)
                 }
             }
             Task { [weak self] in
@@ -346,7 +346,7 @@ final class AppModel {
         case .unpaired(let deviceId):
             if pendingPairing?.deviceId == deviceId { pendingPairing = nil }
             clearPluginError(for: deviceId)
-            purgeFeedForDevice(deviceId)
+            purgePeerData(deviceId: deviceId)
             manualMessage = "Unpaired \(deviceId.prefix(8))…"
         case .pluginEvent(let pluginEvent):
             switch pluginEvent {
@@ -961,6 +961,22 @@ final class AppModel {
             ?? devices.first(where: { $0.state == .connected })
     }
 
+    /// True when the active connected link is going through the configured
+    /// Sethu Relay endpoint rather than a direct LAN/Tailscale connection.
+    var activeUsesRelay: Bool {
+        guard let device = activePairedDevice else { return false }
+        return usesRelay(device)
+    }
+
+    /// True when this device's current connection is spliced through the
+    /// configured Sethu Relay endpoint rather than direct LAN/Tailscale.
+    func usesRelay(_ device: ManagedDevice) -> Bool {
+        guard let endpoint = try? RelayEndpoint.parse(relayAddress),
+              let address = device.address?.lowercased(),
+              let port = device.tcpPort else { return false }
+        return address == endpoint.host.lowercased() && port == endpoint.port
+    }
+
     func requestSidebarRoute(_ route: String) {
         sidebarRouteRequest = route
         sidebarRouteRequestRevision += 1
@@ -1038,7 +1054,8 @@ final class AppModel {
             pasteboard: pasteboard,
             transfers: transfers,
             feedGroups: groups,
-            focusQueuedCount: focusQueuedNotificationIds.count
+            focusQueuedCount: focusQueuedNotificationIds.count,
+            usesRelay: activeUsesRelay
         ))
     }
 
@@ -1446,6 +1463,26 @@ final class AppModel {
         reloadFeedFromStore()
         focusQueuedNotificationIds.formIntersection(Set(feedNotifications.map(\.id)))
         if feedNotifications.isEmpty { focusSummaryPending = false }
+    }
+
+    /// Forget Device purge: removes everything derived from the forgotten
+    /// peer — feed notifications/thumbnails/replies, clipboard history,
+    /// Handoff queue + received files, transfer history/resume records — so
+    /// nothing from that device remains visible or on disk.
+    private func purgePeerData(deviceId: String?) {
+        if let deviceId {
+            purgeFeedForDevice(deviceId)
+        } else {
+            feedStore?.clearAll()
+            reloadFeedFromStore()
+            focusQueuedNotificationIds.removeAll()
+            focusSummaryPending = false
+        }
+        clipboardPlugin?.purge(deviceId: deviceId)
+        pasteboardHistory = clipboardPlugin?.allHistory ?? []
+        handoffPlugin?.purge(deviceId: deviceId)
+        reloadHandoffItems()
+        sharePlugin?.purge(deviceId: deviceId)
     }
 
     func feedReplyEntries(notificationId: String, deviceId: String) -> [FeedReplyEntry] {
@@ -1963,10 +2000,7 @@ final class AppModel {
     func unpairAllDevices() {
         Task {
             await manager?.unpairAll()
-            feedStore?.clearAll()
-            reloadFeedFromStore()
-            focusQueuedNotificationIds.removeAll()
-            focusSummaryPending = false
+            purgePeerData(deviceId: nil)
             pendingPairing = nil
             await refresh()
             manualMessage = "All devices unpaired"
@@ -1985,12 +2019,9 @@ final class AppModel {
             let defaultDownloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
                 ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Downloads", isDirectory: true)
             try? FileManager.default.removeItem(at: IdentityStore.defaultDirectoryURL.appendingPathComponent("sms-attachments", isDirectory: true))
-            feedStore?.clearAll()
-            reloadFeedFromStore()
+            purgePeerData(deviceId: nil)
             silencedAppsStore.clear()
             silencedApps = silencedAppsStore.all
-            focusQueuedNotificationIds.removeAll()
-            focusSummaryPending = false
             try? preferencesStore.reset(legacyDownloadPath: defaultDownloads.path)
             preferences = preferencesStore.load(legacyDownloadPath: defaultDownloads.path)
             relayAddress = ""
@@ -2002,6 +2033,9 @@ final class AppModel {
             handoffPlugin?.clearAll()
             reloadHandoffItems()
             try? FileManager.default.removeItem(at: IdentityStore.defaultDirectoryURL.appendingPathComponent("handoff-attachments", isDirectory: true))
+            if let automation = automationPlugin {
+                await automation.resetRules()
+            }
             defaults.removeObject(forKey: "kdc.downloadDirectory")
             localCommands = []
             pendingPairing = nil

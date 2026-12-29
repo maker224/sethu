@@ -524,7 +524,9 @@ final class FocusFeedPluginTests: XCTestCase {
 
         // Feed capability negotiation keeps standard notification transport intact.
         XCTAssertTrue(plugin.descriptor.incomingPacketTypes.contains(PacketTypes.sethuNotificationMedia))
-        XCTAssertTrue(plugin.descriptor.outgoingPacketTypes.contains(PacketTypes.sethuNotificationMedia))
+        // macOS receives thumbnails from Android; it never sends them, so the
+        // outgoing advertisement must not claim an unimplemented direction.
+        XCTAssertFalse(plugin.descriptor.outgoingPacketTypes.contains(PacketTypes.sethuNotificationMedia))
         XCTAssertTrue(plugin.descriptor.incomingPacketTypes.contains(PacketTypes.notification))
     }
 }

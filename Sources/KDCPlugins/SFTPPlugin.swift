@@ -85,13 +85,13 @@ public final class SFTPPlugin: PacketPlugin, @unchecked Sendable {
         let currentContext = lock.withLock { context }
 
         if let error = info.errorMessage, !error.isEmpty {
-            lock.withLock { connections.removeValue(forKey: deviceId) }
+            _ = lock.withLock { connections.removeValue(forKey: deviceId) }
             await currentContext?.publish(.sftpConnectionUpdated(deviceId: deviceId, available: false, errorMessage: error, info: nil))
             await currentContext?.publish(.pluginError(deviceId: deviceId, pluginId: "sftp", message: error))
             return
         }
         guard info.available else {
-            lock.withLock { connections.removeValue(forKey: deviceId) }
+            _ = lock.withLock { connections.removeValue(forKey: deviceId) }
             let message = "Invalid SFTP connection details received"
             await currentContext?.publish(.sftpConnectionUpdated(deviceId: deviceId, available: false, errorMessage: message, info: nil))
             await currentContext?.publish(.pluginError(deviceId: deviceId, pluginId: "sftp", message: message))
@@ -125,7 +125,7 @@ public final class SFTPPlugin: PacketPlugin, @unchecked Sendable {
 
     /// Clears stored credentials for a device.
     public func clearConnection(for deviceId: String) {
-        lock.withLock { connections.removeValue(forKey: deviceId) }
+        _ = lock.withLock { connections.removeValue(forKey: deviceId) }
     }
 
     /// Opens the `sftp://` connection URL with the system/default SFTP handler.

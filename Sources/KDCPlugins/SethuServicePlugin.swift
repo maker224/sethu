@@ -34,25 +34,27 @@ public final class SethuServicePlugin: PacketPlugin, @unchecked Sendable {
 
     public func deviceConnected(deviceId: String, peerCapabilities: Capabilities) async {
         let supports = peerCapabilities.incoming.contains(PacketTypes.sethuServiceState)
-            || peerCapabilities.outgoing.contains(PacketTypes.sethuServiceState)
         if supports {
             lock.withLock { _ = capableDevices.insert(deviceId) }
+        } else {
+            _ = lock.withLock { capableDevices.remove(deviceId) }
         }
         await sendAnnouncement(to: deviceId)
     }
 
     public func devicePaired(deviceId: String, peerCapabilities: Capabilities) async {
         let supports = peerCapabilities.incoming.contains(PacketTypes.sethuServiceState)
-            || peerCapabilities.outgoing.contains(PacketTypes.sethuServiceState)
         if supports {
             lock.withLock { _ = capableDevices.insert(deviceId) }
+        } else {
+            _ = lock.withLock { capableDevices.remove(deviceId) }
         }
         // Initial state may have been dropped before pairing completed.
         await sendAnnouncement(to: deviceId)
     }
 
     public func deviceDisconnected(deviceId: String) async {
-        lock.withLock { capableDevices.remove(deviceId) }
+        _ = lock.withLock { capableDevices.remove(deviceId) }
     }
 
     public func handlePacket(_ packet: NetworkPacket, from deviceId: String) async {

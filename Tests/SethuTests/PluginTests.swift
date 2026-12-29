@@ -380,6 +380,74 @@ final class PluginTests: XCTestCase {
         await plugin.deactivate()
     }
 
+    func testClipboardOTPIsNeverPersistedOrBroadcastAsHistoryAndPurgeRemovesDeviceHistory() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sethu-otp-history-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let historyURL = directory.appendingPathComponent("pasteboard-history.json")
+        let recorder = PluginContextRecorder()
+        let clipboard = MockClipboard(text: "", changeCount: 1)
+        let plugin = ClipboardPlugin(
+            clipboard: clipboard,
+            pollInterval: 0,
+            now: { Date(timeIntervalSince1970: 1_000) },
+            historyURL: historyURL
+        )
+        await plugin.activate(context: recorder.context)
+        let peerCaps = Capabilities(
+            incoming: [PacketTypes.clipboard, PacketTypes.clipboardConnect, PacketTypes.sethuPasteboardHistory],
+            outgoing: [PacketTypes.clipboard, PacketTypes.clipboardConnect, PacketTypes.sethuPasteboardHistory]
+        )
+        await plugin.deviceConnected(deviceId: deviceId, peerCapabilities: peerCaps)
+
+        clipboard.simulateLocalCopy("Your OTP is 482910")
+        recorder.clear()
+        await plugin.pollClipboard()
+        XCTAssertTrue(plugin.allHistory.isEmpty)
+        XCTAssertFalse(recorder.sent.contains { $0.type == PacketTypes.sethuPasteboardHistory })
+        XCTAssertTrue(recorder.sent.contains { $0.type == PacketTypes.clipboard })
+
+        // Hostile/legacy peer history entries with OTPs are ignored.
+        await plugin.handlePacket(
+            try NetworkPacket(type: PacketTypes.sethuPasteboardHistory, body: [
+                "id": .string("otp-1"), "kind": .string("otp"), "text": .string("Your OTP is 123456"),
+                "timestamp": .number(1_000_000)
+            ]),
+            from: deviceId
+        )
+        XCTAssertTrue(plugin.allHistory.isEmpty)
+
+        // Remote clipboard OTP surfaces a transient HUD event but no history.
+        recorder.clear()
+        await plugin.handlePacket(
+            try NetworkPacket(type: PacketTypes.clipboard, body: ["content": .string("Your verification code is 987654")]),
+            from: deviceId
+        )
+        XCTAssertTrue(plugin.allHistory.isEmpty)
+        XCTAssertTrue(recorder.events.contains { event in
+            if case .otpDetected(_, let code, _) = event { return code == "987654" }
+            return false
+        })
+        XCTAssertFalse(recorder.sent.contains { $0.type == PacketTypes.sethuPasteboardHistory })
+
+        // Normal history from the peer is stored, then purged on forget.
+        await plugin.handlePacket(
+            try NetworkPacket(type: PacketTypes.sethuPasteboardHistory, body: [
+                "id": .string("note-1"), "kind": .string("text"), "text": .string("ordinary clipboard"),
+                "timestamp": .number(2_000_000)
+            ]),
+            from: deviceId
+        )
+        XCTAssertEqual(plugin.allHistory.map(\.text), ["ordinary clipboard"])
+        plugin.purge(deviceId: deviceId)
+        XCTAssertTrue(plugin.allHistory.isEmpty)
+        let persisted = (try? String(contentsOf: historyURL, encoding: .utf8)) ?? "[]"
+        XCTAssertFalse(persisted.contains("482910"))
+        XCTAssertFalse(persisted.contains("ordinary clipboard"))
+
+        await plugin.deactivate()
+    }
+
     // MARK: - Connectivity report plugin
 
     func testConnectivityPluginRequestAndReport() async throws {

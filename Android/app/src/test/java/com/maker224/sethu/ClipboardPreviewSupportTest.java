@@ -32,4 +32,33 @@ public final class ClipboardPreviewSupportTest {
         assertEquals("Clipboard: (empty)", ClipboardPreviewSupport.format("  \n \t "));
         assertEquals("Clipboard: (empty)", ClipboardPreviewSupport.format(null));
     }
+
+    @Test
+    public void capsHostedUrlAndNeverSplitsSurrogatePairs() {
+        StringBuilder hugeHost = new StringBuilder("https://");
+        for (int i = 0; i < 500; i++) hugeHost.append('a');
+        hugeHost.append(".example/path");
+        String preview = ClipboardPreviewSupport.format(hugeHost.toString());
+        assertTrue(preview.startsWith("Clipboard: Copied Link • "));
+        assertTrue(preview.length() <= "Clipboard: Copied Link • ".length()
+                + ClipboardPreviewSupport.MAX_HOST_CHARS);
+        assertTrue(preview.endsWith("…"));
+
+        // Emoji at the truncation boundary (2 UTF-16 code units) must not be split.
+        String emoji = "\uD83D\uDE00";
+        String boundary = new String(new char[ClipboardPreviewSupport.MAX_PLAIN_CHARS - 1]).replace('\0', 'a')
+                + emoji + "tail";
+        String capped = ClipboardPreviewSupport.format(boundary);
+        assertTrue(capped.endsWith("…"));
+        for (int i = 0; i < capped.length(); i++) {
+            char ch = capped.charAt(i);
+            if (Character.isHighSurrogate(ch)) {
+                assertTrue("high surrogate must be followed by low surrogate", i + 1 < capped.length()
+                        && Character.isLowSurrogate(capped.charAt(i + 1)));
+                i++;
+            } else {
+                assertTrue("unpaired low surrogate", !Character.isLowSurrogate(ch));
+            }
+        }
+    }
 }

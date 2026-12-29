@@ -191,18 +191,12 @@ public actor DeviceManager {
         if running { return }
         running = true
 
-        var keptIdentityNames: Set<String> = []
         let storedPaired = (try store.loadAll()).sorted { $0.pairedAt > $1.pairedAt }
         for paired in storedPaired {
-            let identityKey = normalizedDeviceName(paired.name)
-                + "|" + paired.deviceType.rawValue
-            if keptIdentityNames.contains(identityKey) {
-                // Superseded session for the same phone identity (e.g. after
-                // an Android app reset) must not linger as a duplicate device.
-                try? store.remove(deviceId: paired.deviceId)
-                continue
-            }
-            keptIdentityNames.insert(identityKey)
+            // Never delete pinned trust based on a display-name heuristic:
+            // two paired phones can legitimately share a name/type, and names
+            // are peer-controlled. Only explicit user unpair/supersede-by-ID
+            // may remove trust.
             let capabilities = Capabilities(
                 incoming: paired.incomingCapabilities,
                 outgoing: paired.outgoingCapabilities
@@ -375,6 +369,16 @@ public actor DeviceManager {
             },
             publish: { [weak self] event in
                 await self?.publishPluginEvent(event)
+            },
+            receivePayloadToFile: { [weak self] packet, deviceId, destinationURL, progress, shouldCancel in
+                guard let self else { throw DeviceManagerError.notRunning }
+                return try await self.receivePayloadToFile(
+                    packet,
+                    from: deviceId,
+                    to: destinationURL,
+                    progress: progress,
+                    shouldCancel: shouldCancel
+                )
             }
         )
     }
@@ -649,15 +653,11 @@ public actor DeviceManager {
         }
     }
 
-    /// A newly completed pairing for the same phone replaces any older paired
-    /// session with the same visible name/type (e.g. after Android app data reset).
+    /// Legacy helper retained for call-site clarity. Display names are
+    /// peer-controlled, so pairing completion must NEVER evict another
+    /// device's pinned trust or plugin settings by name/type.
     private func pruneSupersededPairedSessions(keeping deviceId: String, name: String?, deviceType: DeviceType?) {
-        let staleIds = devices.filter { id, device in
-            id != deviceId && sameIdentityNameAndType(name: name, deviceType: deviceType, as: device)
-        }.map(\.key)
-        for id in staleIds {
-            removeDeviceEntry(id, removePairing: true)
-        }
+        _ = (deviceId, name, deviceType)
     }
 
     /// Deterministic LAN auto-connect: only the lexicographically smaller
@@ -909,6 +909,13 @@ public actor DeviceManager {
             return
         }
         let deviceId = link.peerIdentity.deviceId
+        // Reject self-connections/self-pairing before creating any device row,
+        // pairing session or plugin state under our own device ID.
+        guard deviceId != localIdentity.deviceId else {
+            log.error("Rejected self-connection claiming local device ID")
+            link.close()
+            return
+        }
         // Preferred-link rule: an existing connected link wins; duplicate
         // incoming/outgoing links for the same device are closed.
         // Deterministic preferred link: only the lexicographically smaller
@@ -1181,6 +1188,7 @@ public actor DeviceManager {
                         throw error
                     }
                 }
+                link.isRelay = true
                 await self?.finishRelayConnect(deviceId: deviceId, outcome: .success(link))
             } catch {
                 await self?.finishRelayConnect(
@@ -1310,12 +1318,16 @@ public actor DeviceManager {
         case .unpaired(let id):
             if var managed = devices[deviceId] {
                 managed.isPaired = false
+                // Forget Device must not leave peer clipboard/feed/SMS/transfer
+                // data or plugin settings behind in memory.
+                managed.pluginState = DevicePluginState()
                 managed.availablePlugins = computeAvailablePlugins(
                     capabilities: managed.capabilities,
                     deviceId: deviceId
                 )
                 devices[deviceId] = managed
             }
+            try? pluginSettings.removeDevice(deviceId)
             emitSnapshot()
             continuation.yield(.unpaired(deviceId: id))
         case .failed(_, let message):
@@ -1437,6 +1449,24 @@ public actor DeviceManager {
         }
         return try await link.receivePayload(
             for: packet,
+            progress: progress,
+            shouldCancel: shouldCancel
+        )
+    }
+
+    public func receivePayloadToFile(
+        _ packet: NetworkPacket,
+        from deviceId: String,
+        to destinationURL: URL,
+        progress: (@Sendable (Int64, Int64) -> Void)? = nil,
+        shouldCancel: (@Sendable () -> Bool)? = nil
+    ) async throws -> Int64 {
+        guard let link = links[deviceId] else {
+            throw DeviceManagerError.noActiveLink(deviceId)
+        }
+        return try await link.receivePayloadToFile(
+            for: packet,
+            to: destinationURL,
             progress: progress,
             shouldCancel: shouldCancel
         )

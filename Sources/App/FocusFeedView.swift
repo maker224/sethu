@@ -351,6 +351,8 @@ struct FocusFeedGroupCard: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(notification.title.isEmpty ? notification.appName : notification.title)
                     .font(.callout.weight(.medium))
+                    .lineLimit(3)
+                    .truncationMode(.tail)
                 Spacer()
                 if let time = notification.time {
                     Text(time, style: .time)
@@ -367,8 +369,10 @@ struct FocusFeedGroupCard: View {
             if notification.requestReplyId != nil {
                 replyThread(notification)
             } else if !notification.text.isEmpty {
-                Text(notification.text)
+                Text(String(notification.text.prefix(4_000)))
                     .font(.callout)
+                    .lineLimit(12)
+                    .truncationMode(.tail)
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -401,18 +405,22 @@ struct FocusFeedGroupCard: View {
             }
 
             if !notification.actions.isEmpty {
-                HStack(spacing: 6) {
-                    ForEach(notification.actions, id: \.self) { action in
-                        Button(action) {
-                            model.activateNotificationAction(
-                                notificationId: notification.id,
-                                deviceId: notification.deviceId,
-                                action: action
-                            )
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 6) {
+                        ForEach(notification.actions.prefix(5), id: \.self) { action in
+                            Button(String(action.prefix(40))) {
+                                model.activateNotificationAction(
+                                    notificationId: notification.id,
+                                    deviceId: notification.deviceId,
+                                    action: action
+                                )
+                            }
+                            .lineLimit(1)
+                            .controlSize(.small)
                         }
-                        .controlSize(.small)
                     }
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .padding(10)

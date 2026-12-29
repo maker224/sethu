@@ -180,7 +180,7 @@ public enum HandoffScreenshotFilter {
 /// reports newly created screenshot images. Opt-in through Settings.
 public final class HandoffScreenshotWatcher: @unchecked Sendable {
     private let lock = NSLock()
-    private let queue = DispatchQueue(label: "com.maker224.sethu.handoff.fsevents")
+    private let queue = DispatchQueue(label: "com.maker224.sethu.handoff.fsevents", qos: .userInteractive)
     private let fileManager: FileManager
     private let onScreenshot: @Sendable (URL) -> Void
     private var stream: FSEventStreamRef?

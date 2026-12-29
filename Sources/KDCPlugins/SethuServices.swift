@@ -87,7 +87,7 @@ public enum SethuServiceMode: String, Sendable, Equatable {
     public var detail: String {
         switch self {
         case .native: return "Using Sethu's encrypted service envelope"
-        case .compatible: return "Using silent compatibility fallback"
+        case .compatible: return "Using Sethu core compatibility channels"
         case .disabled: return "Turned off for this device"
         case .unavailable: return "Peer does not advertise this service"
         }
@@ -145,7 +145,7 @@ public enum SethuServiceCatalog {
             id: "link",
             name: "Sethu Link",
             tagline: "Trusted discovery, pairing and presence",
-            summary: "Owns discovery, pairing trust, the encrypted LAN link and lightweight presence checks. Sethu peers exchange the service directory here; standard compatibility ping remains the fallback.",
+            summary: "Owns discovery, pairing trust, the encrypted LAN link and lightweight presence checks. Sethu peers exchange the service directory here; Sethu core ping remains the fallback for older Sethu peers.",
             symbolName: "link.circle.fill",
             surface: .bridge,
             pluginIds: ["ping"],
@@ -185,9 +185,8 @@ public enum SethuServiceCatalog {
             symbolName: "tray.and.arrow.down.fill",
             surface: .drop,
             pluginIds: ["share", "sftp"],
-            nativePacketTypes: [PacketTypes.sethuVaultSync],
+            nativePacketTypes: [PacketTypes.shareRequest, PacketTypes.shareRequestUpdate],
             legacyPacketTypes: [
-                PacketTypes.shareRequest, PacketTypes.shareRequestUpdate,
                 PacketTypes.sftp, PacketTypes.sftpRequest
             ]
         ),

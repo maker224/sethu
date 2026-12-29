@@ -433,15 +433,20 @@ final class SmsSupport {
         try {
             cursor = resolver.query(partUri, new String[] { "ct", "name", "_data" }, null, null, null);
             if (cursor != null && cursor.moveToFirst()) {
-                if (cursor.getColumnIndex("ct") >= 0 && !cursor.isNull(cursor.getColumnIndex("ct"))) {
-                    String value = cursor.getString(cursor.getColumnIndex("ct"));
+                int ctIndex = cursor.getColumnIndex("ct");
+                if (ctIndex >= 0 && !cursor.isNull(ctIndex)) {
+                    String value = cursor.getString(ctIndex);
                     if (value != null && !value.trim().isEmpty()) mime = value.trim();
                 }
-                if (cursor.getColumnIndex("name") >= 0 && !cursor.isNull(cursor.getColumnIndex("name"))) {
-                    name = cursor.getString(cursor.getColumnIndex("name"));
+                int nameIndex = cursor.getColumnIndex("name");
+                if (nameIndex >= 0 && !cursor.isNull(nameIndex)) {
+                    String value = cursor.getString(nameIndex);
+                    if (value != null) name = value;
                 }
-                if (cursor.getColumnIndex("_data") >= 0 && !cursor.isNull(cursor.getColumnIndex("_data"))) {
-                    dataPath = cursor.getString(cursor.getColumnIndex("_data"));
+                int dataIndex = cursor.getColumnIndex("_data");
+                if (dataIndex >= 0 && !cursor.isNull(dataIndex)) {
+                    String value = cursor.getString(dataIndex);
+                    if (value != null) dataPath = value;
                 }
             }
         } catch (Exception queryError) {
@@ -467,21 +472,18 @@ final class SmsSupport {
         }
         File temp = File.createTempFile("sms-attachment-", ".tmp", app.getCacheDir());
         long total = 0;
-        try {
-            InputStream input = resolver.openInputStream(partUri);
-            if (input == null) throw new IOException("Could not open MMS part " + partId);
-            try (InputStream in = input;
-                 OutputStream out = new FileOutputStream(temp)) {
-                byte[] buffer = new byte[64 * 1024];
-                int value;
-                while ((value = in.read(buffer)) > 0) {
-                    total += value;
-                    if (total > ShareSupport.MAX_SMS_ATTACHMENT_SIZE) {
-                        throw new IOException("SMS attachment exceeds maximum size of "
-                                + ShareSupport.MAX_SMS_ATTACHMENT_SIZE + " bytes");
-                    }
-                    out.write(buffer, 0, value);
+        try (InputStream in = resolver.openInputStream(partUri);
+             OutputStream out = new FileOutputStream(temp)) {
+            if (in == null) throw new IOException("Could not open MMS part " + partId);
+            byte[] buffer = new byte[64 * 1024];
+            int value;
+            while ((value = in.read(buffer)) > 0) {
+                total += value;
+                if (total > ShareSupport.MAX_SMS_ATTACHMENT_SIZE) {
+                    throw new IOException("SMS attachment exceeds maximum size of "
+                            + ShareSupport.MAX_SMS_ATTACHMENT_SIZE + " bytes");
                 }
+                out.write(buffer, 0, value);
             }
         } catch (Exception e) {
             try { temp.delete(); } catch (Exception ignored) {}

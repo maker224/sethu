@@ -43,14 +43,18 @@ public final class TLSIdentity: @unchecked Sendable {
         var createdKeychain: SecKeychain?
         let password = UUID().uuidString
         self.passphrase = password
-        let createStatus = SecKeychainCreate(
-            path,
-            UInt32(password.utf8.count),
-            password,
-            false,
-            nil,
-            &createdKeychain
-        )
+        let createStatus: OSStatus = path.withCString { pathPointer in
+            password.withCString { passwordPointer in
+                kdcSecKeychainCreate(
+                    pathPointer,
+                    UInt32(password.utf8.count),
+                    passwordPointer,
+                    DarwinBoolean(false),
+                    nil,
+                    &createdKeychain
+                )
+            }
+        }
         guard createStatus == errSecSuccess, let createdKeychain else {
             try? FileManager.default.removeItem(at: directory)
             throw TLSIdentityError.keychainCreationFailed(createStatus)
@@ -64,9 +68,9 @@ public final class TLSIdentity: @unchecked Sendable {
             useLockInterval: false,
             lockInterval: 0
         )
-        _ = SecKeychainSetSettings(createdKeychain, &settings)
+        _ = kdcSecKeychainSetSettings(createdKeychain, &settings)
         password.withCString { pointer in
-            _ = SecKeychainUnlock(createdKeychain, UInt32(strlen(pointer)), pointer, true)
+            _ = kdcSecKeychainUnlock(createdKeychain, UInt32(strlen(pointer)), UnsafeRawPointer(pointer), DarwinBoolean(true))
         }
 
         do {
@@ -124,7 +128,7 @@ public final class TLSIdentity: @unchecked Sendable {
             self.keychainPath = path
             self.directoryURL = directory
         } catch {
-            SecKeychainDelete(createdKeychain)
+            _ = kdcSecKeychainDelete(createdKeychain)
             try? FileManager.default.removeItem(at: directory)
             throw error
         }
@@ -138,13 +142,13 @@ public final class TLSIdentity: @unchecked Sendable {
     /// prompts are disabled before SecureTransport accesses the private key
     /// during a TLS handshake (including offline reconnect attempts).
     public func prepareForTLS() {
-        SecKeychainSetUserInteractionAllowed(false)
+        _ = kdcSecKeychainSetUserInteractionAllowed(DarwinBoolean(false))
         lock.lock()
         let current = keychain
         lock.unlock()
         guard let current else { return }
         passphrase.withCString { pointer in
-            _ = SecKeychainUnlock(current, UInt32(strlen(pointer)), pointer, true)
+            _ = kdcSecKeychainUnlock(current, UInt32(strlen(pointer)), UnsafeRawPointer(pointer), DarwinBoolean(true))
         }
     }
 
@@ -159,7 +163,7 @@ public final class TLSIdentity: @unchecked Sendable {
         keychain = nil
         lock.unlock()
         if let keychainToDelete {
-            SecKeychainDelete(keychainToDelete)
+            _ = kdcSecKeychainDelete(keychainToDelete)
         }
         try? FileManager.default.removeItem(at: directoryURL)
     }

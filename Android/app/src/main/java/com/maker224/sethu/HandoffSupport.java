@@ -179,12 +179,12 @@ public final class HandoffSupport {
             item.id = id;
             item.kind = kind;
             item.createdAtMs = createdAt;
-            item.sourceDeviceId = source;
-            item.title = body.optString("title", "");
+            item.sourceDeviceId = capText(source, 128);
+            item.title = capText(body.optString("title", ""), 200);
             item.textContent = body.has("textContent") && !body.isNull("textContent")
-                    ? body.optString("textContent", "") : null;
+                    ? capText(body.optString("textContent", ""), 16_000) : null;
             item.ocrText = body.has("ocrText") && !body.isNull("ocrText")
-                    ? body.optString("ocrText", "") : null;
+                    ? capText(body.optString("ocrText", ""), 16_000) : null;
             item.attachment = attachment;
             item.status = status;
             return item;
@@ -226,6 +226,11 @@ public final class HandoffSupport {
 
     public static boolean isUuid(String value) {
         return value != null && UUID_PATTERN.matcher(value).matches();
+    }
+
+    private static String capText(String value, int max) {
+        if (value == null) return "";
+        return value.length() <= max ? value : value.substring(0, max);
     }
 
     public static boolean isValidKind(String kind) {
@@ -724,6 +729,27 @@ public final class HandoffSupport {
             items.clear();
             outboxOrder.clear();
             save();
+        }
+
+        /**
+         * Removes queue/inbox items targeted to or authored by a forgotten
+         * peer. Returns the removed items so the caller can delete local
+         * attachment copies (never user-owned source files).
+         */
+        public synchronized List<Item> removeForPeer(String deviceId) {
+            List<Item> removed = new ArrayList<>();
+            if (deviceId == null || deviceId.isEmpty()) return removed;
+            for (String id : new ArrayList<>(items.keySet())) {
+                Item item = items.get(id);
+                if (item == null) continue;
+                if (eq(item.targetDeviceId, deviceId) || eq(item.sourceDeviceId, deviceId)) {
+                    removed.add(item);
+                    items.remove(id);
+                    outboxOrder.remove(id);
+                }
+            }
+            if (!removed.isEmpty()) save();
+            return removed;
         }
 
         private void pruneLocked() {

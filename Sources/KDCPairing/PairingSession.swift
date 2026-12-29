@@ -5,6 +5,8 @@ public enum PairingError: Error, Equatable, Sendable {
     case requestInProgress
     case incomingRequestPending
     case noIncomingRequest
+    case requestExpired
+    case selfPairing
     case persistenceFailed(String)
 }
 
@@ -83,7 +85,9 @@ public final class PairingSession: @unchecked Sendable {
     /// Starts pairing from this device: sends `sethu.pair` with a fresh
     /// timestamp and emits the verification code to display.
     public func requestPairing() throws {
+        guard deviceId != localIdentity.deviceId else { throw PairingError.selfPairing }
         lock.lock()
+        let previousState = state
         switch state {
         case .paired:
             lock.unlock()
@@ -97,30 +101,56 @@ public final class PairingSession: @unchecked Sendable {
         case .idle, .rejected, .timedOut:
             break
         }
-        lock.unlock()
-
         let timestamp = Int64(now().timeIntervalSince1970)
         let code = verificationCode(timestamp: timestamp)
         let deadline = now().addingTimeInterval(timeout)
-        let packet = try NetworkPacket.pair(PairRequest(pair: true, timestamp: timestamp))
-        try link.send(packet)
-
-        lock.lock()
+        // Enter .requesting BEFORE sending so a fast reply from the peer
+        // cannot be processed while this side still looks .idle.
         state = .requesting(timestamp: timestamp, code: code, deadline: deadline)
         startTimerLocked()
         lock.unlock()
+
+        let packet = try NetworkPacket.pair(PairRequest(pair: true, timestamp: timestamp))
+        do {
+            try link.send(packet)
+        } catch {
+            lock.lock()
+            if case .requesting = state {
+                stopTimerLocked()
+                state = previousState
+            }
+            lock.unlock()
+            throw error
+        }
         continuation.yield(.requestSent(deviceId: deviceId, code: code, deadline: deadline))
     }
 
     /// Accepts a pending incoming pairing request: replies `pair: true`, pins
     /// the peer certificate and persists the paired device.
     public func acceptIncomingRequest() throws {
+        guard deviceId != localIdentity.deviceId else { throw PairingError.selfPairing }
+        let expired: Bool
         lock.lock()
-        guard case .incomingRequest = state else {
+        guard case .incomingRequest(_, _, let deadline) = state else {
             lock.unlock()
             throw PairingError.noIncomingRequest
         }
+        if now() > deadline {
+            stopTimerLocked()
+            state = .timedOut
+            expired = true
+        } else {
+            expired = false
+        }
         lock.unlock()
+
+        if expired {
+            if let packet = try? NetworkPacket.pair(PairRequest(pair: false)) {
+                try? link.send(packet)
+            }
+            continuation.yield(.timedOut(deviceId: deviceId))
+            throw PairingError.requestExpired
+        }
 
         let reply = try NetworkPacket.pair(PairRequest(pair: true))
         try link.send(reply)
@@ -168,6 +198,12 @@ public final class PairingSession: @unchecked Sendable {
     /// Processes an incoming `sethu.pair` packet. Other packet types are ignored.
     public func handle(_ packet: NetworkPacket) {
         guard packet.type == PacketTypes.pair else { return }
+        // A peer claiming our own device ID is always invalid: reject before
+        // any state transition or pairing prompt can be created.
+        guard deviceId != localIdentity.deviceId else {
+            continuation.yield(.failed(deviceId: deviceId, message: "Rejected pairing with self device ID"))
+            return
+        }
         let request: PairRequest
         do {
             request = try packet.parsePairRequest()
@@ -195,59 +231,69 @@ public final class PairingSession: @unchecked Sendable {
             return
         }
 
+        var emit: (code: String, deadline: Date)?
         lock.lock()
         switch state {
         case .paired:
             lock.unlock()
             return
-        case .requesting(let ourTimestamp, _, _):
-            lock.unlock()
+        case .requesting(let ourTimestamp, _, let deadline):
+            // The peer echoing our plaintext timestamp must NOT auto-complete
+            // pairing: show it as an incoming request so the user can compare
+            // the verification code and explicitly accept/reject it.
             if timestamp == ourTimestamp {
-                completePairing()
+                let code = verificationCode(timestamp: timestamp)
+                state = .incomingRequest(timestamp: timestamp, code: code, deadline: deadline)
+                emit = (code, deadline)
             }
-            return
-        case .incomingRequest(let existingTimestamp, _, _):
             lock.unlock()
-            if timestamp != existingTimestamp {
-                // Keep the first pending request; ignore conflicting duplicates.
-                return
-            }
-            // Duplicate of the pending request: re-emit the prompt/code.
+        case .incomingRequest:
+            // Duplicate/conflicting requests never re-arm the deadline or
+            // re-prompt: the first pending request stays authoritative.
+            lock.unlock()
+            return
+        case .rejected, .timedOut:
+            // A rejected/timed-out peer cannot immediately re-prompt by
+            // repeating requests; the local user must start a new request.
+            lock.unlock()
+            return
+        case .idle:
             let code = verificationCode(timestamp: timestamp)
             let deadline = now().addingTimeInterval(timeout)
-            lock.lock()
             state = .incomingRequest(timestamp: timestamp, code: code, deadline: deadline)
             startTimerLocked()
-            lock.unlock()
-            continuation.yield(.requestReceived(deviceId: deviceId, code: code, deadline: deadline))
-            return
-        case .idle, .rejected, .timedOut:
+            emit = (code, deadline)
             lock.unlock()
         }
-
-        let code = verificationCode(timestamp: timestamp)
-        let deadline = now().addingTimeInterval(timeout)
-        lock.lock()
-        // Re-check after re-acquiring the lock.
-        if case .incomingRequest = state {
-            lock.unlock()
-            return
+        if let emit {
+            continuation.yield(.requestReceived(deviceId: deviceId, code: emit.code, deadline: emit.deadline))
         }
-        state = .incomingRequest(timestamp: timestamp, code: code, deadline: deadline)
-        startTimerLocked()
-        lock.unlock()
-        continuation.yield(.requestReceived(deviceId: deviceId, code: code, deadline: deadline))
     }
 
     private func handlePairAccepted() {
         lock.lock()
         let isRequesting: Bool
-        if case .requesting = state {
-            isRequesting = true
+        var expired = false
+        if case .requesting(_, _, let deadline) = state {
+            if now() > deadline {
+                stopTimerLocked()
+                state = .timedOut
+                expired = true
+                isRequesting = false
+            } else {
+                isRequesting = true
+            }
         } else {
             isRequesting = false
         }
         lock.unlock()
+        if expired {
+            if let packet = try? NetworkPacket.pair(PairRequest(pair: false)) {
+                try? link.send(packet)
+            }
+            continuation.yield(.timedOut(deviceId: deviceId))
+            return
+        }
         guard isRequesting else { return }
         completePairing()
     }
@@ -277,6 +323,10 @@ public final class PairingSession: @unchecked Sendable {
     // MARK: - Completion / timeout
 
     private func completePairing() {
+        guard deviceId != localIdentity.deviceId else {
+            continuation.yield(.failed(deviceId: deviceId, message: "Refused to pair with self device ID"))
+            return
+        }
         let pairedAt = now()
         let device = PairedDevice(
             peerIdentity: link.peerIdentity,

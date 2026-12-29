@@ -20,7 +20,7 @@ struct PasteboardTimelineView: View {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Pasteboard Timeline")
                             .font(.largeTitle.weight(.semibold))
-                        Text("Last 20 copied items synced privately over LAN. OTP codes auto-clear from the clipboard after 60 seconds.")
+                        Text("Last 20 copied items synced privately over LAN, Relay or Tailscale. OTP codes auto-clear from the clipboard after 60 seconds and are never saved to history.")
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -125,7 +125,11 @@ private struct PasteboardTimelineRow: View {
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(accent)
                     if let source = item.sourceApp, !source.isEmpty {
-                        Text("· \(source)").font(.caption2).foregroundStyle(.secondary)
+                        Text("· \(source)")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                     }
                     Spacer()
                     Text(item.timestamp, style: .relative)

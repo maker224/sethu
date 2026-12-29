@@ -21,7 +21,7 @@
             android:textStyle="bold"
             android:singleLine="true"
             android:ellipsize="end"
-            android:text="Sethu" />
+            android:text="@string/widget_default_title" />
         <TextView
             android:id="@+id/widget_status"
             android:layout_width="wrap_content"
@@ -29,7 +29,7 @@
             android:textSize="12sp"
             android:textStyle="bold"
             android:singleLine="true"
-            android:text="Offline" />
+            android:text="@string/widget_default_offline" />
     </LinearLayout>
 
     <TextView
@@ -40,7 +40,7 @@
         android:textSize="11sp"
         android:singleLine="true"
         android:ellipsize="end"
-        android:text="Waiting for Mac" />
+        android:text="@string/widget_default_waiting" />
 
     <TextView
         android:id="@+id/widget_metrics"
@@ -68,7 +68,7 @@
             android:drawableTop="@drawable/ic_widget_clipboard"
             android:text="@string/widget_action_clipboard"
             android:textColor="#FFFFFFFF"
-            android:textSize="10sp"
+            android:textSize="11sp"
             android:paddingTop="4dp"
             android:paddingBottom="2dp"
             android:textAllCaps="false" />
@@ -82,7 +82,7 @@
             android:drawableTop="@drawable/ic_widget_send"
             android:text="@string/widget_action_file"
             android:textColor="#FFFFFFFF"
-            android:textSize="10sp"
+            android:textSize="11sp"
             android:paddingTop="4dp"
             android:paddingBottom="2dp"
             android:textAllCaps="false" />
@@ -96,7 +96,7 @@
             android:drawableTop="@drawable/ic_widget_lock"
             android:text="@string/widget_action_stepaway"
             android:textColor="#FFFFFFFF"
-            android:textSize="10sp"
+            android:textSize="11sp"
             android:paddingTop="4dp"
             android:paddingBottom="2dp"
             android:textAllCaps="false" />
@@ -110,7 +110,7 @@
             android:drawableTop="@drawable/ic_widget_remote"
             android:text="@string/widget_action_remote"
             android:textColor="#FFFFFFFF"
-            android:textSize="10sp"
+            android:textSize="11sp"
             android:paddingTop="4dp"
             android:paddingBottom="2dp"
             android:textAllCaps="false" />

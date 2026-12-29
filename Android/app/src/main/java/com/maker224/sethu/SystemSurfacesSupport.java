@@ -8,6 +8,7 @@ final class SystemSurfacesSupport {
     static final String KEY_TILE_ACTION = "action";
     static final String PREFS_WIDGET = "sethu_widget";
     static final String KEY_WIDGET_STATE = "state";
+    static final String KEY_WIDGET_SIGNATURE = "state_signature";
 
     static final String ACTION_CLIPBOARD = "clipboard";
     static final String ACTION_STEP_AWAY = "stepAway";
@@ -149,6 +150,23 @@ final class SystemSurfacesSupport {
                 return new WidgetState();
             }
             return state;
+        }
+    }
+
+    /**
+     * Returns a change-detection signature that ignores volatile timestamps
+     * (`updatedAtMs`, and `lastSeenMs` while connected) so heartbeats and
+     * 150ms transfer ticks do not cause pointless widget writes/redraws.
+     */
+    static String widgetChangeSignature(String stateJson) {
+        if (stateJson == null) return "";
+        try {
+            JSONObject body = new JSONObject(stateJson);
+            body.remove("updatedAtMs");
+            if (body.optBoolean("connected", false)) body.remove("lastSeenMs");
+            return body.toString();
+        } catch (Exception ignored) {
+            return stateJson;
         }
     }
 

@@ -89,7 +89,7 @@ public final class TransportSocket: @unchecked Sendable {
         while let info = current {
             let sock = socket(info.pointee.ai_family, info.pointee.ai_socktype, info.pointee.ai_protocol)
             if sock < 0 {
-                lastReason = String(cString: strerror(errno))
+                lastReason = kdcDecodeCString(strerror(errno)!)
                 current = info.pointee.ai_next
                 continue
             }
@@ -115,14 +115,14 @@ public final class TransportSocket: @unchecked Sendable {
                         _ = fcntl(sock, F_SETFL, originalFlags)
                         return TransportSocket(fd: sock, remoteAddress: host, remotePort: port)
                     }
-                    lastReason = String(cString: strerror(socketError))
+                    lastReason = kdcDecodeCString(strerror(socketError)!)
                 } else if pollResult == 0 {
                     lastReason = "connection timed out"
                 } else {
-                    lastReason = String(cString: strerror(errno))
+                    lastReason = kdcDecodeCString(strerror(errno)!)
                 }
             } else {
-                lastReason = String(cString: strerror(errno))
+                lastReason = kdcDecodeCString(strerror(errno)!)
             }
             Darwin.close(sock)
             current = info.pointee.ai_next
@@ -143,7 +143,7 @@ public final class TransportSocket: @unchecked Sendable {
                 continue
             }
             if sent < 0 && errno == EINTR { continue }
-            throw TransportError.ioFailed("send failed: \(String(cString: strerror(errno)))")
+            throw TransportError.ioFailed("send failed: \(kdcDecodeCString(strerror(errno)!))")
         }
     }
 
@@ -161,7 +161,7 @@ public final class TransportSocket: @unchecked Sendable {
                 if errno == EAGAIN || errno == EWOULDBLOCK {
                     throw TransportError.ioFailed("timed out reading pre-TLS identity")
                 }
-                throw TransportError.ioFailed("recv failed: \(String(cString: strerror(errno)))")
+                throw TransportError.ioFailed("recv failed: \(kdcDecodeCString(strerror(errno)!))")
             }
             if byte == 0x0A {
                 if line.last == 0x0D {
@@ -194,7 +194,7 @@ public struct AcceptedConnection: @unchecked Sendable {
 public final class TCPListener: @unchecked Sendable {
     public let boundPort: UInt16
     private let listenFD: Int32
-    private let queue = DispatchQueue(label: "com.maker224.sethu.tcp.listener")
+    private let queue = DispatchQueue(label: "com.maker224.sethu.tcp.listener", qos: .userInitiated)
     private let lock = NSLock()
     private var source: DispatchSourceRead?
     private let onConnection: @Sendable (AcceptedConnection) -> Void
@@ -309,7 +309,7 @@ public final class TCPListener: @unchecked Sendable {
             var hostBuffer = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
             var peerIP = peerAddress.sin_addr
             inet_ntop(AF_INET, &peerIP, &hostBuffer, socklen_t(INET_ADDRSTRLEN))
-            let host = String(cString: hostBuffer)
+            let host = String(decoding: hostBuffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
             let port = UInt16(bigEndian: peerAddress.sin_port)
             let socket = TransportSocket(fd: acceptedFD, remoteAddress: host, remotePort: port)
             onConnection(AcceptedConnection(socket: socket, remoteAddress: host, remotePort: port))

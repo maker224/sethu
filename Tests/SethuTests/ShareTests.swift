@@ -354,27 +354,25 @@ final class ShareTests: XCTestCase {
 
         let urlPacket = try NetworkPacket(type: PacketTypes.shareRequest, body: ["url": .string("https://sethu.example")])
         await plugin.handlePacket(urlPacket, from: deviceId)
-        XCTAssertEqual(opener.openedURLs, [URL(string: "https://sethu.example")!])
+        // Default is safe: URL events are published but never auto-opened.
+        XCTAssertTrue(opener.openedURLs.isEmpty)
         XCTAssertTrue(recorder.eventsSnapshot.contains(.shareURLReceived(deviceId: deviceId, url: URL(string: "https://sethu.example")!)))
 
-        // Unsafe schemes are not opened.
-        let fileURL = try NetworkPacket(type: PacketTypes.shareRequest, body: ["url": .string("file:///etc/passwd")])
-        await plugin.handlePacket(fileURL, from: deviceId)
-        XCTAssertEqual(opener.openedURLs.count, 1)
-
-        // autoOpenURLs = false still publishes the event but does not open.
-        let silentOpener = MockShareURLOpener()
-        let silentPlugin = SharePlugin(
+        // Unsafe schemes are not opened even when auto-open is enabled locally.
+        let explicitOpener = MockShareURLOpener()
+        let explicitPlugin = SharePlugin(
             destinationDirectory: destination,
             clipboard: clipboard,
-            urlOpener: silentOpener,
-            autoOpenURLs: false
+            urlOpener: explicitOpener,
+            autoOpenURLs: true
         )
-        let silentRecorder = ShareTestRecorder()
-        await silentPlugin.activate(context: silentRecorder.context)
-        await silentPlugin.handlePacket(urlPacket, from: deviceId)
-        XCTAssertTrue(silentOpener.openedURLs.isEmpty)
-        XCTAssertTrue(silentRecorder.eventsSnapshot.contains(.shareURLReceived(deviceId: deviceId, url: URL(string: "https://sethu.example")!)))
+        let explicitRecorder = ShareTestRecorder()
+        await explicitPlugin.activate(context: explicitRecorder.context)
+        await explicitPlugin.handlePacket(urlPacket, from: deviceId)
+        XCTAssertEqual(explicitOpener.openedURLs, [URL(string: "https://sethu.example")!])
+        let fileURL = try NetworkPacket(type: PacketTypes.shareRequest, body: ["url": .string("file:///etc/passwd")])
+        await explicitPlugin.handlePacket(fileURL, from: deviceId)
+        XCTAssertEqual(explicitOpener.openedURLs.count, 1)
     }
 
     // MARK: - Incoming files
@@ -410,7 +408,8 @@ final class ShareTests: XCTestCase {
         XCTAssertEqual(transfer.state, .completed)
         XCTAssertEqual(transfer.savedURL, savedURL)
         XCTAssertEqual(transfer.bytesTransferred, Int64(payload.count))
-        XCTAssertEqual(opener.openedURLs, [savedURL])
+        // A remote `open: true` flag is ignored; default local setting is off.
+        XCTAssertTrue(opener.openedURLs.isEmpty)
         XCTAssertTrue(recorder.eventsSnapshot.contains { event in
             if case .shareTransferUpdated(_, let t) = event {
                 return t.id == transfer.id && t.state == .completed && t.savedURL == savedURL
@@ -436,7 +435,7 @@ final class ShareTests: XCTestCase {
         await plugin.handlePacket(secondPacket, from: deviceId)
         XCTAssertEqual(try Data(contentsOf: destination.appendingPathComponent("photo (1).jpg")), secondPayload)
         XCTAssertEqual(try Data(contentsOf: savedURL), payload)
-        XCTAssertEqual(opener.openedURLs.count, 1, "open flag false and autoOpenReceivedFiles false")
+        XCTAssertEqual(opener.openedURLs.count, 0, "remote open flags and default auto-open are both off")
     }
 
     func testIncomingFileWithEmptyTextOrInvalidURLIsAccepted() async throws {
@@ -621,6 +620,46 @@ final class ShareTests: XCTestCase {
             let decoded = try JSONDecoder().decode(ShareTransferState.self, from: data)
             XCTAssertEqual(decoded, state)
         }
+    }
+
+    func testDangerousIncomingFileIsNeverAutoOpenedEvenWhenLocalAutoOpenIsOn() async throws {
+        let recorder = ShareTestRecorder()
+        let destination = tempDirectory()
+        defer { try? FileManager.default.removeItem(at: destination) }
+        let opener = MockShareURLOpener()
+        let plugin = SharePlugin(
+            destinationDirectory: destination,
+            clipboard: MockClipboard(),
+            urlOpener: opener,
+            autoOpenReceivedFiles: true
+        )
+        await plugin.activate(context: recorder.context)
+
+        // Remote `open: true` plus local auto-open must still refuse scripts/apps.
+        let script = Data("#!/bin/sh\necho pwned\n".utf8)
+        recorder.setResponseData(script)
+        // Extension .command is not preview-safe even if a peer sets open: true.
+        let commandPacket = try NetworkPacket(
+            type: PacketTypes.shareRequest,
+            body: ["filename": .string("evil.command"), "open": .bool(true)],
+            payloadSize: Int64(script.count),
+            payloadTransferInfo: ["port": .number(1739)]
+        )
+        await plugin.handlePacket(commandPacket, from: deviceId)
+        XCTAssertEqual(try Data(contentsOf: destination.appendingPathComponent("evil.command")), script)
+        XCTAssertTrue(opener.openedURLs.isEmpty)
+
+        // A preview-safe image may open only because local auto-open was enabled.
+        let image = Data("fake-jpeg".utf8)
+        recorder.setResponseData(image)
+        let safe = try NetworkPacket(
+            type: PacketTypes.shareRequest,
+            body: ["filename": .string("photo.jpg")],
+            payloadSize: Int64(image.count),
+            payloadTransferInfo: ["port": .number(1739)]
+        )
+        await plugin.handlePacket(safe, from: deviceId)
+        XCTAssertEqual(opener.openedURLs, [destination.appendingPathComponent("photo.jpg")])
     }
 
     // MARK: - Cancellation

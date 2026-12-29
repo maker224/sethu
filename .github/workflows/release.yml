@@ -125,6 +125,28 @@ jobs:
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
           echo "Android release version: ${VERSION}"
 
+      - name: Configure Android release signing
+        env:
+          ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          ANDROID_RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_STORE_PASSWORD }}
+          ANDROID_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+          ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ -n "${ANDROID_RELEASE_KEYSTORE_BASE64:-}" ]; then
+            mkdir -p "$HOME/.android"
+            printf '%s' "$ANDROID_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$HOME/.android/sethu-release.keystore"
+            chmod 600 "$HOME/.android/sethu-release.keystore"
+            {
+              echo "SETHU_RELEASE_STORE_FILE=$HOME/.android/sethu-release.keystore"
+              echo "SETHU_RELEASE_STORE_PASSWORD=${ANDROID_RELEASE_STORE_PASSWORD:-sethu-release}"
+              echo "SETHU_RELEASE_KEY_ALIAS=${ANDROID_RELEASE_KEY_ALIAS:-sethu}"
+              echo "SETHU_RELEASE_KEY_PASSWORD=${ANDROID_RELEASE_KEY_PASSWORD:-sethu-release}"
+            } >> "$GITHUB_ENV"
+            echo "Android release keystore configured from repository secrets."
+          else
+            echo "::warning::ANDROID_RELEASE_KEYSTORE_BASE64 is not configured; build-android.sh will generate an ephemeral local release key."
+          fi
+
       - name: Build Android APK and checksum
         run: ./scripts/build-android.sh "${{ steps.version.outputs.version }}"
 

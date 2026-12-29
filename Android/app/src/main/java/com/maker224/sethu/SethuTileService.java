@@ -1,5 +1,6 @@
 package com.maker224.sethu;
 
+import android.annotation.SuppressLint;
 import android.app.PendingIntent;
 import android.content.Intent;
 import android.content.SharedPreferences;
@@ -96,6 +97,7 @@ public final class SethuTileService extends TileService {
         updateTileFromState();
     }
 
+    @SuppressLint("StartActivityAndCollapseDeprecated")
     private void openMainActivity(boolean openDrop, String tab) {
         Intent intent = new Intent(this, MainActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);

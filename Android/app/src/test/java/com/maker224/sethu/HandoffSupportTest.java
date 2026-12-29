@@ -318,4 +318,61 @@ public final class HandoffSupportTest {
         assertEquals("Report.pdf", resolved.filename);
         assertEquals("application/pdf", resolved.mimeType);
     }
+
+    @Test
+    public void removeForPeerPurgesIncomingAndTargetedOutgoingItems() throws Exception {
+        File dir = tempDir("handoff-purge");
+        HandoffSupport.QueueStore store = new HandoffSupport.QueueStore(new File(dir, "handoff-queue.json"));
+        String local = "local-device";
+        String peer = "peer-device";
+        HandoffSupport.Item incoming = new HandoffSupport.Item();
+        incoming.id = java.util.UUID.randomUUID().toString();
+        incoming.kind = HandoffSupport.KIND_TEXT;
+        incoming.createdAtMs = 100L;
+        incoming.sourceDeviceId = peer;
+        incoming.title = "from peer";
+        incoming.status = HandoffSupport.STATUS_DELIVERED;
+        store.insertIncomingIfNew(incoming);
+
+        HandoffSupport.Item outgoing = new HandoffSupport.Item();
+        outgoing.id = java.util.UUID.randomUUID().toString();
+        outgoing.kind = HandoffSupport.KIND_TEXT;
+        outgoing.createdAtMs = 101L;
+        outgoing.sourceDeviceId = local;
+        outgoing.title = "to peer";
+        store.enqueueOutgoing(outgoing, peer);
+
+        HandoffSupport.Item other = new HandoffSupport.Item();
+        other.id = java.util.UUID.randomUUID().toString();
+        other.kind = HandoffSupport.KIND_TEXT;
+        other.createdAtMs = 102L;
+        other.sourceDeviceId = local;
+        other.title = "to other";
+        store.enqueueOutgoing(other, "other-peer");
+
+        List<HandoffSupport.Item> removed = store.removeForPeer(peer);
+        assertEquals(2, removed.size());
+        assertTrue(store.item(incoming.id) == null);
+        assertTrue(store.item(outgoing.id) == null);
+        assertTrue(store.item(other.id) != null);
+        assertFalse(store.outboxOrder().contains(outgoing.id));
+    }
+
+    @Test
+    public void unknownPeerCapsTruncateOversizedMetadata() throws Exception {
+        JSONObject body = new JSONObject();
+        body.put("id", java.util.UUID.randomUUID().toString());
+        body.put("kind", HandoffSupport.KIND_TEXT);
+        body.put("createdAtMs", 100L);
+        body.put("sourceDeviceId", "peer");
+        body.put("title", new String(new char[500]).replace('\0', 't'));
+        body.put("textContent", new String(new char[20_000]).replace('\0', 'x'));
+        HandoffSupport.Item item = HandoffSupport.Item.fromWireJson(body, "peer");
+        assertTrue(item != null);
+        assertEquals(200, item.title.length());
+        assertEquals(16_000, item.textContent.length());
+        assertEquals(128, HandoffSupport.Item.fromWireJson(
+                body.put("sourceDeviceId", new String(new char[300]).replace('\0', 's')), "peer")
+                .sourceDeviceId.length());
+    }
 }

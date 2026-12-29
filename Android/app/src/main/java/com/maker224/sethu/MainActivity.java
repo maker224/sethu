@@ -161,6 +161,8 @@ public final class MainActivity extends Activity {
     private LinearLayout receivedFilesContainer;
     private LinearLayout activeTransfersContainer;
     private final Map<String, List<Float>> activeSpeedSamples = new LinkedHashMap<>();
+    private final Map<String, ActiveTransferHolder> activeTransferHolders = new LinkedHashMap<>();
+    private boolean activeTransfersEmptyShown = false;
     private LinearLayout pasteboardContainer;
     private LinearLayout handoffContainer;
     private String handoffRenderedSignature = "";
@@ -232,7 +234,11 @@ public final class MainActivity extends Activity {
     private final List<Button> tileActionButtons = new ArrayList<>();
 
     private SethuCore core;
+    private boolean activityResumed = false;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    // Process-wide handler so OTP clipboard auto-clear still fires after this
+    // Activity is destroyed (e.g. the user leaves the app within 60 seconds).
+    private static final Handler CLIPBOARD_CLEAR_HANDLER = new Handler(Looper.getMainLooper());
     private final ExecutorService updateExecutor = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "sethu-update-check");
         thread.setDaemon(true);
@@ -280,10 +286,19 @@ public final class MainActivity extends Activity {
     private boolean updateDownloadRunning = false;
     private boolean awaitingInstallPermission = false;
 
+    private boolean refreshPending = false;
+    private final Runnable refreshRunnable = () -> {
+        refreshPending = false;
+        if (activityResumed) refresh();
+    };
     private final SethuCore.Listener coreListener = new SethuCore.Listener() {
         @Override
         public void onSethuStateChanged() {
-            handler.post(MainActivity.this::refresh);
+            // Coalesce bursts (transfer ticks every 150ms, metrics every 5s)
+            // into at most ~5 UI rebuilds/sec while the screen is resumed.
+            if (refreshPending) return;
+            refreshPending = true;
+            handler.postDelayed(refreshRunnable, 200);
         }
     };
 
@@ -323,7 +338,6 @@ public final class MainActivity extends Activity {
         remoteManualMode = getSharedPreferences("sethu_remote", MODE_PRIVATE)
                 .getString("manual_mode", "auto");
         setContentView(buildRoot());
-        core.addListener(coreListener);
         core.ensureStarted();
         try {
             startForegroundService(new Intent(this, SethuForegroundService.class));
@@ -385,6 +399,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        activityResumed = true;
         core.addListener(coreListener);
         core.refreshCallSyncPermission();
         handler.removeCallbacks(clipboardTick);
@@ -408,15 +423,24 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onPause() {
+        activityResumed = false;
+        core.removeListener(coreListener);
         handler.removeCallbacks(clipboardTick);
         handler.removeCallbacks(remoteTicker);
+        handler.removeCallbacks(refreshRunnable);
+        refreshPending = false;
         super.onPause();
     }
 
     @Override
     protected void onDestroy() {
+        activityResumed = false;
         core.removeListener(coreListener);
         handler.removeCallbacksAndMessages(null);
+        if (actionOutputDialog != null) {
+            try { actionOutputDialog.dismiss(); } catch (Exception ignored) {}
+            actionOutputDialog = null;
+        }
         try {
             updateExecutor.shutdownNow();
         } catch (Exception ignored) {}
@@ -632,6 +656,18 @@ public final class MainActivity extends Activity {
         private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint rimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
+        private final RectF glowRect = new RectF();
+        private int cachedLeft = Integer.MIN_VALUE;
+        private int cachedTop = Integer.MIN_VALUE;
+        private int cachedRight = Integer.MIN_VALUE;
+        private int cachedBottom = Integer.MIN_VALUE;
+        private LinearGradient rimShader;
+        private static final int[] GLOW_ALPHAS = new int[] {0x2E, 0x20, 0x14, 0x0A};
+        private static final int[] RIM_COLORS_HIGHLIGHT = new int[] {0xFFF0F9FF, 0xFF7DD3FC, 0xFF38BDF8};
+        private static final float[] RIM_POSITIONS_HIGHLIGHT = new float[] {0f, 0.55f, 1f};
+        private static final int[] RIM_COLORS_NORMAL = new int[] {0x42FFFFFF, 0x0DFFFFFF};
+        private static final float[] RIM_POSITIONS_NORMAL = new float[] {0f, 1f};
 
         GlassSurfaceDrawable(int fillColor, float radius, float strokeWidth,
                              boolean highlighted, boolean addFrostBase) {
@@ -649,7 +685,7 @@ public final class MainActivity extends Activity {
             Rect bounds = getBounds();
             if (bounds.isEmpty()) return;
             float inset = strokeWidth * 0.5f;
-            RectF rect = new RectF(bounds.left + inset, bounds.top + inset,
+            rect.set(bounds.left + inset, bounds.top + inset,
                     bounds.right - inset, bounds.bottom - inset);
             float r = Math.max(0f, radius - inset);
             if (addFrostBase) {
@@ -665,25 +701,30 @@ public final class MainActivity extends Activity {
             if (highlighted) {
                 // Subtle inner cyan glow rings (kept inside the bounds so they
                 // are never clipped by the parent view).
-                int[] glowAlphas = new int[] {0x2E, 0x20, 0x14, 0x0A};
-                for (int i = 0; i < glowAlphas.length; i++) {
+                for (int i = 0; i < GLOW_ALPHAS.length; i++) {
                     float gi = strokeWidth * (i + 0.5f) + dp(i);
-                    RectF g = new RectF(rect.left + gi, rect.top + gi,
+                    glowRect.set(rect.left + gi, rect.top + gi,
                             rect.right - gi, rect.bottom - gi);
-                    if (g.width() <= 0 || g.height() <= 0) continue;
+                    if (glowRect.width() <= 0 || glowRect.height() <= 0) continue;
                     float gr = Math.max(0f, r - gi);
                     glowPaint.setStrokeWidth(dp(1));
-                    glowPaint.setColor((glowAlphas[i] << 24) | (COLOR_BLUE & 0x00FFFFFF));
-                    canvas.drawRoundRect(g, gr, gr, glowPaint);
+                    glowPaint.setColor((GLOW_ALPHAS[i] << 24) | (COLOR_BLUE & 0x00FFFFFF));
+                    canvas.drawRoundRect(glowRect, gr, gr, glowPaint);
                 }
             }
             rimPaint.setStrokeWidth(strokeWidth);
-            int[] rimColors = highlighted
-                    ? new int[] {0xFFF0F9FF, 0xFF7DD3FC, 0xFF38BDF8}
-                    : new int[] {0x42FFFFFF, 0x0DFFFFFF}; // 26% -> 5% white
-            float[] rimPositions = highlighted ? new float[] {0f, 0.55f, 1f} : new float[] {0f, 1f};
-            rimPaint.setShader(new LinearGradient(bounds.left, bounds.top, bounds.right, bounds.bottom,
-                    rimColors, rimPositions, Shader.TileMode.CLAMP));
+            if (rimShader == null || cachedLeft != bounds.left || cachedTop != bounds.top
+                    || cachedRight != bounds.right || cachedBottom != bounds.bottom) {
+                cachedLeft = bounds.left;
+                cachedTop = bounds.top;
+                cachedRight = bounds.right;
+                cachedBottom = bounds.bottom;
+                rimShader = new LinearGradient(bounds.left, bounds.top, bounds.right, bounds.bottom,
+                        highlighted ? RIM_COLORS_HIGHLIGHT : RIM_COLORS_NORMAL,
+                        highlighted ? RIM_POSITIONS_HIGHLIGHT : RIM_POSITIONS_NORMAL,
+                        Shader.TileMode.CLAMP);
+            }
+            rimPaint.setShader(rimShader);
             canvas.drawRoundRect(rect, r, r, rimPaint);
         }
 
@@ -706,6 +747,20 @@ public final class MainActivity extends Activity {
     /** Deep obsidian-blue canvas with radial midnight gradient and ambient glows. */
     private final class LiquidGlassBackdropView extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private int cachedWidth = -1;
+        private int cachedHeight = -1;
+        private Shader baseShader;
+        private Shader cyanShader;
+        private Shader indigoShader;
+        private Shader hazeShader;
+        private static final int[] BASE_COLORS = new int[] {0xFF0F172A, 0xFF080D18};
+        private static final float[] BASE_POSITIONS = new float[] {0f, 1f};
+        private static final int[] CYAN_COLORS = new int[] {0x3038BDF8, 0x1438BDF8, 0x0038BDF8};
+        private static final float[] CYAN_POSITIONS = new float[] {0f, 0.5f, 1f};
+        private static final int[] INDIGO_COLORS = new int[] {0x336366F1, 0x146366F1, 0x006366F1};
+        private static final float[] INDIGO_POSITIONS = new float[] {0f, 0.55f, 1f};
+        private static final int[] HAZE_COLORS = new int[] {0x1F38BDF8, 0x0038BDF8};
+        private static final float[] HAZE_POSITIONS = new float[] {0f, 1f};
 
         LiquidGlassBackdropView() {
             super(MainActivity.this);
@@ -713,24 +768,29 @@ public final class MainActivity extends Activity {
 
         @Override
         protected void onDraw(Canvas canvas) {
-            float w = Math.max(1f, getWidth());
-            float h = Math.max(1f, getHeight());
-            paint.setShader(new RadialGradient(w * 0.5f, h * 0.30f, Math.max(w, h) * 0.95f,
-                    new int[] {0xFF0F172A, 0xFF080D18}, new float[] {0f, 1f}, Shader.TileMode.CLAMP));
+            int width = getWidth();
+            int height = getHeight();
+            float w = Math.max(1f, width);
+            float h = Math.max(1f, height);
+            if (cachedWidth != width || cachedHeight != height || baseShader == null) {
+                cachedWidth = width;
+                cachedHeight = height;
+                baseShader = new RadialGradient(w * 0.5f, h * 0.30f, Math.max(w, h) * 0.95f,
+                        BASE_COLORS, BASE_POSITIONS, Shader.TileMode.CLAMP);
+                cyanShader = new RadialGradient(w * 0.86f, h * 0.12f, w * 0.62f,
+                        CYAN_COLORS, CYAN_POSITIONS, Shader.TileMode.CLAMP);
+                indigoShader = new RadialGradient(w * 0.10f, h * 0.78f, w * 0.68f,
+                        INDIGO_COLORS, INDIGO_POSITIONS, Shader.TileMode.CLAMP);
+                hazeShader = new RadialGradient(w * 0.70f, h * 0.92f, w * 0.50f,
+                        HAZE_COLORS, HAZE_POSITIONS, Shader.TileMode.CLAMP);
+            }
+            paint.setShader(baseShader);
             canvas.drawRect(0, 0, w, h, paint);
-            // Ambient cyan prism glow top-right.
-            paint.setShader(new RadialGradient(w * 0.86f, h * 0.12f, w * 0.62f,
-                    new int[] {0x3038BDF8, 0x1438BDF8, 0x0038BDF8},
-                    new float[] {0f, 0.5f, 1f}, Shader.TileMode.CLAMP));
+            paint.setShader(cyanShader);
             canvas.drawRect(0, 0, w, h, paint);
-            // Ambient indigo prism glow bottom-left.
-            paint.setShader(new RadialGradient(w * 0.10f, h * 0.78f, w * 0.68f,
-                    new int[] {0x336366F1, 0x146366F1, 0x006366F1},
-                    new float[] {0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+            paint.setShader(indigoShader);
             canvas.drawRect(0, 0, w, h, paint);
-            // Soft cyan haze near the bottom edge.
-            paint.setShader(new RadialGradient(w * 0.70f, h * 0.92f, w * 0.50f,
-                    new int[] {0x1F38BDF8, 0x0038BDF8}, new float[] {0f, 1f}, Shader.TileMode.CLAMP));
+            paint.setShader(hazeShader);
             canvas.drawRect(0, 0, w, h, paint);
             paint.setShader(null);
         }
@@ -751,6 +811,12 @@ public final class MainActivity extends Activity {
 
     private final class FrostedBackdropView extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private int cachedWidth = -1;
+        private int cachedHeight = -1;
+        private boolean cachedLiquid;
+        private Shader headerShader;
+        private static final int[] GLASS_HEADER_COLORS = new int[] {0xE60B101B, 0xCC1E3A5F, 0x2E38BDF8};
+        private static final float[] GLASS_HEADER_POSITIONS = new float[] {0f, 0.55f, 1f};
 
         FrostedBackdropView() {
             super(MainActivity.this);
@@ -758,14 +824,24 @@ public final class MainActivity extends Activity {
 
         @Override
         protected void onDraw(Canvas canvas) {
-            float w = Math.max(1f, getWidth());
-            float h = Math.max(1f, getHeight());
+            int width = getWidth();
+            int height = getHeight();
+            float w = Math.max(1f, width);
+            float h = Math.max(1f, height);
+            if (cachedWidth != width || cachedHeight != height || cachedLiquid != liquidGlass || headerShader == null) {
+                cachedWidth = width;
+                cachedHeight = height;
+                cachedLiquid = liquidGlass;
+                headerShader = liquidGlass
+                        ? new LinearGradient(0f, 0f, w, h, GLASS_HEADER_COLORS,
+                                GLASS_HEADER_POSITIONS, Shader.TileMode.CLAMP)
+                        : new LinearGradient(0f, 0f, w, h, COLOR_HEADER_GRADIENT,
+                                null, Shader.TileMode.CLAMP);
+            }
             if (liquidGlass) {
                 // Frosted obsidian header with subtle cyan/indigo prism glow.
                 paint.setAlpha(255);
-                paint.setShader(new LinearGradient(0f, 0f, w, h,
-                        new int[] {0xE60B101B, 0xCC1E3A5F, 0x2E38BDF8},
-                        new float[] {0f, 0.55f, 1f}, Shader.TileMode.CLAMP));
+                paint.setShader(headerShader);
                 canvas.drawRect(0f, 0f, w, h, paint);
                 paint.setShader(null);
                 paint.setColor(0x3338BDF8);
@@ -775,8 +851,7 @@ public final class MainActivity extends Activity {
                 return;
             }
             paint.setAlpha(255);
-            paint.setShader(new LinearGradient(0f, 0f, w, h,
-                    COLOR_HEADER_GRADIENT, null, Shader.TileMode.CLAMP));
+            paint.setShader(headerShader);
             canvas.drawRect(0f, 0f, w, h, paint);
             paint.setShader(null);
             paint.setColor(blendColor(COLOR_HEADER_GRADIENT[0], 0xFFFFFFFF, 0.45f));
@@ -834,7 +909,9 @@ public final class MainActivity extends Activity {
                         GradientDrawable.Orientation.TL_BR,
                         new int[] {0xFF0A6FA8, 0xFF4F46E5});
                 gradient.setCornerRadius(dp(20));
-                gradient.setPadding(dp(10), dp(6), dp(10), dp(6));
+                if (Build.VERSION.SDK_INT >= 29) {
+                    gradient.setPadding(dp(10), dp(6), dp(10), dp(6));
+                }
                 gradient.setStroke(dp(1), 0x66E0F2FE);
                 content = gradient;
                 rippleColor = 0x44FFFFFF;
@@ -849,7 +926,9 @@ public final class MainActivity extends Activity {
         }
         GradientDrawable content = new GradientDrawable();
         content.setCornerRadius(dp(20));
-        content.setPadding(dp(10), dp(6), dp(10), dp(6));
+        if (Build.VERSION.SDK_INT >= 29) {
+            content.setPadding(dp(10), dp(6), dp(10), dp(6));
+        }
         if (primary) {
             content.setOrientation(GradientDrawable.Orientation.TL_BR);
             content.setColors(new int[] {COLOR_BLUE, blendColor(COLOR_BLUE, 0xFF000000, 0.18f)});
@@ -1231,28 +1310,18 @@ public final class MainActivity extends Activity {
             pill.setTypeface(Typeface.DEFAULT, selected ? Typeface.BOLD : Typeface.NORMAL);
         }
         String query = feedSearchInput == null ? "" : feedSearchInput.getText().toString();
-        FeedStoreSupport.GroupingResult result = FeedStoreSupport.group(
-                snapshot.feedNotifications, feedFilter, query, Collections.emptySet());
+        // Cheap revision-based signature: no full notification text/reply
+        // strings are serialized or hashed on the UI thread.
         StringBuilder signature = new StringBuilder();
         signature.append(feedFilter).append('|').append(query).append('|')
+                .append(snapshot.feedRevision).append('|')
                 .append(snapshot.feedFocusSummaryPending ? '1' : '0').append(':')
                 .append(snapshot.feedFocusQueuedCount).append('|');
-        for (FeedStoreSupport.Group group : result.activeGroups) {
-            signature.append("G:").append(group.id).append(':').append(group.items.size()).append(':')
-                    .append(group.preview());
-            for (SethuState.FeedNotificationUi item : group.items) {
-                signature.append('|').append(item.id).append(',').append(item.deviceId).append(',')
-                        .append(item.direction).append(',').append(item.title).append(',')
-                        .append(item.text).append(',').append(item.timeMs).append(',')
-                        .append(item.hasThumbnail ? '1' : '0').append(',');
-                for (SethuState.FeedReplyUi reply : item.replies) {
-                    signature.append(reply.id).append(':').append(reply.status).append(',');
-                }
-            }
-        }
         for (String expanded : expandedFeedGroups) signature.append("E:").append(expanded).append('|');
         String nextSignature = signature.toString();
-        if (nextSignature.equals(feedRenderedSignature)) return;
+        if (nextSignature.equals(feedRenderedSignature) && feedListContainer.getChildCount() > 0) return;
+        FeedStoreSupport.GroupingResult result = FeedStoreSupport.group(
+                snapshot.feedNotifications, feedFilter, query, Collections.emptySet());
         feedRenderedSignature = nextSignature;
 
         feedListContainer.removeAllViews();
@@ -1491,6 +1560,10 @@ public final class MainActivity extends Activity {
                 row.addView(sender, senderParams);
                 TextView content = textView(entry.content, 11f, COLOR_TEXT, false);
                 content.setTextIsSelectable(true);
+                if (entry.content != null && entry.content.length() > 300) {
+                    content.setMaxLines(6);
+                    content.setEllipsize(TextUtils.TruncateAt.END);
+                }
                 row.addView(content, new LinearLayout.LayoutParams(
                         0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
                 if (entry.outgoing) {
@@ -1565,8 +1638,22 @@ public final class MainActivity extends Activity {
             threadAddParams.topMargin = dp(4);
             block.addView(thread, threadAddParams);
         } else if (item.text != null && !item.text.isEmpty()) {
-            TextView text = textView(item.text, 12f, COLOR_TEXT, false);
+            final TextView text = textView(item.text, 12f, COLOR_TEXT, false);
             text.setTextIsSelectable(true);
+            if (item.text.length() > 400) {
+                text.setMaxLines(8);
+                text.setEllipsize(TextUtils.TruncateAt.END);
+                text.setContentDescription("Notification text, tap to expand or collapse");
+                text.setOnClickListener(v -> {
+                    if (text.getMaxLines() == 8) {
+                        text.setMaxLines(Integer.MAX_VALUE);
+                        text.setEllipsize(null);
+                    } else {
+                        text.setMaxLines(8);
+                        text.setEllipsize(TextUtils.TruncateAt.END);
+                    }
+                });
+            }
             LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             textParams.topMargin = dp(4);
@@ -1593,11 +1680,18 @@ public final class MainActivity extends Activity {
         }
 
         if ("in".equals(item.direction) && item.actions != null && !item.actions.isEmpty()) {
+            // Actions can be numerous/long; scroll horizontally and cap each
+            // button so later actions never disappear off-screen.
+            HorizontalScrollView actionScroll = new HorizontalScrollView(this);
+            actionScroll.setHorizontalScrollBarEnabled(false);
             LinearLayout actions = new LinearLayout(this);
             actions.setOrientation(LinearLayout.HORIZONTAL);
             for (String action : item.actions) {
                 Button actionButton = button(action, false, false);
                 actionButton.setTextSize(10f);
+                actionButton.setSingleLine(true);
+                actionButton.setEllipsize(TextUtils.TruncateAt.END);
+                actionButton.setMaxWidth(dp(180));
                 actionButton.setPadding(dp(8), dp(4), dp(8), dp(4));
                 actionButton.setOnClickListener(v -> {
                     core.activateMacNotificationAction(item.deviceId, item.id, action);
@@ -1609,7 +1703,12 @@ public final class MainActivity extends Activity {
                 actionParams.topMargin = dp(6);
                 actions.addView(actionButton, actionParams);
             }
-            block.addView(actions);
+            actionScroll.addView(actions, new HorizontalScrollView.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+            LinearLayout.LayoutParams actionRowParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            actionRowParams.topMargin = dp(8);
+            block.addView(actionScroll, actionRowParams);
         }
         parent.addView(block);
     }
@@ -1895,8 +1994,9 @@ public final class MainActivity extends Activity {
             String link;
             if (!connected) link = "Waiting for Mac…";
             else if (!paired) link = "Connected — pairing required";
-            else if (!metricsCapable) link = "Connected • Sethu compatibility mode";
-            else link = "Connected • TLS 1.2";
+            else if (!metricsCapable) link = "Connected • Sethu peer";
+            else if (livePaired != null && livePaired.relay) link = "Connected • Relay TLS 1.2";
+            else link = "Connected • LAN/Tailscale TLS 1.2";
             bridgeLinkText.setText(link);
         }
         if (bridgeLatencyText != null) {
@@ -2066,9 +2166,10 @@ public final class MainActivity extends Activity {
             devicePaint.setColor(accent);
             canvas.drawCircle(phoneLeft + phoneW / 2f, phoneTop + phoneH - dp(4), dp(1), devicePaint);
 
-            if (connected) {
-                // Keep the beam moving while the Bridge page is visible.
-                postInvalidateOnAnimation();
+            if (connected && activityResumed && isShown()) {
+                // Keep the beam moving while the Bridge page is visible, at a
+                // battery-friendly ~15fps instead of a continuous 60fps loop.
+                postInvalidateDelayed(66);
             }
         }
     }
@@ -2269,6 +2370,8 @@ public final class MainActivity extends Activity {
         LinearLayout contextCard = cardContainer();
         contextCard.addView(textView("ADAPTIVE STUDIO CONTEXT", 11f, COLOR_MUTED, true));
         macContextText = textView("Waiting for Mac active-app context…", 13f, COLOR_TEXT, false);
+        macContextText.setMaxLines(2);
+        macContextText.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams contextParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         contextParams.topMargin = dp(4);
@@ -2409,7 +2512,7 @@ public final class MainActivity extends Activity {
         LinearLayout relayCard = cardContainer();
         relayCard.addView(textView("REMOTE SYNC · DIFFERENT NETWORKS", 11f, COLOR_MUTED, true));
         TextView relayHint = textView(
-                "Pair once on the same Wi-Fi, then sync over cellular or another Wi-Fi through an encrypted Sethu Relay. The relay only splices bytes; mutual TLS and pinned certificates stay end-to-end between your paired devices.",
+                "Pair once on the same Wi-Fi, then sync messages over cellular or another Wi-Fi through an encrypted Sethu Relay. The relay only splices bytes; mutual TLS and pinned certificates stay end-to-end between your paired devices. Relay currently carries the main link only — file/attachment payloads (Share, Handoff files, SMS attachments, thumbnails) still need direct LAN or Tailscale.",
                 12f, COLOR_MUTED, false);
         LinearLayout.LayoutParams relayHintParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -2441,7 +2544,7 @@ public final class MainActivity extends Activity {
         relayRow.addView(saveRelay, weighted());
         relayCard.addView(relayRow);
         TextView relayNote = textView(
-                "Self-host with scripts/sethu-relay.py (Python 3, standard library). Set the same relay on both paired devices.",
+                "Self-host with scripts/sethu-relay.py (Python 3, standard library). Set the same relay on both paired devices. Messages/control work across networks; file/attachment payloads still require direct LAN or Tailscale.",
                 11f, COLOR_MUTED, false);
         LinearLayout.LayoutParams relayNoteParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -2565,7 +2668,7 @@ public final class MainActivity extends Activity {
         LinearLayout servicesCard = cardContainer();
         servicesCard.addView(textView("SETHU SERVICES", 11f, COLOR_MUTED, true));
         servicesCard.addView(textView(
-                "Sethu replaces the flat legacy plugin list with eight owned services. Each negotiates a Sethu-native envelope with a paired Mac and silently falls back to compatibility channels when needed.",
+                "Sethu replaces the flat legacy plugin list with eight owned services. Each negotiates a Sethu-native envelope with a paired Sethu peer and falls back to Sethu core channels when needed. Stock KDE Connect peers are not supported.",
                 11f, COLOR_MUTED, false));
         for (SethuServicesSupport.Definition service : SethuServicesSupport.definitions()) {
             LinearLayout row = new LinearLayout(this);
@@ -2842,8 +2945,12 @@ public final class MainActivity extends Activity {
 
         LinearLayout headerCard = cardContainer();
         remoteHeaderTitle = textView("Mac • Trackpad Mode", 19f, COLOR_TEXT, true);
+        remoteHeaderTitle.setMaxLines(1);
+        remoteHeaderTitle.setEllipsize(TextUtils.TruncateAt.END);
         headerCard.addView(remoteHeaderTitle);
         remoteHeaderSubtitle = textView("Auto context • waiting for Mac", 12f, COLOR_MUTED, false);
+        remoteHeaderSubtitle.setMaxLines(2);
+        remoteHeaderSubtitle.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams subParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         subParams.topMargin = dp(4);
@@ -2929,7 +3036,10 @@ public final class MainActivity extends Activity {
         }
         if (remoteHeaderSubtitle != null) {
             String source = "auto".equals(remoteManualMode) ? "Auto context" : "Manual override";
-            String status = peerId.isEmpty() ? "connect a paired Mac" : "live over LAN";
+            boolean relay = paired != null && paired.relay;
+            String status = peerId.isEmpty()
+                    ? "connect a paired Mac"
+                    : (relay ? "live over Relay" : "live over LAN/Tailscale");
             remoteHeaderSubtitle.setText(source + " · " + status + " · " + remoteModeDetail(effective, context));
         }
         updateRemoteSegmentStyles();
@@ -3593,7 +3703,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout aboutCard = cardContainer();
         aboutCard.addView(textView("ABOUT SETHU", 11f, COLOR_MUTED, true));
-        aboutCard.addView(helpText("Sethu runs its own services for link, vitals, clipboard, vault, feed, people, studio and sentinel over an encrypted LAN link, with silent compatibility fallback for standard peers."));
+        aboutCard.addView(helpText("Sethu runs its own services for link, vitals, clipboard, vault, feed, people, studio and sentinel over an encrypted LAN link between Sethu peers. Stock KDE Connect v8 peers are not supported; Sethu core channels provide fallback for older Sethu installs."));
         aboutCard.addView(helpText("Version " + currentVersionDisplay()));
         content.addView(aboutCard);
 
@@ -3678,14 +3788,7 @@ public final class MainActivity extends Activity {
     }
 
     private String currentTransferPeerId() {
-        SethuState.UiSnapshot snapshot = core.getSnapshot();
-        String fallback = "";
-        for (SethuState.DeviceUi device : snapshot.devices) {
-            if (!device.connectedPaired) continue;
-            if (device.peerSupportsShare) return device.deviceId;
-            if (fallback.isEmpty()) fallback = device.deviceId;
-        }
-        return fallback;
+        return core == null ? "" : core.transferTargetPeerId();
     }
 
     private void sendTransferText() {
@@ -3698,18 +3801,25 @@ public final class MainActivity extends Activity {
             Toast.makeText(this, "Sethu is still starting", Toast.LENGTH_SHORT).show();
             return;
         }
+        final String peerId = core.transferTargetPeerId();
+        if (peerId.isEmpty()) {
+            Toast.makeText(this, "Pair and connect a Mac first", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        final String targetName = core.handoffPeerName(peerId);
         if (transferInput != null) {
             transferInput.setText("");
             transferInput.clearFocus();
             hideKeyboard(transferInput);
         }
-        core.sendHandoffTextAsync(value, status -> {
+        core.sendTransferTextAsync(value, peerId, status -> {
             if (isFinishing() || isDestroyed()) return;
             if (status == null || status.isEmpty()) {
-                Toast.makeText(this, "Couldn't queue Handoff item", Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "Couldn't send to " + targetName, Toast.LENGTH_SHORT).show();
             } else {
-                Toast.makeText(this, "sent".equals(status) ? "Sent to Mac" : "Queued for Mac",
-                        Toast.LENGTH_SHORT).show();
+                Toast.makeText(this, "sent".equals(status)
+                        ? "Sent to " + targetName
+                        : "Queued for " + targetName, Toast.LENGTH_SHORT).show();
             }
         });
     }
@@ -3923,32 +4033,42 @@ public final class MainActivity extends Activity {
             }
         }
         if (transferTargetText != null) {
-            boolean canShare = connectedPaired != null && connectedPaired.peerSupportsShare;
-            boolean handoff = connectedPaired != null && connectedPaired.peerSupportsHandoff;
-            boolean anyPaired = offlinePaired != null || connectedPaired != null;
+            // Use the same target the Send button actually routes to.
+            String targetId = core == null ? "" : core.transferTargetPeerId();
+            SethuState.DeviceUi target = null;
             for (SethuState.DeviceUi device : snapshot.devices) {
-                if (device.paired || device.connectedPaired) { anyPaired = true; break; }
+                if (device.deviceId != null && device.deviceId.equals(targetId)) {
+                    target = device;
+                    break;
+                }
             }
-            if (handoff) {
-                transferTargetText.setText("Handoff ready → " + connectedPaired.name);
+            boolean connectedTarget = target != null && target.connectedPaired;
+            boolean canShare = connectedTarget && target.peerSupportsShare;
+            boolean handoff = connectedTarget && target.peerSupportsHandoff;
+            if (target != null && handoff) {
+                transferTargetText.setText("Handoff ready → " + target.name);
                 transferTargetText.setTextColor(COLOR_GREEN);
-            } else if (canShare) {
-                transferTargetText.setText("Ready to send to " + connectedPaired.name);
+            } else if (target != null && canShare) {
+                transferTargetText.setText("Ready to send to " + target.name);
                 transferTargetText.setTextColor(COLOR_GREEN);
+            } else if (target != null && target.connectedPaired) {
+                transferTargetText.setText(target.name + " is connected (no Handoff/Share capability advertised)");
+                transferTargetText.setTextColor(COLOR_MUTED);
+            } else if (target != null) {
+                transferTargetText.setText(target.name + " is offline — Handoff queues until reconnect");
+                transferTargetText.setTextColor(COLOR_MUTED);
             } else if (connectedPaired != null) {
-                transferTargetText.setText(connectedPaired.name + " is connected (no Handoff/Share capability advertised)");
+                transferTargetText.setText("Connected to " + connectedPaired.name + " — waiting for capabilities");
                 transferTargetText.setTextColor(COLOR_MUTED);
             } else if (offlinePaired != null) {
-                transferTargetText.setText(offlinePaired.name + " is offline — Handoff queues until reconnect");
-                transferTargetText.setTextColor(COLOR_MUTED);
-            } else if (anyPaired) {
-                transferTargetText.setText("Paired Mac offline — Handoff queues until reconnect");
+                transferTargetText.setText(offlinePaired.name + " is offline — pair/connect a Sethu Mac");
                 transferTargetText.setTextColor(COLOR_MUTED);
             } else {
-                transferTargetText.setText("Waiting for a paired Mac — Handoff still queues locally");
+                transferTargetText.setText("Waiting for a paired Mac");
                 transferTargetText.setTextColor(COLOR_MUTED);
             }
-            boolean textEnabled = handoff || canShare || anyPaired || connectedPaired != null;
+            boolean textEnabled = target != null
+                    && (handoff || canShare || !connectedTarget);
             if (transferSendBtn != null) transferSendBtn.setEnabled(textEnabled);
             if (transferSendBtn != null) transferSendBtn.setAlpha(textEnabled ? 1f : 0.55f);
             boolean legacyEnabled = canShare;
@@ -4334,15 +4454,22 @@ public final class MainActivity extends Activity {
             manager.setPrimaryClip(ClipData.newPlainText("Sethu", text));
             Toast.makeText(this, "Copied to clipboard", Toast.LENGTH_SHORT).show();
             if (scheduleAutoClear) {
-                handler.postDelayed(() -> {
+                final Context appContext = getApplicationContext();
+                CLIPBOARD_CLEAR_HANDLER.postDelayed(() -> {
                     try {
-                        ClipboardManager current = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+                        ClipboardManager current = (ClipboardManager) appContext.getSystemService(Context.CLIPBOARD_SERVICE);
                         if (current == null || !current.hasPrimaryClip()) return;
                         ClipData clip = current.getPrimaryClip();
                         if (clip == null || clip.getItemCount() == 0) return;
-                        CharSequence value = clip.getItemAt(0).coerceToText(this);
+                        CharSequence value = clip.getItemAt(0).coerceToText(appContext);
                         if (value != null && text.equals(value.toString())) {
-                            current.clearPrimaryClip();
+                            if (Build.VERSION.SDK_INT >= 28) {
+                                current.clearPrimaryClip();
+                            } else {
+                                // clearPrimaryClip is API 28+; on Android 8 replace
+                                // with an empty clip so the OTP is no longer present.
+                                current.setPrimaryClip(ClipData.newPlainText("Sethu", ""));
+                            }
                         }
                     } catch (Exception ignored) {}
                 }, 60_000L);
@@ -4357,6 +4484,9 @@ public final class MainActivity extends Activity {
             lastOtpHudKey = "";
             return;
         }
+        // Never show a dialog while the Activity is backgrounded/stopped:
+        // AlertDialog.show() would throw WindowManager.BadTokenException.
+        if (!activityResumed || isFinishing() || isDestroyed()) return;
         final String code = snapshot.otpCode;
         String key = code + "|" + snapshot.otpTimestampMs;
         if (key.equals(lastOtpHudKey)) return;
@@ -4375,17 +4505,104 @@ public final class MainActivity extends Activity {
                 .show();
     }
 
+    private static final class ActiveTransferHolder {
+        String jobId = "";
+        boolean paused = false;
+        LinearLayout card;
+        TextView title;
+        ProgressBarCompat progress;
+        TransferSparklineView sparkline;
+        TextView metrics;
+        Button toggle;
+        Button cancel;
+    }
+
+    private ActiveTransferHolder createActiveTransferHolder() {
+        ActiveTransferHolder holder = new ActiveTransferHolder();
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(12), dp(10), dp(12), dp(10));
+        card.setBackground(rounded(blendColor(COLOR_BLUE_SOFT, COLOR_CARD, 0.25f), COLOR_BORDER, 18));
+        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cardParams.topMargin = dp(6);
+        card.setLayoutParams(cardParams);
+        holder.card = card;
+
+        TextView title = textView("", 13f, COLOR_TEXT, true);
+        title.setSingleLine(true);
+        title.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+        card.addView(title);
+        holder.title = title;
+
+        ProgressBarCompat progress = new ProgressBarCompat(0);
+        card.addView(progress, new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(8)));
+        holder.progress = progress;
+
+        LinearLayout metaRow = new LinearLayout(this);
+        metaRow.setOrientation(LinearLayout.HORIZONTAL);
+        metaRow.setGravity(Gravity.CENTER_VERTICAL);
+        TransferSparklineView sparkline = new TransferSparklineView(new ArrayList<>());
+        sparkline.setLayoutParams(new LinearLayout.LayoutParams(dp(64), dp(22)));
+        holder.sparkline = sparkline;
+        metaRow.addView(sparkline);
+        TextView metrics = textView("", 11f, COLOR_MUTED, false);
+        metrics.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
+        holder.metrics = metrics;
+        metaRow.addView(metrics, new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        card.addView(metaRow);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.END);
+        Button toggle = button("Pause", false, false);
+        toggle.setTextSize(11f);
+        toggle.setPadding(dp(12), dp(5), dp(12), dp(5));
+        toggle.setOnClickListener(v -> {
+            if (holder.paused) core.resumeActiveTransfer(holder.jobId);
+            else core.pauseActiveTransfer(holder.jobId);
+            refresh();
+        });
+        holder.toggle = toggle;
+        actions.addView(toggle);
+        Button cancel = button("Cancel", true, false);
+        cancel.setTextSize(11f);
+        cancel.setPadding(dp(12), dp(5), dp(12), dp(5));
+        cancel.setOnClickListener(v -> {
+            core.cancelActiveTransfer(holder.jobId);
+            refresh();
+        });
+        holder.cancel = cancel;
+        LinearLayout.LayoutParams cancelParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        cancelParams.leftMargin = dp(6);
+        actions.addView(cancel, cancelParams);
+        card.addView(actions);
+        return holder;
+    }
+
     private void updateActiveTransfers(List<SethuState.ActiveTransferUi> items) {
         if (activeTransfersContainer == null) return;
-        activeTransfersContainer.removeAllViews();
         if (items == null || items.isEmpty()) {
             activeSpeedSamples.clear();
-            activeTransfersContainer.addView(textView(
-                    "No active transfers. Choose a file above or drop files on Mac's Drop Shelf.",
-                    12f, COLOR_MUTED, false));
+            activeTransferHolders.clear();
+            if (!activeTransfersEmptyShown || activeTransfersContainer.getChildCount() != 1) {
+                activeTransfersContainer.removeAllViews();
+                activeTransfersContainer.addView(textView(
+                        "No active transfers. Choose a file above or drop files on Mac's Drop Shelf.",
+                        12f, COLOR_MUTED, false));
+                activeTransfersEmptyShown = true;
+            }
             return;
         }
+        if (activeTransfersEmptyShown) {
+            activeTransfersContainer.removeAllViews();
+            activeTransfersEmptyShown = false;
+        }
         Set<String> currentIds = new LinkedHashSet<>();
+        int index = 0;
         for (final SethuState.ActiveTransferUi job : items) {
             currentIds.add(job.id);
             List<Float> samples = activeSpeedSamples.get(job.id);
@@ -4395,80 +4612,54 @@ public final class MainActivity extends Activity {
             }
             samples.add((float) (job.bytesPerSecond / (1024.0 * 1024.0)));
             if (samples.size() > 24) samples.remove(0);
+
+            ActiveTransferHolder holder = activeTransferHolders.get(job.id);
+            if (holder == null) {
+                holder = createActiveTransferHolder();
+                activeTransferHolders.put(job.id, holder);
+                activeTransfersContainer.addView(holder.card, index);
+            }
+            holder.jobId = job.id;
             boolean paused = "paused".equals(job.state);
-            LinearLayout card = new LinearLayout(this);
-            card.setOrientation(LinearLayout.VERTICAL);
-            card.setPadding(dp(12), dp(10), dp(12), dp(10));
-            card.setBackground(rounded(blendColor(COLOR_BLUE_SOFT, COLOR_CARD, 0.25f), COLOR_BORDER, 18));
-            LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            cardParams.topMargin = dp(6);
+            holder.paused = paused;
             String dirLabel = "incoming".equals(job.direction) ? "↓" : "↑";
-            TextView title = textView(dirLabel + " " + job.filename + (paused ? "  · Paused" : ""),
-                    13f, COLOR_TEXT, true);
-            title.setSingleLine(true);
-            title.setEllipsize(TextUtils.TruncateAt.MIDDLE);
-            card.addView(title);
-            int percent = job.totalBytes > 0 ? (int) Math.min(100L, job.bytes * 100L / job.totalBytes) : 0;
-            ProgressBarCompat progress = new ProgressBarCompat(percent);
-            card.addView(progress, new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.MATCH_PARENT, dp(8)));
-            LinearLayout metaRow = new LinearLayout(this);
-            metaRow.setOrientation(LinearLayout.HORIZONTAL);
-            metaRow.setGravity(Gravity.CENTER_VERTICAL);
+            holder.title.setText(dirLabel + " " + job.filename + (paused ? "  · Paused" : ""));
+            int percent = job.totalBytes > 0
+                    ? (int) Math.max(0L, Math.min(100L, job.bytes * 100L / job.totalBytes)) : 0;
+            holder.progress.setPercent(percent);
+            holder.sparkline.setValues(samples);
             String speed = job.bytesPerSecond >= 1024 * 1024
                     ? String.format(Locale.US, "%.1f MB/s", job.bytesPerSecond / (1024 * 1024))
                     : String.format(Locale.US, "%.0f KB/s", job.bytesPerSecond / 1024.0);
             long remaining = Math.max(0L, job.totalBytes - job.bytes);
             String eta = job.bytesPerSecond > 1
                     ? String.format(Locale.US, "%ds ETA", Math.max(1L, (long) (remaining / job.bytesPerSecond))) : "—";
-            metaRow.addView(remoteSpeedGraph(samples));
-            TextView metrics = textView("  " + speed + " · " + eta + " · "
-                            + formatByteCount(job.bytes) + " / " + formatByteCount(job.totalBytes),
-                    11f, COLOR_MUTED, false);
-            metrics.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
-            metaRow.addView(metrics, new LinearLayout.LayoutParams(
-                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-            card.addView(metaRow);
-            LinearLayout actions = new LinearLayout(this);
-            actions.setOrientation(LinearLayout.HORIZONTAL);
-            actions.setGravity(Gravity.END);
-            Button toggle = button(paused ? "Resume" : "Pause", false, false);
-            toggle.setTextSize(11f);
-            toggle.setPadding(dp(12), dp(5), dp(12), dp(5));
-            toggle.setOnClickListener(v -> {
-                if (paused) core.resumeActiveTransfer(job.id);
-                else core.pauseActiveTransfer(job.id);
-                refresh();
-            });
-            actions.addView(toggle);
-            Button cancel = button("Cancel", true, false);
-            cancel.setTextSize(11f);
-            cancel.setPadding(dp(12), dp(5), dp(12), dp(5));
-            cancel.setOnClickListener(v -> {
-                core.cancelActiveTransfer(job.id);
-                refresh();
-            });
-            LinearLayout.LayoutParams cancelParams = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            cancelParams.leftMargin = dp(6);
-            actions.addView(cancel, cancelParams);
-            card.addView(actions);
-            activeTransfersContainer.addView(card, cardParams);
+            holder.metrics.setText("  " + speed + " · " + eta + " · "
+                    + formatByteCount(job.bytes) + " / " + formatByteCount(job.totalBytes));
+            holder.toggle.setText(paused ? "Resume" : "Pause");
+            // Keep card order stable without recreating views.
+            int childIndex = activeTransfersContainer.indexOfChild(holder.card);
+            if (childIndex != index) {
+                activeTransfersContainer.removeView(holder.card);
+                activeTransfersContainer.addView(holder.card, index);
+            }
+            index++;
+        }
+        List<String> stale = new ArrayList<>();
+        for (String id : activeTransferHolders.keySet()) {
+            if (!currentIds.contains(id)) stale.add(id);
+        }
+        for (String id : stale) {
+            ActiveTransferHolder holder = activeTransferHolders.remove(id);
+            if (holder != null) activeTransfersContainer.removeView(holder.card);
         }
         activeSpeedSamples.keySet().retainAll(currentIds);
     }
 
-    private View remoteSpeedGraph(List<Float> samples) {
-        TransferSparklineView view = new TransferSparklineView(samples);
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(64), dp(22));
-        view.setLayoutParams(params);
-        return view;
-    }
-
     private final class TransferSparklineView extends View {
-        private final List<Float> values;
+        private List<Float> values;
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
 
         TransferSparklineView(List<Float> values) {
             super(MainActivity.this);
@@ -4480,6 +4671,11 @@ public final class MainActivity extends Activity {
             paint.setColor(COLOR_BLUE);
         }
 
+        void setValues(List<Float> values) {
+            this.values = values == null ? new ArrayList<>() : new ArrayList<>(values);
+            invalidate();
+        }
+
         @Override
         protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
@@ -4488,7 +4684,7 @@ public final class MainActivity extends Activity {
             float h = Math.max(1f, getHeight());
             float max = 0.01f;
             for (Float v : values) if (v != null) max = Math.max(max, v);
-            Path path = new Path();
+            path.reset();
             int count = values.size();
             for (int i = 0; i < count; i++) {
                 float v = values.get(i) == null ? 0f : values.get(i);
@@ -4501,7 +4697,7 @@ public final class MainActivity extends Activity {
     }
 
     private final class ProgressBarCompat extends View {
-        private final int percent;
+        private int percent;
         private final Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint fg = new Paint(Paint.ANTI_ALIAS_FLAG);
 
@@ -4510,6 +4706,13 @@ public final class MainActivity extends Activity {
             this.percent = Math.max(0, Math.min(100, percent));
             bg.setColor(blendColor(COLOR_BORDER, COLOR_CARD, 0.4f));
             fg.setColor(COLOR_BLUE);
+        }
+
+        void setPercent(int percent) {
+            int clamped = Math.max(0, Math.min(100, percent));
+            if (this.percent == clamped) return;
+            this.percent = clamped;
+            invalidate();
         }
 
         @Override
@@ -4962,8 +5165,7 @@ public final class MainActivity extends Activity {
         try (InputStream input = new FileInputStream(apk)) {
             String actual = UpdateChecker.computeSha256Hex(input);
             if (!cachedSha.equalsIgnoreCase(actual)) return false;
-            return expectedDigest == null || expectedDigest.isEmpty()
-                    || UpdateChecker.matchesSha256Digest(expectedDigest, actual);
+            return UpdateChecker.matchesSha256Digest(expectedDigest, actual);
         } catch (Exception e) {
             return false;
         }
@@ -5142,19 +5344,48 @@ public final class MainActivity extends Activity {
         });
     }
 
+    private static boolean isAllowedUpdateHost(String host) {
+        if (host == null) return false;
+        String value = host.toLowerCase(Locale.US);
+        return value.equals("github.com")
+                || value.equals("api.github.com")
+                || value.equals("objects.githubusercontent.com")
+                || value.equals("release-assets.githubusercontent.com")
+                || value.endsWith(".githubusercontent.com");
+    }
+
     private void downloadFile(String urlString, File output) throws Exception {
         HttpURLConnection connection = null;
         try {
             URL url = new URL(urlString);
-            connection = (HttpURLConnection) url.openConnection();
-            connection.setRequestMethod("GET");
-            connection.setConnectTimeout(20_000);
-            connection.setReadTimeout(30_000);
-            connection.setInstanceFollowRedirects(true);
-            connection.setRequestProperty("Accept", "application/octet-stream");
-            connection.setRequestProperty("User-Agent", "Sethu/" + currentVersionName);
-            int code = connection.getResponseCode();
-            if (code < 200 || code >= 300) {
+            int code = -1;
+            for (int redirects = 0; ; redirects++) {
+                if (!"https".equalsIgnoreCase(url.getProtocol()) || !isAllowedUpdateHost(url.getHost())) {
+                    throw new IOException("Update download must use HTTPS on a GitHub release host.");
+                }
+                connection = (HttpURLConnection) url.openConnection();
+                connection.setRequestMethod("GET");
+                connection.setConnectTimeout(20_000);
+                connection.setReadTimeout(30_000);
+                // Follow redirects manually so a release asset can only
+                // redirect to an allowlisted HTTPS GitHub host.
+                connection.setInstanceFollowRedirects(false);
+                connection.setRequestProperty("Accept", "application/octet-stream");
+                connection.setRequestProperty("User-Agent", "Sethu/" + currentVersionName);
+                code = connection.getResponseCode();
+                if (code == 301 || code == 302 || code == 303 || code == 307 || code == 308) {
+                    String location = connection.getHeaderField("Location");
+                    connection.disconnect();
+                    connection = null;
+                    if (location == null || location.trim().isEmpty() || redirects >= 5) {
+                        throw new IOException("Update download redirected too many times or without a location.");
+                    }
+                    url = new URL(url, location);
+                    continue;
+                }
+                break;
+            }
+            if (connection == null || code < 200 || code >= 300) {
                 throw new IOException("Download server returned HTTP " + code);
             }
             long total = connection.getContentLengthLong();
@@ -5291,7 +5522,7 @@ public final class MainActivity extends Activity {
             servicesHeader.addView(servicesSummary);
             addView(servicesHeader, servicesHeaderParams);
             TextView servicesHint = textView(
-                    "Every capability is negotiated as a Sethu service, with silent compatibility fallback. Tap a service for details.",
+                    "Every capability is negotiated as a Sethu service between Sethu peers, with Sethu core compatibility channels as fallback. Stock KDE Connect peers are not supported. Tap a service for details.",
                     11f, COLOR_MUTED, false);
             LinearLayout.LayoutParams servicesHintParams = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);

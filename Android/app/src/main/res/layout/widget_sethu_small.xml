@@ -28,7 +28,7 @@
             android:textStyle="bold"
             android:singleLine="true"
             android:ellipsize="end"
-            android:text="Sethu" />
+            android:text="@string/widget_default_title" />
     </LinearLayout>
 
     <TextView
@@ -36,26 +36,26 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="1dp"
-        android:textSize="10sp"
+        android:textSize="11sp"
         android:singleLine="true"
-        android:text="Offline" />
+        android:text="@string/widget_default_offline" />
 
     <TextView
         android:id="@+id/widget_last_seen"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="1dp"
-        android:textSize="9sp"
+        android:textSize="11sp"
         android:singleLine="true"
         android:ellipsize="end"
-        android:text="Waiting for Mac" />
+        android:text="@string/widget_default_waiting" />
 
     <TextView
         android:id="@+id/widget_metrics"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="3dp"
-        android:textSize="9sp"
+        android:textSize="11sp"
         android:singleLine="true"
         android:ellipsize="end"
         android:text="" />

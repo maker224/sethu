@@ -22,7 +22,7 @@ final class InMemorySecretStore: SecretStoring, @unchecked Sendable {
 
     func delete(account: String) throws {
         if shouldFail { throw SecretStoreError.keychain(-1) }
-        lock.withLock { values.removeValue(forKey: account) }
+        _ = lock.withLock { values.removeValue(forKey: account) }
     }
 
     var accounts: [String] { lock.withLock { Array(values.keys) } }

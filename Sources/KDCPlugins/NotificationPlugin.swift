@@ -166,8 +166,7 @@ public final class NotificationPlugin: PacketPlugin, @unchecked Sendable {
             PacketTypes.notificationAction,
             PacketTypes.notificationReply,
             PacketTypes.notificationRequest,
-            PacketTypes.sethuOTP,
-            PacketTypes.sethuNotificationMedia
+            PacketTypes.sethuOTP
         ]
     )
 
@@ -177,6 +176,7 @@ public final class NotificationPlugin: PacketPlugin, @unchecked Sendable {
     private let lock = NSLock()
     private var context: PluginContext?
     private var active: [String: [String: DeviceNotification]] = [:]
+    private var peerCapabilitiesByDevice: [String: Capabilities] = [:]
     private var suppressionHandler: (@Sendable (String) -> Bool)?
     private var presentationGate: (@Sendable (String, DeviceNotification) -> Bool)?
 
@@ -268,11 +268,13 @@ public final class NotificationPlugin: PacketPlugin, @unchecked Sendable {
         lock.withLock {
             context = nil
             active.removeAll()
+            peerCapabilitiesByDevice.removeAll()
             presentationGate = nil
         }
     }
 
     public func deviceConnected(deviceId: String, peerCapabilities: Capabilities) async {
+        lock.withLock { peerCapabilitiesByDevice[deviceId] = peerCapabilities }
         guard peerCapabilities.incoming.contains(PacketTypes.notificationRequest) else { return }
         if let packet = try? NetworkPacket(
             type: PacketTypes.notificationRequest,
@@ -284,6 +286,10 @@ public final class NotificationPlugin: PacketPlugin, @unchecked Sendable {
 
     public func devicePaired(deviceId: String, peerCapabilities: Capabilities) async {
         await deviceConnected(deviceId: deviceId, peerCapabilities: peerCapabilities)
+    }
+
+    public func deviceDisconnected(deviceId: String) async {
+        _ = lock.withLock { peerCapabilitiesByDevice.removeValue(forKey: deviceId) }
     }
 
     public func handlePacket(_ packet: NetworkPacket, from deviceId: String) async {
@@ -382,6 +388,15 @@ public final class NotificationPlugin: PacketPlugin, @unchecked Sendable {
         if let code = OTPDetector.detect(in: "\(notification.title)\n\(notification.text)") {
             let source = notification.appName.isEmpty ? "Android notification" : notification.appName
             await currentContext?.publish(.otpDetected(deviceId: deviceId, code: code, sourceApp: source))
+            // Relay the transient OTP HUD event only to OTHER peers that
+            // explicitly advertise `sethu.otp` as an incoming capability.
+            // Never echo the code back to the originating device.
+            let relayTargets = lock.withLock {
+                peerCapabilitiesByDevice
+                    .filter { $0.key != deviceId && $0.value.incoming.contains(PacketTypes.sethuOTP) }
+                    .map(\.key)
+                    .sorted()
+            }
             if let otpPacket = try? NetworkPacket(
                 type: PacketTypes.sethuOTP,
                 body: [
@@ -390,7 +405,9 @@ public final class NotificationPlugin: PacketPlugin, @unchecked Sendable {
                     "expiresInSec": .number(60)
                 ]
             ) {
-                try? await currentContext?.sendPacket(otpPacket, deviceId)
+                for target in relayTargets {
+                    try? await currentContext?.sendPacket(otpPacket, target)
+                }
             }
         }
 

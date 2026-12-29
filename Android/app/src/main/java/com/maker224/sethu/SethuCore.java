@@ -68,6 +68,7 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
 import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.security.cert.CertificateException;
 import java.security.cert.X509Certificate;
@@ -112,6 +113,9 @@ public final class SethuCore {
     private static final int PAYLOAD_PORT_END = 1764;
     private static final int PAYLOAD_CONNECT_TIMEOUT_MS = 3_000;
     private static final int PAYLOAD_SOCKET_TIMEOUT_MS = 60_000;
+    // Payload streams may legitimately pause (Mac allows 600s); after the TLS
+    // handshake use the same long inactivity window instead of 60s.
+    private static final int PAYLOAD_STREAM_TIMEOUT_MS = 600_000;
     private static final String SETHU_PAYLOAD_CAPABILITY = "sethu.vault.payload.inverted";
     private static final String SETHU_PAYLOAD_ROLE_KEY = "sethuPayloadRole";
     private static final String SETHU_PAYLOAD_ROLE_MAC_SERVER = "macServer";
@@ -168,6 +172,10 @@ public final class SethuCore {
     private final Object lock = new Object();
     private final CopyOnWriteArrayList<Listener> listeners = new CopyOnWriteArrayList<>();
     private final ExecutorService workers = Executors.newCachedThreadPool(daemonFactory("sethu-worker"));
+    // Serializes notification post/remove/forward work so cancels cannot race
+    // ahead of (or reorder relative to) the corresponding posted notification.
+    private final ExecutorService notificationWorkers = Executors.newSingleThreadExecutor(
+            daemonFactory("sethu-notify"));
     private final ScheduledExecutorService scheduler = Executors.newScheduledThreadPool(2, daemonFactory("sethu-scheduler"));
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final CallStateTracker callStateTracker;
@@ -192,6 +200,7 @@ public final class SethuCore {
     private final FeedStoreSupport.ThumbnailLru feedThumbnails = new FeedStoreSupport.ThumbnailLru();
     private static final String LOCAL_FEED_DEVICE = "local";
     private int feedFocusQueuedCount = 0;
+    private long feedRevision = 0L;
     private boolean feedFocusSummaryPending = false;
     private final LinkedHashMap<String, ActiveTransferJob> activeTransfers = new LinkedHashMap<>();
     private final HandoffSupport.QueueStore handoffStore;
@@ -230,12 +239,16 @@ public final class SethuCore {
     private volatile int lastMeasuredLatencyMs = 0;
     private volatile long bridgeLastHeartbeatAtMs = 0L;
     private volatile long lastPeerSeenMs = 0L;
+    private long lastReceivedFilesScanMs = 0L;
+    private final ArrayList<SethuState.TransferUi> cachedScannedReceivedFiles = new ArrayList<>();
     private volatile long lastSystemSurfacePushMs = 0L;
     private volatile boolean systemSurfacePushScheduled = false;
     private final Runnable systemSurfacePushRunnable = new Runnable() {
         @Override public void run() {
-            systemSurfacePushScheduled = false;
-            lastSystemSurfacePushMs = System.currentTimeMillis();
+            synchronized (lock) {
+                systemSurfacePushScheduled = false;
+                lastSystemSurfacePushMs = System.currentTimeMillis();
+            }
             pushSystemSurfacesNow();
         }
     };
@@ -257,6 +270,7 @@ public final class SethuCore {
     private volatile int tcpPort = DEFAULT_PORT;
     private volatile SethuCrypto.Material crypto;
     private volatile String lastLocalClipboard = "";
+    private volatile String lastObservedClipboard = "";
     private volatile long localClipboardTimestampMs = 0;
     private volatile boolean notificationListenerConnected = false;
     private volatile boolean ringing = false;
@@ -349,6 +363,9 @@ public final class SethuCore {
         final boolean initiator;
         volatile boolean closed = false;
         volatile boolean isPaired = false;
+        // True when the main link is spliced through the optional Sethu Relay.
+        // Payload side-channel transfers still require direct LAN/Tailscale.
+        volatile boolean relay = false;
         volatile String pairState = "IDLE";
         volatile Boolean remoteKeyboardReady = null;
         volatile long pairTimestamp = 0;
@@ -405,14 +422,24 @@ public final class SethuCore {
     // MARK: - System surfaces (Quick Settings tile + home screen widget)
 
     private void pushSystemSurfaces() {
-        long now = System.currentTimeMillis();
-        if (now - lastSystemSurfacePushMs >= 350L) {
-            lastSystemSurfacePushMs = now;
-            pushSystemSurfacesNow();
-            return;
+        boolean runNow;
+        boolean schedule = false;
+        synchronized (lock) {
+            long now = System.currentTimeMillis();
+            if (now - lastSystemSurfacePushMs >= 350L) {
+                lastSystemSurfacePushMs = now;
+                runNow = true;
+            } else {
+                runNow = false;
+                if (!systemSurfacePushScheduled) {
+                    systemSurfacePushScheduled = true;
+                    schedule = true;
+                }
+            }
         }
-        if (!systemSurfacePushScheduled) {
-            systemSurfacePushScheduled = true;
+        if (runNow) {
+            pushSystemSurfacesNow();
+        } else if (schedule) {
             mainHandler.postDelayed(systemSurfacePushRunnable, 350L);
         }
     }
@@ -455,7 +482,10 @@ public final class SethuCore {
                 break;
             }
         }
-        long lastSeen = connected ? now : lastPeerSeenMs;
+        // Use the recorded last-seen timestamp rather than "now" on every
+        // push: otherwise connected heartbeats/transfer ticks always look like
+        // a state change and cause constant widget rewrites.
+        long lastSeen = lastPeerSeenMs;
         String json = SystemSurfacesSupport.createWidgetState(
                 connected, pairedNow, peerName, lastSeen, battery,
                 transferActive, transferName, transferPercent,
@@ -527,8 +557,9 @@ public final class SethuCore {
             startTcpListener();
 
             scheduler.scheduleWithFixedDelay(this::broadcastTask, 500, 4000, TimeUnit.MILLISECONDS);
-            scheduler.scheduleAtFixedRate(this::batteryTask, 15, 30, TimeUnit.SECONDS);
-            scheduler.scheduleAtFixedRate(this::connectivityTask, 20, 60, TimeUnit.SECONDS);
+            // Fixed-delay avoids burst catch-up storms after process cache/doze.
+            scheduler.scheduleWithFixedDelay(this::batteryTask, 15, 30, TimeUnit.SECONDS);
+            scheduler.scheduleWithFixedDelay(this::connectivityTask, 20, 60, TimeUnit.SECONDS);
             scheduler.scheduleWithFixedDelay(this::tickTask, 1000, 1000, TimeUnit.MILLISECONDS);
 
             synchronized (lock) {
@@ -1227,6 +1258,7 @@ public final class SethuCore {
             if (targetVersion != DeviceIdentity.PROTOCOL_VERSION) throw new IOException("target protocol mismatch");
             String peerId = body.optString("deviceId", "");
             if (!isValidDeviceId(peerId)) throw new IOException("invalid peer device id");
+            if (peerId.equals(deviceId)) throw new IOException("self connection rejected");
             int peerVersion = body.optInt("protocolVersion", 0);
             if (peerVersion < 7 || peerVersion > 8) throw new IOException("unsupported protocol");
             String preName = sanitizeName(body.optString("deviceName", peerId));
@@ -1266,10 +1298,13 @@ public final class SethuCore {
             Set<String> postOutgoing = capabilitiesFromBody(postBody, "outgoingCapabilities");
             if (postIncoming.isEmpty()) postIncoming = preIncoming;
             if (postOutgoing.isEmpty()) postOutgoing = preOutgoing;
-            socket.setSoTimeout(0);
+            // Unpaired sockets get a bounded idle/handshake window; paired
+            // connections switch to no read timeout.
+            socket.setSoTimeout(pairedByPin ? 0 : 120_000);
 
             Connection connection = new Connection(socket, tls, peerId, peerName, peerType, peerVersion,
                     postIncoming, postOutgoing, spki, false, pairedByPin);
+            connection.relay = preamble != null;
             tls = null;
             registerConnection(connection);
         } catch (Exception e) {
@@ -1322,7 +1357,8 @@ public final class SethuCore {
             pinned = record == null ? null : record.publicKeySpkiB64;
         }
         if (pinned == null || pinned.isEmpty()) return false;
-        if (!pinned.equals(spkiB64)) {
+        if (!MessageDigest.isEqual(pinned.getBytes(StandardCharsets.UTF_8),
+                (spkiB64 == null ? "" : spkiB64).getBytes(StandardCharsets.UTF_8))) {
             throw new CertificateException("pinned certificate changed; unpair on both devices and pair again");
         }
         return true;
@@ -1355,6 +1391,10 @@ public final class SethuCore {
     }
 
     private void connectOutbound(Discovered target, String host, int port, byte[] preamble) {
+        if (target == null || deviceId == null || deviceId.equals(target.deviceId)) {
+            log("Connect failed: self connection rejected");
+            return;
+        }
         Socket socket = new Socket();
         TlsConnection tls = null;
         try {
@@ -1393,10 +1433,11 @@ public final class SethuCore {
             String peerType = body.optString("deviceType", "desktop");
             Set<String> peerIncoming = capabilitiesFromBody(body, "incomingCapabilities");
             Set<String> peerOutgoing = capabilitiesFromBody(body, "outgoingCapabilities");
-            socket.setSoTimeout(0);
+            socket.setSoTimeout(pairedByPin ? 0 : 120_000);
 
             Connection connection = new Connection(socket, tls, target.deviceId, peerName, peerType,
                     peerVersion, peerIncoming, peerOutgoing, spki, true, pairedByPin);
+            connection.relay = preamble != null;
             tls = null;
             registerConnection(connection);
         } catch (Exception e) {
@@ -1442,8 +1483,16 @@ public final class SethuCore {
         }
         if (replaced != null) {
             // Old read loop sees connections.get(peerId) != oldConnection and
-            // exits quietly without touching the newly adopted link.
+            // exits quietly without touching the newly adopted link. Requeue
+            // any Handoff item that was in flight on the replaced link so the
+            // new link's flush can retry it instead of leaving it stuck in
+            // STATUS_TRANSFERRING forever.
             replaced.closeTransport();
+            List<HandoffSupport.Item> requeued = handoffStore.markPeerDisconnected(connection.deviceId);
+            if (!requeued.isEmpty()) {
+                log("Handoff: " + requeued.size() + " in-flight item(s) requeued after link replacement");
+                notifyChanged();
+            }
         }
         log((connection.initiator ? "Connected to " : "Accepted connection from ")
                 + connection.name + (connection.isPaired ? " (paired)" : " (unpaired)"));
@@ -1596,6 +1645,7 @@ public final class SethuCore {
             connection.pairCode = computePairingCode(connection, timestamp);
             connection.pairDeadlineSec = timestamp + PAIR_TIMEOUT_SECONDS;
         }
+        log("Pairing requested");
         workers.execute(() -> {
             try {
                 JSONObject body = new JSONObject();
@@ -1607,7 +1657,6 @@ public final class SethuCore {
             }
         });
         schedulePairTimeout(connection, timestamp);
-        log("Pairing requested — code " + connection.pairCode);
         notifyChanged();
     }
 
@@ -1616,6 +1665,15 @@ public final class SethuCore {
         if (connection == null) return;
         synchronized (lock) {
             if (!"INCOMING".equals(connection.pairState) || connection.isPaired) return;
+            long deadlineMs = connection.pairDeadlineSec * 1000L;
+            if (deadlineMs > 0L && System.currentTimeMillis() > deadlineMs) {
+                connection.pairState = "TIMED_OUT";
+                connection.pairCode = "";
+                connection.pairDeadlineSec = 0;
+                log("Pairing request expired before accept");
+                notifyChanged();
+                return;
+            }
             connection.pairState = "ACCEPTING";
         }
         workers.execute(() -> {
@@ -1668,7 +1726,7 @@ public final class SethuCore {
             } catch (Exception ignored) {}
         }
         removePaired(peerId);
-        clearFeedForDevice(peerId);
+        purgePeerData(peerId);
         stopSftpForPeer(peerId, "SFTP session closed (unpaired)");
         if (connection != null) {
             connection.isPaired = false;
@@ -1745,19 +1803,27 @@ public final class SethuCore {
     private void handlePairRequest(Connection connection, long timestamp) {
         long now = nowSeconds();
         if (timestamp < now - PAIR_MAX_SKEW_SECONDS || timestamp > now + PAIR_MAX_SKEW_SECONDS) return;
-        boolean completeNow = false;
         boolean showIncoming = false;
         synchronized (lock) {
             if (connection.closed || connection.isPaired) return;
             if ("REQUESTING".equals(connection.pairState)) {
-                if (timestamp == connection.pairTimestamp) completeNow = true;
-            } else if ("INCOMING".equals(connection.pairState)) {
+                // A timestamp echoed from our own plaintext request is NOT a
+                // user confirmation: show it as an incoming request requiring
+                // explicit local accept/reject instead of auto-completing.
                 if (timestamp == connection.pairTimestamp) {
+                    connection.pairState = "INCOMING";
                     connection.pairCode = computePairingCode(connection, timestamp);
-                    connection.pairDeadlineSec = now + PAIR_TIMEOUT_SECONDS;
                     showIncoming = true;
                 }
-            } else {
+            } else if ("INCOMING".equals(connection.pairState)) {
+                // Duplicate/conflicting requests must not re-arm the deadline
+                // or re-prompt indefinitely.
+                return;
+            } else if ("REJECTED".equals(connection.pairState)
+                    || "TIMED_OUT".equals(connection.pairState)) {
+                // A rejected/timed-out peer cannot immediately re-prompt.
+                return;
+            } else if (!"ACCEPTING".equals(connection.pairState)) {
                 connection.pairState = "INCOMING";
                 connection.pairTimestamp = timestamp;
                 connection.pairCode = computePairingCode(connection, timestamp);
@@ -1765,21 +1831,33 @@ public final class SethuCore {
                 showIncoming = true;
             }
         }
-        if (completeNow) {
-            completePairing(connection);
-        } else if (showIncoming) {
+        if (showIncoming) {
             schedulePairTimeout(connection, timestamp);
-            log(connection.name + " wants to pair — code " + connection.pairCode);
+            log(connection.name + " wants to pair — compare the 8-character code on both devices");
             notifyChanged();
         }
     }
 
     private void handlePairAccepted(Connection connection) {
         boolean complete = false;
+        boolean expired = false;
         synchronized (lock) {
             if (!connection.closed && !connection.isPaired && "REQUESTING".equals(connection.pairState)) {
-                complete = true;
+                long deadlineMs = connection.pairDeadlineSec * 1000L;
+                if (deadlineMs > 0L && System.currentTimeMillis() > deadlineMs) {
+                    connection.pairState = "TIMED_OUT";
+                    connection.pairCode = "";
+                    connection.pairDeadlineSec = 0;
+                    expired = true;
+                } else {
+                    complete = true;
+                }
             }
+        }
+        if (expired) {
+            log("Pairing accept arrived after timeout");
+            notifyChanged();
+            return;
         }
         if (complete) completePairing(connection);
     }
@@ -1806,6 +1884,7 @@ public final class SethuCore {
         }
         if (wasPaired) {
             removePaired(connection.deviceId);
+            purgePeerData(connection.deviceId);
             stopSftpForPeer(connection.deviceId, "SFTP session closed (unpaired)");
             log(connection.name + " unpaired");
         } else if (timedOut) {
@@ -1824,6 +1903,7 @@ public final class SethuCore {
             connection.pairCode = "";
             connection.pairDeadlineSec = 0;
         }
+        try { connection.socket.setSoTimeout(0); } catch (Exception ignored) {}
         try {
             savePaired(connection.deviceId, connection.name, connection.peerPublicKeySpkiB64);
         } catch (Exception e) {
@@ -1992,7 +2072,11 @@ public final class SethuCore {
                 handleSethuAutomationEvent(connection, packet.body);
                 break;
             case NetworkPacket.TYPE_SETHU_NOTIFICATION_MEDIA:
-                handleSethuNotificationMedia(connection, packet);
+                // Payload download can block for many seconds; never stall the
+                // per-peer read loop (ping/clipboard/handoff/acks must flow).
+                final Connection mediaConnection = connection;
+                final NetworkPacket mediaPacket = packet;
+                workers.execute(() -> handleSethuNotificationMedia(mediaConnection, mediaPacket));
                 break;
             case NetworkPacket.TYPE_SETHU_SERVICE_STATE:
                 handleSethuServiceState(connection, packet.body);
@@ -2105,19 +2189,24 @@ public final class SethuCore {
     /** Called by MainActivity while focused with the current system clipboard text. */
     public void publishLocalClipboard(String text) {
         if (text == null || text.isEmpty()) return;
-        if (text.equals(lastLocalClipboard)) return;
+        // Ignore the echo of a clipboard we just applied from a remote peer.
+        if (text.equals(lastObservedClipboard)) return;
+        lastObservedClipboard = text;
         lastLocalClipboard = text;
-        localClipboardTimestampMs = System.currentTimeMillis();
-        final SethuState.PasteboardItemUi item = recordPasteboard(text, null, null, "Android", localClipboardTimestampMs);
-        notifyChanged();
+        final long timestamp = System.currentTimeMillis();
+        localClipboardTimestampMs = timestamp;
         workers.execute(() -> {
+            // Clipboard history/prefs write happens off the UI thread.
+            // OTPs are transient HUD-only: recordPasteboard returns null.
+            final SethuState.PasteboardItemUi item = recordPasteboard(text, null, null, "Android", timestamp);
+            notifyChanged();
             List<Connection> targets = pairedConnectionsSnapshot();
             try {
                 NetworkPacket p = packet(NetworkPacket.TYPE_CLIPBOARD, new JSONObject().put("content", text));
                 boolean sent = false;
                 for (Connection c : targets) {
                     if (sendToPaired(c, p, true)) sent = true;
-                    sendPasteboardHistory(c, item);
+                    if (item != null) sendPasteboardHistory(c, item);
                 }
                 if (sent) log("Clipboard sent");
             } catch (Exception ignored) {}
@@ -2128,17 +2217,19 @@ public final class SethuCore {
     public void forceSendClipboard(String text) {
         if (text == null || text.isEmpty()) return;
         lastLocalClipboard = text;
-        localClipboardTimestampMs = System.currentTimeMillis();
-        final SethuState.PasteboardItemUi item = recordPasteboard(text, null, null, "Android", localClipboardTimestampMs);
-        notifyChanged();
+        lastObservedClipboard = text;
+        final long timestamp = System.currentTimeMillis();
+        localClipboardTimestampMs = timestamp;
         workers.execute(() -> {
+            final SethuState.PasteboardItemUi item = recordPasteboard(text, null, null, "Android", timestamp);
+            notifyChanged();
             List<Connection> targets = pairedConnectionsSnapshot();
             try {
                 NetworkPacket p = packet(NetworkPacket.TYPE_CLIPBOARD, new JSONObject().put("content", text));
                 boolean sent = false;
                 for (Connection c : targets) {
                     if (sendToPaired(c, p, true)) sent = true;
-                    sendPasteboardHistory(c, item);
+                    if (item != null) sendPasteboardHistory(c, item);
                 }
                 log(sent ? "Clipboard sent" : "No paired device supports clipboard");
             } catch (Exception e) {
@@ -2281,11 +2372,15 @@ public final class SethuCore {
 
     private int readBridgeSignalLevel() {
         try {
-            if (!hasCallStatePermission()) return -1;
+            if (app.checkSelfPermission(Manifest.permission.READ_PHONE_STATE)
+                    != PackageManager.PERMISSION_GRANTED) return -1;
             if (telephonyManager == null) {
                 telephonyManager = (TelephonyManager) app.getSystemService(Context.TELEPHONY_SERVICE);
             }
             if (telephonyManager == null) return -1;
+            // TelephonyManager.getSignalStrength is API 28+; on Android 8.x
+            // return the unknown level instead of throwing NoSuchMethodError.
+            if (Build.VERSION.SDK_INT < 28) return -1;
             android.telephony.SignalStrength strength = telephonyManager.getSignalStrength();
             return strength == null ? -1 : Math.max(0, Math.min(4, strength.getLevel()));
         } catch (Exception e) {
@@ -2520,7 +2615,13 @@ public final class SethuCore {
         }
         if (!changed) return;
         log("Automation: Rule " + rule + " " + (enabled ? "enabled" : "disabled"));
-        broadcastAutomationEvent(rule, false, enabled, "proximityLock".equals(rule) ? grace : null);
+        final String eventRule = rule;
+        final boolean eventEnabled = enabled;
+        final Integer eventGrace = "proximityLock".equals(rule) ? grace : null;
+        // Network writes must never run on the UI/widget/tile caller thread:
+        // doing so throws NetworkOnMainThreadException and sendPacket would
+        // tear down the live paired link.
+        workers.execute(() -> broadcastAutomationEvent(eventRule, false, eventEnabled, eventGrace));
         maybeSurfaceFocusSummary();
         notifyChanged();
     }
@@ -2535,24 +2636,32 @@ public final class SethuCore {
             saveAutomationRulesLocked();
         }
         log("Automation: LAN-drop grace period set to " + clamped + "s");
-        broadcastAutomationEvent("proximityLock", false, autoLock, clamped);
+        final int eventGrace = clamped;
+        final boolean eventAutoLock = autoLock;
+        workers.execute(() -> broadcastAutomationEvent("proximityLock", false, eventAutoLock, eventGrace));
         notifyChanged();
     }
 
     /** One-tap Step Away; returns false when the opt-in rule is off or unavailable. */
     public boolean sendStepAway(String peerId) {
-        Connection connection = activeConnection(peerId);
+        final Connection connection = activeConnection(peerId);
         if (connection == null || !connection.isPaired) return false;
         boolean enabled;
         synchronized (lock) { enabled = automationRules.stepAwayLock; }
         if (!enabled) return false;
-        boolean sent = sendAutomationEventTo(connection, "stepAway", true, null, null);
-        if (sent) {
-            stepAwayRequested = true;
-            log("Automation: Step Away sent — locking Mac, pausing media and mirrored notifications");
-            notifyChanged();
-        }
-        return sent;
+        // Return true once validated/queued; the actual TLS write runs on a
+        // worker so UI, widget and tile callers never touch the socket.
+        workers.execute(() -> {
+            boolean sent = sendAutomationEventTo(connection, "stepAway", true, null, null);
+            if (sent) {
+                stepAwayRequested = true;
+                log("Automation: Step Away sent — locking Mac, pausing media and mirrored notifications");
+                notifyChanged();
+            } else {
+                log("Automation: Step Away send failed — no active link or capability");
+            }
+        });
+        return true;
     }
 
     private void fillBridgeSnapshot(SethuState.BridgeUi bridge) {
@@ -2671,6 +2780,7 @@ public final class SethuCore {
     }
 
     private void saveFeedLocked() {
+        feedRevision++;
         JSONArray array = new JSONArray();
         for (SethuState.FeedNotificationUi item : feedNotifications) {
             try {
@@ -2746,14 +2856,19 @@ public final class SethuCore {
         return null;
     }
 
+    private static String capText(String value, int max) {
+        if (value == null) return "";
+        return value.length() <= max ? value : value.substring(0, max);
+    }
+
     private void recordIncomingMacNotificationInFeed(Connection connection, String id, JSONObject body) {
-        String appName = body.optString("appName", connection == null ? "Mac" : connection.name);
-        String title = body.optString("title", "");
-        String text = body.optString("text", "");
-        String requestReplyId = body.optString("requestReplyId", "");
+        String appName = capText(body.optString("appName", connection == null ? "Mac" : connection.name), 120);
+        String title = capText(body.optString("title", ""), 512);
+        String text = capText(body.optString("text", ""), 16_000);
+        String requestReplyId = capText(body.optString("requestReplyId", ""), 128);
         JSONArray actions = body.optJSONArray("actions");
         SethuState.FeedNotificationUi item = new SethuState.FeedNotificationUi();
-        item.id = id;
+        item.id = capText(id, 128);
         item.deviceId = connection == null ? "" : connection.deviceId;
         item.direction = "in";
         item.peerName = connection == null ? "Mac" : connection.name;
@@ -2761,11 +2876,11 @@ public final class SethuCore {
         item.title = title;
         item.text = text;
         item.sender = title;
-        item.groupName = body.optString("groupName", "");
+        item.groupName = capText(body.optString("groupName", ""), 200);
         item.requestReplyId = requestReplyId;
         if (actions != null) {
-            for (int i = 0; i < actions.length(); i++) {
-                String action = actions.optString(i, "");
+            for (int i = 0; i < actions.length() && item.actions.size() < 8; i++) {
+                String action = capText(actions.optString(i, ""), 80);
                 if (!action.isEmpty()) item.actions.add(action);
             }
         }
@@ -2819,6 +2934,59 @@ public final class SethuCore {
             feedFocusSummaryPending = false;
         }
         notifyChanged();
+    }
+
+    /**
+     * Forget Device purge for Android: removes feed rows/thumbnails for the
+     * peer, clipboard history (raw remote/OTP clipboard text), Handoff queue
+     * items and their local inbox/outbox attachment copies.
+     */
+    private void purgePeerData(String peerId) {
+        if (peerId == null) peerId = "";
+        clearFeedForDevice(peerId);
+        boolean clipboardChanged = false;
+        synchronized (lock) {
+            if (!pasteboardHistory.isEmpty()) {
+                pasteboardHistory.clear();
+                savePasteboardHistoryLocked();
+                clipboardChanged = true;
+            }
+        }
+        if (clipboardChanged) notifyChanged();
+        List<HandoffSupport.Item> removed = handoffStore.removeForPeer(peerId);
+        if (removed.isEmpty()) return;
+        File outbox = new File(app.getFilesDir(), "handoff-outbox");
+        List<File> receiveRoots = SethuStorage.receiveDirectories(app);
+        for (HandoffSupport.Item item : removed) {
+            if (item == null || item.attachment == null || item.localPath == null
+                    || item.localPath.trim().isEmpty()) continue;
+            try {
+                File candidate = new File(item.localPath).getCanonicalFile();
+                boolean outgoing = item.targetDeviceId != null && !item.targetDeviceId.isEmpty();
+                boolean delete = false;
+                if (outgoing) {
+                    delete = isUnderDirectory(candidate, outbox.getCanonicalFile());
+                } else {
+                    for (File root : receiveRoots) {
+                        if (root != null && isUnderDirectory(candidate, root.getCanonicalFile())) {
+                            delete = true;
+                            break;
+                        }
+                    }
+                }
+                if (delete && candidate.isFile()) candidate.delete();
+            } catch (Exception ignored) {}
+        }
+    }
+
+    private static boolean isUnderDirectory(File file, File directory) {
+        try {
+            String root = directory.getCanonicalPath();
+            String path = file.getCanonicalPath();
+            return path.startsWith(root + File.separator);
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     private void clearFeedForDevice(String peerId) {
@@ -2959,6 +3127,7 @@ public final class SethuCore {
 
     private void sendNotificationThumbnail(Connection connection, OutgoingNotificationRecord record) {
         if (connection == null || connection.closed || !connection.isPaired) return;
+        if (connection.relay) return; // payload side-channel not relayed yet
         if (record == null || record.thumbnail == null || record.thumbnail.length == 0) return;
         if (!peerCanReceive(connection, NetworkPacket.TYPE_SETHU_NOTIFICATION_MEDIA)) return;
         if (!FeedStoreSupport.isSupportedThumbnail(record.thumbnail)) return;
@@ -2985,6 +3154,7 @@ public final class SethuCore {
             accepted.setSoTimeout(PAYLOAD_SOCKET_TIMEOUT_MS);
             payloadTls = new TlsConnection(accepted, crypto.sslContext, inverted);
             verifyPayloadPeer(payloadTls, connection);
+            accepted.setSoTimeout(PAYLOAD_STREAM_TIMEOUT_MS);
             payloadTls.writeBytes(record.thumbnail, 0, record.thumbnail.length);
         } catch (Exception e) {
             log("Notification thumbnail send failed: " + friendlyMessage(e));
@@ -3007,6 +3177,7 @@ public final class SethuCore {
             socket = connectPayloadSocket(connection, port);
             payloadTls = new TlsConnection(socket, crypto.sslContext, true);
             verifyPayloadPeer(payloadTls, connection);
+            socket.setSoTimeout(PAYLOAD_STREAM_TIMEOUT_MS);
             ByteArrayOutputStream out = new ByteArrayOutputStream();
             payloadTls.readPayload(size, out);
             byte[] data = out.toByteArray();
@@ -3045,7 +3216,10 @@ public final class SethuCore {
                     item.text = object.optString("text", "");
                     if (item.id.isEmpty()) item.id = UUID.randomUUID().toString();
                     if (item.text.trim().isEmpty()) continue;
-                    item.kind = object.optString("kind", ContinuitySupport.classifyPasteboard(item.text));
+                    String storedKind = object.optString("kind", ContinuitySupport.classifyPasteboard(item.text));
+                    // Scrub legacy OTP history entries written by older builds.
+                    if ("otp".equals(storedKind) || ContinuitySupport.detectOtp(item.text) != null) continue;
+                    item.kind = storedKind;
                     item.timestampMs = object.optLong("timestampMs", 0L);
                     item.source = object.optString("source", "");
                     pasteboardHistory.add(item);
@@ -3083,17 +3257,22 @@ public final class SethuCore {
                                                                String source, String providedId,
                                                                long timestampMs) {
         if (text == null || text.trim().isEmpty()) return null;
+        String kind = kindHint != null && !kindHint.isEmpty()
+                ? kindHint : ContinuitySupport.classifyPasteboard(text);
+        // OTPs stay transient: never store them in persistent clipboard
+        // history or return an item that callers could broadcast as history.
+        if ("otp".equals(kind) || ContinuitySupport.detectOtp(text) != null) return null;
+        String storedText = capText(text, 16_000);
         synchronized (lock) {
             for (int i = pasteboardHistory.size() - 1; i >= 0; i--) {
-                if (pasteboardHistory.get(i).text.equals(text)) pasteboardHistory.remove(i);
+                if (pasteboardHistory.get(i).text.equals(storedText)) pasteboardHistory.remove(i);
             }
             SethuState.PasteboardItemUi item = new SethuState.PasteboardItemUi();
-            item.id = providedId == null || providedId.isEmpty() ? UUID.randomUUID().toString() : providedId;
-            item.text = text;
-            item.kind = kindHint != null && !kindHint.isEmpty()
-                    ? kindHint : ContinuitySupport.classifyPasteboard(text);
+            item.id = providedId == null || providedId.isEmpty() ? UUID.randomUUID().toString() : capText(providedId, 128);
+            item.text = storedText;
+            item.kind = kind;
             item.timestampMs = timestampMs > 0L ? timestampMs : System.currentTimeMillis();
-            item.source = source == null ? "" : source;
+            item.source = capText(source, 120);
             pasteboardHistory.add(0, item);
             while (pasteboardHistory.size() > 20) pasteboardHistory.remove(pasteboardHistory.size() - 1);
             savePasteboardHistoryLocked();
@@ -3103,6 +3282,7 @@ public final class SethuCore {
 
     private void sendPasteboardHistory(Connection connection, SethuState.PasteboardItemUi item) {
         if (connection == null || item == null || !connection.isPaired) return;
+        if ("otp".equals(item.kind) || ContinuitySupport.detectOtp(item.text) != null) return;
         if (!peerCanReceive(connection, NetworkPacket.TYPE_SETHU_PASTEBOARD_HISTORY)) return;
         try {
             JSONObject body = new JSONObject();
@@ -3119,6 +3299,8 @@ public final class SethuCore {
         if (text.trim().isEmpty()) return;
         String id = body.optString("id", "");
         String kind = body.optString("kind", "");
+        // Ignore hostile/buggy peers still sending OTP history entries.
+        if ("otp".equals(kind) || ContinuitySupport.detectOtp(text) != null) return;
         long timestamp = body.optLong("timestamp", System.currentTimeMillis());
         recordPasteboardWithId(text, kind, connection == null ? "" : connection.name, id, timestamp);
         notifyChanged();
@@ -3167,8 +3349,15 @@ public final class SethuCore {
     }
 
     private void handleSethuActiveContext(Connection connection, JSONObject body) {
-        activeMacApp = body.optString("appName", "");
-        activeMacContext = body.optString("context", "desktop");
+        // Bound peer-controlled UI strings so hostile/odd app names cannot
+        // bloat snapshots or overflow the Adaptive Studio context card.
+        activeMacApp = capText(body.optString("appName", "").trim(), 120);
+        String context = capText(body.optString("context", "desktop").trim().toLowerCase(Locale.US), 32);
+        if (!"media".equals(context) && !"presentation".equals(context)
+                && !"code".equals(context) && !"desktop".equals(context)) {
+            context = "desktop";
+        }
+        activeMacContext = context;
         notifyChanged();
     }
 
@@ -3182,8 +3371,16 @@ public final class SethuCore {
         } else {
             localClipboardTimestampMs = Math.max(localClipboardTimestampMs, System.currentTimeMillis());
         }
-        lastLocalClipboard = content;
-        recordPasteboard(content, null, connection.name, connection.name, System.currentTimeMillis());
+        String otp = ContinuitySupport.detectOtp(content);
+        if (otp != null) {
+            // Transient HUD only; never persist OTP clipboard text as history
+            // and do not overwrite the local "THIS PHONE" clipboard preview
+            // with remote content.
+            showOtpHud(otp, connection == null ? "Mac" : connection.name, false);
+        } else {
+            recordPasteboard(content, null, connection == null ? "" : connection.name,
+                    connection == null ? "" : connection.name, System.currentTimeMillis());
+        }
         applyClipboardText(content);
         log("Clipboard received from " + connection.name);
         notifyChanged();
@@ -3192,6 +3389,7 @@ public final class SethuCore {
     private void applyClipboardText(String content) {
         mainHandler.post(() -> {
             try {
+                lastObservedClipboard = content;
                 ClipboardManager manager = (ClipboardManager) app.getSystemService(Context.CLIPBOARD_SERVICE);
                 if (manager != null) {
                     manager.setPrimaryClip(ClipData.newPlainText("Sethu", content));
@@ -3432,7 +3630,14 @@ public final class SethuCore {
         notifyChanged();
     }
 
-    public void onAndroidNotificationPosted(StatusBarNotification sbn) {
+    public void onAndroidNotificationPosted(final StatusBarNotification sbn) {
+        // Run extraction (including thumbnail decode/JPEG encode) and feed
+        // persistence off the notification-listener main thread, serialized
+        // with removals so a cancel cannot be overwritten by a late post.
+        notificationWorkers.execute(() -> onAndroidNotificationPostedWorker(sbn));
+    }
+
+    private void onAndroidNotificationPostedWorker(StatusBarNotification sbn) {
         try {
             if (sbn == null || sbn.getNotification() == null) return;
             Notification notification = sbn.getNotification();
@@ -3469,6 +3674,10 @@ public final class SethuCore {
             }
             String ticker = notification.tickerText == null ? "" : notification.tickerText.toString();
             if (ticker.isEmpty()) ticker = title.isEmpty() ? text : (title + ": " + text);
+            String appNameValue = capText(appLabel == null ? "" : appLabel.toString(), 120);
+            title = capText(title, 512);
+            text = capText(text, 16_000);
+            ticker = capText(ticker, 1_024);
 
             OutgoingNotificationRecord record = new OutgoingNotificationRecord();
             record.statusBarKey = key;
@@ -3496,8 +3705,8 @@ public final class SethuCore {
                 }
             }
             JSONObject body = new JSONObject();
-            body.put("id", key);
-            body.put("appName", appLabel == null ? "" : appLabel.toString());
+            body.put("id", capText(key, 128));
+            body.put("appName", appNameValue);
             body.put("title", title);
             body.put("text", text);
             body.put("ticker", ticker);
@@ -3508,7 +3717,7 @@ public final class SethuCore {
                     && notification.getGroupAlertBehavior() == Notification.GROUP_ALERT_SUMMARY);
             body.put("silent", silent);
             String groupKey = sbn.getGroupKey();
-            String groupName = groupKey == null ? "" : groupKey;
+            String groupName = capText(groupKey == null ? "" : groupKey, 200);
             if (!groupName.isEmpty()) body.put("groupName", groupName);
             if (!record.replyId.isEmpty()) body.put("requestReplyId", record.replyId);
             if (actionTitles.length() > 0) body.put("actions", actionTitles);
@@ -3524,7 +3733,7 @@ public final class SethuCore {
             feedItem.deviceId = LOCAL_FEED_DEVICE;
             feedItem.direction = "out";
             feedItem.peerName = "This phone";
-            feedItem.appName = appLabel == null ? "" : appLabel.toString();
+            feedItem.appName = appNameValue;
             feedItem.title = title;
             feedItem.text = text;
             feedItem.sender = title.isEmpty() ? feedItem.appName : title;
@@ -3592,26 +3801,30 @@ public final class SethuCore {
     }
 
     private void forwardAndroidNotification(OutgoingNotificationRecord record) {
-        workers.execute(() -> {
-            List<Connection> targets = pairedConnectionsSnapshot();
-            NetworkPacket p = packet(NetworkPacket.TYPE_NOTIFICATION, record.body);
+        // Called on the serialized notification worker; send in order here so
+        // a later cancel packet cannot overtake its posted notification.
+        List<Connection> targets = pairedConnectionsSnapshot();
+        NetworkPacket p = packet(NetworkPacket.TYPE_NOTIFICATION, record.body);
+        for (Connection connection : targets) {
+            if (peerCanReceive(connection, NetworkPacket.TYPE_NOTIFICATION)) {
+                sendToPaired(connection, p, false);
+            }
+        }
+        if (record.thumbnail != null) {
             for (Connection connection : targets) {
-                if (peerCanReceive(connection, NetworkPacket.TYPE_NOTIFICATION)) {
-                    sendToPaired(connection, p, false);
+                if (connection != null && peerCanReceive(connection, NetworkPacket.TYPE_SETHU_NOTIFICATION_MEDIA)) {
+                    sendNotificationThumbnail(connection, record);
                 }
             }
-            if (record.thumbnail != null) {
-                for (Connection connection : targets) {
-                    if (connection != null && peerCanReceive(connection, NetworkPacket.TYPE_SETHU_NOTIFICATION_MEDIA)) {
-                        sendNotificationThumbnail(connection, record);
-                    }
-                }
-            }
-        });
+        }
     }
 
-    public void onAndroidNotificationRemoved(String statusBarKey) {
+    public void onAndroidNotificationRemoved(final String statusBarKey) {
         if (statusBarKey == null || statusBarKey.isEmpty()) return;
+        notificationWorkers.execute(() -> onAndroidNotificationRemovedWorker(statusBarKey));
+    }
+
+    private void onAndroidNotificationRemovedWorker(String statusBarKey) {
         OutgoingNotificationRecord removed;
         boolean feedChanged = false;
         synchronized (lock) {
@@ -3624,20 +3837,18 @@ public final class SethuCore {
         feedThumbnails.remove(feedThumbKey(LOCAL_FEED_DEVICE, statusBarKey));
         if (feedChanged) notifyChanged();
         if (removed == null) return;
-        workers.execute(() -> {
-            List<Connection> targets = pairedConnectionsSnapshot();
-            try {
-                JSONObject body = new JSONObject();
-                body.put("id", statusBarKey);
-                body.put("isCancel", true);
-                NetworkPacket p = packet(NetworkPacket.TYPE_NOTIFICATION, body);
-                for (Connection connection : targets) {
-                    if (peerCanReceive(connection, NetworkPacket.TYPE_NOTIFICATION)) {
-                        sendToPaired(connection, p, false);
-                    }
+        List<Connection> targets = pairedConnectionsSnapshot();
+        try {
+            JSONObject body = new JSONObject();
+            body.put("id", statusBarKey);
+            body.put("isCancel", true);
+            NetworkPacket p = packet(NetworkPacket.TYPE_NOTIFICATION, body);
+            for (Connection connection : targets) {
+                if (peerCanReceive(connection, NetworkPacket.TYPE_NOTIFICATION)) {
+                    sendToPaired(connection, p, false);
                 }
-            } catch (Exception ignored) {}
-        });
+            }
+        } catch (Exception ignored) {}
     }
 
     /** Send a test notification to the paired Mac (also exercises notification sync). */
@@ -4726,7 +4937,11 @@ public final class SethuCore {
 
     public void runRemoteCommand(String peerId, String key) {
         if (peerId == null || key == null || key.isEmpty()) return;
-        synchronized (pendingCommandKeys) { pendingCommandKeys.add(key); }
+        synchronized (pendingCommandKeys) {
+            // Bound orphaned keys when a run request never receives commandStarted.
+            while (pendingCommandKeys.size() >= 64) pendingCommandKeys.remove(0);
+            pendingCommandKeys.add(key);
+        }
         workers.execute(() -> {
             Connection connection = activeConnection(peerId);
             if (connection == null || !connection.isPaired) return;
@@ -5028,6 +5243,9 @@ public final class SethuCore {
         if (!peerCanReceive(connection, packetType)) {
             return connection.name + " does not advertise " + packetType;
         }
+        if (connection.relay) {
+            return "File/attachment payloads are not supported over Sethu Relay yet — use direct LAN or Tailscale";
+        }
         if (file == null || !file.exists() || size < 0) {
             return "Payload file unavailable";
         }
@@ -5054,6 +5272,7 @@ public final class SethuCore {
             accepted.setSoTimeout(PAYLOAD_SOCKET_TIMEOUT_MS);
             payloadTls = new TlsConnection(accepted, crypto.sslContext, inverted);
             verifyPayloadPeer(payloadTls, connection);
+            accepted.setSoTimeout(PAYLOAD_STREAM_TIMEOUT_MS);
             long total = 0;
             try (InputStream in = new FileInputStream(file)) {
                 byte[] buffer = new byte[16 * 1024];
@@ -5100,6 +5319,13 @@ public final class SethuCore {
             log("Pair and connect first");
             return false;
         }
+        if (!peerCanReceive(connection, NetworkPacket.TYPE_MPRIS)) {
+            return false;
+        }
+        if (connection.relay) {
+            log("Album art payload skipped: payload side-channel is not supported over Relay");
+            return false;
+        }
         if (!MprisAlbumArtSupport.isValidImageBytes(artBytes)) {
             log("Album art payload skipped: invalid or oversized image");
             return false;
@@ -5121,6 +5347,7 @@ public final class SethuCore {
             accepted.setSoTimeout(PAYLOAD_SOCKET_TIMEOUT_MS);
             payloadTls = new TlsConnection(accepted, crypto.sslContext, false);
             verifyPayloadPeer(payloadTls, connection);
+            accepted.setSoTimeout(PAYLOAD_STREAM_TIMEOUT_MS);
             payloadTls.writeBytes(artBytes, 0, artBytes.length);
             log("Album art sent to " + connection.name + " (" + artBytes.length + " bytes)");
             return true;
@@ -5143,6 +5370,9 @@ public final class SethuCore {
     }
 
     private Socket connectPayloadSocket(Connection connection, int port) throws IOException {
+        if (connection != null && connection.relay) {
+            throw new IOException("Payload side-channel is not supported over Sethu Relay yet — use direct LAN or Tailscale");
+        }
         IOException last = null;
         java.net.InetAddress address = connection.socket.getInetAddress();
         for (int attempt = 0; attempt < 3; attempt++) {
@@ -5183,6 +5413,7 @@ public final class SethuCore {
             socket = connectPayloadSocket(connection, port);
             payloadTls = new TlsConnection(socket, crypto.sslContext, true);
             verifyPayloadPeer(payloadTls, connection);
+            socket.setSoTimeout(PAYLOAD_STREAM_TIMEOUT_MS);
             OutputStream output = null;
             String destinationError = null;
             for (File directory : SethuStorage.receiveDirectories(app)) {
@@ -5267,8 +5498,10 @@ public final class SethuCore {
         String url = body.optString("url", "");
         String filename = body.optString("filename", "");
         if (!text.isEmpty() && text != null) {
-            lastLocalClipboard = text;
-            localClipboardTimestampMs = System.currentTimeMillis();
+            // Shared text updates the system clipboard only; it must not
+            // masquerade as the phone's own clipboard in THIS PHONE.
+            String otp = ContinuitySupport.detectOtp(text);
+            if (otp != null) showOtpHud(otp, connection == null ? "Mac" : connection.name, false);
             applyClipboardText(text);
             log("Shared text received from " + connection.name);
             notifyChanged();
@@ -5281,8 +5514,8 @@ public final class SethuCore {
                 log("Shared URL ignored (unsupported scheme)");
                 return;
             }
-            lastLocalClipboard = trimmed;
-            localClipboardTimestampMs = System.currentTimeMillis();
+            // Never overwrite the local THIS PHONE clipboard preview with
+            // remote-shared text/URLs; only update the system clipboard echo guard.
             applyClipboardText(trimmed);
             log("Shared URL received from " + connection.name);
             notifyChanged();
@@ -5520,6 +5753,92 @@ public final class SethuCore {
 
     public boolean isHandoffPeerReady(String peerId) {
         return peerCanReceiveHandoff(activeConnection(peerId));
+    }
+
+    /**
+     * Single source of truth for the Transfer page target. UI labels and text
+     * routing must use this same peer so the screen cannot claim a different
+     * recipient than the one that actually receives the message.
+     */
+    public String transferTargetPeerId() {
+        synchronized (lock) {
+            Connection handoffReady = null;
+            Connection shareReady = null;
+            Connection anyConnected = null;
+            for (Connection connection : connections.values()) {
+                if (connection == null || connection.closed || !connection.isPaired) continue;
+                if (handoffReady == null && peerCanReceiveHandoff(connection)) handoffReady = connection;
+                if (shareReady == null && peerCanReceive(connection, NetworkPacket.TYPE_SHARE_REQUEST)) shareReady = connection;
+                if (anyConnected == null) anyConnected = connection;
+            }
+            if (handoffReady != null) return handoffReady.deviceId;
+            if (shareReady != null) return shareReady.deviceId;
+            if (anyConnected != null) return anyConnected.deviceId;
+            for (String peerId : paired.keySet()) return peerId;
+            return "";
+        }
+    }
+
+    /**
+     * Routes Transfer-page text/link to the selected peer: Handoff when that
+     * peer supports Handoff, otherwise share.request text for share-only
+     * peers, and only queues offline Handoff when no live link exists.
+     */
+    public void sendTransferTextAsync(final String text, final String peerId,
+                                      final HandoffSendCallback callback) {
+        if (text == null || text.trim().isEmpty() || peerId == null || peerId.isEmpty()) {
+            if (callback != null) mainHandler.post(() -> callback.onResult(""));
+            return;
+        }
+        workers.execute(() -> {
+            String status = "";
+            try {
+                String cleaned = text.trim();
+                Connection connection = activeConnection(peerId);
+                if (connection != null && connection.isPaired && peerCanReceiveHandoff(connection)) {
+                    awaitDeviceIdentityForHandoff();
+                    HandoffSupport.Item item = new HandoffSupport.Item();
+                    item.id = UUID.randomUUID().toString();
+                    item.kind = HandoffSupport.classifyText(cleaned);
+                    item.createdAtMs = System.currentTimeMillis();
+                    item.title = HandoffSupport.titleForText(cleaned, 80);
+                    item.textContent = cleaned;
+                    queueHandoffOutgoing(item, peerId);
+                    flushHandoff(connection);
+                    HandoffSupport.Item current = handoffStore.item(item.id);
+                    status = current != null && (HandoffSupport.STATUS_DELIVERED.equals(current.status)
+                            || HandoffSupport.STATUS_CONSUMED.equals(current.status)) ? "sent" : "queued";
+                    notifyChanged();
+                } else if (connection != null && connection.isPaired
+                        && peerCanReceive(connection, NetworkPacket.TYPE_SHARE_REQUEST)) {
+                    boolean sent = sendToPaired(connection,
+                            packet(NetworkPacket.TYPE_SHARE_REQUEST,
+                                    new JSONObject().put("text", cleaned)), true);
+                    status = sent ? "sent" : "";
+                    if (sent) log("Text shared to " + connection.name);
+                } else if (connection == null) {
+                    boolean knownPaired;
+                    synchronized (lock) { knownPaired = paired.containsKey(peerId); }
+                    if (knownPaired) {
+                        awaitDeviceIdentityForHandoff();
+                        HandoffSupport.Item item = new HandoffSupport.Item();
+                        item.id = UUID.randomUUID().toString();
+                        item.kind = HandoffSupport.classifyText(cleaned);
+                        item.createdAtMs = System.currentTimeMillis();
+                        item.title = HandoffSupport.titleForText(cleaned, 80);
+                        item.textContent = cleaned;
+                        queueHandoffOutgoing(item, peerId);
+                        status = "queued";
+                        notifyChanged();
+                    }
+                }
+            } catch (Exception e) {
+                log("Transfer text failed: " + friendlyMessage(e));
+                status = "";
+            }
+            final String result = status;
+            if (callback != null) mainHandler.post(() -> callback.onResult(result));
+        });
     }
 
     private void awaitDeviceIdentityForHandoff() {
@@ -5870,8 +6189,10 @@ public final class SethuCore {
         HandoffSupport.Item existing = handoffStore.item(id);
         if (existing == null) return;
         String target = existing.targetDeviceId == null ? "" : existing.targetDeviceId;
-        // Only the authenticated peer the item was queued for may acknowledge it.
-        if (!target.isEmpty() && !target.equals(connection.deviceId)) return;
+        // Only the authenticated peer the item was actually queued for may
+        // acknowledge it, and only while the item is in flight.
+        if (target.isEmpty() || !target.equals(connection.deviceId)) return;
+        if (!HandoffSupport.STATUS_TRANSFERRING.equals(existing.status)) return;
         String ocrText = body.has("ocrText") && !body.isNull("ocrText")
                 ? body.optString("ocrText", "") : null;
         HandoffSupport.Item updated = handoffStore.applyAck(id, ocrText);
@@ -5911,6 +6232,7 @@ public final class SethuCore {
             socket = connectPayloadSocket(connection, port);
             payloadTls = new TlsConnection(socket, crypto.sslContext, true);
             verifyPayloadPeer(payloadTls, connection);
+            socket.setSoTimeout(PAYLOAD_STREAM_TIMEOUT_MS);
             if (duplicateAtStart) {
                 payloadTls.readPayload(size, new DiscardOutputStream());
                 received = true;
@@ -6229,7 +6551,10 @@ public final class SethuCore {
 
     private JSONObject readConnectivityReport() {
         try {
-            if (!hasCallStatePermission()) return ConnectivityReportSupport.buildReport(0, "UNKNOWN", "", 0);
+            if (app.checkSelfPermission(Manifest.permission.READ_PHONE_STATE)
+                    != PackageManager.PERMISSION_GRANTED) {
+                return ConnectivityReportSupport.buildReport(0, "UNKNOWN", "", 0);
+            }
             if (telephonyManager == null) {
                 telephonyManager = (TelephonyManager) app.getSystemService(Context.TELEPHONY_SERVICE);
             }
@@ -6238,10 +6563,12 @@ public final class SethuCore {
             int level = 0;
             String carrier = "";
             try { networkType = telephonyManager.getDataNetworkType(); } catch (Exception ignored) {}
-            try {
-                android.telephony.SignalStrength signalStrength = telephonyManager.getSignalStrength();
-                if (signalStrength != null) level = signalStrength.getLevel();
-            } catch (Exception ignored) {}
+            if (Build.VERSION.SDK_INT >= 28) {
+                try {
+                    android.telephony.SignalStrength signalStrength = telephonyManager.getSignalStrength();
+                    if (signalStrength != null) level = signalStrength.getLevel();
+                } catch (Exception ignored) {}
+            }
             try { carrier = telephonyManager.getNetworkOperatorName(); } catch (Exception ignored) {}
             return ConnectivityReportSupport.buildReport(
                     level, ConnectivityReportSupport.networkTypeName(networkType), carrier, 0);
@@ -6473,6 +6800,7 @@ public final class SethuCore {
             }
             snapshot.feedFocusSummaryPending = feedFocusSummaryPending;
             snapshot.feedFocusQueuedCount = feedFocusQueuedCount;
+            snapshot.feedRevision = feedRevision;
 
             // Merge persisted transfer history with actual files in Sethu
             // Downloads so files received by older versions are still listed
@@ -6496,7 +6824,14 @@ public final class SethuCore {
                 transferMap.put(copy.id, copy);
             }
             int scanned = 0;
-            for (File downloads : SethuStorage.receiveDirectories(app)) {
+            // Filesystem scan is cached for 5s instead of running on every
+            // 200ms UI refresh/transfer tick.
+            boolean scanReceived = System.currentTimeMillis() - lastReceivedFilesScanMs >= 5000L;
+            if (scanReceived) {
+                lastReceivedFilesScanMs = System.currentTimeMillis();
+                cachedScannedReceivedFiles.clear();
+            }
+            if (scanReceived) for (File downloads : SethuStorage.receiveDirectories(app)) {
                 File[] downloadedFiles = downloads == null ? null : downloads.listFiles();
                 if (downloadedFiles == null || downloadedFiles.length == 0) continue;
                 Collections.sort(Arrays.asList(downloadedFiles), (a, b) ->
@@ -6536,6 +6871,17 @@ public final class SethuCore {
                     item.path = path;
                     item.fileExists = true;
                     transferMap.put(item.id, item);
+                    cachedScannedReceivedFiles.add(item);
+                }
+            }
+            // Merge cached discovered files when the scan was skipped.
+            for (SethuState.TransferUi cached : cachedScannedReceivedFiles) {
+                if (cached == null) continue;
+                SethuState.TransferUi existing = transferMap.get(cached.id);
+                if (existing == null) {
+                    transferMap.put(cached.id, cached);
+                } else {
+                    existing.fileExists = true;
                 }
             }
             ArrayList<SethuState.TransferUi> mergedTransfers = new ArrayList<>(transferMap.values());
@@ -6577,6 +6923,7 @@ public final class SethuCore {
                 ui.name = c.name;
                 ui.deviceType = c.deviceType;
                 ui.connected = true;
+                ui.relay = c.relay;
                 ui.connectedPaired = c.isPaired;
                 ui.paired = c.isPaired || ui.paired;
                 ui.initiator = c.initiator;

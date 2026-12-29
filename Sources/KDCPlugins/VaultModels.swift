@@ -134,7 +134,7 @@ public final class TransferProgressStore: @unchecked Sendable {
     }
 
     public func load(transferId: String) -> TransferResumeRecord? {
-        lock.withLock {
+        lock.withLock { () -> TransferResumeRecord? in
             guard let data = try? Data(contentsOf: fileURL(for: transferId)) else { return nil }
             return try? JSONDecoder().decode(TransferResumeRecord.self, from: data)
         }
@@ -143,6 +143,18 @@ public final class TransferProgressStore: @unchecked Sendable {
     public func remove(transferId: String) {
         lock.withLock {
             try? fileManager.removeItem(at: fileURL(for: transferId))
+        }
+    }
+
+    /// Removes every persisted resume record (used by Forget Device / reset).
+    public func removeAll() {
+        lock.withLock {
+            guard let urls = try? fileManager.contentsOfDirectory(at: directoryURL, includingPropertiesForKeys: nil) else {
+                return
+            }
+            for url in urls where url.pathExtension == "json" {
+                try? fileManager.removeItem(at: url)
+            }
         }
     }
 
@@ -177,11 +189,17 @@ public enum VaultPathValidator {
     /// anywhere under the root (including a symlinked destination).
     public static func safeURL(root: URL, relativePath: String, fileManager: FileManager = .default) -> URL? {
         guard let normalized = normalizedRelativePath(relativePath) else { return nil }
-        let rootStandard = root.standardizedFileURL
+        // Canonicalize the root itself (it may be reached through a symlink),
+        // then validate both lexical and symlink-resolved destinations. Callers
+        // should still perform file operations with O_NOFOLLOW/openat or an
+        // equivalent immediate re-check to close the remaining TOCTOU window.
+        let rootStandard = root.resolvingSymlinksInPath().standardizedFileURL
         let candidate = rootStandard.appendingPathComponent(normalized).standardizedFileURL
-        guard candidate.path == rootStandard.path
-                || candidate.path.hasPrefix(rootStandard.path + "/") else { return nil }
-        // Reject symlink components in the relative path itself.
+        let rootPath = rootStandard.path
+        let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
+        guard candidate.path == rootPath || candidate.path.hasPrefix(prefix) else { return nil }
+        // Reject symlink components in the relative path itself and any
+        // symlink destination resolution that escapes the canonical root.
         var current = rootStandard
         for component in normalized.split(separator: "/") {
             current.appendPathComponent(String(component))
@@ -190,6 +208,8 @@ public enum VaultPathValidator {
                 return nil
             }
         }
+        let resolvedCandidate = candidate.resolvingSymlinksInPath().standardizedFileURL
+        guard resolvedCandidate.path == rootPath || resolvedCandidate.path.hasPrefix(prefix) else { return nil }
         return candidate
     }
 

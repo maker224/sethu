@@ -138,6 +138,10 @@ public struct PluginContext: Sendable {
     public let sendPayloadPacket: @Sendable (String, [String: JSONValue], Data, String, (@Sendable (Int64, Int64) -> Void)?, (@Sendable () -> Bool)?) async throws -> NetworkPacket
     public let sendFilePayloadPacket: @Sendable (String, [String: JSONValue], URL, String, (@Sendable (Int64, Int64) -> Void)?, (@Sendable () -> Bool)?) async throws -> NetworkPacket
     public let receivePayload: @Sendable (NetworkPacket, String, (@Sendable (Int64, Int64) -> Void)?, (@Sendable () -> Bool)?) async throws -> Data
+    /// Optional streaming receiver used by attachment plugins to write directly
+    /// to disk with bounded memory. Nil in unit-test mocks that only provide
+    /// the in-memory `receivePayload` closure.
+    public let receivePayloadToFile: (@Sendable (NetworkPacket, String, URL, (@Sendable (Int64, Int64) -> Void)?, (@Sendable () -> Bool)?) async throws -> Int64)?
     public let publish: @Sendable (PluginEvent) async -> Void
 
     public init(
@@ -154,7 +158,8 @@ public struct PluginContext: Sendable {
         sendFilePayloadPacket: @escaping @Sendable (String, [String: JSONValue], URL, String, (@Sendable (Int64, Int64) -> Void)?, (@Sendable () -> Bool)?) async throws -> NetworkPacket = { _, _, _, _, _, _ in
             throw PluginError.invalidPacket("file payload transfer unavailable")
         },
-        publish: @escaping @Sendable (PluginEvent) async -> Void
+        publish: @escaping @Sendable (PluginEvent) async -> Void,
+        receivePayloadToFile: (@Sendable (NetworkPacket, String, URL, (@Sendable (Int64, Int64) -> Void)?, (@Sendable () -> Bool)?) async throws -> Int64)? = nil
     ) {
         self.localDeviceId = localDeviceId
         self.localDeviceName = localDeviceName
@@ -164,6 +169,7 @@ public struct PluginContext: Sendable {
         self.sendFilePayloadPacket = sendFilePayloadPacket
         self.receivePayload = receivePayload
         self.publish = publish
+        self.receivePayloadToFile = receivePayloadToFile
     }
 }
 

@@ -1,10 +1,12 @@
 package com.maker224.sethu;
 
 import java.net.URI;
+import java.util.Locale;
 
 /** Pure-Java formatting for the Android "THIS PHONE" clipboard preview row. */
 public final class ClipboardPreviewSupport {
     static final int MAX_PLAIN_CHARS = 160;
+    static final int MAX_HOST_CHARS = 80;
 
     private ClipboardPreviewSupport() {}
 
@@ -14,12 +16,24 @@ public final class ClipboardPreviewSupport {
         String trimmed = value.trim();
         if (trimmed.isEmpty()) return "Clipboard: (empty)";
         String host = clipboardUrlHost(trimmed);
-        if (host != null) return "Clipboard: Copied Link • " + host;
-        String singleLine = trimmed.replaceAll("\\s+", " ");
-        if (singleLine.length() > MAX_PLAIN_CHARS) {
-            singleLine = singleLine.substring(0, MAX_PLAIN_CHARS - 1).trim() + "…";
+        if (host != null) {
+            // Cap hostile/huge hosts too; URL previews previously bypassed
+            // MAX_PLAIN_CHARS and could put megabytes into a TextView.
+            String safeHost = truncateCodePoints(host, MAX_HOST_CHARS);
+            return "Clipboard: Copied Link • " + safeHost;
         }
-        return "Clipboard: " + singleLine;
+        String singleLine = trimmed.replaceAll("\\s+", " ");
+        return "Clipboard: " + truncateCodePoints(singleLine, MAX_PLAIN_CHARS);
+    }
+
+    /** Truncates by Unicode code points so surrogate pairs (emoji) are never split. */
+    static String truncateCodePoints(String value, int maxCodePoints) {
+        if (value == null) return "";
+        if (maxCodePoints <= 0) return "";
+        int codePoints = value.codePointCount(0, value.length());
+        if (codePoints <= maxCodePoints) return value;
+        int end = value.offsetByCodePoints(0, maxCodePoints - 1);
+        return value.substring(0, end).trim() + "…";
     }
 
     static String clipboardUrlHost(String value) {
@@ -31,7 +45,7 @@ public final class ClipboardPreviewSupport {
             }
             String host = uri.getHost();
             if (host == null || host.trim().isEmpty()) return null;
-            return host.trim();
+            return host.trim().toLowerCase(Locale.US);
         } catch (Exception ignored) {
             return null;
         }

@@ -139,6 +139,7 @@ public struct MenuBarPopoverInput: Sendable {
     public var transfers: [MenuBarTransferProjection]
     public var feedGroups: [MenuBarFeedGroupProjection]
     public var focusQueuedCount: Int
+    public var usesRelay: Bool
 
     public init(
         now: Date = Date(),
@@ -150,7 +151,8 @@ public struct MenuBarPopoverInput: Sendable {
         pasteboard: [MenuBarPasteboardProjection] = [],
         transfers: [MenuBarTransferProjection] = [],
         feedGroups: [MenuBarFeedGroupProjection] = [],
-        focusQueuedCount: Int = 0
+        focusQueuedCount: Int = 0,
+        usesRelay: Bool = false
     ) {
         self.now = now
         self.device = device
@@ -162,6 +164,7 @@ public struct MenuBarPopoverInput: Sendable {
         self.transfers = transfers
         self.feedGroups = feedGroups
         self.focusQueuedCount = focusQueuedCount
+        self.usesRelay = usesRelay
     }
 }
 
@@ -243,14 +246,15 @@ public enum MenuBarPopoverProjector {
         let connected = input.device?.isConnected == true
         let paired = connected && input.device?.isPaired == true
         let transport: String
+        let route = input.usesRelay ? "Sethu Relay" : "Direct LAN"
         if !connected {
             transport = "Waiting for device"
         } else if !paired {
             transport = "Connected — pairing required"
         } else if input.hasLiveBridgeMetrics {
-            transport = "Direct LAN • TLS 1.2"
+            transport = "\(route) • TLS 1.2"
         } else {
-            transport = "Direct LAN • connected"
+            transport = "\(route) • connected"
         }
         let batteryText: String
         if let percent = input.device?.batteryPercent, percent >= 0 {

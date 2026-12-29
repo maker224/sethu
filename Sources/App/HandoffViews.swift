@@ -36,8 +36,7 @@ struct HandoffShelfView: View {
                     model.pasteHandoffFromClipboard()
                 }
                 .controlSize(.mini)
-                .keyboardShortcut("v", modifiers: .command)
-                .help("Paste text, link or image from clipboard (⌘V)")
+                .help("Paste text, link or image from clipboard")
                 .accessibilityLabel("Paste Handoff item from clipboard")
             }
 

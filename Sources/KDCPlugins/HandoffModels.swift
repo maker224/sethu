@@ -62,7 +62,7 @@ public struct HandoffAttachment: Codable, Equatable, Sendable {
         guard !filename.isEmpty, let size = wireBody["byteSize"]?.intValue,
               size >= 0, size <= HandoffPlugin.maxFileSize else { return nil }
         let rawMime = wireBody["mimeType"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let mime = rawMime.isEmpty ? "application/octet-stream" : rawMime
+        let mime = rawMime.isEmpty ? "application/octet-stream" : String(rawMime.prefix(120))
         let sha = wireBody["checksumSHA256"]?.stringValue
         let crc = wireBody["checksumCRC32"]?.stringValue
         let info = wireBody["payloadTransferInfo"]?.objectValue
@@ -168,13 +168,21 @@ public struct HandoffItem: Codable, Equatable, Sendable, Identifiable {
             id: rawId,
             kind: kind,
             createdAtMs: createdAt,
-            sourceDeviceId: source,
-            title: title,
-            textContent: body["textContent"]?.stringValue,
-            ocrText: body["ocrText"]?.stringValue,
+            sourceDeviceId: String(source.prefix(128)),
+            title: HandoffTextClassifier.title(for: title, maxLength: 200),
+            textContent: Self.cappedText(body["textContent"]?.stringValue, max: 16_000),
+            ocrText: Self.cappedText(body["ocrText"]?.stringValue, max: 16_000),
             attachment: parsedAttachment,
             status: status
         )
+    }
+
+    /// Caps peer-controlled text fields so a single item cannot bloat the
+    /// queue file or stall the inbox UI with multi-megabyte text.
+    private static func cappedText(_ value: String?, max: Int) -> String? {
+        guard let value else { return nil }
+        guard value.count > max else { return value }
+        return String(value.prefix(max)) + "…"
     }
 
     public init?(jsonData: Data) {
@@ -528,6 +536,25 @@ public final class HandoffQueueStore: @unchecked Sendable {
         lock.withLock {
             state = Persisted()
             saveLocked()
+        }
+    }
+
+    /// Removes every item associated with a forgotten peer (outgoing targeted
+    /// to it and incoming authored by it), or all items when `deviceId` is nil.
+    /// Returns the removed records so the caller can delete received files.
+    @discardableResult
+    public func removeItems(forDeviceId deviceId: String?) -> [HandoffItem] {
+        lock.withLock {
+            let removed = state.items.filter { item in
+                guard let deviceId else { return true }
+                return item.targetDeviceId == deviceId || item.sourceDeviceId == deviceId
+            }
+            guard !removed.isEmpty else { return [] }
+            let ids = Set(removed.map(\.id))
+            state.items.removeAll { ids.contains($0.id) }
+            state.outboxOrder.removeAll { ids.contains($0) }
+            saveLocked()
+            return removed
         }
     }
 

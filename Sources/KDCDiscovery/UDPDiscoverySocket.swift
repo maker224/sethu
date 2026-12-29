@@ -114,7 +114,7 @@ final class UDPDiscoverySocket: @unchecked Sendable {
             var addressBuffer = [CChar](repeating: 0, count: Int(INET_ADDRSTRLEN))
             var senderAddress = sender.sin_addr
             inet_ntop(AF_INET, &senderAddress, &addressBuffer, socklen_t(INET_ADDRSTRLEN))
-            let address = String(cString: addressBuffer)
+            let address = String(decoding: addressBuffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
             onPacket(Data(rawBufferPrefix(buffer, count: count)), address)
         }
     }
@@ -182,7 +182,7 @@ final class UDPDiscoverySocket: @unchecked Sendable {
                     var sinAddress = pointer.pointee.sin_addr
                     inet_ntop(AF_INET, &sinAddress, &addressBuffer, socklen_t(INET_ADDRSTRLEN))
                 }
-                let value = String(cString: addressBuffer)
+                let value = String(decoding: addressBuffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
                 if !value.isEmpty, value != "0.0.0.0" {
                     results.append(value)
                 }

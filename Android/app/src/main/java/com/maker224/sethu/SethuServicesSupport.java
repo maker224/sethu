@@ -81,7 +81,7 @@ final class SethuServicesSupport {
 
         String modeDetail() {
             if (MODE_NATIVE.equals(mode)) return "Using Sethu's encrypted service envelope";
-            if (MODE_COMPATIBLE.equals(mode)) return "Using silent compatibility fallback";
+            if (MODE_COMPATIBLE.equals(mode)) return "Using Sethu core compatibility channels";
             if (MODE_DISABLED.equals(mode)) return "Turned off for this device";
             return "Peer does not advertise this service";
         }
@@ -101,7 +101,7 @@ final class SethuServicesSupport {
     private static List<Definition> buildDefinitions() {
         List<Definition> list = new ArrayList<>();
         list.add(def("link", "Sethu Link", "Trusted discovery, pairing and presence",
-                "Owns discovery, pairing trust, the encrypted LAN link and presence checks. Sethu peers exchange their service directory here; standard compatibility ping remains the fallback.",
+                "Owns discovery, pairing trust, the encrypted LAN link and presence checks. Sethu peers exchange their service directory here; Sethu core ping remains the fallback for older Sethu peers.",
                 "L", "bridge", "Bridge",
                 Arrays.asList("ping"),
                 Arrays.asList(NetworkPacket.TYPE_SETHU_SERVICE_STATE),
@@ -126,9 +126,8 @@ final class SethuServicesSupport {
                 "Owns chunked resumable drops, text and link sharing, Drop Shelf, Vault previews, SFTP browsing and Drop Folder sync behind one encrypted file service.",
                 "D", "drop", "Drop",
                 Arrays.asList("share", "sftp"),
-                Arrays.asList(NetworkPacket.TYPE_SETHU_VAULT_SYNC),
-                Arrays.asList(NetworkPacket.TYPE_SHARE_REQUEST, NetworkPacket.TYPE_SHARE_REQUEST_UPDATE,
-                        NetworkPacket.TYPE_SFTP, NetworkPacket.TYPE_SFTP_REQUEST),
+                Arrays.asList(NetworkPacket.TYPE_SHARE_REQUEST, NetworkPacket.TYPE_SHARE_REQUEST_UPDATE),
+                Arrays.asList(NetworkPacket.TYPE_SFTP, NetworkPacket.TYPE_SFTP_REQUEST),
                 null));
         list.add(def("feed", "Sethu Feed", "Mirrored notifications, media previews and SMS",
                 "Groups mirrored notifications by app and conversation, streams inline media previews, handles quick replies and brings SMS conversations into the same Focus Feed.",

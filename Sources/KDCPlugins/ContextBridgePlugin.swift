@@ -15,7 +15,8 @@ public final class ContextBridgePlugin: PacketPlugin, @unchecked Sendable {
     private var context: PluginContext?
     private var capableDevices: Set<String> = []
     private var latestBody: [String: JSONValue]?
-    private var lastSentBody: [String: JSONValue]?
+    private var latestSignature: String?
+    private var lastSentSignature: String?
     private var pendingBroadcast: Task<Void, Never>?
 
     public init(debounceSeconds: TimeInterval = 0.3) {
@@ -45,18 +46,31 @@ public final class ContextBridgePlugin: PacketPlugin, @unchecked Sendable {
             pendingBroadcast?.cancel()
             pendingBroadcast = nil
             latestBody = nil
-            lastSentBody = nil
+            latestSignature = nil
+            lastSentSignature = nil
         }
     }
 
     public func deviceConnected(deviceId: String, peerCapabilities: Capabilities) async {
+        // Only send when the peer explicitly advertises that it receives
+        // active-app context; outgoing-only means the peer sends it to us.
         let supports = peerCapabilities.incoming.contains(PacketTypes.sethuContextActiveApp)
-            || peerCapabilities.outgoing.contains(PacketTypes.sethuContextActiveApp)
-        guard supports else { return }
-        lock.withLock { _ = capableDevices.insert(deviceId) }
-        if let body = lock.withLock({ latestBody ?? lastSentBody }) {
-            await send(body, to: deviceId)
+        guard supports else {
+            lock.withLock { _ = capableDevices.remove(deviceId) }
+            return
         }
+        lock.withLock { _ = capableDevices.insert(deviceId) }
+        if let (body, signature) = lock.withLock({ latestBody.map { ($0, latestSignature) } }) {
+            if await send(body, to: deviceId), let signature {
+                lock.withLock { lastSentSignature = signature }
+            }
+        }
+    }
+
+    public func devicePaired(deviceId: String, peerCapabilities: Capabilities) async {
+        // Initial context sent before pairing was dropped by the transport
+        // filter; resend now that protected packets are allowed.
+        await deviceConnected(deviceId: deviceId, peerCapabilities: peerCapabilities)
     }
 
     public func deviceDisconnected(deviceId: String) async {
@@ -67,6 +81,7 @@ public final class ContextBridgePlugin: PacketPlugin, @unchecked Sendable {
     /// the settled foreground app instead of flickering through intermediates.
     public func broadcast(appName: String, bundleId: String?) async {
         let category = Self.classify(bundleId: bundleId, appName: appName)
+        let signature = [appName, category, bundleId ?? ""].joined(separator: "|")
         var body: [String: JSONValue] = [
             "appName": .string(appName),
             "context": .string(category),
@@ -75,7 +90,9 @@ public final class ContextBridgePlugin: PacketPlugin, @unchecked Sendable {
         if let bundleId, !bundleId.isEmpty { body["bundleId"] = .string(bundleId) }
         let shouldSchedule: Bool = lock.withLock {
             latestBody = body
-            if body == lastSentBody, pendingBroadcast == nil {
+            latestSignature = signature
+            // Dedupe on stable app identity, not the per-event timestamp.
+            if signature == lastSentSignature, pendingBroadcast == nil {
                 return false
             }
             pendingBroadcast?.cancel()
@@ -109,15 +126,20 @@ public final class ContextBridgePlugin: PacketPlugin, @unchecked Sendable {
     }
 
     private func flushBroadcast() async {
-        let result: (body: [String: JSONValue], targets: [String])? = lock.withLock {
+        let result: (body: [String: JSONValue], signature: String?, targets: [String])? = lock.withLock {
             pendingBroadcast = nil
-            guard let body = latestBody, body != lastSentBody, !capableDevices.isEmpty else { return nil }
-            lastSentBody = body
-            return (body, capableDevices.sorted())
+            guard let body = latestBody, latestSignature != lastSentSignature, !capableDevices.isEmpty else { return nil }
+            return (body, latestSignature, capableDevices.sorted())
         }
         guard let result else { return }
+        var allSucceeded = true
         for deviceId in result.targets {
-            await send(result.body, to: deviceId)
+            if !(await send(result.body, to: deviceId)) { allSucceeded = false }
+        }
+        // Only mark as sent when every target accepted it; a failed send must
+        // be retried on reconnect or the next activation.
+        if allSucceeded, let signature = result.signature {
+            lock.withLock { lastSentSignature = signature }
         }
     }
 
@@ -125,9 +147,15 @@ public final class ContextBridgePlugin: PacketPlugin, @unchecked Sendable {
         // Reserved for future two-way context notification; Mac is context source.
     }
 
-    private func send(_ body: [String: JSONValue], to deviceId: String) async {
+    @discardableResult
+    private func send(_ body: [String: JSONValue], to deviceId: String) async -> Bool {
         guard let currentContext = lock.withLock({ context }),
-              let packet = try? NetworkPacket(type: PacketTypes.sethuContextActiveApp, body: body) else { return }
-        try? await currentContext.sendPacket(packet, deviceId)
+              let packet = try? NetworkPacket(type: PacketTypes.sethuContextActiveApp, body: body) else { return false }
+        do {
+            try await currentContext.sendPacket(packet, deviceId)
+            return true
+        } catch {
+            return false
+        }
     }
 }

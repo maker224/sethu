@@ -28,15 +28,18 @@ public final class SethuWidgetProvider extends AppWidgetProvider {
         Context appContext = context.getApplicationContext();
         SharedPreferences prefs = appContext.getSharedPreferences(
                 SystemSurfacesSupport.PREFS_WIDGET, Context.MODE_PRIVATE);
+        String signature = SystemSurfacesSupport.widgetChangeSignature(stateJson);
         synchronized (STATE_LOCK) {
-            String previous = prefs.getString(SystemSurfacesSupport.KEY_WIDGET_STATE, "");
-            if (stateJson.equals(previous)) return;
-            prefs.edit().putString(SystemSurfacesSupport.KEY_WIDGET_STATE, stateJson).apply();
+            String previousSignature = prefs.getString(SystemSurfacesSupport.KEY_WIDGET_SIGNATURE, "");
+            String previousState = prefs.getString(SystemSurfacesSupport.KEY_WIDGET_STATE, "");
+            if (signature.equals(previousSignature) && !previousState.isEmpty()) return;
+            prefs.edit()
+                    .putString(SystemSurfacesSupport.KEY_WIDGET_STATE, stateJson)
+                    .putString(SystemSurfacesSupport.KEY_WIDGET_SIGNATURE, signature)
+                    .apply();
         }
-        try {
-            Intent update = new Intent(appContext, SethuWidgetProvider.class).setAction(ACTION_STATE);
-            appContext.sendBroadcast(update);
-        } catch (Exception ignored) {}
+        // Same-process direct update; no exported broadcast is needed.
+        updateAll(appContext, stateJson);
     }
 
     static String storedStateJson(Context context) {
@@ -63,16 +66,16 @@ public final class SethuWidgetProvider extends AppWidgetProvider {
 
     @Override
     public void onReceive(Context context, Intent intent) {
-        if (intent != null && intent.getAction() != null) {
-            String action = intent.getAction();
-            if (ACTION_STATE.equals(action)) {
+        // This receiver is exported so the system AppWidget host can deliver
+        // APPWIDGET_UPDATE. Never execute privileged custom actions from an
+        // arbitrary broadcast here; widget clicks target the non-exported
+        // SethuWidgetActionReceiver via immutable PendingIntents.
+        if (intent != null && intent.getAction() != null
+                && ACTION_STATE.equals(intent.getAction())) {
+            if (context.getPackageName().equals(intent.getPackage())) {
                 updateAll(context, storedStateJson(context));
-                return;
             }
-            if (action.startsWith("com.maker224.sethu.widget.")) {
-                handleWidgetAction(context, action);
-                return;
-            }
+            return;
         }
         super.onReceive(context, intent);
     }
@@ -131,12 +134,12 @@ public final class SethuWidgetProvider extends AppWidgetProvider {
     }
 
     private static PendingIntent widgetPendingIntent(Context context, String action, int requestCode) {
-        Intent intent = new Intent(context, SethuWidgetProvider.class).setAction(action);
+        Intent intent = new Intent(context, SethuWidgetActionReceiver.class).setAction(action);
         return PendingIntent.getBroadcast(context, requestCode, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
-    private static void handleWidgetAction(Context context, String action) {
+    static void handleWidgetAction(Context context, String action) {
         SethuCore core = SethuCore.get(context);
         core.ensureStarted();
         switch (action) {
@@ -163,7 +166,7 @@ public final class SethuWidgetProvider extends AppWidgetProvider {
         }
     }
 
-    private static void launchMain(Context context, boolean openDrop, String tab) {
+    static void launchMain(Context context, boolean openDrop, String tab) {
         try {
             Intent intent = new Intent(context, MainActivity.class)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -173,7 +176,7 @@ public final class SethuWidgetProvider extends AppWidgetProvider {
         } catch (Exception ignored) {}
     }
 
-    private static void toast(Context context, String message) {
+    static void toast(Context context, String message) {
         try {
             Toast.makeText(context, message, Toast.LENGTH_SHORT).show();
         } catch (Exception ignored) {}

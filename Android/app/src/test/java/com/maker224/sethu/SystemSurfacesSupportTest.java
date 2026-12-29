@@ -154,6 +154,30 @@ public final class SystemSurfacesSupportTest {
     }
 
     @Test
+    public void widgetChangeSignatureIgnoresVolatileTimestamps() {
+        long t1 = 1_700_000_000_000L;
+        String first = SystemSurfacesSupport.createWidgetState(
+                true, true, "Mac", t1, 80, false, "", 0, 0.0, t1).toJsonString();
+        String second = SystemSurfacesSupport.createWidgetState(
+                true, true, "Mac", t1, 80, false, "", 0, 0.0, t1 + 350L).toJsonString();
+        assertEquals(SystemSurfacesSupport.widgetChangeSignature(first),
+                SystemSurfacesSupport.widgetChangeSignature(second));
+
+        String changed = SystemSurfacesSupport.createWidgetState(
+                true, true, "Mac", t1, 79, false, "", 0, 0.0, t1 + 350L).toJsonString();
+        assertFalse(SystemSurfacesSupport.widgetChangeSignature(first)
+                .equals(SystemSurfacesSupport.widgetChangeSignature(changed)));
+
+        // Offline state must still change when lastSeen changes (so age text can refresh).
+        String off1 = SystemSurfacesSupport.createWidgetState(
+                false, true, "Mac", t1, -1, false, "", 0, 0.0, t1).toJsonString();
+        String off2 = SystemSurfacesSupport.createWidgetState(
+                false, true, "Mac", t1 + 60_000L, -1, false, "", 0, 0.0, t1 + 60_000L).toJsonString();
+        assertFalse(SystemSurfacesSupport.widgetChangeSignature(off1)
+                .equals(SystemSurfacesSupport.widgetChangeSignature(off2)));
+    }
+
+    @Test
     public void lastSeenTextFormatsAgeAndNeverSeen() {
         long now = 1_700_000_000_000L;
         SystemSurfacesSupport.WidgetState state = new SystemSurfacesSupport.WidgetState();

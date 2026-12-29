@@ -110,7 +110,7 @@ public final class TLSChannel: @unchecked Sendable {
         context = nil
         lock.unlock()
         if let currentContext {
-            SSLClose(currentContext)
+            _ = kdcSSLClose(currentContext)
         }
         ioLock.unlock()
         socket.close()
@@ -134,32 +134,32 @@ public final class TLSChannel: @unchecked Sendable {
             effectiveTimeout = 10
         }
         let deadline = Date().addingTimeInterval(max(0.05, effectiveTimeout))
-        let side: SSLProtocolSide = role == .client ? .clientSide : .serverSide
-        guard let createdContext = SSLCreateContext(nil, side, .streamType) else {
+        let side: Int32 = role == .client ? 1 : 0
+        guard let createdContext = kdcSSLCreateContext(nil, side, 0) else {
             throw TransportError.tlsHandshakeFailed(errSSLInternal)
         }
-        var status = SSLSetConnection(createdContext, Unmanaged.passUnretained(box).toOpaque())
+        var status = kdcSSLSetConnection(createdContext, Unmanaged.passUnretained(box).toOpaque())
         guard status == errSecSuccess else {
             throw TransportError.tlsHandshakeFailed(status)
         }
-        status = SSLSetIOFuncs(createdContext, kdcSSLReadCallback, kdcSSLWriteCallback)
+        status = kdcSSLSetIOFuncs(createdContext, kdcSSLReadCallback, kdcSSLWriteCallback)
         guard status == errSecSuccess else {
             throw TransportError.tlsHandshakeFailed(status)
         }
         let certificates: CFArray = [identity.identity, identity.certificate] as CFArray
-        status = SSLSetCertificate(createdContext, certificates)
+        status = kdcSSLSetCertificate(createdContext, certificates)
         guard status == errSecSuccess else {
             throw TransportError.tlsHandshakeFailed(status)
         }
-        _ = SSLSetProtocolVersionMin(createdContext, .tlsProtocol12)
-        _ = SSLSetProtocolVersionMax(createdContext, .tlsProtocol12)
+        _ = kdcSSLSetProtocolVersionMin(createdContext, 8)
+        _ = kdcSSLSetProtocolVersionMax(createdContext, 8)
 
         if role == .server {
             // Request a client certificate (Sethu uses mutual TLS).
-            _ = SSLSetClientSideAuthenticate(createdContext, .tryAuthenticate)
-            _ = SSLSetSessionOption(createdContext, .breakOnClientAuth, true)
+            _ = kdcSSLSetClientSideAuthenticate(createdContext, 2)
+            _ = kdcSSLSetSessionOption(createdContext, 2, 1)
         } else {
-            _ = SSLSetSessionOption(createdContext, .breakOnServerAuth, true)
+            _ = kdcSSLSetSessionOption(createdContext, 0, 1)
         }
 
         lock.lock()
@@ -174,7 +174,7 @@ public final class TLSChannel: @unchecked Sendable {
                 throw TransportError.tlsHandshakeFailed(errSSLInternal)
             }
             ioLock.lock()
-            let handshakeStatus = SSLHandshake(createdContext)
+            let handshakeStatus = kdcSSLHandshake(createdContext)
             ioLock.unlock()
             if handshakeStatus == errSecSuccess {
                 ioLock.lock()
@@ -217,7 +217,7 @@ public final class TLSChannel: @unchecked Sendable {
 
     private func verifyPeer(context: SSLContext, policy: PeerTrustPolicy) throws -> PeerCertificate {
         var trust: SecTrust?
-        let trustStatus = SSLCopyPeerTrust(context, &trust)
+        let trustStatus = kdcSSLCopyPeerTrust(context, &trust)
         guard trustStatus == errSecSuccess,
               let trust,
               let chain = SecTrustCopyCertificateChain(trust) as? [SecCertificate],
@@ -265,7 +265,7 @@ public final class TLSChannel: @unchecked Sendable {
             }
             let status: OSStatus = data.withUnsafeBytes { rawBuffer in
                 guard let base = rawBuffer.baseAddress else { return errSecSuccess }
-                return SSLWrite(currentContext, base.advanced(by: offset), data.count - offset, &processed)
+                return kdcSSLWrite(currentContext, base.advanced(by: offset), data.count - offset, &processed)
             }
             ioLock.unlock()
             if processed > 0 {
@@ -304,7 +304,7 @@ public final class TLSChannel: @unchecked Sendable {
             }
             let status: OSStatus = buffer.withUnsafeMutableBytes { rawBuffer in
                 guard let base = rawBuffer.baseAddress else { return errSecSuccess }
-                return SSLRead(currentContext, base, size, &processed)
+                return kdcSSLRead(currentContext, base, size, &processed)
             }
             ioLock.unlock()
             if processed > 0 {
@@ -360,7 +360,7 @@ public final class TLSChannel: @unchecked Sendable {
             if errno == EINTR {
                 continue
             }
-            throw TransportError.ioFailed("TLS poll failed: \(String(cString: strerror(errno)))")
+            throw TransportError.ioFailed("TLS poll failed: \(kdcDecodeCString(strerror(errno)!))")
         }
     }
 
