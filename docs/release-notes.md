@@ -25,10 +25,10 @@ This release increments the visible version to **1.1.22 / build 24 / versionCode
 
 ## Downloadables
 
-- `Sethu-1.1.22-unsigned.dmg` — macOS app, ad-hoc signed, not Developer ID notarized.
-- `Sethu-1.1.22-android.apk` — Android companion, release-signed.
-- `Sethu-1.1.22-win-x64-preview.exe` — Windows preview app (self-contained x64), built by GitHub Actions CI.
-- `Sethu-Setup-1.1.22-win-x64.exe` — Windows Inno Setup installer, built by GitHub Actions CI.
+- `Sethu-1.1.22-unsigned.dmg` — macOS app, ad-hoc signed, not Developer ID notarized. 3,806,332 bytes. SHA-256 `d96ca4afa169fc15097e5f638fd95f1939efb33c6e693e00552aa29880949b0a`
+- `Sethu-1.1.22-android.apk` — Android companion, release-signed. 1,073,599 bytes. SHA-256 `59e006194320e04596a416c4c90e1ad7a04bb5269ae9769099eab1f254acb7c7`
+- `Sethu-1.1.22-win-x64-preview.exe` — Windows preview app (self-contained x64), built by GitHub Actions CI. 45,308,893 bytes. SHA-256 `80c4b2784662baad7bad06749238dd4643fbec3081ec146ef7134f685a3bd563`
+- `Sethu-Setup-1.1.22-win-x64.exe` — Windows Inno Setup installer, built by GitHub Actions CI. 40,528,976 bytes. SHA-256 `5215779886a86e875274fb23dac88307d18f5e43a16aa5e80a0e6f6d1ac0cf57`
 - `SHA256SUMS.txt` — combined checksums for all four files; `SHA256SUMS-windows-preview.txt` for Windows files.
 
 Verify with `shasum -a 256 -c SHA256SUMS.txt`.
@@ -37,7 +37,7 @@ Verify with `shasum -a 256 -c SHA256SUMS.txt`.
 
 - macOS: **240/240** XCTest tests pass; Release build succeeds with zero code warnings.
 - Android: **102/102** JVM unit tests pass (including 3 new `ConnectSupportTest` tests); release APK builds and verifies as `versionName 1.1.22`, `versionCode 24`; `:app:lintRelease` 0 errors.
-- Windows: **39/39** Core tests pass via CI; preview/installer built with silent install/uninstall smoke test.
+- Windows: **39/39** Core tests pass via GitHub Actions Release run 52566597484; preview/installer built with silent install/uninstall smoke test.
 - Source fingerprint `1753d28a814d9d95615f`.
 
 ## Install
