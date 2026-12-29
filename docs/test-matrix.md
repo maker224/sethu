@@ -1420,3 +1420,14 @@ error response (no bundled SFTP server).
 - Android clipboard preview: `ClipboardPreviewSupportTest` (2 tests) verifies URL host-only formatting, query removal, newline flattening, 160-char ellipsis cap, empty state; Android full suite 95/95.
 - Android Bridge/status: `updateBridgeUi` falls back to live paired `snapshot.devices` when legacy bridge state lags; waiting copy neutral. macOS AppModel refreshes snapshot on connect/disconnect; macOS 237/237.
 - Version 1.1.20 build 22 / Android versionCode 22 / Windows 1.1.20; fingerprint `b4aedd752afa5c1f7104`; Windows CI run 52473097383 windows SUCCESS; assets built/verified.
+
+## v1.1.21 release — audit remediation, UI smoothness & signed Android release (2026-12-29)
+
+- **Version:** 1.1.21 build 23 / Android versionCode 23 / Windows 1.1.21.23.
+- **Source fingerprint:** `66b44da7a68e494b43e9` (includes merged PR #1 macOS Settings window changes).
+- **Automated tests:** macOS 240/240 XCTest; Android 99/99 JVM tests; `:app:lintRelease` 0 errors (155 warnings, mostly `SetTextI18n`/remaining draw allocations); macOS Release build zero code warnings.
+- **Security/stability fixes:** OTP clipboard history exclusion; full Forget Device purge including in-memory `ManagedDevice.pluginState` + remote unpair plugin settings; self-pairing/timestamp-echo pairing hardening; safe auto-open defaults; Android Keystore-wrapped identity private key; updater fail-closed digest + HTTPS GitHub redirect allowlist; Android API 26–28 crash guards; notification post/remove serialization; Handoff retry/ack hardening; relay payload fast-fail caveat.
+- **UI smoothness:** Android transfer cards reused in place; feed uses revision signature instead of full-text hashing on UI thread; expandable long notification bodies + horizontally scrolling action buttons; cached gradients/shaders/sparkline paths; widget text ≥11sp + string resources; accurate relay/Sethu-peer labels.
+- **Android signing migration:** releases use a dedicated `Sethu Release` keystore configured in GitHub Actions secrets (`ANDROID_RELEASE_KEYSTORE_BASE64`, store/key passwords, alias); release APK verified signer `CN=Sethu Release`; existing debug-signed 1.1.20 installs require one-time uninstall/reinstall.
+- **Local artifacts:** DMG 3,750,688 B SHA-256 `f902846e6f078ae4178c36b21c794a42a275dabaa4cbf91e56d17816ccb462da` (Info.plist 1.1.21 build 23, fingerprint `66b44da7a68e494b43e9`, codesign valid); APK 1,073,203 B SHA-256 `43ffad16d9ee9b4bf43a195d632134075760b72854901768c61c41c7d18374a0` (`versionName 1.1.21`, `versionCode 23`, fingerprint in dex, release signer verified).
+- **GitHub release workflow:** tag `v1.1.21` at commit `cae8324` triggers Release run `52554791374` (macOS/Android/Windows build + installer silent smoke + publish). Final remote assets/checksums verified after run completes.
