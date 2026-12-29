@@ -39,8 +39,8 @@ This release increments the visible version to **1.1.21 / build 23 / versionCode
 
 - `Sethu-1.1.21-unsigned.dmg` — macOS app, ad-hoc signed, not Developer ID notarized. 3,750,688 bytes. SHA-256 `f902846e6f078ae4178c36b21c794a42a275dabaa4cbf91e56d17816ccb462da`
 - `Sethu-1.1.21-android.apk` — Android companion, release-signed. 1,073,203 bytes. SHA-256 `43ffad16d9ee9b4bf43a195d632134075760b72854901768c61c41c7d18374a0`
-- `Sethu-1.1.21-win-x64-preview.exe` — Windows preview app (self-contained x64). Built by GitHub Actions release workflow.
-- `Sethu-Setup-1.1.21-win-x64.exe` — Windows Inno Setup installer. Built by GitHub Actions release workflow.
+- `Sethu-1.1.21-win-x64-preview.exe` — Windows preview app (self-contained x64). 45,308,888 bytes. SHA-256 `1af9a898cc0ecaa9f39ae0ec5ad71575a60ea479da96fc7b7ed9605650e751c7`
+- `Sethu-Setup-1.1.21-win-x64.exe` — Windows Inno Setup installer. 40,529,524 bytes. SHA-256 `b42e4ec04150db7cffb35a38bdfd23c87fc34e5e242f7dfda923dff6ada00597`
 - `SHA256SUMS.txt` — combined checksums for all four files.
 
 Verify with `shasum -a 256 -c SHA256SUMS.txt`.
@@ -49,7 +49,7 @@ Verify with `shasum -a 256 -c SHA256SUMS.txt`.
 
 - macOS: **240/240** XCTest tests pass; Release build succeeds with zero code warnings.
 - Android: **99/99** JVM unit tests pass; release APK builds and verifies as `versionName 1.1.21`, `versionCode 23`; `:app:lintRelease` reports 0 errors (remaining warnings are localization/style/draw-allocation debt).
-- Windows: **39/39** Core tests pass via CI; preview/installer built by GitHub Actions release workflow with silent install/uninstall smoke test.
+- Windows: **39/39** Core tests pass via GitHub Actions Release run 52554791374 (windows job SUCCESS); preview/installer built and silent install/uninstall smoke passed.
 - Source fingerprint `66b44da7a68e494b43e9`.
 
 ## Install
