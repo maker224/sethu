@@ -3,6 +3,8 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Avalonia;
@@ -51,6 +53,7 @@ public partial class MainWindow : Window
     private DispatcherTimer? _integrationTimer;
     private WindowsReleaseInfo? _availableWindowsUpdate;
     private bool _checkingUpdate;
+    private bool _downloadingUpdate;
     private WindowsNotificationBridge? _notificationBridge;
     private DateTimeOffset _lastSyncAt = DateTimeOffset.MinValue;
     private double _beamPhase;
@@ -59,6 +62,7 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        CleanupStaleWindowsUpdateFiles();
         _dataDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Sethu-Windows");
         Directory.CreateDirectory(_dataDirectory);
         _preferencesPath = Path.Combine(_dataDirectory, "preferences.json");
@@ -1362,7 +1366,7 @@ public partial class MainWindow : Window
 
     private async void OnCheckUpdatesClick(object? sender, RoutedEventArgs e)
     {
-        if (_checkingUpdate) return;
+        if (_checkingUpdate || _downloadingUpdate) return;
         _checkingUpdate = true;
         _availableWindowsUpdate = null;
         DownloadUpdateButton.IsVisible = false;
@@ -1378,15 +1382,16 @@ public partial class MainWindow : Window
             if (WindowsUpdateChecker.IsUpdateAvailable(WindowsUpdateChecker.CurrentVersion, release.Version))
             {
                 _availableWindowsUpdate = release;
-                UpdateStatusText.Text = $"Update available: Sethu {release.Version}." +
-                    (release.SetupDownloadUrl is null ? " No Windows installer asset found yet." : " Windows installer .exe is ready.");
+                UpdateStatusText.Text = release.SetupDownloadUrl is null
+                    ? $"Update available: Sethu {release.Version}. No Windows installer asset found yet."
+                    : $"Update available: Sethu {release.Version}. Click Update Now to install in place.";
+                DownloadUpdateButton.Content = "Update Now";
                 DownloadUpdateButton.IsVisible = release.SetupDownloadUrl is not null;
                 DownloadUpdateButton.IsEnabled = release.SetupDownloadUrl is not null;
             }
             else
             {
-                UpdateStatusText.Text = $"Sethu {WindowsUpdateChecker.CurrentVersion} is up to date." +
-                    (release.SetupDownloadUrl is null ? "" : " Windows installer .exe is published on GitHub.");
+                UpdateStatusText.Text = $"Sethu {WindowsUpdateChecker.CurrentVersion} is up to date.";
             }
             LogActivity($"Update check: latest release {release.TagName}");
         }
@@ -1400,18 +1405,149 @@ public partial class MainWindow : Window
         }
     }
 
-    private void OnDownloadUpdateClick(object? sender, RoutedEventArgs e)
+    private static string WindowsUpdateDirectory => Path.Combine(Path.GetTempPath(), "SethuUpdate");
+
+    private static void CleanupStaleWindowsUpdateFiles()
     {
-        var url = _availableWindowsUpdate?.SetupDownloadUrl ?? _availableWindowsUpdate?.ReleaseUrl;
-        if (string.IsNullOrEmpty(url)) return;
         try
         {
-            Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
-            UpdateStatusText.Text = $"Opened download in browser: {_availableWindowsUpdate?.SetupAssetName ?? "release page"}";
+            if (Directory.Exists(WindowsUpdateDirectory)) Directory.Delete(WindowsUpdateDirectory, true);
+        }
+        catch { }
+    }
+
+    private async void OnDownloadUpdateClick(object? sender, RoutedEventArgs e)
+    {
+        await InstallWindowsUpdateAsync();
+    }
+
+    private async Task InstallWindowsUpdateAsync()
+    {
+        if (_downloadingUpdate) return;
+        var release = _availableWindowsUpdate;
+        if (release is null || string.IsNullOrWhiteSpace(release.SetupDownloadUrl))
+        {
+            UpdateStatusText.Text = "No Windows update is available to install.";
+            return;
+        }
+        if (string.IsNullOrWhiteSpace(release.SetupDigest))
+        {
+            UpdateStatusText.Text = "This update is missing its verified SHA-256 checksum, so it was not downloaded.";
+            return;
+        }
+        _downloadingUpdate = true;
+        DownloadUpdateButton.IsEnabled = false;
+        CheckUpdatesButton.IsEnabled = false;
+        DownloadUpdateButton.Content = "Updating…";
+        try
+        {
+            CleanupStaleWindowsUpdateFiles();
+            Directory.CreateDirectory(WindowsUpdateDirectory);
+            var fileName = string.IsNullOrWhiteSpace(release.SetupAssetName)
+                ? $"Sethu-Setup-{release.Version}-win-x64.exe"
+                : Path.GetFileName(release.SetupAssetName!);
+            var installerPath = Path.Combine(WindowsUpdateDirectory, fileName);
+            UpdateStatusText.Text = $"Downloading Sethu {release.Version} internally — no installer file will be saved to Downloads…";
+            using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd("Sethu-Windows/" + WindowsUpdateChecker.CurrentVersion);
+            using var response = await http.GetAsync(release.SetupDownloadUrl, HttpCompletionOption.ResponseHeadersRead);
+            if (!response.IsSuccessStatusCode)
+                throw new InvalidOperationException($"Download server returned HTTP {(int)response.StatusCode}.");
+            await using (var input = await response.Content.ReadAsStreamAsync())
+            await using (var output = new FileStream(installerPath, FileMode.Create, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+            {
+                await input.CopyToAsync(output);
+            }
+            var length = new FileInfo(installerPath).Length;
+            if (release.SetupSize is > 0 && length != release.SetupSize.Value)
+                throw new InvalidOperationException("Downloaded update has an unexpected size.");
+            UpdateStatusText.Text = "Verifying update integrity…";
+            var actualDigest = await ComputeSha256HexAsync(installerPath);
+            if (!DigestEquals(release.SetupDigest, actualDigest))
+                throw new InvalidOperationException("Downloaded update failed its integrity check.");
+            UpdateStatusText.Text = $"Installing Sethu {release.Version} in place — old version files are removed automatically…";
+            StartWindowsUpdateHelper(installerPath, release.Version);
+            LogActivity($"Installing Sethu {release.Version} in place");
+            await Task.Delay(300);
+            if (Application.Current?.ApplicationLifetime is Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop)
+                desktop.Shutdown();
+            else
+                Environment.Exit(0);
         }
         catch (Exception ex)
         {
-            UpdateStatusText.Text = "Could not open download: " + ex.Message;
+            _downloadingUpdate = false;
+            DownloadUpdateButton.IsEnabled = true;
+            CheckUpdatesButton.IsEnabled = true;
+            DownloadUpdateButton.Content = "Update Now";
+            UpdateStatusText.Text = "Couldn't install update: " + ex.Message;
+            try { if (File.Exists(Path.Combine(WindowsUpdateDirectory, "apply-update.ps1"))) CleanupStaleWindowsUpdateFiles(); } catch { }
         }
+    }
+
+    private static async Task<string> ComputeSha256HexAsync(string path)
+    {
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true);
+        var hash = await SHA256.HashDataAsync(stream);
+        return Convert.ToHexString(hash).ToLowerInvariant();
+    }
+
+    private static bool DigestEquals(string? expected, string actual)
+    {
+        if (string.IsNullOrWhiteSpace(expected)) return false;
+        var value = expected.Trim();
+        if (value.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)) value = value[7..];
+        value = value.Trim().ToLowerInvariant();
+        if (value.Length != 64 || !value.All(Uri.IsHexDigit)) return false;
+        var expectedBytes = Encoding.ASCII.GetBytes(value);
+        var actualBytes = Encoding.ASCII.GetBytes(actual.Trim().ToLowerInvariant());
+        return expectedBytes.Length == actualBytes.Length
+            && CryptographicOperations.FixedTimeEquals(expectedBytes, actualBytes);
+    }
+
+    private static string EscapePowerShell(string value) => value.Replace("'", "''", StringComparison.Ordinal);
+
+    private void StartWindowsUpdateHelper(string installerPath, string version)
+    {
+        var updateDirectory = WindowsUpdateDirectory;
+        var scriptPath = Path.Combine(updateDirectory, "apply-update.ps1");
+        var currentExe = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "Sethu.exe");
+        var installedExe = string.Equals(Path.GetFileName(currentExe), "Sethu.exe", StringComparison.OrdinalIgnoreCase)
+            ? currentExe
+            : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Programs", "Sethu", "Sethu.exe");
+        var fallbackExe = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Sethu", "Sethu.exe");
+        var script = $$"""
+        $ErrorActionPreference = 'SilentlyContinue'
+        Wait-Process -Id {{Environment.ProcessId}} -ErrorAction SilentlyContinue
+        Start-Process -FilePath '{{EscapePowerShell(installerPath)}}' -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/CLOSEAPPLICATIONS','/RESTARTAPPLICATIONS' -Wait
+        Remove-Item -LiteralPath '{{EscapePowerShell(installerPath)}}' -Force
+        $cleanupDirs = @(
+            (Join-Path ([Environment]::GetFolderPath('UserProfile')) 'Downloads'),
+            ([Environment]::GetFolderPath('Desktop'))
+        )
+        foreach ($dir in $cleanupDirs) {
+            if ($dir -and (Test-Path -LiteralPath $dir)) {
+                Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue | Where-Object {
+                    $_.Name -like 'Sethu-*.dmg' -or $_.Name -like 'Sethu-*-android.apk' -or
+                    $_.Name -like 'Sethu-Setup-*-win-x64.exe' -or $_.Name -like 'Sethu-*-win-x64-preview.exe'
+                } | Remove-Item -Force -ErrorAction SilentlyContinue
+            }
+        }
+        if (Test-Path -LiteralPath '{{EscapePowerShell(installedExe)}}') {
+            Start-Process -FilePath '{{EscapePowerShell(installedExe)}}'
+        } elseif (Test-Path -LiteralPath '{{EscapePowerShell(fallbackExe)}}') {
+            Start-Process -FilePath '{{EscapePowerShell(fallbackExe)}}'
+        }
+        """;
+        File.WriteAllText(scriptPath, script, new UTF8Encoding(false));
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = "powershell.exe",
+            Arguments = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{scriptPath}\"",
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        var process = Process.Start(startInfo);
+        if (process is null) throw new InvalidOperationException("Couldn't start the update installer helper.");
     }
 }

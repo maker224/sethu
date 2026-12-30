@@ -78,6 +78,39 @@ struct MacUpdateInstaller: UpdateInstalling {
         self.session = session
     }
 
+    /// Removes stale staging/backup bundles left behind by an interrupted
+    /// self-update (and restores a backup if the target app is missing). Called
+    /// once at app startup so old versions never accumulate beside the app.
+    static func cleanupStaleArtifacts(targetAppURL: URL = Bundle.main.bundleURL) {
+        let fm = FileManager.default
+        let target = targetAppURL.standardizedFileURL
+        let parent = target.deletingLastPathComponent()
+        if let entries = try? fm.contentsOfDirectory(at: parent, includingPropertiesForKeys: nil) {
+            for url in entries {
+                let name = url.lastPathComponent
+                if name.hasPrefix(".Sethu-backup-") {
+                    if !fm.fileExists(atPath: target.path) {
+                        try? fm.moveItem(at: url, to: target)
+                        continue
+                    }
+                    try? fm.removeItem(at: url)
+                } else if name.hasPrefix(".Sethu-update-") {
+                    try? fm.removeItem(at: url)
+                }
+            }
+        }
+        if let entries = try? fm.contentsOfDirectory(
+            at: fm.temporaryDirectory,
+            includingPropertiesForKeys: [.contentModificationDateKey]
+        ) {
+            let cutoff = Date().addingTimeInterval(-3600)
+            for url in entries where url.lastPathComponent.hasPrefix("sethu-update-") {
+                let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+                if modified < cutoff { try? fm.removeItem(at: url) }
+            }
+        }
+    }
+
     func prepareUpdate(_ release: UpdateRelease) async throws -> PreparedUpdate {
         guard let downloadURL = release.downloadURL else {
             throw InAppUpdateError.missingDownloadURL
@@ -201,8 +234,13 @@ struct MacUpdateInstaller: UpdateInstalling {
         if /bin/mv "$STAGED" "$TARGET"; then
           /usr/bin/xattr -dr com.apple.quarantine "$TARGET" >/dev/null 2>&1 || true
           /bin/rm -rf "$BACKUP"
+          # Auto-remove old Sethu downloadable artifacts from user folders.
+          for dir in "$HOME/Downloads" "$HOME/Desktop"; do
+            [ -d "$dir" ] && /bin/rm -f "$dir"/Sethu-*.dmg "$dir"/Sethu-*-android.apk "$dir"/Sethu-Setup-*-win-x64.exe "$dir"/Sethu-*-win-x64-preview.exe 2>/dev/null || true
+          done
           /usr/bin/open "$TARGET"
         else
+          /bin/rm -rf "$STAGED"
           if [ -e "$BACKUP" ] && [ ! -e "$TARGET" ]; then /bin/mv "$BACKUP" "$TARGET"; fi
           /usr/bin/open "$TARGET"
         fi

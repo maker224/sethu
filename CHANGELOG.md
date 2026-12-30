@@ -2,6 +2,20 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.2.1] - 2026-12-30
+
+- **True in-app self-updates with automatic cleanup on all platforms:**
+  - **Windows:** Update Now no longer opens a browser or saves an installer to Downloads. It downloads the GitHub installer internally to `%TEMP%\SethuUpdate`, verifies size + GitHub SHA-256 digest, launches a hidden PowerShell helper that waits for Sethu to exit, runs the Inno Setup installer silently over the existing install, deletes the temp installer, removes old Sethu installers from Downloads/Desktop, and relaunches the installed app. Stale temp folder is cleaned at startup. One-time migration: Windows 1.1.28/1.2.0 builds only knew browser download; install 1.2.1 once, then future updates are fully in-app.
+  - **macOS:** `MacUpdateInstaller.cleanupStaleArtifacts()` removes stale `.Sethu-update-*`/`.Sethu-backup-*` staging and temp folders at launch, restores a backup if the target app is missing, removes staged copies on failed swap, and deletes old Sethu downloadable artifacts from `~/Downloads` and `~/Desktop` after a successful in-place replacement.
+  - **Android:** update APK stays in app-private cache; `cleanupInstalledUpdateCache()` deletes the cached APK/`.part`/prefs at startup/resume once the installed version catches up; clear UI copy that the old version is replaced in place.
+- **Tests:** macOS **248/248** (new `InAppUpdaterCleanupTests`), Android **105/105** (new `UpdateCacheSupport` test) + lint 0 errors, Windows Core **40/40**.
+- **Version:** macOS 1.2.1 build 31 / Android 1.2.1 versionCode 31 / Windows 1.2.1.31; fingerprint `2e74a262d0071842c536`.
+
+## [1.2.0] — Windows-only Fluent UI flagship (Windows tag `vv1.2.0`)
+
+- Windows desktop UI overhauled to Windows 11 Fluent / WinUI 3-inspired design: Mica/Acrylic backdrop, frosted cards, Inter typography/tabular numerals, refactored sidebar, Spatial Bridge hero with animated beam/telemetry/unified actions, 2×2 Context Rules, compact Services tiles; min window 960×640.
+- Windows-only release re-tagged `vv1.2.0` so the shipped Windows 1.1.28 updater sees 1.2.0 while macOS/Android ignore the tag. Windows 1.2.1 supersedes it with the full in-app updater.
+
 ## [1.1.28] - 2026-12-30
 
 - **Mirrored notifications dropped / silent:** Android's `handleNotificationRequest` sent every active notification twice (in-memory `outgoingNotifications` + `getActiveNotifications()`), and repeated `onNotificationPosted` updates could resend identical visible content with a new `requestReplyId`. macOS issued duplicate `UNUserNotificationCenter.add` calls with the same identifier; the system cancelled the in-flight request (`CancellationError`) or updated the delivered record with `present:false`, so no banner/sound appeared. Android now dedupes keys per request; macOS `NotificationPlugin` fingerprints visible content per device+notification ID, still updates the active reply ID and Feed, and skips duplicate presentation while genuine content updates still present. Cancel/dismiss/suppression clears the fingerprint.

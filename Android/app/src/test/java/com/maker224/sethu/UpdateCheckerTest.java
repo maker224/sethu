@@ -242,4 +242,13 @@ public final class UpdateCheckerTest {
         assertEquals(UpdateChecker.Status.ERROR,
                 UpdateChecker.evaluate("1.0.0", null).status);
     }
+
+    @Test
+    public void cachedUpdateApkIsDeletedOnceInstalledVersionCatchesUp() {
+        assertTrue(UpdateCacheSupport.shouldDeleteCachedApk("1.2.1", "1.2.1"));
+        assertTrue(UpdateCacheSupport.shouldDeleteCachedApk("1.2.2", "1.2.1"));
+        assertTrue(UpdateCacheSupport.shouldDeleteCachedApk("1.2.1", ""));
+        assertFalse(UpdateCacheSupport.shouldDeleteCachedApk("1.2.0", "1.2.1"));
+        assertFalse(UpdateCacheSupport.shouldDeleteCachedApk("1.1.28", "1.2.1"));
+    }
 }

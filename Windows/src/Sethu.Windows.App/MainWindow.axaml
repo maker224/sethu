@@ -741,7 +741,7 @@
                   <TextBlock x:Name="UpdateStatusText" Classes="caption" TextWrapping="Wrap" Text="Check GitHub for the latest Sethu Windows installer."/>
                   <StackPanel Orientation="Horizontal" Spacing="8">
                     <Button x:Name="CheckUpdatesButton" Classes="actionSecondary" Content="Check for updates" Click="OnCheckUpdatesClick" Width="148"/>
-                    <Button x:Name="DownloadUpdateButton" Classes="primaryAction" Content="Download installer .exe" Click="OnDownloadUpdateClick" IsVisible="False" Width="182"/>
+                    <Button x:Name="DownloadUpdateButton" Classes="primaryAction" Content="Update Now" Click="OnDownloadUpdateClick" IsVisible="False" Width="148"/>
                   </StackPanel>
                 </StackPanel>
               </Border>

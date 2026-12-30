@@ -8,7 +8,9 @@ public sealed record WindowsReleaseInfo(
     string TagName,
     string ReleaseUrl,
     string? SetupDownloadUrl,
-    string? SetupAssetName);
+    string? SetupAssetName,
+    string? SetupDigest = null,
+    long? SetupSize = null);
 
 /// <summary>Reads GitHub's Sethu release list, chooses the highest stable version
 /// (not just the most recently published release), and finds the Windows setup exe.</summary>
@@ -46,7 +48,7 @@ public static class WindowsUpdateChecker
         }
         var version = assembly.GetName().Version;
         if (version is not null) return $"{version.Major}.{version.Minor}.{Math.Max(0, version.Build)}";
-        return "1.2.0";
+        return "1.2.1";
     }
 
     /// <summary>Backwards-compatible alias (prefer CurrentVersion).</summary>
@@ -86,6 +88,8 @@ public static class WindowsUpdateChecker
         var releaseUrl = GetString(root, "html_url") ?? "";
         string? setupUrl = null;
         string? setupName = null;
+        string? setupDigest = null;
+        long? setupSize = null;
         if (root["assets"] is JsonArray assets)
         {
             foreach (var assetNode in assets)
@@ -99,11 +103,14 @@ public static class WindowsUpdateChecker
                 {
                     setupName = name;
                     setupUrl = url;
+                    setupDigest = GetString(asset, "digest");
+                    if (long.TryParse(asset["size"]?.ToString(), out var parsedSize) && parsedSize > 0)
+                        setupSize = parsedSize;
                     break;
                 }
             }
         }
-        return new WindowsReleaseInfo(version, tag, releaseUrl, setupUrl, setupName);
+        return new WindowsReleaseInfo(version, tag, releaseUrl, setupUrl, setupName, setupDigest, setupSize);
     }
 
     /// Accepts cross-platform tags (`v1.2.3`) and Windows-only release tags

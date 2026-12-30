@@ -1,49 +1,52 @@
-# Sethu 1.1.28 — Notification Sync Reliability Fix
+# Sethu 1.2.1 — True In-App Self-Updates With Automatic Old-Version Cleanup
 
 **Release date:** 2026-12-30
-**Requires:** macOS 14 or newer (Apple silicon or Intel); Android 8.0+ (API 26+) for the Android companion; Windows 10/11 x64 for the Windows preview
-**Version:** macOS 1.1.28 (build 30) · Android 1.1.28 (versionCode 30) · Windows 1.1.28 (build 30)
+**Requires:** macOS 14 or newer (Apple silicon or Intel); Android 8.0+ (API 26+) for the Android companion; Windows 10/11 x64 for the Windows app
+**Version:** macOS 1.2.1 (build 31) · Android 1.2.1 (versionCode 31) · Windows 1.2.1 (build 31)
 
-This release fixes mirrored phone notifications being dropped or delivered silently, and a stale Focus Feed queued-summary banner.
+This release makes updates happen **inside each app** on every platform and removes old downloaded/installed update artifacts automatically.
 
-## What was wrong
+## What changed
 
-1. **Duplicate delivery on reconnect/resync.** When the Mac connected or requested active notifications, Android's `handleNotificationRequest` sent the same notification twice: once from its in-memory `outgoingNotifications` map and again from `getActiveNotifications()`. macOS received both packets and called `UNUserNotificationCenter.add` twice with the same identifier. The system cancelled the in-flight request (`Error Swift.CancellationError() in add pipeline`) or updated the delivered record with `present: false`, so no banner or sound appeared.
-2. **Duplicate notification updates.** Android can call `onNotificationPosted` more than once for the same visible notification (notification updates/group refreshes), and each extraction generates a new `requestReplyId`. macOS treated the duplicate as a fresh presentation even though the visible content was identical to an already-active notification.
-3. **Stale Focus summary.** If notifications queued while Focus/DND/Step Away were later cancelled or removed, the Feed still showed the "N alerts arrived quietly while Focus / DND was active" banner because `focusSummaryPending` was not cleared when the last queued ID disappeared.
+### Windows 1.2.1 — full in-app updater (no browser, no installer left in Downloads)
 
-## Fixes
+- **Update Now downloads internally:** clicking Update Now fetches the GitHub installer from `Settings → Check for Updates` inside the app, not via the browser. Everything is staged in the app's private `%TEMP%\SethuUpdate` folder.
+- **Verified:** the download must match the release asset's size and **SHA-256** digest from GitHub. Mismatches abort before running.
+- **Silent in-place replace:** a hidden PowerShell helper waits for Sethu to exit, runs the Inno Setup installer with `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /CLOSEAPPLICATIONS /RESTARTAPPLICATIONS` over the existing install directory (old files replaced in place), deletes the temporary installer, then relaunches the installed `Sethu.exe`.
+- **Automatic cleanup:** stale `%TEMP%\SethuUpdate` files are removed at startup; after a successful update old Sethu installers (`Sethu-Setup-*-win-x64.exe`, `Sethu-*-win-x64-preview.exe`, `Sethu-*.dmg`, `Sethu-*-android.apk`) are removed from Downloads and Desktop. No extra file remains.
+- **One-time migration note:** Windows builds 1.1.28 and 1.2.0 only knew how to open a browser for updates. Install **1.2.1** once manually; from 1.2.1 onward every update is fully in-app as above.
 
-- **macOS (`NotificationPlugin`):** tracks a visible-content presentation fingerprint per device + notification ID. A duplicate with the same visible content (even with a new `requestReplyId`) still updates the active record for replies and the Feed, but skips `presenter.present` so the in-flight macOS banner is not cancelled. Genuine content updates (for example a new message in the same WhatsApp conversation) still present. Cancel, dismiss, Focus/Step Away suppression and deactivate clear the fingerprint so redelivery later can present again.
-- **Android (`SethuCore.handleNotificationRequest`):** sends each `statusBarKey` once per request across the in-memory outgoing records and the active-system-notification fallback, removing the duplicate packet source on reconnect/resync.
-- **macOS (`AppModel`):** clears `focusSummaryPending` as soon as the last queued notification ID is removed, so the stale Focus summary banner disappears with the last queued item.
-- **Tests:** added `NotificationTests.testDuplicateNotificationContentDoesNotPresentTwice` (duplicate resync with new reply ID presents once, updates active reply ID; new content presents again; cancel + redelivery presents again). macOS **247/247** tests pass; Android **104/104** JVM tests pass; Android lint **0 errors**.
+### macOS 1.2.1 — cleaner in-place updater
 
-## Included from 1.1.27
+- The existing in-app updater already downloads the DMG into a private temporary folder, verifies SHA-256/version/build/fingerprint/codesign, swaps the app, removes the old `.app` and relaunches. This is unchanged and still in-app.
+- **Startup cleanup:** `MacUpdateInstaller.cleanupStaleArtifacts()` removes leftover `.Sethu-update-*` staging apps, `.Sethu-backup-*` backups, and stale `sethu-update-*` temp folders; if an interrupted swap left only the backup, it restores it as `Sethu.app`.
+- **Failure cleanup:** staged app is removed if the swap fails; backup is restored.
+- **Old download cleanup:** after a successful swap, old Sethu downloadable artifacts in `~/Downloads` and `~/Desktop` (DMG/APK/Windows installers) are removed automatically.
+- Status copy now says the update is downloaded internally and replaces the old version automatically.
 
-- Connection flipping root cause fix: macOS SecureTransport read callback now collects the exact TLS header/record bytes instead of returning a short `recv` as success (`tlsReadFailed(-50)` on fragmented Wi-Fi records). Verified live against phone 1.1.26.
+### Android 1.2.1 — private update APK auto-removed after install
 
-## Downloadables
-
-- `Sethu-1.1.28-unsigned.dmg` — macOS app, ad-hoc signed, not Developer ID notarized. 3,789,728 bytes. SHA-256 `85209702f1bcf2fc8f1d2a4b8b425539d1fa2a2895b8e9719c3083e535184cc3`
-- `Sethu-1.1.28-android.apk` — Android companion, release-signed. 1,079,959 bytes. SHA-256 `91859284944511d3471d07bede0556f714a08cc175f210b23d17ba200f9adbbd`
-- `Sethu-1.1.28-win-x64-preview.exe` — Windows preview app (self-contained x64), built by GitHub Actions CI. 45,308,889 bytes. SHA-256 `fa611d46b574b6cb0b678ab9ab768256e9881882bb9b8a79fdc2aec08405fd9d`
-- `Sethu-Setup-1.1.28-win-x64.exe` — Windows Inno Setup installer, built by GitHub Actions CI. 40,529,694 bytes. SHA-256 `fc1efae680ea0f68756dbc0f70387605e882384e5f4ff71b39a0b985fe277922`
-- `SHA256SUMS.txt` — combined checksums for all four files; `SHA256SUMS-windows-preview.txt` for Windows files.
-
-Verify with `shasum -a 256 -c SHA256SUMS.txt`.
+- In-app Update Now downloads the APK only into app-private cache (`cache/updates/Sethu-update.apk`); no file is saved to Downloads.
+- Android's package installer replaces the old app version in place (standard Android in-place update).
+- **Auto-cleanup:** `cleanupInstalledUpdateCache()` runs at startup/resume and deletes the cached APK, `.part` files and cache prefs as soon as the installed version reaches the cached version; stale partial downloads are removed too. UI copy now makes clear the old version is replaced automatically.
+- Existing 1.1.28 installs already have the in-app downloader; they will update to 1.2.1 in place and then clean up the cached APK.
 
 ## Tests
 
-- macOS: **247/247** XCTest tests pass (including the new duplicate notification presentation test and 1.1.27 fragmentation tests); Release build succeeds.
-- Android: **104/104** JVM unit tests pass; release APK builds and verifies as `versionName 1.1.28`, `versionCode 30`; `:app:lintRelease` 0 errors.
-- Windows: **39/39** Core tests plus preview build and installer silent install/uninstall smoke passed in tag-triggered GitHub Actions run `52680393856` (windows job success).
-- Source fingerprint `9ebf8ac9eb9eec54cf2f`.
+- macOS: **248/248** XCTest tests pass, including new `InAppUpdaterCleanupTests` (stale staging/backup cleanup + backup restore).
+- Android: **105/105** JVM tests pass, including new `UpdateCacheSupport` cache-cleanup test; `:app:lintRelease` 0 errors.
+- Windows: **40/40** Core xUnit tests pass; Windows Release CI build + installer smoke test run on tag `v1.2.1`.
 
-## Install
+## Downloadables
 
-1. **macOS (required for this fix):** install `Sethu-1.1.28-unsigned.dmg` or update in-app. Local `/Applications/Sethu.app` is installed as 1.1.28 (build 30).
-2. **Android:** update for the resync dedupe via **Settings → Check for Updates → Update Now** or `Sethu-1.1.28-android.apk` (normal in-place update). Copies are in `~/Downloads/` and `~/Desktop/` and served at `http://192.168.0.104:8000/Sethu-1.1.28-android.apk`. The macOS fix works with phone 1.1.26/1.1.27 too, but 1.1.28 removes duplicate packets at the source.
-3. **Windows:** `Sethu-Setup-1.1.28-win-x64.exe` or `Sethu-1.1.28-win-x64-preview.exe`.
+- `Sethu-1.2.1-unsigned.dmg` — macOS app, ad-hoc signed. 3,791,926 bytes. SHA-256 `2847208746d55e32b76a5d77deb63361cc591f38108b55f93e1770a82b2c8e99`
+- `Sethu-1.2.1-android.apk` — Android companion, release-signed. 1,078,163 bytes. SHA-256 `d2a947e1724e0dbf22fc049e6c03fd2df9155c7e7fd059ee594af88ba4a26341`
+- `Sethu-1.2.1-win-x64-preview.exe` — Windows preview app. PENDING_WINDOWS_PREVIEW
+- `Sethu-Setup-1.2.1-win-x64.exe` — Windows Inno Setup installer. PENDING_WINDOWS_SETUP
+- `SHA256SUMS.txt` — combined checksums for all four files; `SHA256SUMS-windows-preview.txt` for Windows files.
 
-<!-- sethu-release: {"android":{"build":30,"fingerprint":"9ebf8ac9eb9eec54cf2f","version":"1.1.28"},"macos":{"build":30,"fingerprint":"9ebf8ac9eb9eec54cf2f","version":"1.1.28"}} -->
+Source fingerprint: `2e74a262d0071842c536`.
+
+Verification marker: `2e74a262d0071842c536`
+
+<!-- sethu-release: {"android":{"build":31,"fingerprint":"2e74a262d0071842c536","version":"1.2.1"},"macos":{"build":31,"fingerprint":"2e74a262d0071842c536","version":"1.2.1"}} -->

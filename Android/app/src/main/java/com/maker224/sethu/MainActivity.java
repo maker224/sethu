@@ -336,6 +336,7 @@ public final class MainActivity extends Activity {
         currentVersionCode = resolveVersionCode();
         currentBuildFingerprint = BuildConfig.SETHU_BUILD_FINGERPRINT == null
                 ? "" : BuildConfig.SETHU_BUILD_FINGERPRINT.trim();
+        cleanupInstalledUpdateCache();
         remoteManualMode = getSharedPreferences("sethu_remote", MODE_PRIVATE)
                 .getString("manual_mode", "auto");
         setContentView(buildRoot());
@@ -401,6 +402,7 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         activityResumed = true;
+        cleanupInstalledUpdateCache();
         core.setAppInForeground(true);
         core.refreshNotificationAccessState();
         core.addListener(coreListener);
@@ -5229,6 +5231,29 @@ public final class MainActivity extends Activity {
         }
     }
 
+    /** Removes app-private update APKs once the installed version has caught
+     * up (or the cached payload is stale), so updates leave no extra files. */
+    private void cleanupInstalledUpdateCache() {
+        if (updateDownloadRunning) return;
+        try {
+            SharedPreferences prefs = getSharedPreferences(UPDATE_CACHE_PREFS, MODE_PRIVATE);
+            String cachedVersion = prefs.getString(UPDATE_CACHE_KEY_VERSION, "");
+            File directory = new File(getCacheDir(), "updates");
+            File apk = ApkFileProvider.apkFile(this);
+            File part = new File(directory, ApkFileProvider.APK_FILE_NAME + ".part");
+            if (UpdateCacheSupport.shouldDeleteCachedApk(currentVersionName, cachedVersion)) {
+                if (apk.exists()) apk.delete();
+                if (part.exists()) part.delete();
+                if (prefs.getAll() != null && !prefs.getAll().isEmpty()) {
+                    prefs.edit().clear().apply();
+                }
+            } else if (part.exists()) {
+                part.delete();
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
     private void applyUpdateResult(UpdateChecker.CheckResult result) {
         if (result == null) {
             updateStatusText.setTextColor(COLOR_RED);
@@ -5252,7 +5277,7 @@ public final class MainActivity extends Activity {
                 if (cached) {
                     updateStatusText.setTextColor(COLOR_GREEN);
                     updateStatusText.setText("Update " + release.displayVersion()
-                            + " is already downloaded — ready to install.");
+                            + " is ready — Install Update replaces the old version automatically.");
                 }
                 downloadUpdateButton.setVisibility(View.VISIBLE);
                 downloadUpdateButton.setEnabled(true);
@@ -5306,8 +5331,9 @@ public final class MainActivity extends Activity {
         }
         if (hasCachedUpdate(pendingUpdateVersion, pendingApkUrl, pendingApkDigest)) {
             updateStatusText.setTextColor(COLOR_BLUE);
-            updateStatusText.setText("Opening installer for Sethu "
-                    + (pendingUpdateVersion.isEmpty() ? "update" : "v" + pendingUpdateVersion) + "…");
+            updateStatusText.setText("Installing Sethu "
+                    + (pendingUpdateVersion.isEmpty() ? "update" : "v" + pendingUpdateVersion)
+                    + " in place — the old version will be replaced automatically…");
             launchApkInstaller();
             return;
         }
@@ -5336,7 +5362,8 @@ public final class MainActivity extends Activity {
         checkUpdatesButton.setEnabled(false);
         updateStatusText.setVisibility(View.VISIBLE);
         updateStatusText.setTextColor(COLOR_BLUE);
-        updateStatusText.setText("Downloading Sethu " + (version.isEmpty() ? "update" : "v" + version) + "…");
+        updateStatusText.setText("Downloading Sethu " + (version.isEmpty() ? "update" : "v" + version)
+                + " internally — installing will replace the old version…");
         updateExecutor.execute(() -> {
             final File target = ApkFileProvider.apkFile(MainActivity.this);
             final File temp = new File(target.getParentFile(), ApkFileProvider.APK_FILE_NAME + ".part");
@@ -5362,8 +5389,9 @@ public final class MainActivity extends Activity {
                     downloadUpdateButton.setEnabled(true);
                     downloadUpdateButton.setText("Update Now");
                     updateStatusText.setTextColor(COLOR_BLUE);
-                    updateStatusText.setText("Opening installer for Sethu "
-                            + (version.isEmpty() ? "update" : "v" + version) + "…");
+                    updateStatusText.setText("Installing Sethu "
+                            + (version.isEmpty() ? "update" : "v" + version)
+                            + " in place — the old version will be replaced automatically…");
                     launchApkInstaller();
                 });
             } catch (Exception e) {

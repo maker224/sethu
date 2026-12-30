@@ -527,3 +527,32 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertEqual(release.downloadURL?.lastPathComponent, "Sethu-0.1.3.dmg")
     }
 }
+
+
+final class InAppUpdaterCleanupTests: XCTestCase {
+    func testStaleStagingAndBackupCleanupKeepsOnlyInstalledApp() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("sethu-update-cleanup-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let target = root.appendingPathComponent("Sethu.app", isDirectory: true)
+        try fm.createDirectory(at: target, withIntermediateDirectories: true)
+        let staging = root.appendingPathComponent(".Sethu-update-old", isDirectory: true)
+        let backup = root.appendingPathComponent(".Sethu-backup-old", isDirectory: true)
+        try fm.createDirectory(at: staging, withIntermediateDirectories: true)
+        try fm.createDirectory(at: backup, withIntermediateDirectories: true)
+
+        MacUpdateInstaller.cleanupStaleArtifacts(targetAppURL: target)
+        XCTAssertTrue(fm.fileExists(atPath: target.path))
+        XCTAssertFalse(fm.fileExists(atPath: staging.path))
+        XCTAssertFalse(fm.fileExists(atPath: backup.path))
+
+        // If an interrupted swap left only the backup, restore it as the app.
+        try fm.removeItem(at: target)
+        let backup2 = root.appendingPathComponent(".Sethu-backup-restore", isDirectory: true)
+        try fm.createDirectory(at: backup2, withIntermediateDirectories: true)
+        MacUpdateInstaller.cleanupStaleArtifacts(targetAppURL: target)
+        XCTAssertTrue(fm.fileExists(atPath: target.path))
+        XCTAssertFalse(fm.fileExists(atPath: backup2.path))
+    }
+}

@@ -124,6 +124,7 @@ final class AppModel {
 
     func start() {
         KeychainPromptGuard.disableForProcess()
+        MacUpdateInstaller.cleanupStaleArtifacts()
         // start() can be called from applicationDidFinishLaunching and from
         // SwiftUI .task modifiers. Window creation may re-enter start() on the
         // main thread before manager is assigned, which previously created two
@@ -1951,7 +1952,7 @@ final class AppModel {
         guard let update = availableUpdate, !isInstallingUpdate, !isCheckingForUpdates else { return }
         isInstallingUpdate = true
         updateCheckFailed = false
-        updateStatusMessage = "Downloading and preparing Sethu \(update.version)…"
+        updateStatusMessage = "Downloading Sethu \(update.version) internally — replacing the old version automatically…"
         defer { isInstallingUpdate = false }
 
         do {
