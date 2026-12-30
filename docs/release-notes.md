@@ -1,49 +1,55 @@
-# Sethu 1.1.25 — Connection Loop Fixes on macOS + Android Disconnect Diagnostics
+# Sethu 1.1.26 — Connection Flipping Root Cause Fixed (Android TLS Records)
 
 **Release date:** 2026-12-30
 **Requires:** macOS 14 or newer (Apple silicon or Intel); Android 8.0+ (API 26+) for the Android companion; Windows 10/11 x64 for the Windows preview
-**Version:** macOS 1.1.25 (build 27) · Android 1.1.25 (versionCode 27) · Windows 1.1.25 (build 27)
+**Version:** macOS 1.1.26 (build 28) · Android 1.1.26 (versionCode 28) · Windows 1.1.26 (build 28)
 
-This release fixes two real macOS connection bugs that caused the Mac side to hold duplicate engines and dial dead ports, and adds Android-side connection diagnostics so the remaining phone-initiated disconnect can be pinned down immediately.
+This release fixes the endless Connected / Disconnected flipping between the Mac and Android apps.
 
-## macOS fixes
+## Root cause (confirmed from live diagnostics)
 
-- **Duplicate engine on launch/window restore:** `AppModel.start()` could be re-entered while the first call was still setting up (window `.task` + `applicationDidFinishLaunching`). That created **two DeviceManager + DiscoveryService stacks in one process**, each with its own UDP socket on 1716 and TCP listener (1716/1717), both connecting to the same phone and replacing each other's links. `AppModel` is now a shared process-wide instance and `start()` is re-entrancy guarded, so exactly one UDP socket and one TCP listener exist.
-- **Reconnect port corruption:** accepting an inbound phone connection stored the phone's **ephemeral source port** (for example 43614) as the phone's TCP port, overwriting the real listener port learned from discovery (1716). Every later reconnect or manual-IP dial then targeted a dead port. Inbound links now keep the discovered/default listening port; only outgoing connects update it from the peer's actual listen port.
-- Added connection lifecycle logs: link adopted (direction/port), duplicate rejected, preferred replaced, active link closed with reason, outgoing connect failures, and peer-reported Android access/diagnostics.
+Android's `TlsConnection.writeBytes` handed the entire remaining packet buffer to `SSLEngine.wrap`. Large responses — SMS conversations, system volume lists, and initial state bursts — were therefore emitted as **16,408-byte TLS 1.2 ciphertext records** (`17 03 03 40 18`). Apple's SecureTransport `SSLRead` on macOS rejects these records with `errSecParam` (`tlsReadFailed(-50)`) as soon as the first large response arrives (~50–300 ms after connecting), causing macOS to close the socket. Android then saw `send ... Broken pipe / Connection reset` or `readLoop TLS stream closed`, reconnected about a second later, and the cycle repeated forever. It was not Wi-Fi, pairing, or the Mac's network path.
 
-## Android connection diagnostics (1.1.25)
+## Fixes
 
-- Every `sethu.service.state` announcement now includes:
-  - `appVersion` — installed Android version
-  - `lastEvent` — last connection close reason on the phone (`readLoop EOF`, `readLoop <error>`, or `send <packet>: <error>`) persisted across restarts
-  - `lastCrash` — last uncaught exception stack summary (from a process-wide crash handler), persisted across restarts
-- The Mac logs this in `Peer access status` on each connect, so the exact reason the phone drops a link is visible without adb.
-- Transport regression test added: paired link read survives an idle period after an initial burst and concurrent bidirectional writes.
+- **Android — bounded TLS records:** `TlsConnection.writeBytes` now wraps at most **8 KiB of plaintext per TLS record**, keeping every ciphertext record below 16 KiB so Apple SecureTransport accepts it. All main-link and payload-side-channel writes use the same bounded path.
+- **macOS — TLS read hardening:**
+  - `TLSChannel.readNextPacket` now reads with a **64 KiB** buffer (larger than any TLS 1.2 record).
+  - `readRaw` reuses the same buffer across `errSSLWouldBlock` retries.
+  - While a read has consumed raw bytes but not yet produced a complete TLS record, the TLS I/O lock is held across poll/retry so a concurrent `SSLWrite` cannot interleave with a partial `SSLRead` (another source of `errSecParam` / `-50`).
+- **Tests added:**
+  - macOS: idle-after-burst read, concurrent bidirectional read/write, and large multi-record packet transport tests (**244/244**).
+  - Android: concurrent multi-thread `writeLine` framing test (**104/104**), lint 0 errors.
+
+## 1.1.25 included
+
+- macOS duplicate connection engine fix (single DeviceManager/DiscoveryService per process).
+- Reconnect port fix (inbound links no longer overwrite the peer's listening port with an ephemeral source port).
+- Android diagnostics (`appVersion`, `lastEvent`, `lastCrash`) in `sethu.service.state` access and macOS `Peer access status` log line.
 
 ## Downloadables
 
-- `Sethu-1.1.25-unsigned.dmg` — macOS app, ad-hoc signed, not Developer ID notarized. 3,784,267 bytes. SHA-256 `eaebbb7c082fe6d8d888c0ace325ae2de08d55575c122606693ec55c43dc5794`
-- `Sethu-1.1.25-android.apk` — Android companion, release-signed. 1,077,899 bytes. SHA-256 `5ffa35c6dcd08a1088e427e1a3d9d05515cc20c5e4cb9dc3df623d7ef11a62e4`
-- `Sethu-1.1.25-win-x64-preview.exe` — Windows preview app (self-contained x64), built by GitHub Actions CI. 45,308,888 bytes. SHA-256 `dc42ea45c7c81c4df3c99310f3730a85f1358b73034dd526cb407f4edb4b5708`
-- `Sethu-Setup-1.1.25-win-x64.exe` — Windows Inno Setup installer, built by GitHub Actions CI. 40,529,935 bytes. SHA-256 `30a494c73c34472641224dc3c9cfcd773f6f6bb0d00c689636188240023289b4`
+- `Sethu-1.1.26-unsigned.dmg` — macOS app, ad-hoc signed, not Developer ID notarized. 3,784,687 bytes. SHA-256 `89606278f4451b8cf3cb78a69c03c04ff255d2321b0f73e003fe24d8b4c3bca6`
+- `Sethu-1.1.26-android.apk` — Android companion, release-signed. 1,077,915 bytes. SHA-256 `fb82de532364aab49af15ed68e93f319061087319e151d95143069c3a30a28ad`
+- `Sethu-1.1.26-win-x64-preview.exe` — Windows preview app (self-contained x64), built by GitHub Actions CI. 45,308,893 bytes. SHA-256 `0260de7d699b646d001701665f9a5d7d37b2904641e577758c16ae2adc9ebd6a`
+- `Sethu-Setup-1.1.26-win-x64.exe` — Windows Inno Setup installer, built by GitHub Actions CI. 40,528,811 bytes. SHA-256 `4a5bbee8903be5c0b715d02ed0de705728d163fd7faf99390ddb7e3812d29cbd`
 - `SHA256SUMS.txt` — combined checksums for all four files; `SHA256SUMS-windows-preview.txt` for Windows files.
 
 Verify with `shasum -a 256 -c SHA256SUMS.txt`.
 
 ## Tests
 
-- macOS: **243/243** XCTest tests pass (including new idle-after-burst + concurrent TLS read/write regression test); Release build succeeds.
-- Android: **103/103** JVM unit tests pass; release APK builds and verifies as `versionName 1.1.25`, `versionCode 27`; `:app:lintRelease` 0 errors.
-- Windows: **39/39** Core tests plus preview build and installer silent install/uninstall smoke passed in GitHub Actions run `52663235140` (windows job succeeded; macOS runner queued, workflow cancelled before publish; release published manually from verified local DMG/APK plus CI Windows artifacts).
-- Source fingerprint `c76a66c6e5579d59ce2a`.
+- macOS: **244/244** XCTest tests pass; Release build succeeds.
+- Android: **104/104** JVM unit tests pass; release APK builds and verifies as `versionName 1.1.26`, `versionCode 28`; `:app:lintRelease` 0 errors.
+- Windows: **39/39** Core tests plus preview build and installer smoke passed in GitHub Actions run `52665676132` (windows + android jobs succeeded; release published manually after cancelling the queued macOS runner job).
+- Source fingerprint `cb46410221a628b6f0fe`.
 
 ## Install
 
-1. macOS: **Settings (menu-bar gear or ⌘,) → Check for Updates → Update Now** (or install `Sethu-1.1.25-unsigned.dmg`). Local copy installed at `/Applications/Sethu.app`.
-2. Android: install `Sethu-1.1.25-android.apk` (copied to `~/Downloads/` and `~/Desktop/`; also served at `http://192.168.0.104:8000/Sethu-1.1.25-android.apk` while the local server is running). Normal in-place update from 1.1.21+.
-3. Windows: run `Sethu-Setup-1.1.25-win-x64.exe` (or `Sethu-1.1.25-win-x64-preview.exe`).
+1. **Android (required for the fix):** install `Sethu-1.1.26-android.apk` (copied to `~/Downloads/` and `~/Desktop/`; also served at `http://192.168.0.104:8000/Sethu-1.1.26-android.apk` or from the GitHub release page). Normal in-place update from 1.1.24/1.1.25.
+2. **macOS:** install `Sethu-1.1.26-unsigned.dmg` or update in-app; local `/Applications/Sethu.app` is already 1.1.26 (build 28).
+3. Windows: `Sethu-Setup-1.1.26-win-x64.exe` or `Sethu-1.1.26-win-x64-preview.exe`.
 
-After installing Android 1.1.25, open Sethu on the phone and leave it open for ~10 seconds. The Mac log will then show `Peer access status ... appVersion=1.1.25,lastEvent=...` (and `lastCrash=...` if the phone app is crashing), which identifies the exact phone-side disconnect cause.
+After updating Android to 1.1.26, open Sethu on the phone, leave both apps open: the Mac log should show a single `Connected to …` with no further `Active link closed … tlsReadFailed(-50)` entries.
 
 <!-- sethu-release: {"android":{"build":28,"fingerprint":"cb46410221a628b6f0fe","version":"1.1.26"},"macos":{"build":28,"fingerprint":"cb46410221a628b6f0fe","version":"1.1.26"}} -->
