@@ -52,8 +52,8 @@ Drop & Vault, Studio Remote, Focus Feed, Settings, Permissions & Onboarding and 
 
 ## Downloadables
 
-- `Sethu-1.2.0-win-x64-preview.exe` — self-contained Windows x64 preview app. 45,301,973 bytes. SHA-256 `bc4c66fbcc0bece2fdfa41ded8bae1137db33e8a123fe2f96a65c05eba9e1a7e`
-- `Sethu-Setup-1.2.0-win-x64.exe` — Windows Inno Setup installer, built and smoke-tested by the Windows-only GitHub Actions workflow. Checksums are published in `SHA256SUMS-windows.txt`.
+- `Sethu-1.2.0-win-x64-preview.exe` — self-contained Windows x64 preview app. 45,321,273 bytes. SHA-256 `0fbaa3c65dbafee5368ee224740acfcddf87ff6a21adb0fd6dc913a116af9ec4`
+- `Sethu-Setup-1.2.0-win-x64.exe` — Windows Inno Setup installer, built and smoke-tested by the Windows-only GitHub Actions workflow. 40,541,149 bytes. SHA-256 `3ce947b0c36b6e9f51f43ea218bfb4e57fa0cb68e04a01c109a1cd5bdf9295ff`
 - `SHA256SUMS-windows.txt` — combined checksum for preview + installer.
 - `SHA256SUMS-windows-preview.txt` — checksum for the preview executable.
 
