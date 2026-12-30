@@ -224,6 +224,53 @@ final class NotificationTests: XCTestCase {
         XCTAssertTrue(recorder.published.contains(.notificationCancelled(deviceId: deviceId, notificationId: "n1")))
     }
 
+    func testDuplicateNotificationContentDoesNotPresentTwice() async throws {
+        let recorder = NotificationRecorder()
+        let presenter = MockNotificationPresenter()
+        let plugin = NotificationPlugin(presenter: presenter, now: { Date(timeIntervalSince1970: 1_000) })
+        await plugin.activate(context: recorder.context)
+
+        let first = DeviceNotification(
+            id: "dup-1",
+            deviceId: deviceId,
+            appName: "WhatsApp",
+            title: "Mouli",
+            text: "Hi",
+            ticker: "Mouli: Hi",
+            time: fixedDate,
+            actions: ["Mark as read"],
+            requestReplyId: "reply-1"
+        )
+        await plugin.handlePacket(try NetworkPacket(type: PacketTypes.notification, body: first.body), from: deviceId)
+        XCTAssertEqual(presenter.presented.count, 1)
+
+        // Android reconnect resync can resend the same visible notification
+        // with a freshly generated requestReplyId. It must update the active
+        // record for replies without firing a duplicate presentation request.
+        var resent = first
+        resent.requestReplyId = "reply-2"
+        await plugin.handlePacket(try NetworkPacket(type: PacketTypes.notification, body: resent.body), from: deviceId)
+        XCTAssertEqual(presenter.presented.count, 1)
+        XCTAssertEqual(plugin.notification(deviceId: deviceId, id: "dup-1")?.requestReplyId, "reply-2")
+
+        // A genuine content update on the same notification id still presents.
+        var updated = resent
+        updated.text = "Second message"
+        updated.ticker = "Mouli: Second message"
+        updated.requestReplyId = "reply-3"
+        await plugin.handlePacket(try NetworkPacket(type: PacketTypes.notification, body: updated.body), from: deviceId)
+        XCTAssertEqual(presenter.presented.count, 2)
+        XCTAssertEqual(plugin.notification(deviceId: deviceId, id: "dup-1")?.text, "Second message")
+
+        // After a cancel the same content is a new notification again.
+        await plugin.handlePacket(
+            try NetworkPacket(type: PacketTypes.notification, body: ["id": .string("dup-1"), "isCancel": .bool(true)]),
+            from: deviceId
+        )
+        await plugin.handlePacket(try NetworkPacket(type: PacketTypes.notification, body: first.body), from: deviceId)
+        XCTAssertEqual(presenter.presented.count, 3)
+    }
+
     func testReplyAndActionCallbacks() async throws {
         let recorder = NotificationRecorder()
         let presenter = MockNotificationPresenter()

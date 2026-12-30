@@ -1510,6 +1510,7 @@ final class AppModel {
         feedThumbnails.removeValue(forKey: notificationId)
         feedReplies.removeValue(forKey: feedReplyKey(deviceId: deviceId, notificationId: notificationId))
         focusQueuedNotificationIds.remove(notificationId)
+        if focusQueuedNotificationIds.isEmpty { focusSummaryPending = false }
     }
 
     private func purgeFeedForDevice(_ deviceId: String) {

@@ -4278,7 +4278,15 @@ public final class SethuCore {
             synchronized (lock) {
                 records = new ArrayList<>(outgoingNotifications.values());
             }
+            // outgoingNotifications and the system's active-notification list
+            // contain the same entries. Send each key once per request so a
+            // reconnect resync cannot issue duplicate macOS notification
+            // requests with the same identifier (which cancels the in-flight
+            // banner and can leave the update silent).
+            final Set<String> sentKeys = new HashSet<>();
             for (OutgoingNotificationRecord record : records) {
+                if (record == null || record.statusBarKey == null) continue;
+                if (!sentKeys.add(record.statusBarKey)) continue;
                 sendNotificationRecordToConnection(connection, record);
             }
             // Also enumerate the system's currently active notifications so a
@@ -4291,7 +4299,9 @@ public final class SethuCore {
                     if (target == null || target.closed || !target.isPaired) return;
                     try {
                         OutgoingNotificationRecord record = extractOutgoingRecord(active[i]);
-                        if (record != null) sendNotificationRecordToConnection(target, record);
+                        if (record == null || record.statusBarKey == null) continue;
+                        if (!sentKeys.add(record.statusBarKey)) continue;
+                        sendNotificationRecordToConnection(target, record);
                     } catch (Exception ignored) {}
                 }
             });

@@ -2,6 +2,13 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.1.28] - 2026-12-30
+
+- **Mirrored notifications dropped / silent:** Android's `handleNotificationRequest` sent every active notification twice (in-memory `outgoingNotifications` + `getActiveNotifications()`), and repeated `onNotificationPosted` updates could resend identical visible content with a new `requestReplyId`. macOS issued duplicate `UNUserNotificationCenter.add` calls with the same identifier; the system cancelled the in-flight request (`CancellationError`) or updated the delivered record with `present:false`, so no banner/sound appeared. Android now dedupes keys per request; macOS `NotificationPlugin` fingerprints visible content per device+notification ID, still updates the active reply ID and Feed, and skips duplicate presentation while genuine content updates still present. Cancel/dismiss/suppression clears the fingerprint.
+- **Stale Focus summary:** clearing the last queued notification now clears `focusSummaryPending`, removing the lingering "N alerts arrived quietly while Focus / DND was active" banner.
+- **Tests:** added `NotificationTests.testDuplicateNotificationContentDoesNotPresentTwice` — duplicate resync with fresh reply ID presents once; new message text presents again; cancel + redelivery presents again. macOS **247/247**, Android **104/104**, lint 0 errors.
+- **Version:** 1.1.28 build 30 / Android versionCode 30 / Windows 1.1.28.30; fingerprint `9ebf8ac9eb9eec54cf2f`.
+
 ## [1.1.27] - 2026-12-30
 
 - **Connection flipping — actual root cause fixed (macOS):** SecureTransport's read callback returned a single `recv()` as `errSecSuccess` even when it read fewer bytes than the TLS header/record requested. On Wi-Fi a record arrives across TCP segments (`[r5>c5][r8216>c2891]`), so `SSLRead` failed with `errSecParam` (`tlsReadFailed(-50)`) and closed the link ~50–300 ms after connecting; Android saw `Broken pipe`/`Connection reset` and reconnected endlessly. The callback now loops `recv` until the exact requested record bytes arrive (1 s timed blocking reads, 10 s no-progress abort) and never reports a short read as success. Handshake idle sockets still surface `errSSLWouldBlock` for the existing deadline loop; `close()` shuts down the socket to wake blocked reads. Supersedes the 1.1.26 diagnosis: the 8 KiB Android record cap was not sufficient or the actual cause (1.1.26 logs showed 8,216-byte records still failing with -50).

@@ -176,6 +176,12 @@ public final class NotificationPlugin: PacketPlugin, @unchecked Sendable {
     private let lock = NSLock()
     private var context: PluginContext?
     private var active: [String: [String: DeviceNotification]] = [:]
+    /// Last presentation fingerprint per peer notification id. Android
+    /// resends active notifications on reconnect/resync (and may re-issue a
+    /// requestReplyId each time); presenting the same visible content again
+    /// makes UNUserNotificationCenter cancel the in-flight request with the
+    /// same identifier and silently drop the banner.
+    private var presentedFingerprints: [String: String] = [:]
     private var peerCapabilitiesByDevice: [String: Capabilities] = [:]
     private var suppressionHandler: (@Sendable (String) -> Bool)?
     private var presentationGate: (@Sendable (String, DeviceNotification) -> Bool)?
@@ -218,6 +224,7 @@ public final class NotificationPlugin: PacketPlugin, @unchecked Sendable {
             for deviceId in wasSuppressed {
                 guard let notifications = snapshot[deviceId] else { continue }
                 for id in notifications.keys {
+                    clearPresentationFingerprint(deviceId: deviceId, notificationId: id)
                     Task { [presenter] in
                         await presenter.dismiss(notificationId: id, deviceId: deviceId)
                     }
@@ -237,6 +244,7 @@ public final class NotificationPlugin: PacketPlugin, @unchecked Sendable {
         guard gate != nil else { return }
         for (deviceId, notifications) in activeSnapshot {
             for notification in notifications.values where isPresentationSuppressed(deviceId: deviceId, notification: notification) {
+                clearPresentationFingerprint(deviceId: deviceId, notificationId: notification.id)
                 await presenter.dismiss(notificationId: notification.id, deviceId: deviceId)
             }
         }
@@ -255,6 +263,7 @@ public final class NotificationPlugin: PacketPlugin, @unchecked Sendable {
         let snapshot: [String: [String: DeviceNotification]] = lock.withLock { active }
         for (deviceId, notifications) in snapshot {
             for notification in notifications.values where isPresentationSuppressed(deviceId: deviceId, notification: notification) {
+                clearPresentationFingerprint(deviceId: deviceId, notificationId: notification.id)
                 await presenter.dismiss(notificationId: notification.id, deviceId: deviceId)
             }
         }
@@ -268,6 +277,7 @@ public final class NotificationPlugin: PacketPlugin, @unchecked Sendable {
         lock.withLock {
             context = nil
             active.removeAll()
+            presentedFingerprints.removeAll()
             peerCapabilitiesByDevice.removeAll()
             presentationGate = nil
         }
@@ -414,6 +424,14 @@ public final class NotificationPlugin: PacketPlugin, @unchecked Sendable {
         let notificationId = notification.id
         let suppressed = isPresentationSuppressed(deviceId: deviceId, notification: notification)
         guard !suppressed else { return }
+        let fingerprint = presentationFingerprint(notification)
+        let presentationKey = "\(deviceId)|\(notificationId)"
+        let alreadyPresented: Bool = lock.withLock {
+            if presentedFingerprints[presentationKey] == fingerprint { return true }
+            presentedFingerprints[presentationKey] = fingerprint
+            return false
+        }
+        guard !alreadyPresented else { return }
         await presenter.present(
             notification,
             deviceId: deviceId,
@@ -430,6 +448,37 @@ public final class NotificationPlugin: PacketPlugin, @unchecked Sendable {
         )
     }
 
+    /// Visible-content identity used to ignore duplicate deliveries of the
+    /// same notification while still presenting genuine updates to an existing
+    /// conversation notification id.
+    private func presentationFingerprint(_ notification: DeviceNotification) -> String {
+        let actions = notification.actions.joined(separator: "\u{1F}")
+        let conversation = notification.conversation
+            .map { "\($0.sender)\u{1E}\($0.content)" }
+            .joined(separator: "\u{1F}")
+        let time = notification.time.map { String($0.timeIntervalSince1970) } ?? ""
+        return [
+            notification.id,
+            notification.appName,
+            notification.title,
+            notification.text,
+            notification.ticker ?? "",
+            notification.groupName ?? "",
+            notification.silent ? "1" : "0",
+            notification.isClearable ? "1" : "0",
+            notification.requestReplyId == nil ? "0" : "1",
+            time,
+            actions,
+            conversation
+        ].joined(separator: "\u{1E}")
+    }
+
+    private func clearPresentationFingerprint(deviceId: String, notificationId: String) {
+        _ = lock.withLock {
+            presentedFingerprints.removeValue(forKey: "\(deviceId)|\(notificationId)")
+        }
+    }
+
     private func removeNotification(
         id: String,
         deviceId: String,
@@ -437,6 +486,7 @@ public final class NotificationPlugin: PacketPlugin, @unchecked Sendable {
         publish: Bool
     ) async {
         let removed: DeviceNotification? = lock.withLock {
+            presentedFingerprints.removeValue(forKey: "\(deviceId)|\(id)")
             guard var deviceNotifications = active[deviceId] else { return nil }
             let existing = deviceNotifications.removeValue(forKey: id)
             if deviceNotifications.isEmpty {
