@@ -3,12 +3,14 @@ import SwiftUI
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    let model = AppModel()
+    let model = AppModel.shared
     private var statusController: StatusBarController?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         model.start()
-        statusController = StatusBarController(model: model)
+        if statusController == nil {
+            statusController = StatusBarController(model: model)
+        }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {

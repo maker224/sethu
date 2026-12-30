@@ -2,6 +2,12 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.1.25] - 2026-12-30
+
+- **Connection stability (macOS):** made `AppModel.start()` re-entrancy-safe and shared it process-wide so launch/window restoration cannot create two DeviceManager/DiscoveryService stacks (duplicate UDP sockets + TCP listeners 1716/1717) that fight over the same phone link; guarded duplicate status-bar controllers. Fixed inbound link adoption overwriting the peer's listening TCP port with its ephemeral source port (which broke reconnects/manual IP).
+- **Diagnostics for remaining Android-side disconnect:** Android now reports `appVersion`, `lastEvent` (readLoop EOF/error or send failure) and `lastCrash` (uncaught exception handler) in `sethu.service.state` `access`, surfaced in macOS connection logs (`Peer access status`); Adopt/duplicate/close lifecycle logs added. Added idle-after-burst and bidirectional TLS read/write transport regression test.
+- **Version:** 1.1.25 build 27 / Android versionCode 27 / Windows 1.1.25.27; fingerprint `c76a66c6e5579d59ce2a`; macOS 243/243 tests, Android 103/103, lint 0 errors.
+
 ## [1.1.24] - 2026-12-30
 
 - **macOS sidebar cleanup:** removed the Settings row from the sidebar panel (Settings remains available from the menu-bar gear and ⌘,).

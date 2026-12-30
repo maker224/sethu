@@ -24,6 +24,13 @@ struct PendingPairing: Identifiable, Equatable {
 @MainActor
 @Observable
 final class AppModel {
+    /// Process-wide model shared by every app delegate/scene. SwiftUI can
+    /// initialize the App/AppDelegate more than once during launch or window
+    /// restoration; each AppModel used to start its own DeviceManager and
+    /// DiscoveryService, producing duplicate UDP/TCP listeners and two clients
+    /// fighting over the same phone connection (constant connect/disconnect).
+    static let shared = AppModel()
+
     var localIdentity: LocalIdentity?
     var devices: [ManagedDevice] = []
     var boundPort: UInt16?
@@ -78,6 +85,7 @@ final class AppModel {
     @ObservationIgnored private let updateChecker: any UpdateChecking
     @ObservationIgnored private let updateInstaller: any UpdateInstalling
     @ObservationIgnored private var manager: DeviceManager?
+    @ObservationIgnored private var isStarting = false
     @ObservationIgnored private var discovery: DiscoveryService?
     @ObservationIgnored private var sharePlugin: SharePlugin?
     @ObservationIgnored private var handoffPlugin: HandoffPlugin?
@@ -116,7 +124,13 @@ final class AppModel {
 
     func start() {
         KeychainPromptGuard.disableForProcess()
-        guard manager == nil else { return }
+        // start() can be called from applicationDidFinishLaunching and from
+        // SwiftUI .task modifiers. Window creation may re-enter start() on the
+        // main thread before manager is assigned, which previously created two
+        // DeviceManager/DiscoveryService stacks that fought over connections.
+        guard manager == nil, !isStarting else { return }
+        isStarting = true
+        defer { isStarting = false }
         let defaultDownloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Downloads", isDirectory: true)
         let legacyDownloadPath = defaults.string(forKey: "kdc.downloadDirectory")

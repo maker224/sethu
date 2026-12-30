@@ -280,6 +280,7 @@ public final class SethuCore {
     private volatile boolean appInForeground = false;
     private volatile String pendingRemoteClipboard = "";
     private volatile String lastAnnouncedAccess = "";
+    private volatile String lastConnectionEvent = "";
     private long lastNotificationPromptMs = 0L;
     private final Map<String, Long> discoveryReplyTimes = new HashMap<>();
     private WifiManager.MulticastLock multicastLock;
@@ -560,6 +561,8 @@ public final class SethuCore {
             loadPasteboardHistory();
             loadFeedHistory();
             loadAutomationRules();
+            lastConnectionEvent = app.getSharedPreferences("sethu_diag", Context.MODE_PRIVATE)
+                    .getString("last_connection_event", "");
             localDndActive = readLocalDnd();
 
             crypto = SethuCrypto.loadOrCreate(app, deviceId);
@@ -1574,7 +1577,10 @@ public final class SethuCore {
         try {
             while (!connection.closed) {
                 String line = connection.tls.readLine(MAX_PACKET_LINE);
-                if (line == null) break;
+                if (line == null) {
+                    if (!connection.closed) setLastConnectionEvent("readLoop EOF");
+                    break;
+                }
                 if (line.isEmpty()) continue;
                 NetworkPacket packet;
                 try {
@@ -1596,6 +1602,7 @@ public final class SethuCore {
         } catch (Exception e) {
             if (!connection.closed) {
                 String message = friendlyMessage(e);
+                setLastConnectionEvent("readLoop " + message);
                 if (!"TLS stream closed".equals(message) && !"Socket closed".equals(message)) {
                     log("Disconnected from " + connection.name + ": " + message);
                 }
@@ -1671,6 +1678,7 @@ public final class SethuCore {
             connection.tls.writeLine(packet.encodeLine());
             return true;
         } catch (Exception e) {
+            setLastConnectionEvent("send " + packet.type + ": " + friendlyMessage(e));
             log("Send failed to " + connection.name + ": " + friendlyMessage(e));
             closeConnection(connection, false);
             return false;
@@ -2055,7 +2063,29 @@ public final class SethuCore {
         access.put("contacts", hasContactsPermission() ? "granted" : "denied");
         access.put("sms", hasSmsPermissions() ? "granted" : "denied");
         access.put("calls", hasCallStatePermission() ? "granted" : "denied");
+        access.put("appVersion", BuildConfig.VERSION_NAME);
+        access.put("lastEvent", lastConnectionEvent == null || lastConnectionEvent.isEmpty()
+                ? "none" : capText(lastConnectionEvent, 150));
+        try {
+            String crash = app.getSharedPreferences("sethu_diag", Context.MODE_PRIVATE)
+                    .getString("last_crash", "");
+            if (crash != null && !crash.trim().isEmpty()) {
+                access.put("lastCrash", capText(crash.replace('\n', ' ').trim(), 220));
+            }
+        } catch (Exception ignored) {
+        }
         return access;
+    }
+
+    /** Diagnostic breadcrumb surfaced to the paired Mac on the next connect. */
+    private void setLastConnectionEvent(String event) {
+        String value = capText(event == null ? "" : event, 150);
+        lastConnectionEvent = value;
+        try {
+            app.getSharedPreferences("sethu_diag", Context.MODE_PRIVATE)
+                    .edit().putString("last_connection_event", value).commit();
+        } catch (Exception ignored) {
+        }
     }
 
     /** Called by MainActivity on resume/pause for Android 10+ clipboard rules. */

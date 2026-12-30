@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// Exchanges Sethu's own service directory (`sethu.service.state`) with Sethu
 /// peers. The announcement names each Sethu service and whether this device
@@ -14,6 +15,7 @@ public final class SethuServicePlugin: PacketPlugin, @unchecked Sendable {
 
     private let now: @Sendable () -> Date
     private let lock = NSLock()
+    private let log = Logger(subsystem: AppInfo.bundleIdentifier, category: "sethu-services")
     private var context: PluginContext?
     private var capableDevices: Set<String> = []
 
@@ -68,6 +70,8 @@ public final class SethuServicePlugin: PacketPlugin, @unchecked Sendable {
             ))
         }
         if !announcement.access.isEmpty {
+            let summary = announcement.access.keys.sorted().map { "\($0)=\(announcement.access[$0] ?? "")" }.joined(separator: ",")
+            log.info("Peer access status \(deviceId, privacy: .public): \(summary, privacy: .public)")
             await currentContext?.publish(.sethuAccessUpdated(
                 deviceId: deviceId,
                 access: announcement.access

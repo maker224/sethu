@@ -807,6 +807,7 @@ public actor DeviceManager {
         guard let device = devices[deviceId],
               let host = device.address,
               let port = device.tcpPort else { return }
+        log.debug("Outgoing connect start \(deviceId, privacy: .public) \(host, privacy: .public):\(port, privacy: .public)")
 
         devices[deviceId]?.state = .connecting
         emitSnapshot()
@@ -855,6 +856,7 @@ public actor DeviceManager {
             }
             await adopt(link: link)
         case .failure(let message):
+            log.info("Outgoing connect failed \(deviceId, privacy: .public): \(message, privacy: .public)")
             guard running, links[deviceId] == nil else { return }
             if var device = devices[deviceId] {
                 device.state = .failed(message)
@@ -950,6 +952,7 @@ public actor DeviceManager {
             return
         }
         let deviceId = link.peerIdentity.deviceId
+        log.debug("Adopt candidate \(deviceId, privacy: .public): localInitiator=\(link.isInitiator, privacy: .public) remotePort=\(link.remotePort, privacy: .public) existing=\(self.links[deviceId]?.isInitiator.description ?? "none", privacy: .public)")
         // Reject self-connections/self-pairing before creating any device row,
         // pairing session or plugin state under our own device ID.
         guard deviceId != localIdentity.deviceId else {
@@ -973,9 +976,11 @@ public actor DeviceManager {
         if let existing = links[deviceId] {
             let existingIsPreferred = existing.isInitiator == preferredLocalInitiator
             if existingIsPreferred || !newIsPreferred {
+                log.debug("Reject duplicate link \(deviceId, privacy: .public): existingPreferred=\(existingIsPreferred, privacy: .public) newPreferred=\(newIsPreferred, privacy: .public)")
                 link.close()
                 return
             }
+            log.info("Replace non-preferred link \(deviceId, privacy: .public) with preferred link")
             // Replace the non-preferred socket with the preferred one; the old
             // read loop sees `links[deviceId] !== oldLink` and exits quietly.
             links.removeValue(forKey: deviceId)
@@ -1015,13 +1020,14 @@ public actor DeviceManager {
 
         let isPaired = link.isPaired || ((try? store.isPaired(deviceId)) ?? false)
         let capabilities = link.peerIdentity.capabilities
+        let initialPort: UInt16 = link.isInitiator ? link.remotePort : AppInfo.defaultTCPPort
         var managed = devices[deviceId] ?? ManagedDevice(
             deviceId: deviceId,
             name: link.peerIdentity.deviceName,
             deviceType: link.peerIdentity.deviceType,
             protocolVersion: link.peerIdentity.protocolVersion,
             address: link.remoteAddress,
-            tcpPort: link.remotePort,
+            tcpPort: initialPort,
             isPaired: isPaired,
             state: .connected,
             capabilities: capabilities,
@@ -1033,7 +1039,18 @@ public actor DeviceManager {
         managed.deviceType = link.peerIdentity.deviceType
         managed.protocolVersion = link.peerIdentity.protocolVersion
         managed.address = link.remoteAddress
-        managed.tcpPort = link.remotePort
+        // An accepted inbound connection's remotePort is the peer's ephemeral
+        // source port, not its listening port. Only an outgoing connection
+        // knows the peer's real TCP port; for inbound links keep the port
+        // learned from UDP discovery (or the protocol default) so reconnects
+        // and manual IP dials never target a dead ephemeral port.
+        if link.isInitiator {
+            managed.tcpPort = link.remotePort
+        } else if let discoveredPort = managed.discovered?.tcpPort {
+            managed.tcpPort = discoveredPort
+        } else if managed.tcpPort == nil {
+            managed.tcpPort = AppInfo.defaultTCPPort
+        }
         managed.isPaired = isPaired
         managed.state = .connected
         managed.capabilities = capabilities
@@ -1074,6 +1091,7 @@ public actor DeviceManager {
 
     private func handleLinkClosed(deviceId: String, link: TransportLink, reason: String?) async {
         guard links[deviceId] === link else { return }
+        log.info("Active link closed \(deviceId, privacy: .public): localInitiator=\(link.isInitiator, privacy: .public) reason=\(reason ?? "nil", privacy: .public)")
         links.removeValue(forKey: deviceId)
         linkTasks[deviceId] = nil
         pairingEventTasks[deviceId]?.cancel()

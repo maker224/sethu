@@ -39,4 +39,4 @@ Verify with `shasum -a 256 -c SHA256SUMS.txt`.
 2. Android: install `Sethu-1.1.24-android.apk` (copied to `~/Downloads/` and `~/Desktop/` on the Mac; also served at `http://192.168.0.104:8000/Sethu-1.1.24-android.apk` while the local server is running). Normal in-place update from 1.1.21+.
 3. Windows: run `Sethu-Setup-1.1.24-win-x64.exe` (or `Sethu-1.1.24-win-x64-preview.exe`).
 
-<!-- sethu-release: {"android":{"build":26,"fingerprint":"95f60e230b86dfeac980","version":"1.1.24"},"macos":{"build":26,"fingerprint":"95f60e230b86dfeac980","version":"1.1.24"}} -->
+<!-- sethu-release: {"android":{"build":27,"fingerprint":"c76a66c6e5579d59ce2a","version":"1.1.25"},"macos":{"build":27,"fingerprint":"c76a66c6e5579d59ce2a","version":"1.1.25"}} -->

@@ -559,4 +559,50 @@ final class TransportTests: XCTestCase {
         peer.tls.cleanup() // idempotent
         XCTAssertNotNil(peer.certificate.secCertificate)
     }
+
+    func testPairedLinkReadSurvivesIdleAfterInitialBurst() async throws {
+        let a = try makePeer(name: "Alice Mac")
+        let b = try makePeer(name: "Bob Phone")
+        let (linkA, linkB, listener) = try await establishLinks(a: a, b: b, isPaired: true)
+        defer { linkA.close(); linkB.close(); listener.stop() }
+
+        // Burst a set of initial-state packets, then let both sides go idle.
+        for index in 0..<12 {
+            try linkA.send(NetworkPacket(type: PacketTypes.ping, body: ["message": .string("burst-\(index)")]))
+        }
+        for index in 0..<12 {
+            let packet = try linkB.readNextPacket()
+            XCTAssertEqual(packet?.type, PacketTypes.ping)
+        }
+        try await Task.sleep(nanoseconds: 800_000_000)
+        try linkA.send(NetworkPacket(type: PacketTypes.ping, body: ["message": .string("after-idle")]))
+        let afterIdle = try linkB.readNextPacket()
+        XCTAssertEqual(afterIdle?.body["message"]?.stringValue, "after-idle")
+
+        // One side reads while both sides write concurrently.
+        let readTask = Task.detached { () throws -> [String] in
+            var messages: [String] = []
+            for _ in 0..<6 {
+                if let packet = try linkB.readNextPacket(), let message = packet.body["message"]?.stringValue {
+                    messages.append(message)
+                }
+            }
+            return messages
+        }
+        for index in 0..<3 {
+            try linkA.send(NetworkPacket(type: PacketTypes.ping, body: ["message": .string("a-\(index)")]))
+            try linkB.send(NetworkPacket(type: PacketTypes.ping, body: ["message": .string("b-\(index)")]))
+        }
+        for index in 3..<6 {
+            try linkA.send(NetworkPacket(type: PacketTypes.ping, body: ["message": .string("a-\(index)")]))
+        }
+        let messages = try await readTask.value
+        XCTAssertEqual(messages.count, 6)
+        // The other side must also be able to read the three replies written
+        // while linkB's read loop was active.
+        for index in 0..<3 {
+            let reply = try linkA.readNextPacket()
+            XCTAssertEqual(reply?.body["message"]?.stringValue, "b-\(index)")
+        }
+    }
 }
