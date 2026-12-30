@@ -47,8 +47,9 @@ Drop & Vault, Studio Remote, Focus Feed, Settings, Permissions & Onboarding and 
 
 - **Window resize:** verified at **1240×840** and down to **960×640** (minimum window size now `960×640`) with no text clipping, overlapping controls or horizontal page overflow. Sidebar and content scroll cleanly at minimum height.
 - **Wired actions:** `Pair`, `Send File`, `Step Away`, `Ring Phone`, `Disconnect`, `Send ping`, `Unpair device`, `Refresh`, `+ Connect new`, Context Rules toggles (`DndToggle`, `CallMuteToggle`, `StepAwayToggle`, `LanLockToggle`), and `Add device by IP` all remain connected to their existing handlers/backend. The Add-by-IP flow, contact/SMS resync request, battery sync, clipboard sync and OTP auto-clear paths are unchanged.
-- **Tests:** Windows Core **40/40** xUnit tests pass (`dotnet test`), including new Windows-only release tag parsing (`windows-v1.2.0`, `v1.2.0-windows`) for the Windows updater. Preview publish succeeds via `Windows/scripts/build-windows.sh 1.2.0`.
-- **Release workflow:** tag `windows-v*` is handled by the dedicated Windows-only Release workflow, which runs tests, builds the preview exe + Inno Setup installer, runs the silent install/uninstall smoke test, and publishes only Windows assets. macOS/Android updaters ignore the `windows-v1.2.0` tag.
+- **Tests:** Windows Core **40/40** xUnit tests pass (`dotnet test`), including Windows-only release tag parsing (`vv1.2.0`, `windows-v1.2.0`, `v1.2.0-windows`) for the Windows updater. Preview publish succeeds via `Windows/scripts/build-windows.sh 1.2.0`.
+- **Release workflow:** tag `vv1.2.0` is handled by the dedicated Windows-only Release workflow, which runs tests, builds the preview exe + Inno Setup installer, runs the silent install/uninstall smoke test, and publishes only Windows assets.
+- **Why tag `vv1.2.0`:** the shipped Windows 1.1.28 updater strips all leading `v` characters when reading release tags, while the macOS and Android parsers strip only one `v`. A tag like `windows-v1.2.0` was therefore invisible to the installed Windows 1.1.28 app, whereas `vv1.2.0` is recognized as `1.2.0` by Windows (1.1.28 and 1.2.0) and ignored as invalid by macOS/Android, so only Windows is offered the update.
 
 ## Downloadables
 

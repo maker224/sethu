@@ -116,6 +116,17 @@ public class IntegrationTests
         """;
         var suffix = WindowsUpdateChecker.ParseLatestRelease(suffixJson);
         Assert.Equal("1.2.0", suffix?.Version);
+
+        // Compatibility tag for Windows 1.1.28: its updater trims all leading
+        // v's, while macOS/Android strip a single v and ignore `vv1.2.0`.
+        const string vvJson = """
+        {"tag_name":"vv1.2.0","html_url":"https://example.test/vv120",
+         "assets":[{"name":"Sethu-Setup-1.2.0-win-x64.exe","browser_download_url":"https://example.test/vv120.exe"}]}
+        """;
+        var vv = WindowsUpdateChecker.ParseLatestRelease(vvJson);
+        Assert.Equal("1.2.0", vv?.Version);
+        Assert.Equal("Sethu-Setup-1.2.0-win-x64.exe", vv?.SetupAssetName);
+        Assert.False(WindowsUpdateChecker.IsUpdateAvailable("1.2.0", vv?.Version ?? ""));
     }
 
     [Fact]

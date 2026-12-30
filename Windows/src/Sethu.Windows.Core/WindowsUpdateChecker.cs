@@ -107,7 +107,7 @@ public static class WindowsUpdateChecker
     }
 
     /// Accepts cross-platform tags (`v1.2.3`) and Windows-only release tags
-    /// (`windows-v1.2.0`, `v1.2.0-windows`) so a Windows-only flagship release
+    /// (`vv1.2.0`, `windows-v1.2.0`, `v1.2.0-windows`) so a Windows-only flagship release
     /// is visible to the Windows updater without being mistaken for a macOS or
     /// Android release.
     private static string NormalizeVersionTag(string tag)
@@ -117,8 +117,11 @@ public static class WindowsUpdateChecker
             value = value["windows-".Length..];
         if (value.EndsWith("-windows", StringComparison.OrdinalIgnoreCase))
             value = value[..^"-windows".Length];
-        if (value.StartsWith("v", StringComparison.OrdinalIgnoreCase))
-            value = value[1..];
+        // Trim all leading v/V markers. Old Windows 1.1.28 updaters stripped
+        // all leading v's while macOS/Android strip only one, so a Windows-only
+        // release tag like `vv1.2.0` is visible to 1.1.28 and ignored by the
+        // other platforms.
+        value = value.TrimStart('v', 'V');
         return value.Trim();
     }
 

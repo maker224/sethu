@@ -20,7 +20,7 @@ and the Android Gradle project.
 - Horizontally scrollable compact Sethu Services strip with color-coded statuses.
 - Restyled Drop & Vault, Studio Remote, Focus Feed, Settings (with diagnostics),
   Permissions and Help surfaces sharing the same design system.
-- Windows-only release workflow (`windows-v*` tags) and updater tag parsing;
+- Windows-only release workflow (`vv*` tags) and updater tag parsing;
   macOS/Android releases remain untouched.
 - Live `SethuNode` integration: UDP/manual discovery, TCP listener, pinned mutual
   TLS 1.2, pairing code/accept/reject/unpair, reconnect, Ping, text/link sharing,
