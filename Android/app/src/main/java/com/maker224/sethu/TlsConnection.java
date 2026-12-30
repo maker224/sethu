@@ -183,10 +183,10 @@ public final class TlsConnection {
             while (offset < end) {
                 byte[] encrypted;
                 synchronized (engineLock) {
-                    // Wrap at most 8 KiB of plaintext per TLS record. Passing
-                    // large buffers lets Conscrypt emit 16,408-byte ciphertext
-                    // records, which Apple's SecureTransport SSLRead rejects
-                    // with errSecParam (-50) when its read buffer is 16 KiB.
+                    // Wrap at most 8 KiB of plaintext per TLS record so
+                    // ciphertext records stay comfortably below 16 KiB for
+                    // peers with 16 KiB TLS read buffers. macOS also handles
+                    // arbitrary TCP segmentation of each record.
                     int chunkLength = Math.min(end - offset, 8192);
                     ByteBuffer src = ByteBuffer.wrap(data, offset, chunkLength);
                     ByteBuffer outBuf = ByteBuffer.allocate(Math.max(

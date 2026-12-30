@@ -5,31 +5,60 @@ import Security
 /// Raw socket pointer passed to SecureTransport I/O callbacks.
 final class TLSSocketBox: @unchecked Sendable {
     let fd: Int32
-    private let statsLock = NSLock()
-    private var bytesReadInCurrentCall = 0
+    private let configLock = NSLock()
+    private var stallLimit: UInt64 = 10_000_000_000
+    private var wouldBlockWhenEmpty = true
 
     init(fd: Int32) {
         self.fd = fd
     }
 
-    func resetReadStats() {
-        statsLock.lock()
-        bytesReadInCurrentCall = 0
-        statsLock.unlock()
+    func configureReadLoop(stallSeconds: TimeInterval, wouldBlockWhenEmpty: Bool) {
+        configLock.lock()
+        stallLimit = UInt64(max(0.05, stallSeconds) * 1_000_000_000)
+        self.wouldBlockWhenEmpty = wouldBlockWhenEmpty
+        configLock.unlock()
     }
 
-    func addBytesRead(_ count: Int) {
-        statsLock.lock()
-        bytesReadInCurrentCall += count
-        statsLock.unlock()
-    }
+    /// Reads exactly `requested` bytes before reporting success. SecureTransport
+    /// rejects read callbacks that return fewer bytes than requested with
+    /// `errSecParam` (-50); on Wi-Fi a TLS record often arrives across multiple
+    /// TCP segments, so a single `recv` is not enough. The socket is in blocking
+    /// mode with a short receive timeout while this runs; retry timeouts until
+    /// the record completes, aborting if no bytes arrive for the stall limit.
+    func readExact(into data: UnsafeMutableRawPointer, requested: Int) -> (status: OSStatus, count: Int) {
+        guard requested > 0 else { return (errSecSuccess, 0) }
+        configLock.lock()
+        let limit = stallLimit
+        let returnWouldBlockWhenEmpty = wouldBlockWhenEmpty
+        configLock.unlock()
 
-    func takeBytesRead() -> Int {
-        statsLock.lock()
-        let value = bytesReadInCurrentCall
-        bytesReadInCurrentCall = 0
-        statsLock.unlock()
-        return value
+        var total = 0
+        var lastProgress = DispatchTime.now().uptimeNanoseconds
+        while total < requested {
+            let count = recv(fd, data.advanced(by: total), requested - total, 0)
+            if count > 0 {
+                total += count
+                lastProgress = DispatchTime.now().uptimeNanoseconds
+                continue
+            }
+            if count == 0 {
+                return (errSSLClosedGraceful, 0)
+            }
+            let code = errno
+            if code == EINTR { continue }
+            if code == EAGAIN || code == EWOULDBLOCK {
+                if total == 0 && returnWouldBlockWhenEmpty {
+                    return (errSSLWouldBlock, 0)
+                }
+                if DispatchTime.now().uptimeNanoseconds - lastProgress >= limit {
+                    return (errSSLInternal, 0)
+                }
+                continue
+            }
+            return (errSSLInternal, 0)
+        }
+        return (errSecSuccess, total)
     }
 }
 
@@ -39,27 +68,9 @@ private func kdcSSLReadCallback(
     _ dataLength: UnsafeMutablePointer<Int>
 ) -> OSStatus {
     let box = Unmanaged<TLSSocketBox>.fromOpaque(connection).takeUnretainedValue()
-    let requested = dataLength.pointee
-    while true {
-        let count = recv(box.fd, data, requested, 0)
-        if count > 0 {
-            dataLength.pointee = count
-            box.addBytesRead(count)
-            return errSecSuccess
-        }
-        if count == 0 {
-            dataLength.pointee = 0
-            return errSSLClosedGraceful
-        }
-        let code = errno
-        if code == EINTR { continue }
-        if code == EAGAIN || code == EWOULDBLOCK {
-            dataLength.pointee = 0
-            return errSSLWouldBlock
-        }
-        dataLength.pointee = 0
-        return errSSLInternal
-    }
+    let result = box.readExact(into: data, requested: dataLength.pointee)
+    dataLength.pointee = result.count
+    return result.status
 }
 
 private func kdcSSLWriteCallback(
@@ -157,6 +168,10 @@ public final class TLSChannel: @unchecked Sendable {
             effectiveTimeout = 10
         }
         let deadline = Date().addingTimeInterval(max(0.05, effectiveTimeout))
+        // During the handshake an idle socket must surface errSSLWouldBlock so
+        // the deadline loop can abort; post-handshake readRaw loops internally
+        // so a partially received TLS record is never abandoned.
+        box.configureReadLoop(stallSeconds: effectiveTimeout, wouldBlockWhenEmpty: true)
         let side: Int32 = role == .client ? 1 : 0
         guard let createdContext = kdcSSLCreateContext(nil, side, 0) else {
             throw TransportError.tlsHandshakeFailed(errSSLInternal)
@@ -313,67 +328,41 @@ public final class TLSChannel: @unchecked Sendable {
     /// Reads up to `maxBytes` decrypted bytes. Returns nil on clean EOF.
     public func readRaw(maxBytes: Int) throws -> Data? {
         let size = max(1, maxBytes)
-        // SecureTransport is not safe for concurrent SSLRead/SSLWrite when a
-        // read ends with errSSLWouldBlock after consuming part of a TLS record.
-        // Once the read callback has consumed bytes without producing app
-        // data, keep ioLock held across the poll/SSLRead retries until the
-        // record completes so a writer cannot interleave an SSLWrite between
-        // partial-record reads (which surfaces as errSecParam / -50).
+        // Poll for readability outside ioLock so writers are never blocked
+        // while the link is idle. Once a TLS record starts arriving, switch to
+        // a short timed blocking receive so SecureTransport's callback can
+        // collect the exact record bytes instead of returning a partial read
+        // (which SecureTransport rejects with errSecParam / -50).
         var buffer = [UInt8](repeating: 0, count: size)
-        ioLock.lock()
-        var lockHeld = true
-        defer {
-            if lockHeld { ioLock.unlock() }
-        }
         while true {
+            try waitForIO(events: Int16(POLLIN))
+
+            ioLock.lock()
+            defer { ioLock.unlock() }
             if isClosed() {
-                lockHeld = false
-                ioLock.unlock()
                 throw TransportError.connectionClosed
             }
             guard let currentContext = currentContext() else {
-                lockHeld = false
-                ioLock.unlock()
                 throw TransportError.connectionClosed
             }
             var processed = 0
-            box.resetReadStats()
+            box.configureReadLoop(stallSeconds: 10, wouldBlockWhenEmpty: false)
+            socket.setBlockingRead(timeout: 1.0)
             let status: OSStatus = buffer.withUnsafeMutableBytes { rawBuffer in
                 guard let base = rawBuffer.baseAddress else { return errSecSuccess }
                 return kdcSSLRead(currentContext, base, size, &processed)
             }
-            let rawConsumed = box.takeBytesRead()
+            socket.restoreNonBlockingRead()
             if processed > 0 {
-                lockHeld = false
-                ioLock.unlock()
                 return Data(buffer[0..<processed])
             }
             switch status {
             case errSecSuccess, errSSLWouldBlock:
-                if rawConsumed > 0 {
-                    // Mid-record partial read: hold ioLock while waiting for
-                    // the remaining record bytes.
-                    do {
-                        try waitForIO(events: Int16(POLLIN))
-                    } catch {
-                        lockHeld = false
-                        ioLock.unlock()
-                        throw error
-                    }
-                    continue
-                }
-                lockHeld = false
-                ioLock.unlock()
-                try waitForIO(events: Int16(POLLIN))
-                ioLock.lock()
-                lockHeld = true
+                // No app data yet: release the lock and poll again.
+                continue
             case errSSLClosedGraceful, errSSLClosedNoNotify, errSSLClosedAbort:
-                lockHeld = false
-                ioLock.unlock()
                 return nil
             default:
-                lockHeld = false
-                ioLock.unlock()
                 throw TransportError.tlsReadFailed(status)
             }
         }

@@ -66,6 +66,32 @@ public final class TransportSocket: @unchecked Sendable {
         setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
     }
 
+    /// Temporarily switch the socket to blocking reads with a timeout while an
+    /// SSLRead completes one TLS record. SecureTransport rejects a read callback
+    /// that returns a short byte count as errSecParam/-50, so after poll
+    /// readiness the callback uses timed blocking receives to collect the exact
+    /// record bytes even when TCP splits the record across segments.
+    public func setBlockingRead(timeout: TimeInterval) {
+        let flags = fcntl(fd, F_GETFL, 0)
+        if flags >= 0 {
+            _ = fcntl(fd, F_SETFL, flags & ~O_NONBLOCK)
+        }
+        var value = timeval(
+            tv_sec: Int(timeout),
+            tv_usec: Int32((timeout - Double(Int(timeout))) * 1_000_000)
+        )
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &value, socklen_t(MemoryLayout<timeval>.size))
+    }
+
+    public func restoreNonBlockingRead() {
+        var value = timeval(tv_sec: 0, tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &value, socklen_t(MemoryLayout<timeval>.size))
+        let flags = fcntl(fd, F_GETFL, 0)
+        if flags >= 0 {
+            _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK)
+        }
+    }
+
     public func clearTimeout() {
         setReceiveTimeout(seconds: 0)
     }

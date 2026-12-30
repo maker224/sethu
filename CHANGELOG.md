@@ -2,8 +2,16 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.1.27] - 2026-12-30
+
+- **Connection flipping — actual root cause fixed (macOS):** SecureTransport's read callback returned a single `recv()` as `errSecSuccess` even when it read fewer bytes than the TLS header/record requested. On Wi-Fi a record arrives across TCP segments (`[r5>c5][r8216>c2891]`), so `SSLRead` failed with `errSecParam` (`tlsReadFailed(-50)`) and closed the link ~50–300 ms after connecting; Android saw `Broken pipe`/`Connection reset` and reconnected endlessly. The callback now loops `recv` until the exact requested record bytes arrive (1 s timed blocking reads, 10 s no-progress abort) and never reports a short read as success. Handshake idle sockets still surface `errSSLWouldBlock` for the existing deadline loop; `close()` shuts down the socket to wake blocked reads. Supersedes the 1.1.26 diagnosis: the 8 KiB Android record cap was not sufficient or the actual cause (1.1.26 logs showed 8,216-byte records still failing with -50).
+- **Tests:** new `FragmentedTLSReadTests` with a TCP proxy that splits every forwarded read into a 5-byte teaser + delayed chunks: 30 KB packet + burst pass; the old 1.1.26 callback fails this test with `tlsHandshakeTimedOut`/`tlsReadFailed(-50)`. A 2.5 s mid-record delay test verifies slow fragmented records complete and the link stays usable. macOS **246/246** tests, Android **104/104**, lint 0 errors.
+- **Live verification:** debug build with fix connected to phone on 1.1.26: one `Connected to …`, zero `Active link closed` / `Disconnected` for the full 2+ minute run.
+- **Version:** 1.1.27 build 29 / Android versionCode 29 / Windows 1.1.27.29; fingerprint `bfc820ea12ae135e9179`.
+
 ## [1.1.26] - 2026-12-30
 
+- **Superseded diagnosis (see 1.1.27):** the 16,408-byte TLS record explanation below was incomplete; capping Android records at 8 KiB did not stop macOS `tlsReadFailed(-50)`. The real defect was the macOS read callback returning partial `recv` bytes as success. The Android 8 KiB cap and transport tests are kept.
 - **Connection flipping root cause:** Android's `TlsConnection.writeBytes` passed up to the full remaining packet buffer to `SSLEngine.wrap`, so large responses (SMS conversations, system volume list, initial state bursts) were emitted as **16,408-byte TLS 1.2 ciphertext records** (observed `17 03 03 40 18`). Apple's SecureTransport `SSLRead` on macOS rejected these records with `errSecParam` (`tlsReadFailed(-50)`), closing the link ~50–300ms after connect; Android then saw `Broken pipe`/`Connection reset` and reconnected, producing the endless Connected/Disconnected flipping.
 - **Android fix:** `TlsConnection.writeBytes` now wraps at most **8 KiB of plaintext per TLS record**, keeping ciphertext records below 16 KiB for Apple SecureTransport compatibility.
 - **macOS hardening:** `TLSChannel.readNextPacket` reads with a 64 KiB buffer (larger than any TLS 1.2 record); `readRaw` reuses its buffer across `errSSLWouldBlock` retries and holds the TLS I/O lock across mid-record partial reads so concurrent `SSLWrite` cannot interleave with a pending `SSLRead` (another source of `errSecParam`/`-50`). Added idle-after-burst, concurrent bidirectional read/write, and large multi-record packet transport tests.
