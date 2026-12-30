@@ -1,0 +1,99 @@
+name: Windows Release
+
+on:
+  push:
+    tags:
+      - 'windows-v*'
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Determine and validate Windows version
+        id: version
+        shell: bash
+        run: |
+          VERSION="$(sed -n 's/.*<Version>\([^<]*\)<\/Version>.*/\1/p' Windows/src/Sethu.Windows.App/Sethu.Windows.App.csproj | head -1)"
+          if [ -z "$VERSION" ]; then
+            echo "Could not determine Windows app version from csproj" >&2
+            exit 1
+          fi
+          TAG_VERSION="${GITHUB_REF_NAME#windows-v}"
+          if [ "$TAG_VERSION" != "$VERSION" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match Windows version ${VERSION}." >&2
+            exit 1
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "Windows release version: ${VERSION}"
+
+      - name: Test and build Windows preview exe
+        shell: bash
+        run: ./Windows/scripts/build-windows.sh "${{ steps.version.outputs.version }}"
+
+      - name: Validate Windows notification listener helper syntax
+        shell: pwsh
+        run: |
+          $null = [scriptblock]::Create((Get-Content 'Windows/scripts/windows-notification-listener.ps1' -Raw))
+          Write-Host 'PowerShell notification listener syntax OK'
+
+      - name: Build Windows installer exe
+        shell: bash
+        run: |
+          ISCC="C:/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          if [ ! -x "$ISCC" ]; then choco install innosetup -y --no-progress; fi
+          MSYS_NO_PATHCONV=1 "$ISCC" "/DMyAppVersion=${{ steps.version.outputs.version }}" "Windows/installer/sethu.iss"
+
+      - name: Windows installer silent install/uninstall smoke
+        shell: pwsh
+        run: |
+          $version = "${{ steps.version.outputs.version }}"
+          $setup = Get-ChildItem "dist/Sethu-Setup-$version-win-x64.exe" | Select-Object -First 1
+          if (-not $setup) { throw 'Installer not found' }
+          $installDir = Join-Path $env:RUNNER_TEMP 'SethuSmoke'
+          if (Test-Path $installDir) { Remove-Item $installDir -Recurse -Force }
+          $installArgs = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', "/DIR=$installDir")
+          $p = Start-Process -FilePath $setup.FullName -ArgumentList $installArgs -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Installer exited $($p.ExitCode)" }
+          if (-not (Test-Path (Join-Path $installDir 'Sethu.exe'))) { throw 'Sethu.exe missing after install' }
+          $uninstaller = Join-Path $installDir 'unins000.exe'
+          if (-not (Test-Path $uninstaller)) { throw 'Uninstaller missing' }
+          $u = Start-Process -FilePath $uninstaller -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -PassThru -Wait
+          if ($u.ExitCode -ne 0) { throw "Uninstaller exited $($u.ExitCode)" }
+          Start-Sleep -Seconds 2
+          if (Test-Path (Join-Path $installDir 'Sethu.exe')) { throw 'Sethu.exe still present after uninstall' }
+          Write-Host 'Installer smoke test passed: install + uninstall'
+
+      - name: Write Windows checksums
+        shell: bash
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          (
+            cd dist
+            sha256sum "Sethu-${VERSION}-win-x64-preview.exe" "Sethu-Setup-${VERSION}-win-x64.exe" > SHA256SUMS-windows.txt
+            cat SHA256SUMS-windows.txt
+          )
+
+      - name: Publish Windows-only GitHub release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          TAG="${GITHUB_REF_NAME}"
+          gh release create "$TAG" \
+            "dist/Sethu-${VERSION}-win-x64-preview.exe" \
+            "dist/Sethu-Setup-${VERSION}-win-x64.exe" \
+            "dist/SHA256SUMS-windows.txt" \
+            "dist/SHA256SUMS-windows-preview.txt" \
+            --title "Sethu ${VERSION} for Windows — Fluent UI Overhaul" \
+            --notes-file docs/windows-release-notes.md

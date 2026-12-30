@@ -1,26 +1,32 @@
-# Sethu for Windows (preview)
+# Sethu for Windows
 
 Native Windows companion implemented in C# / .NET 8 with Avalonia UI. It uses the
 same Sethu-owned protocol v8 and eight-service catalog as the macOS and Android
 apps. This folder is intentionally isolated from the SwiftUI/Xcode macOS app
 and the Android Gradle project.
 
-## Current milestone — UI Parity Preview (Task 3)
+## Current milestone — Windows 1.2.0 Fluent UI Overhaul
 
-Implemented through Windows Tasks 1–3:
-
-- Avalonia shell with themed sidebar, Bridge, Drop & Vault, Adaptive Studio
-  Remote, Grouped Focus Feed, Settings, Permissions and Help surfaces.
-- 6 developer themes (Catppuccin, Nord, Gruvbox, Everforest, Tokyo Night, Rose Pine) + 9 accent colors (White default) persisted in local preferences; legacy theme names migrate automatically
-  verified via UI screenshot.
-- Live `SethuNode` integration: UDP/mDNS/manual discovery, TCP listener,
-  pinned mutual TLS 1.2, pairing code/accept/reject/unpair, reconnect, Ping,
-  text/link sharing to a paired peer, and remote notifications in Focus Feed.
-- Protocol primitives and transport: packet codec, identities, broadcast /
-  targeted identities, pair packets, pairing verification code, manual
-  endpoints, RSA-2048 certificates, pin store, `PairingSession`, `SethuNode`,
-  mDNS `_sethu._udp.local` codec/advertiser/browser.
-- 33 xUnit tests.
+- Windows 11 Fluent / WinUI 3-inspired shell with Mica/Acrylic tinted backdrop,
+  frosted layered cards, specular 1px borders, cyan-blue accents, Inter typography
+  and tabular numerals. Window is resizable down to 960×640.
+- Sidebar with brand header, This PC card (hostname/LAN/battery/signal), icon
+  navigation with active pill + indicator + badge, paired-device rows and pinned
+  Add Device by IP.
+- Spatial Bridge hero with device silhouettes, animated signal beam, live
+  telemetry pill, four unified actions (Send File, Step Away, Ring Phone,
+  Disconnect), sync caption and contextual pairing controls.
+- Context Rules 2×2 opt-in cards with Fluent toggle switches.
+- Horizontally scrollable compact Sethu Services strip with color-coded statuses.
+- Restyled Drop & Vault, Studio Remote, Focus Feed, Settings (with diagnostics),
+  Permissions and Help surfaces sharing the same design system.
+- Windows-only release workflow (`windows-v*` tags) and updater tag parsing;
+  macOS/Android releases remain untouched.
+- Live `SethuNode` integration: UDP/manual discovery, TCP listener, pinned mutual
+  TLS 1.2, pairing code/accept/reject/unpair, reconnect, Ping, text/link sharing,
+  contacts/SMS sync, clipboard/OTP flow, notifications and Windows native service
+  integrations.
+- 40 xUnit tests (Windows Core).
 
 Not yet implemented (tracked in Flowlist `Sethu / Windows` Tasks 4–6):
 Windows-native service integrations (tray/toasts/notification listener/SFTP/
@@ -38,8 +44,9 @@ Requirements: .NET SDK 8.
 
 Artifacts:
 
-- `dist/Sethu-1.1.18-win-x64-preview.exe` — self-contained single-file
-  win-x64 executable (Windows 10/11 x64).
+- `dist/Sethu-1.2.0-win-x64-preview.exe` — self-contained single-file
+  win-x64 executable (Windows 10/11 x64), built with
+  `./Windows/scripts/build-windows.sh 1.2.0`.
 - `dist/SHA256SUMS-windows-preview.txt`.
 
 The GitHub Actions `windows-latest` jobs run the same script. The executable is

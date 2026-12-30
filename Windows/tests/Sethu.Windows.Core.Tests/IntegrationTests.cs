@@ -92,6 +92,33 @@ public class IntegrationTests
     }
 
     [Fact]
+    public void WindowsUpdateCheckerRecognizesWindowsOnlyReleaseTags()
+    {
+        const string json = """
+        [
+          {"tag_name":"v1.1.28","draft":false,"prerelease":false,"html_url":"https://example.test/128",
+           "assets":[{"name":"Sethu-Setup-1.1.28-win-x64.exe","browser_download_url":"https://example.test/128.exe"}]},
+          {"tag_name":"windows-v1.2.0","draft":false,"prerelease":false,"html_url":"https://example.test/win120",
+           "assets":[{"name":"Sethu-Setup-1.2.0-win-x64.exe","browser_download_url":"https://example.test/win120.exe"}]}
+        ]
+        """;
+        var selected = WindowsUpdateChecker.ParseLatestRelease(json);
+        Assert.NotNull(selected);
+        Assert.Equal("1.2.0", selected!.Version);
+        Assert.Equal("windows-v1.2.0", selected.TagName);
+        Assert.Equal("Sethu-Setup-1.2.0-win-x64.exe", selected.SetupAssetName);
+        Assert.True(WindowsUpdateChecker.IsUpdateAvailable("1.1.28", selected.Version));
+        Assert.False(WindowsUpdateChecker.IsUpdateAvailable("1.2.0", selected.Version));
+
+        const string suffixJson = """
+        {"tag_name":"v1.2.0-windows","html_url":"https://example.test/win120",
+         "assets":[{"name":"Sethu-Setup-1.2.0-win-x64.exe","browser_download_url":"https://example.test/win120.exe"}]}
+        """;
+        var suffix = WindowsUpdateChecker.ParseLatestRelease(suffixJson);
+        Assert.Equal("1.2.0", suffix?.Version);
+    }
+
+    [Fact]
     public async Task WindowsUpdateCheckerFetchesReleaseListAndChoosesNewestApplicable()
     {
         const string json = """

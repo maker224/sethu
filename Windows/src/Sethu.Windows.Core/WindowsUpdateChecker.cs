@@ -46,7 +46,7 @@ public static class WindowsUpdateChecker
         }
         var version = assembly.GetName().Version;
         if (version is not null) return $"{version.Major}.{version.Minor}.{Math.Max(0, version.Build)}";
-        return "1.1.28";
+        return "1.2.0";
     }
 
     /// <summary>Backwards-compatible alias (prefer CurrentVersion).</summary>
@@ -81,7 +81,8 @@ public static class WindowsUpdateChecker
     {
         var tag = GetString(root, "tag_name");
         if (string.IsNullOrWhiteSpace(tag)) return null;
-        var version = tag.TrimStart('v', 'V').Trim();
+        var version = NormalizeVersionTag(tag);
+        if (string.IsNullOrWhiteSpace(version) || !TryParseVersion(version, out _)) return null;
         var releaseUrl = GetString(root, "html_url") ?? "";
         string? setupUrl = null;
         string? setupName = null;
@@ -103,6 +104,22 @@ public static class WindowsUpdateChecker
             }
         }
         return new WindowsReleaseInfo(version, tag, releaseUrl, setupUrl, setupName);
+    }
+
+    /// Accepts cross-platform tags (`v1.2.3`) and Windows-only release tags
+    /// (`windows-v1.2.0`, `v1.2.0-windows`) so a Windows-only flagship release
+    /// is visible to the Windows updater without being mistaken for a macOS or
+    /// Android release.
+    private static string NormalizeVersionTag(string tag)
+    {
+        var value = tag.Trim();
+        if (value.StartsWith("windows-", StringComparison.OrdinalIgnoreCase))
+            value = value["windows-".Length..];
+        if (value.EndsWith("-windows", StringComparison.OrdinalIgnoreCase))
+            value = value[..^"-windows".Length];
+        if (value.StartsWith("v", StringComparison.OrdinalIgnoreCase))
+            value = value[1..];
+        return value.Trim();
     }
 
     private static string? GetString(JsonObject obj, string key) =>

@@ -99,31 +99,27 @@ public static class ThemeManager
     private static readonly Dictionary<string, (string Win, string Side, string Card, string Inset, string Text, string Muted, string Border, string Eyebrow)> Palettes =
         new(StringComparer.OrdinalIgnoreCase)
         {
-            // Catppuccin Mocha (catppuccin.com)
-            ["Catppuccin"] = ("#11111B", "#181825", "#1E1E2E", "#313244", "#CDD6F4", "#A6ADC8", "#45475A", "#CBA6F7"),
-            // Nord Polar Night + Frost (nordtheme.com)
-            ["Nord"] = ("#2E3440", "#272C36", "#3B4252", "#434C5E", "#ECEFF4", "#D8DEE9", "#4C566A", "#88C0D0"),
-            // Gruvbox Dark Medium (gruvbox.org)
-            ["Gruvbox"] = ("#282828", "#1D2021", "#3C3836", "#504945", "#EBDBB2", "#A89984", "#665C54", "#FE8019"),
-            // Everforest Dark Medium (everforest.vercel.app)
-            ["Everforest"] = ("#272E33", "#1E2326", "#2E383C", "#414B50", "#D3C6AA", "#9DA9A0", "#4F5B58", "#A7C080"),
-            // Tokyo Night — Night (tokyonight.nvim)
-            ["Tokyo Night"] = ("#1A1B26", "#16161E", "#24283B", "#292E42", "#C0CAF5", "#9AA5CE", "#3B4261", "#7AA2F7"),
-            // Rose Pine main dark (rosepinetheme.com)
-            ["Rose Pine"] = ("#191724", "#16141F", "#1F1D2E", "#26233A", "#E0DEF4", "#908CAA", "#403D52", "#C4A7E7")
+            // Flag-ship dark Fluent navy surfaces. Theme colour remains in the
+            // subtle backend tint, typography accents and eyebrow hue.
+            ["Catppuccin"] = ("#0F141E", "#0C121B", "#141C2A", "#1A2436", "#F1F5F9", "#94A3B8", "#263248", "#7DD3FC"),
+            ["Nord"] = ("#0F1622", "#0C131D", "#142031", "#1A2A3D", "#E8EEF7", "#9AA8BD", "#283A50", "#88C0D0"),
+            ["Gruvbox"] = ("#12151B", "#0F1218", "#1A1E26", "#222832", "#F0E6D2", "#A89984", "#333B47", "#FDBA74"),
+            ["Everforest"] = ("#10171A", "#0D1316", "#162126", "#1C2B30", "#E3E8DC", "#9DA9A0", "#2B3D42", "#A7C080"),
+            ["Tokyo Night"] = ("#0F1422", "#0C101B", "#161D33", "#1D2743", "#DCE3FF", "#94A3C4", "#29365A", "#7AA2F7"),
+            ["Rose Pine"] = ("#14121D", "#100E18", "#1D1A2B", "#262237", "#F0ECF9", "#A29DB8", "#352F4B", "#C4A7E7")
         };
 
     private static readonly Dictionary<string, Color> AccentColors = new(StringComparer.OrdinalIgnoreCase)
     {
-        ["White"] = Color.Parse("#FFFFFF"),
-        ["Blue"] = Color.Parse("#4F6BFF"),
-        ["Purple"] = Color.Parse("#8B5CF6"),
-        ["Pink"] = Color.Parse("#EC4899"),
-        ["Orange"] = Color.Parse("#F97316"),
-        ["Green"] = Color.Parse("#22C55E"),
-        ["Teal"] = Color.Parse("#14B8A6"),
-        ["Red"] = Color.Parse("#EF4444"),
-        ["Graphite"] = Color.Parse("#6B7280")
+        ["White"] = Color.Parse("#F8FAFC"),
+        ["Blue"] = Color.Parse("#60A5FA"),
+        ["Purple"] = Color.Parse("#A78BFA"),
+        ["Pink"] = Color.Parse("#F472B6"),
+        ["Orange"] = Color.Parse("#FB923C"),
+        ["Green"] = Color.Parse("#4ADE80"),
+        ["Teal"] = Color.Parse("#2DD4BF"),
+        ["Red"] = Color.Parse("#F87171"),
+        ["Graphite"] = Color.Parse("#94A3B8")
     };
 
     public static string HexOf(string accent) => "#" + AccentColor(accent).ToString()[3..];
@@ -137,20 +133,55 @@ public static class ThemeManager
         var accent = AccentColor(prefs.Accent);
         var resources = app.Resources;
         resources["WindowBg"] = Brush(p.Win);
-        resources["SidebarBg"] = Brush(p.Side);
-        resources["CardBg"] = WithAlpha(p.Card, 0.86);
-        resources["InsetBg"] = WithAlpha(p.Inset, 0.78);
-        resources["HeaderBg"] = WithAlpha(p.Side, 0.62);
+        resources["SidebarBg"] = WithAlpha(p.Side, 0.82);
+        resources["CardBg"] = WithAlpha("#FFFFFF", 0.05);
+        resources["InsetBg"] = WithAlpha("#FFFFFF", 0.035);
+        resources["HeaderBg"] = Brush("#00000000");
         resources["TextPrimary"] = Brush(p.Text);
         resources["TextMuted"] = Brush(p.Muted);
-        resources["BorderBrush"] = ColorBrush(p.Border);
+        resources["BorderBrush"] = WithAlpha("#FFFFFF", 0.10);
+        resources["BorderStrongBrush"] = WithAlpha("#FFFFFF", 0.16);
         resources["EyebrowBrush"] = Brush(p.Eyebrow);
         resources["AccentBrush"] = new SolidColorBrush(accent);
-        resources["AccentSoft"] = new SolidColorBrush(accent, 0.20);
+        resources["AccentSoft"] = new SolidColorBrush(accent, 0.18);
         resources["SuccessBrush"] = Brush("#34D399");
         resources["WarningBrush"] = Brush("#FBBF24");
         resources["DangerBrush"] = Brush("#F87171");
-        resources["NavActiveBg"] = new SolidColorBrush(accent, 0.32);
+        resources["NavHover"] = WithAlpha("#FFFFFF", 0.07);
+        resources["NavActiveBg"] = WithAlpha("#38BDF8", 0.14);
+        resources["BrandAccentBrush"] = Brush("#38BDF8");
+        resources["BrandBlueBrush"] = Brush("#2563EB");
+        resources["BrandSoftBrush"] = WithAlpha("#38BDF8", 0.15);
+        resources["BrandBorderBrush"] = WithAlpha("#38BDF8", 0.35);
+        resources["BrandGradientBrush"] = new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+            EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+            GradientStops =
+            {
+                new GradientStop(Color.Parse("#38BDF8"), 0),
+                new GradientStop(Color.Parse("#2563EB"), 1)
+            }
+        };
+        resources["BrandGradientHoverBrush"] = new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+            EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+            GradientStops =
+            {
+                new GradientStop(Color.Parse("#5CCBF8"), 0),
+                new GradientStop(Color.Parse("#3B82F6"), 1)
+            }
+        };
+        // Fluent controls (ToggleSwitch, focus rings) use the cyan-blue
+        // flagship accent regardless of the legacy accent preference.
+        resources["SystemAccentColor"] = Color.Parse("#38BDF8");
+        resources["SystemAccentColorDark1"] = Color.Parse("#0EA5E9");
+        resources["SystemAccentColorDark2"] = Color.Parse("#0284C7");
+        resources["SystemAccentColorDark3"] = Color.Parse("#0369A1");
+        resources["SystemAccentColorLight1"] = Color.Parse("#7DD3FC");
+        resources["SystemAccentColorLight2"] = Color.Parse("#BAE6FD");
+        resources["SystemAccentColorLight3"] = Color.Parse("#E0F2FE");
     }
 
     private static IBrush Brush(string hex) => new SolidColorBrush(Color.Parse(hex));
@@ -170,6 +201,7 @@ public sealed class DeviceRowUi
     public string Status { get; init; } = "";
     public string Detail { get; init; } = "";
     public string Badge { get; init; } = "";
+    public string BatteryText { get; init; } = "";
 }
 
 public sealed class FeedItemUi

@@ -1,351 +1,807 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         x:Class="Sethu.Windows.MainWindow"
-        Width="1240" Height="840" MinWidth="1000" MinHeight="680"
-        Title="Sethu" Background="{DynamicResource WindowBg}">
-  <Grid ColumnDefinitions="300,*">
-    <!-- Sidebar -->
-    <Border Grid.Column="0" Background="{DynamicResource SidebarBg}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0" Padding="16">
-      <DockPanel LastChildFill="True">
-        <StackPanel DockPanel.Dock="Top" Spacing="12">
-          <StackPanel Orientation="Horizontal" Spacing="10">
-            <Border Width="38" Height="38" CornerRadius="12" Background="{DynamicResource AccentBrush}">
-              <TextBlock Text="S" FontSize="20" FontWeight="Bold" Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-            </Border>
-            <StackPanel VerticalAlignment="Center">
-              <TextBlock Text="Sethu" FontSize="22" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}"/>
-              <TextBlock Text="Windows · protocol v8" Classes="muted" FontSize="11"/>
+        Width="1240" Height="840" MinWidth="960" MinHeight="640"
+        Title="Sethu" Background="Transparent"
+        TransparencyLevelHint="Mica, AcrylicBlur, Blur">
+  <Grid>
+    <!-- Tinted Windows 11 Mica-style composite backdrop. On Windows 11 the
+         Window transparency hint lets the Mica material show through the
+         near-opaque navy tint; on hosts without Mica this is the fallback. -->
+    <Grid.Background>
+      <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+        <GradientStop Offset="0" Color="#EB0F141E"/>
+        <GradientStop Offset="0.55" Color="#EE121A27"/>
+        <GradientStop Offset="1" Color="#F2161D2B"/>
+      </LinearGradientBrush>
+    </Grid.Background>
+    <Canvas IsHitTestVisible="False" ClipToBounds="True">
+      <Ellipse Width="620" Height="620" Canvas.Left="-210" Canvas.Top="-280">
+        <Ellipse.Fill>
+          <RadialGradientBrush>
+            <GradientStop Offset="0" Color="#4238BDF8"/>
+            <GradientStop Offset="1" Color="#0038BDF8"/>
+          </RadialGradientBrush>
+        </Ellipse.Fill>
+      </Ellipse>
+      <Ellipse Width="720" Height="720" Canvas.Left="620" Canvas.Top="380">
+        <Ellipse.Fill>
+          <RadialGradientBrush>
+            <GradientStop Offset="0" Color="#306366F1"/>
+            <GradientStop Offset="1" Color="#006366F1"/>
+          </RadialGradientBrush>
+        </Ellipse.Fill>
+      </Ellipse>
+    </Canvas>
+
+    <Grid ColumnDefinitions="276,*">
+      <!-- SIDEBAR -->
+      <Border Grid.Column="0" Background="{DynamicResource SidebarBg}"
+              BorderBrush="#14FFFFFF" BorderThickness="0,0,1,0" Padding="16,16,16,14">
+        <DockPanel LastChildFill="True">
+          <StackPanel DockPanel.Dock="Top" Spacing="12">
+            <StackPanel Orientation="Horizontal" Spacing="11">
+              <Border Width="40" Height="40" CornerRadius="12" Background="{DynamicResource BrandGradientBrush}"
+                      BoxShadow="0 6 18 0 #5538BDF8">
+                <TextBlock Text="S" FontSize="20" FontWeight="Bold" Foreground="White"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"/>
+              </Border>
+              <StackPanel VerticalAlignment="Center" Spacing="1">
+                <TextBlock Text="Sethu" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}"/>
+                <TextBlock x:Name="BrandSubtitleText" Text="Windows • v1.2.0" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
+              </StackPanel>
             </StackPanel>
+
+            <Border Classes="sidebarCard">
+              <StackPanel Spacing="4">
+                <Grid ColumnDefinitions="*,Auto">
+                  <TextBlock Text="THIS PC" Classes="eyebrow" VerticalAlignment="Center"/>
+                  <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                    <Path Data="M4 8h13a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z M21 10v4"
+                          Width="14" Height="14" Stretch="Uniform" Stroke="{DynamicResource TextMuted}" StrokeThickness="1.6"
+                          StrokeLineCap="Round" StrokeJoin="Round"/>
+                    <TextBlock x:Name="LocalBatteryText" Text="—" Classes="tabular" FontSize="10.5" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
+                    <Path Data="M2 8.5a16 16 0 0 1 20 0 M5 12a11 11 0 0 1 14 0 M8.5 15.5a5.5 5.5 0 0 1 7 0 M12 19h.01"
+                          Width="14" Height="14" Stretch="Uniform" Stroke="{DynamicResource TextMuted}" StrokeThickness="1.6"
+                          StrokeLineCap="Round" StrokeJoin="Round" Margin="2,0,0,0"/>
+                  </StackPanel>
+                </Grid>
+                <TextBlock x:Name="LocalNameText" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"
+                           TextTrimming="CharacterEllipsis" Margin="0,3,0,1"/>
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Ellipse x:Name="LocalStatusDot" Width="7" Height="7" Fill="{DynamicResource SuccessBrush}" VerticalAlignment="Center"/>
+                  <TextBlock x:Name="LocalStatusText" Text="Online • LAN 192.168.0.100" FontSize="11.5" Foreground="#A7F3D0"
+                             TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                </StackPanel>
+                <TextBlock x:Name="LocalIdText" IsVisible="False"/>
+              </StackPanel>
+            </Border>
           </StackPanel>
 
-          <Border Classes="card" Padding="12">
-            <StackPanel Spacing="4">
-              <TextBlock Text="THIS WINDOWS PC" Classes="eyebrow"/>
-              <TextBlock x:Name="LocalNameText" Classes="h2" FontSize="15"/>
-              <TextBlock x:Name="LocalIdText" Classes="muted" FontSize="11" TextTrimming="CharacterEllipsis"/>
-              <TextBlock x:Name="UdpStatusText" Classes="muted" FontSize="11" TextWrapping="Wrap" Text="Starting transport…"/>
-            </StackPanel>
-          </Border>
+          <StackPanel DockPanel.Dock="Bottom" Spacing="6">
+            <TextBlock Text="ADD DEVICE BY IP" Classes="eyebrow"/>
+            <Grid ColumnDefinitions="*,Auto">
+              <TextBox x:Name="ManualHostBox" Watermark="192.168.0.100" FontSize="12" MinHeight="36" Padding="10,7"/>
+              <Button Grid.Column="1" Classes="iconAddButton" Content="+" Click="OnAddHostClick" Margin="8,0,0,0"
+                      ToolTip.Tip="Add device by IP"/>
+            </Grid>
+            <TextBlock x:Name="ManualMessageText" Classes="caption" TextWrapping="Wrap" MinHeight="14"/>
+          </StackPanel>
 
-          <StackPanel Spacing="5">
-            <TextBlock Text="Devices" Classes="eyebrow"/>
-            <ScrollViewer MaxHeight="150" VerticalScrollBarVisibility="Auto">
-              <ItemsControl x:Name="DevicesList">
+          <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Margin="0,12,0,8">
+            <StackPanel Spacing="14">
+              <StackPanel Spacing="2">
+                <TextBlock Text="NAVIGATION" Classes="eyebrow" Margin="4,0,0,3"/>
+                <Button x:Name="NavBridge" Classes="nav active" Tag="bridge" Click="OnNavClick">
+                  <Grid ColumnDefinitions="3,26,*,Auto">
+                    <Border Classes="navIndicator"/>
+                    <Path Grid.Column="1" Data="M10 13a5 5 0 0 0 7.07 0l2-2a5 5 0 0 0-7.07-7.07l-1 1 M14 11a5 5 0 0 0-7.07 0l-2 2a5 5 0 0 0 7.07 7.07l1-1"
+                          Width="16" Height="16" Stretch="Uniform" Stroke="#7DD3FC" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
+                          VerticalAlignment="Center" Margin="6,0,0,0"/>
+                    <TextBlock Grid.Column="2" Text="Spatial Bridge" VerticalAlignment="Center" Margin="6,0,0,0" FontSize="13" Foreground="{DynamicResource TextPrimary}"/>
+                    <Border Grid.Column="3" Classes="navBadge"><TextBlock Text="Active" FontSize="9" FontWeight="Bold" Foreground="#7DD3FC"/></Border>
+                  </Grid>
+                </Button>
+                <Button x:Name="NavDrop" Classes="nav" Tag="drop" Click="OnNavClick">
+                  <Grid ColumnDefinitions="3,26,*,Auto">
+                    <Border Classes="navIndicator"/>
+                    <Path Grid.Column="1" Data="M21 8v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8 M1 8h22 M10 12h4"
+                          Width="16" Height="16" Stretch="Uniform" Stroke="{DynamicResource TextMuted}" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
+                          VerticalAlignment="Center" Margin="6,0,0,0"/>
+                    <TextBlock Grid.Column="2" Text="Drop (Vault &amp; Shelf)" VerticalAlignment="Center" Margin="6,0,0,0" FontSize="13"/>
+                    <Border Grid.Column="3" Classes="navBadge"><TextBlock Text="Active" FontSize="9" FontWeight="Bold" Foreground="#7DD3FC"/></Border>
+                  </Grid>
+                </Button>
+                <Button x:Name="NavRemote" Classes="nav" Tag="remote" Click="OnNavClick">
+                  <Grid ColumnDefinitions="3,26,*,Auto">
+                    <Border Classes="navIndicator"/>
+                    <Path Grid.Column="1" Data="M3 5h18v11H3z M8 21h8 M12 16v5"
+                          Width="16" Height="16" Stretch="Uniform" Stroke="{DynamicResource TextMuted}" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
+                          VerticalAlignment="Center" Margin="6,0,0,0"/>
+                    <TextBlock Grid.Column="2" Text="Studio Remote" VerticalAlignment="Center" Margin="6,0,0,0" FontSize="13"/>
+                    <Border Grid.Column="3" Classes="navBadge"><TextBlock Text="Active" FontSize="9" FontWeight="Bold" Foreground="#7DD3FC"/></Border>
+                  </Grid>
+                </Button>
+                <Button x:Name="NavFeed" Classes="nav" Tag="feed" Click="OnNavClick">
+                  <Grid ColumnDefinitions="3,26,*,Auto">
+                    <Border Classes="navIndicator"/>
+                    <Path Grid.Column="1" Data="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9 M10 21h4"
+                          Width="16" Height="16" Stretch="Uniform" Stroke="{DynamicResource TextMuted}" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
+                          VerticalAlignment="Center" Margin="6,0,0,0"/>
+                    <TextBlock x:Name="NavFeedText" Grid.Column="2" Text="Focus Feed" VerticalAlignment="Center" Margin="6,0,0,0" FontSize="13"/>
+                    <Border Grid.Column="3" Classes="navBadge"><TextBlock Text="Active" FontSize="9" FontWeight="Bold" Foreground="#7DD3FC"/></Border>
+                  </Grid>
+                </Button>
+                <Button x:Name="NavSettings" Classes="nav" Tag="settings" Click="OnNavClick">
+                  <Grid ColumnDefinitions="3,26,*,Auto">
+                    <Border Classes="navIndicator"/>
+                    <Path Grid.Column="1" Data="M4 6h16 M4 12h16 M4 18h16 M8 4v4 M16 10v4 M10 16v4"
+                          Width="16" Height="16" Stretch="Uniform" Stroke="{DynamicResource TextMuted}" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
+                          VerticalAlignment="Center" Margin="6,0,0,0"/>
+                    <TextBlock Grid.Column="2" Text="Settings" VerticalAlignment="Center" Margin="6,0,0,0" FontSize="13"/>
+                    <Border Grid.Column="3" Classes="navBadge"><TextBlock Text="Active" FontSize="9" FontWeight="Bold" Foreground="#7DD3FC"/></Border>
+                  </Grid>
+                </Button>
+                <Button x:Name="NavPermissions" Classes="nav" Tag="permissions" Click="OnNavClick">
+                  <Grid ColumnDefinitions="3,26,*,Auto">
+                    <Border Classes="navIndicator"/>
+                    <Path Grid.Column="1" Data="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z M9 12l2 2 4-4"
+                          Width="16" Height="16" Stretch="Uniform" Stroke="{DynamicResource TextMuted}" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
+                          VerticalAlignment="Center" Margin="6,0,0,0"/>
+                    <TextBlock Grid.Column="2" Text="Permissions &amp; Onboarding" VerticalAlignment="Center" Margin="6,0,0,0" FontSize="12.5" TextTrimming="CharacterEllipsis"/>
+                    <Border Grid.Column="3" Classes="navBadge"><TextBlock Text="Active" FontSize="9" FontWeight="Bold" Foreground="#7DD3FC"/></Border>
+                  </Grid>
+                </Button>
+                <Button x:Name="NavHelp" Classes="nav" Tag="help" Click="OnNavClick">
+                  <Grid ColumnDefinitions="3,26,*,Auto">
+                    <Border Classes="navIndicator"/>
+                    <Path Grid.Column="1" Data="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20 M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3 M12 17h.01"
+                          Width="16" Height="16" Stretch="Uniform" Stroke="{DynamicResource TextMuted}" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
+                          VerticalAlignment="Center" Margin="6,0,0,0"/>
+                    <TextBlock Grid.Column="2" Text="Help" VerticalAlignment="Center" Margin="6,0,0,0" FontSize="13"/>
+                    <Border Grid.Column="3" Classes="navBadge"><TextBlock Text="Active" FontSize="9" FontWeight="Bold" Foreground="#7DD3FC"/></Border>
+                  </Grid>
+                </Button>
+              </StackPanel>
+
+              <StackPanel Spacing="5">
+                <TextBlock Text="PAIRED DEVICES" Classes="eyebrow" Margin="4,0,0,2"/>
+                <ScrollViewer MaxHeight="170" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                  <ItemsControl x:Name="DevicesList">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Button Classes="deviceRow" Tag="{Binding DeviceId}" Click="OnDeviceClick">
+                          <Grid ColumnDefinitions="Auto,*,Auto">
+                            <Border Classes="iconBadge" Width="32" Height="32" CornerRadius="9">
+                              <Path Data="M7 3h10a2 2 0 0 1 2 2v10H5V5a2 2 0 0 1 2-2z M2 17h20 M8 21h8"
+                                    Width="15" Height="15" Stretch="Uniform" Stroke="#7DD3FC" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"
+                                    HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                            <StackPanel Grid.Column="1" Margin="9,0,6,0" VerticalAlignment="Center" Spacing="1">
+                              <TextBlock Text="{Binding Name}" FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                              <TextBlock Text="{Binding Status}" FontSize="10.5" Foreground="{DynamicResource TextMuted}" TextTrimming="CharacterEllipsis"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                              <Path Data="M4 8h13a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2z M21 10v4"
+                                    Width="12" Height="12" Stretch="Uniform" Stroke="{DynamicResource TextMuted}" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"/>
+                              <TextBlock Text="{Binding BatteryText}" Classes="tabular" FontSize="10.5" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                          </Grid>
+                        </Button>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </ScrollViewer>
+                <TextBlock x:Name="DevicesStatusText" Classes="caption" TextWrapping="Wrap" Text="No devices yet — add one by IP below."/>
+              </StackPanel>
+            </StackPanel>
+          </ScrollViewer>
+        </DockPanel>
+      </Border>
+
+      <!-- MAIN CONTENT -->
+      <Grid Grid.Column="1" RowDefinitions="Auto,*">
+        <Border Grid.Row="0" Padding="28,20,28,14" Background="{DynamicResource HeaderBg}">
+          <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
+            <StackPanel Spacing="3" VerticalAlignment="Center">
+              <TextBlock x:Name="PageTitleText" Classes="h1" Text="Spatial Bridge"/>
+              <TextBlock x:Name="PageSubtitleText" FontSize="13" Foreground="{DynamicResource TextMuted}" Text="Trusted discovery, pairing and presence for your Sethu link."/>
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <Button x:Name="RefreshButton" Classes="toolbarButton" Click="OnRefreshClick" ToolTip.Tip="Refresh devices and broadcast identity">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                  <Path Data="M21 12a9 9 0 1 1-2.64-6.36 M21 3v6h-6"
+                        Width="14" Height="14" Stretch="Uniform" Stroke="{DynamicResource TextPrimary}" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"
+                        VerticalAlignment="Center"/>
+                  <TextBlock Text="Refresh" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
+              <Button x:Name="ConnectNewButton" Classes="toolbarButton" Click="OnConnectNewClick" ToolTip.Tip="Connect a new device by IP">
+                <StackPanel Orientation="Horizontal" Spacing="5">
+                  <Path Data="M12 5v14 M5 12h14" Width="14" Height="14" Stretch="Uniform" Stroke="#7DD3FC" StrokeThickness="2" StrokeLineCap="Round"
+                        VerticalAlignment="Center"/>
+                  <TextBlock Text="Connect new" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                </StackPanel>
+              </Button>
+              <Button x:Name="OverflowButton" Classes="toolbarIconButton" ToolTip.Tip="More actions">
+                <TextBlock Text="⋯" FontSize="19" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,-3,0,0"/>
+                <Button.Flyout>
+                  <MenuFlyout Placement="BottomEdgeAlignedRight">
+                    <MenuItem x:Name="PingButton" Header="Send ping" Click="OnPingClick" IsEnabled="False"/>
+                    <MenuItem x:Name="UnpairButton" Header="Unpair device" Click="OnUnpairClick" IsVisible="False"/>
+                    <Separator/>
+                    <MenuItem Header="Help &amp; About" Click="OnHelpMenuClick"/>
+                  </MenuFlyout>
+                </Button.Flyout>
+              </Button>
+            </StackPanel>
+          </Grid>
+        </Border>
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+          <Grid Margin="28,0,28,28">
+            <!-- ============ SPATIAL BRIDGE ============ -->
+            <StackPanel x:Name="BridgePanel" Spacing="16">
+              <Border Classes="heroCard">
+                <StackPanel Spacing="0">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Spacing="2">
+                      <TextBlock Text="THE BRIDGE" Classes="eyebrow"/>
+                      <TextBlock Text="One continuous link to your paired devices." FontSize="12" Foreground="{DynamicResource TextMuted}" TextTrimming="CharacterEllipsis"/>
+                    </StackPanel>
+                    <Border Grid.Column="1" Classes="statusChip" VerticalAlignment="Center">
+                      <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Ellipse x:Name="ConnectionStatusDot" Width="7" Height="7" Fill="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="ConnectionStatusText" FontSize="11.5" FontWeight="SemiBold" Text="Listening for peers"/>
+                      </StackPanel>
+                    </Border>
+                  </Grid>
+
+                  <Grid ColumnDefinitions="*,Auto,*" Margin="0,18,0,16" MinHeight="152">
+                    <!-- This PC -->
+                    <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="9">
+                      <Grid Width="126" Height="92" HorizontalAlignment="Center">
+                        <Border Width="122" Height="76" CornerRadius="11" Background="#172233" BorderBrush="#3B4A63" BorderThickness="1"
+                                VerticalAlignment="Top" BoxShadow="0 10 26 0 #3038BDF8">
+                          <Grid>
+                            <Border Margin="6" CornerRadius="7" Background="#0B1220"/>
+                            <Border Margin="6" CornerRadius="7">
+                              <Border.Background>
+                                <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                                  <GradientStop Offset="0" Color="#2638BDF8"/>
+                                  <GradientStop Offset="1" Color="#101B2E"/>
+                                </LinearGradientBrush>
+                              </Border.Background>
+                            </Border>
+                            <Path Data="M10 13a5 5 0 0 0 7.07 0l2-2a5 5 0 0 0-7.07-7.07l-1 1 M14 11a5 5 0 0 0-7.07 0l-2 2a5 5 0 0 0 7.07 7.07l1-1"
+                                  Width="24" Height="24" Stretch="Uniform" Stroke="#7DD3FC" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          </Grid>
+                        </Border>
+                        <Border Width="14" Height="12" CornerRadius="2" Background="#3B4A63" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,4"/>
+                        <Border Width="48" Height="4" CornerRadius="2" Background="#52627A" VerticalAlignment="Bottom" HorizontalAlignment="Center"/>
+                      </Grid>
+                      <StackPanel Spacing="2" HorizontalAlignment="Center">
+                        <TextBlock x:Name="BridgePcName" Classes="cardTitle" HorizontalAlignment="Center" TextTrimming="CharacterEllipsis" MaxWidth="180"/>
+                        <TextBlock Text="This PC · Windows" Classes="caption" HorizontalAlignment="Center"/>
+                      </StackPanel>
+                    </StackPanel>
+
+                    <!-- Signal beam -->
+                    <Grid Grid.Column="1" Width="220" VerticalAlignment="Center">
+                      <Canvas Width="220" Height="54" HorizontalAlignment="Center">
+                        <Border Canvas.Left="18" Canvas.Top="17" Width="184" Height="20" CornerRadius="10" Background="#1038BDF8"/>
+                        <Border Canvas.Left="4" Canvas.Top="26" Width="212" Height="2" CornerRadius="1" Background="{DynamicResource BeamBrush}">
+                          <Border.BoxShadow>
+                            <BoxShadows>0 0 14 1 #8038BDF8</BoxShadows>
+                          </Border.BoxShadow>
+                        </Border>
+                        <Border x:Name="BeamPulse1" Canvas.Left="26" Canvas.Top="22" Width="10" Height="10" CornerRadius="5" Background="#38BDF8" BoxShadow="0 0 12 0 #AA38BDF8"/>
+                        <Ellipse x:Name="BeamPulse2" Canvas.Left="104" Canvas.Top="23" Width="8" Height="8" Fill="#60A5FA" Opacity="0.75"/>
+                        <Ellipse x:Name="BeamPulse3" Canvas.Left="176" Canvas.Top="24" Width="6" Height="6" Fill="#93C5FD" Opacity="0.6"/>
+                        <Border Canvas.Left="4" Canvas.Top="4" Width="212" Height="46" CornerRadius="23" BorderBrush="#1438BDF8" BorderThickness="1"/>
+                      </Canvas>
+                    </Grid>
+
+                    <!-- Paired devices (populated dynamically) -->
+                    <StackPanel x:Name="BridgePeersPanel" Grid.Column="2" Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center" Spacing="10"/>
+                  </Grid>
+
+                  <Border Classes="telemetryPill" HorizontalAlignment="Center">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <Ellipse x:Name="TelemetryDot" Width="7" Height="7" Fill="{DynamicResource TextMuted}" VerticalAlignment="Center"/>
+                      <TextBlock x:Name="TelemetryText" Classes="tabular" FontSize="12" FontWeight="SemiBold" Text="Not connected  •  Waiting for peer"/>
+                    </StackPanel>
+                  </Border>
+
+                  <StackPanel Margin="0,18,0,0" Spacing="11">
+                    <Grid ColumnDefinitions="*,*,*,*">
+                      <Button x:Name="SendFileButton" Grid.Column="0" Classes="primaryAction" Click="OnSendFileClick" IsEnabled="False" Margin="0,0,8,0">
+                        <StackPanel Orientation="Horizontal" Spacing="7" HorizontalAlignment="Center">
+                          <Path Data="M12 16V4 M7 9l5-5 5 5 M4 20h16" Width="15" Height="15" Stretch="Uniform" Stroke="#FFFFFF" StrokeThickness="1.9"
+                                StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center"/>
+                          <TextBlock Text="Send File" FontSize="13" FontWeight="SemiBold" Foreground="#FFFFFF" VerticalAlignment="Center"/>
+                        </StackPanel>
+                      </Button>
+                      <Button x:Name="StepAwayButton" Grid.Column="1" Classes="actionSecondary" Click="OnStepAwayClick" IsEnabled="False" Margin="0,0,8,0">
+                        <StackPanel Orientation="Horizontal" Spacing="7" HorizontalAlignment="Center">
+                          <Path Data="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z M9 12l2 2 4-4" Width="15" Height="15" Stretch="Uniform"
+                                Stroke="#A7F3D0" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center"/>
+                          <TextBlock Text="Step Away" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        </StackPanel>
+                      </Button>
+                      <Button x:Name="FindPhoneButton" Grid.Column="2" Classes="actionSecondary" Click="OnFindPhoneClick" IsEnabled="False" Margin="0,0,8,0">
+                        <StackPanel Orientation="Horizontal" Spacing="7" HorizontalAlignment="Center">
+                          <Path Data="M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2z M18 16v-5a6 6 0 0 0-12 0v5l-2 2h16z" Width="15" Height="15" Stretch="Uniform"
+                                Stroke="#7DD3FC" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center"/>
+                          <TextBlock Text="Ring Phone" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        </StackPanel>
+                      </Button>
+                      <Button x:Name="DisconnectButton" Grid.Column="3" Classes="actionSecondary" Click="OnDisconnectClick" IsEnabled="False">
+                        <StackPanel Orientation="Horizontal" Spacing="7" HorizontalAlignment="Center">
+                          <Path Data="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4 M16 17l5-5-5-5 M21 12H9" Width="15" Height="15" Stretch="Uniform"
+                                Stroke="{DynamicResource TextMuted}" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center"/>
+                          <TextBlock Text="Disconnect" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                        </StackPanel>
+                      </Button>
+                    </Grid>
+
+                    <StackPanel x:Name="PairingActionRow" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8">
+                      <Button x:Name="PairButton" Classes="primaryAction" Content="Pair" Click="OnPairClick" IsEnabled="False" IsVisible="False" MinWidth="110" HorizontalAlignment="Center"/>
+                      <Button x:Name="AcceptPairButton" Classes="primaryAction" Content="Accept pairing" Click="OnAcceptPairClick" IsVisible="False" MinWidth="130" HorizontalAlignment="Center"/>
+                      <Button x:Name="RejectPairButton" Classes="actionSecondary" Content="Reject" Click="OnRejectPairClick" IsVisible="False" MinWidth="90" HorizontalAlignment="Center"/>
+                    </StackPanel>
+
+                    <Border x:Name="PairingCard" Classes="pairingCard" IsVisible="False" MaxWidth="430" HorizontalAlignment="Center">
+                      <StackPanel Spacing="4" HorizontalAlignment="Stretch">
+                        <TextBlock x:Name="PairingTitleText" Classes="eyebrow" Text="PAIRING" HorizontalAlignment="Center"/>
+                        <TextBlock x:Name="PairingCodeText" FontSize="26" FontWeight="Bold" Classes="tabular" Foreground="{DynamicResource TextPrimary}"
+                                   HorizontalAlignment="Center" Text="---- ----"/>
+                        <TextBlock x:Name="PairingHelpText" Classes="muted" FontSize="12" TextWrapping="Wrap" TextAlignment="Center"/>
+                      </StackPanel>
+                    </Border>
+
+                    <TextBlock x:Name="SyncCaptionText" Classes="caption tabular" HorizontalAlignment="Center" Text="Waiting for a paired device  •  Not synced"/>
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+
+              <!-- CONTEXT RULES -->
+              <StackPanel Spacing="10">
+                <Grid ColumnDefinitions="*,Auto" Margin="2,2,2,0">
+                  <StackPanel Spacing="2">
+                    <TextBlock Text="CONTEXT RULES" Classes="eyebrow"/>
+                    <TextBlock Text="Opt-in automations · all off by default" FontSize="12" Foreground="{DynamicResource TextMuted}"/>
+                  </StackPanel>
+                  <Border Grid.Column="1" Classes="statusChip" Padding="8,4" VerticalAlignment="Center">
+                    <TextBlock Text="Opt-in" FontSize="10.5" Foreground="{DynamicResource TextMuted}"/>
+                  </Border>
+                </Grid>
+                <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto">
+                  <Border Grid.Row="0" Grid.Column="0" Classes="ruleCard" Margin="0,0,6,6">
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                      <Border Width="34" Height="34" CornerRadius="17" Background="#1F38BDF8" VerticalAlignment="Center">
+                        <Path Data="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9 M10 21h4" Width="15" Height="15" Stretch="Uniform"
+                              Stroke="#7DD3FC" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                      </Border>
+                      <StackPanel Grid.Column="1" Margin="10,0,8,0" VerticalAlignment="Center" Spacing="1">
+                        <TextBlock Text="Focus / DND Mirroring" Classes="cardTitle"/>
+                        <TextBlock Text="Mute alerts in phone DND." FontSize="12" Foreground="{DynamicResource TextMuted}" TextWrapping="Wrap"/>
+                      </StackPanel>
+                      <ToggleSwitch x:Name="DndToggle" Grid.Column="2" IsChecked="False" VerticalAlignment="Center" OnContent="" OffContent=""/>
+                    </Grid>
+                  </Border>
+                  <Border Grid.Row="0" Grid.Column="1" Classes="ruleCard" Margin="6,0,0,6">
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                      <Border Width="34" Height="34" CornerRadius="17" Background="#1FA78BFA" VerticalAlignment="Center">
+                        <Path Data="M12 3v18 M8 7a4 4 0 0 0 0 10 M16 7a4 4 0 0 1 0 10" Width="15" Height="15" Stretch="Uniform"
+                              Stroke="#C4B5FD" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                      </Border>
+                      <StackPanel Grid.Column="1" Margin="10,0,8,0" VerticalAlignment="Center" Spacing="1">
+                        <TextBlock Text="Auto-Mute on Call" Classes="cardTitle"/>
+                        <TextBlock Text="Mute PC audio on calls." FontSize="12" Foreground="{DynamicResource TextMuted}" TextWrapping="Wrap"/>
+                      </StackPanel>
+                      <ToggleSwitch x:Name="CallMuteToggle" Grid.Column="2" IsChecked="False" VerticalAlignment="Center" OnContent="" OffContent=""/>
+                    </Grid>
+                  </Border>
+                  <Border Grid.Row="1" Grid.Column="0" Classes="ruleCard" Margin="0,0,6,0">
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                      <Border Width="34" Height="34" CornerRadius="17" Background="#1F34D399" VerticalAlignment="Center">
+                        <Path Data="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z M9 12l2 2 4-4" Width="15" Height="15" Stretch="Uniform"
+                              Stroke="#6EE7B7" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                      </Border>
+                      <StackPanel Grid.Column="1" Margin="10,0,8,0" VerticalAlignment="Center" Spacing="1">
+                        <TextBlock Text="Step Away Lock" Classes="cardTitle"/>
+                        <TextBlock Text="Lock PC and pause alerts." FontSize="12" Foreground="{DynamicResource TextMuted}" TextWrapping="Wrap"/>
+                      </StackPanel>
+                      <ToggleSwitch x:Name="StepAwayToggle" Grid.Column="2" IsChecked="False" VerticalAlignment="Center" OnContent="" OffContent=""/>
+                    </Grid>
+                  </Border>
+                  <Border Grid.Row="1" Grid.Column="1" Classes="ruleCard" Margin="6,0,0,0">
+                    <Grid ColumnDefinitions="Auto,*,Auto">
+                      <Border Width="34" Height="34" CornerRadius="17" Background="#1FFBBF24" VerticalAlignment="Center">
+                        <Path Data="M12 9v4 M12 17h.01 M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"
+                              Width="15" Height="15" Stretch="Uniform" Stroke="#FCD34D" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"
+                              HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                      </Border>
+                      <StackPanel Grid.Column="1" Margin="10,0,8,0" VerticalAlignment="Center" Spacing="1">
+                        <TextBlock Text="LAN-Drop Auto-Lock" Classes="cardTitle"/>
+                        <TextBlock Text="Lock PC on LAN disconnect." FontSize="12" Foreground="{DynamicResource TextMuted}" TextWrapping="Wrap"/>
+                      </StackPanel>
+                      <ToggleSwitch x:Name="LanLockToggle" Grid.Column="2" IsChecked="False" VerticalAlignment="Center" OnContent="" OffContent=""/>
+                    </Grid>
+                  </Border>
+                </Grid>
+              </StackPanel>
+
+              <!-- SETHU SERVICES -->
+              <StackPanel Spacing="9">
+                <Grid ColumnDefinitions="*,Auto" Margin="2,2,2,0">
+                  <StackPanel Spacing="2">
+                    <TextBlock Text="SETHU SERVICES" Classes="eyebrow"/>
+                    <TextBlock Text="Negotiated capabilities across your link" FontSize="12" Foreground="{DynamicResource TextMuted}"/>
+                  </StackPanel>
+                  <TextBlock Grid.Column="1" Text="Scroll for all  →" Classes="caption" VerticalAlignment="Bottom"/>
+                </Grid>
+                <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled">
+                  <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Border Classes="serviceTile">
+                      <Grid RowDefinitions="Auto,*">
+                        <Grid ColumnDefinitions="Auto,*,Auto">
+                          <Border Width="28" Height="28" CornerRadius="9" Background="#1F38BDF8">
+                            <Path Data="M10 13a5 5 0 0 0 7.07 0l2-2a5 5 0 0 0-7.07-7.07l-1 1 M14 11a5 5 0 0 0-7.07 0l-2 2a5 5 0 0 0 7.07 7.07l1-1"
+                                  Width="14" Height="14" Stretch="Uniform" Stroke="#7DD3FC" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          </Border>
+                          <Border x:Name="ServiceLinkStatusPill" Grid.Column="2" Classes="statusPill ready" VerticalAlignment="Center">
+                            <TextBlock x:Name="ServiceLinkStatusText" Text="Ready"/>
+                          </Border>
+                        </Grid>
+                        <TextBlock Grid.Row="1" Text="Link &amp; Presence" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Bottom" TextTrimming="CharacterEllipsis"/>
+                      </Grid>
+                    </Border>
+                    <Border Classes="serviceTile">
+                      <Grid RowDefinitions="Auto,*">
+                        <Grid ColumnDefinitions="Auto,*,Auto">
+                          <Border Width="28" Height="28" CornerRadius="9" Background="#1F34D399">
+                            <Path Data="M3 12h4l3-9 4 18 3-9h4" Width="15" Height="15" Stretch="Uniform" Stroke="#6EE7B7" StrokeThickness="1.8"
+                                  StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          </Border>
+                          <Border x:Name="ServiceVitalsStatusPill" Grid.Column="2" Classes="statusPill ready" VerticalAlignment="Center">
+                            <TextBlock x:Name="ServiceVitalsStatusText" Text="Ready"/>
+                          </Border>
+                        </Grid>
+                        <TextBlock Grid.Row="1" Text="Device Vitals" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Bottom"/>
+                      </Grid>
+                    </Border>
+                    <Border Classes="serviceTile">
+                      <Grid RowDefinitions="Auto,*">
+                        <Grid ColumnDefinitions="Auto,*,Auto">
+                          <Border Width="28" Height="28" CornerRadius="9" Background="#1F38BDF8">
+                            <Path Data="M9 5H7a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2 M9 3h6v4H9z"
+                                  Width="15" Height="15" Stretch="Uniform" Stroke="#7DD3FC" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          </Border>
+                          <Border x:Name="ServiceClipboardStatusPill" Grid.Column="2" Classes="statusPill ready" VerticalAlignment="Center">
+                            <TextBlock x:Name="ServiceClipboardStatusText" Text="Ready"/>
+                          </Border>
+                        </Grid>
+                        <TextBlock Grid.Row="1" Text="Smart Clipboard" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Bottom"/>
+                      </Grid>
+                    </Border>
+                    <Border Classes="serviceTile">
+                      <Grid RowDefinitions="Auto,*">
+                        <Grid ColumnDefinitions="Auto,*,Auto">
+                          <Border Width="28" Height="28" CornerRadius="9" Background="#1FFBBF24">
+                            <Path Data="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
+                                  Width="15" Height="15" Stretch="Uniform" Stroke="#FCD34D" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"
+                                  HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          </Border>
+                          <Border x:Name="ServiceVaultStatusPill" Grid.Column="2" Classes="statusPill ready" VerticalAlignment="Center">
+                            <TextBlock x:Name="ServiceVaultStatusText" Text="Ready"/>
+                          </Border>
+                        </Grid>
+                        <TextBlock Grid.Row="1" Text="Secure Vault" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Bottom"/>
+                      </Grid>
+                    </Border>
+                    <Border Classes="serviceTile">
+                      <Grid RowDefinitions="Auto,*">
+                        <Grid ColumnDefinitions="Auto,*,Auto">
+                          <Border Width="28" Height="28" CornerRadius="9" Background="#1FA78BFA">
+                            <Path Data="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9 M10 21h4" Width="14" Height="14" Stretch="Uniform"
+                                  Stroke="#C4B5FD" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          </Border>
+                          <Border x:Name="ServiceFeedStatusPill" Grid.Column="2" Classes="statusPill ready" VerticalAlignment="Center">
+                            <TextBlock x:Name="ServiceFeedStatusText" Text="Ready"/>
+                          </Border>
+                        </Grid>
+                        <TextBlock Grid.Row="1" Text="Focus Feed" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Bottom"/>
+                      </Grid>
+                    </Border>
+                    <Border Classes="serviceTile">
+                      <Grid RowDefinitions="Auto,*">
+                        <Grid ColumnDefinitions="Auto,*,Auto">
+                          <Border Width="28" Height="28" CornerRadius="9" Background="#1F34D399">
+                            <Path Data="M3 5h18v11H3z M8 21h8 M12 16v5" Width="14" Height="14" Stretch="Uniform" Stroke="#6EE7B7" StrokeThickness="1.8"
+                                  StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          </Border>
+                          <Border x:Name="ServiceStudioStatusPill" Grid.Column="2" Classes="statusPill ready" VerticalAlignment="Center">
+                            <TextBlock x:Name="ServiceStudioStatusText" Text="Ready"/>
+                          </Border>
+                        </Grid>
+                        <TextBlock Grid.Row="1" Text="Remote Studio" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Bottom"/>
+                      </Grid>
+                    </Border>
+                  </StackPanel>
+                </ScrollViewer>
+              </StackPanel>
+            </StackPanel>
+
+            <!-- ============ DROP & VAULT ============ -->
+            <StackPanel x:Name="DropPanel" IsVisible="False" Spacing="14">
+              <Border Classes="card">
+                <StackPanel Spacing="10">
+                  <TextBlock Text="LIVE DROP &amp; VAULT" Classes="eyebrow"/>
+                  <TextBlock Text="Send text or links to your paired device" FontSize="18" FontWeight="SemiBold"/>
+                  <Grid ColumnDefinitions="*,Auto">
+                    <TextBox x:Name="ShareTextBox" Watermark="Message or https:// link to send"/>
+                    <Button Grid.Column="1" Classes="primaryAction" Content="Send to peer" Click="OnSendTextClick" Margin="8,0,0,0" MinWidth="118" HorizontalAlignment="Right"/>
+                  </Grid>
+                  <TextBlock x:Name="DropStatusText" Classes="caption" TextWrapping="Wrap" Text="Pair and connect a device to share. Incoming text and links appear in Smart Pasteboard."/>
+                </StackPanel>
+              </Border>
+              <Grid ColumnDefinitions="*,*">
+                <Border Classes="card" Margin="0,0,7,0">
+                  <StackPanel Spacing="8">
+                    <TextBlock Text="DROP SHELF" Classes="eyebrow"/>
+                    <TextBlock Text="Drop files or text anywhere on this window" Classes="cardTitle"/>
+                    <TextBlock Classes="caption" TextWrapping="Wrap" Text="File transfers use the encrypted Sethu side-channel."/>
+                    <Button x:Name="ChooseFileButton" Classes="actionSecondary" Content="Choose file…" Click="OnSendFileClick" HorizontalAlignment="Left" Width="132"/>
+                  </StackPanel>
+                </Border>
+                <Border Grid.Column="1" Classes="card" Margin="7,0,0,0">
+                  <StackPanel Spacing="8">
+                    <TextBlock Text="SMART PASTEBOARD" Classes="eyebrow"/>
+                    <TextBlock x:Name="IncomingDropText" Classes="cardTitle" TextWrapping="Wrap" Text="No shared items yet"/>
+                    <TextBlock Classes="caption" TextWrapping="Wrap" Text="Last 20 copied items sync with your paired device; OTP codes auto-clear after 60 seconds."/>
+                  </StackPanel>
+                </Border>
+              </Grid>
+            </StackPanel>
+
+            <!-- ============ STUDIO REMOTE ============ -->
+            <StackPanel x:Name="RemotePanel" IsVisible="False" Spacing="14">
+              <Border Classes="card">
+                <StackPanel Spacing="10">
+                  <TextBlock Text="ADAPTIVE STUDIO REMOTE" Classes="eyebrow"/>
+                  <TextBlock Text="Media &amp; input control from your phone" FontSize="18" FontWeight="SemiBold"/>
+                  <TextBlock Classes="caption" TextWrapping="Wrap" Text="Incoming trackpad and keyboard input is applied via Windows SendInput; media and volume controls use your PC's native audio and media APIs."/>
+                  <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Button Classes="chip active" Content="Auto"/><Button Classes="chip" Content="Trackpad"/><Button Classes="chip" Content="Media"/><Button Classes="chip" Content="Presenter"/>
+                  </StackPanel>
+                  <Border Classes="inset" Padding="20">
+                    <StackPanel HorizontalAlignment="Center" Spacing="6">
+                      <TextBlock Text="GLASS TRACKPAD" Classes="eyebrow" HorizontalAlignment="Center"/>
+                      <TextBlock Text="Drag to move · tap to click · two-finger scroll · long-press right click" FontSize="13" TextWrapping="Wrap" TextAlignment="Center"/>
+                      <WrapPanel HorizontalAlignment="Center" Margin="0,8,0,0">
+                        <Button Classes="chip" Content="Keyboard"/><Button Classes="chip" Content="Space"/><Button Classes="chip" Content="Esc"/>
+                        <Button Classes="chip" Content="‹ Back"/><Button Classes="chip" Content="Forward ›"/><Button Classes="chip" Content="Tab ←"/><Button Classes="chip" Content="Tab →"/>
+                      </WrapPanel>
+                    </StackPanel>
+                  </Border>
+                </StackPanel>
+              </Border>
+              <Border Classes="card">
+                <StackPanel Spacing="10">
+                  <TextBlock Text="LOCAL MEDIA &amp; VOLUME CONTROL" Classes="eyebrow"/>
+                  <WrapPanel>
+                    <Button Classes="actionSecondary" Tag="Previous" Content="⏮  Previous" Click="OnMediaActionClick" Margin="0,0,8,8" Width="128"/>
+                    <Button Classes="actionSecondary" Tag="PlayPause" Content="⏯  Play / Pause" Click="OnMediaActionClick" Margin="0,0,8,8" Width="142"/>
+                    <Button Classes="actionSecondary" Tag="Next" Content="⏭  Next" Click="OnMediaActionClick" Margin="0,0,8,8" Width="108"/>
+                    <Button Classes="actionSecondary" Tag="Mute" Content="🔇  Mute" Click="OnMediaActionClick" Margin="0,0,8,8" Width="108"/>
+                    <Button Classes="actionSecondary" Tag="VolDown" Content="Vol −" Click="OnMediaActionClick" Margin="0,0,8,8" Width="96"/>
+                    <Button Classes="actionSecondary" Tag="VolUp" Content="Vol +" Click="OnMediaActionClick" Margin="0,0,8,8" Width="96"/>
+                  </WrapPanel>
+                  <TextBlock x:Name="RemoteActionStatusText" Classes="caption" TextWrapping="Wrap" Text="Controls are also available to a paired phone over the Sethu Studio request channels when connected."/>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+
+            <!-- ============ FOCUS FEED ============ -->
+            <StackPanel x:Name="FeedPanel" IsVisible="False" Spacing="14">
+              <Border Classes="card">
+                <StackPanel Spacing="10">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Spacing="2">
+                      <TextBlock Text="GROUPED FOCUS FEED" Classes="eyebrow"/>
+                      <TextBlock x:Name="FeedSummaryText" Classes="caption" Text="0 notifications"/>
+                    </StackPanel>
+                    <Button Grid.Column="1" Classes="actionSecondary" Content="Clear Feed" Click="OnClearFeedClick" Width="108" HorizontalAlignment="Right"/>
+                  </Grid>
+                  <TextBox x:Name="FeedSearchBox" Watermark="Search titles, senders, bodies" TextChanged="OnFeedFilterChanged"/>
+                  <WrapPanel>
+                    <Button Classes="chip active" Tag="all" Content="All" Click="OnFeedCategoryClick"/>
+                    <Button Classes="chip" Tag="messages" Content="Messages" Click="OnFeedCategoryClick"/>
+                    <Button Classes="chip" Tag="calls" Content="Calls" Click="OnFeedCategoryClick"/>
+                    <Button Classes="chip" Tag="apps" Content="Apps" Click="OnFeedCategoryClick"/>
+                    <Button Classes="chip" Tag="system" Content="System" Click="OnFeedCategoryClick"/>
+                  </WrapPanel>
+                  <TextBlock x:Name="FeedEmptyText" Classes="caption" TextWrapping="Wrap" Text="No notifications yet. Incoming peer notifications appear here with app grouping, category filters and search."/>
+                </StackPanel>
+              </Border>
+              <ItemsControl x:Name="FeedList">
                 <ItemsControl.ItemTemplate>
                   <DataTemplate>
-                    <Button Classes="nav" Tag="{Binding DeviceId}" Click="OnDeviceClick" Margin="0,0,0,4" Padding="10,8">
-                      <StackPanel Spacing="1">
-                        <TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
-                        <TextBlock Text="{Binding Status}" FontSize="11" Foreground="{DynamicResource TextMuted}"/>
-                        <TextBlock Text="{Binding Detail}" FontSize="10" Foreground="{DynamicResource TextMuted}" TextTrimming="CharacterEllipsis"/>
-                      </StackPanel>
-                    </Button>
+                    <Border Classes="ruleCard" Margin="0,0,0,8">
+                      <Grid ColumnDefinitions="42,*,Auto">
+                        <Border Width="36" Height="36" CornerRadius="11" Background="{DynamicResource BrandSoftBrush}" VerticalAlignment="Top">
+                          <TextBlock Text="{Binding Initial}" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <StackPanel Grid.Column="1" Margin="10,0,10,0" Spacing="2">
+                          <TextBlock Text="{Binding AppName}" Classes="cardTitle"/>
+                          <TextBlock Text="{Binding Meta}" Classes="caption"/>
+                          <TextBlock Text="{Binding Preview}" FontSize="13" TextWrapping="Wrap"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                          <TextBlock Text="{Binding TimeText}" Classes="caption tabular" HorizontalAlignment="Right"/>
+                          <TextBlock Text="{Binding Category}" Classes="eyebrow" Margin="0,5,0,0" HorizontalAlignment="Right"/>
+                        </StackPanel>
+                      </Grid>
+                    </Border>
                   </DataTemplate>
                 </ItemsControl.ItemTemplate>
               </ItemsControl>
-            </ScrollViewer>
-            <TextBlock x:Name="DevicesStatusText" Classes="muted" FontSize="11" TextWrapping="Wrap" Text="Listening for Sethu peers…"/>
-          </StackPanel>
-
-          <StackPanel Spacing="3">
-            <TextBlock Text="Library" Classes="eyebrow" Margin="0,4,0,3"/>
-            <Button x:Name="NavBridge" Classes="nav active" Tag="bridge" Click="OnNavClick"><TextBlock Text="◈  Bridge · Spatial Bridge"/></Button>
-            <Button x:Name="NavDrop" Classes="nav" Tag="drop" Click="OnNavClick"><TextBlock Text="⇅  Drop · Vault &amp; Shelf"/></Button>
-            <Button x:Name="NavRemote" Classes="nav" Tag="remote" Click="OnNavClick"><TextBlock Text="◉  Remote · Studio Remote"/></Button>
-            <Button x:Name="NavFeed" Classes="nav" Tag="feed" Click="OnNavClick"><TextBlock x:Name="NavFeedText" Text="▤  Feed · Focus Feed"/></Button>
-            <Button x:Name="NavSettings" Classes="nav" Tag="settings" Click="OnNavClick"><TextBlock Text="⚙  Settings"/></Button>
-            <Button x:Name="NavPermissions" Classes="nav" Tag="permissions" Click="OnNavClick"><TextBlock Text="✓  Permissions &amp; Onboarding"/></Button>
-            <Button x:Name="NavHelp" Classes="nav" Tag="help" Click="OnNavClick"><TextBlock Text="?  Help"/></Button>
-          </StackPanel>
-        </StackPanel>
-
-        <StackPanel DockPanel.Dock="Bottom" Spacing="6">
-          <TextBlock Text="Add device by IP" Classes="eyebrow"/>
-          <Grid ColumnDefinitions="*,Auto">
-            <TextBox x:Name="ManualHostBox" Watermark="192.168.1.20:1716" FontSize="12"/>
-            <Button Grid.Column="1" Content="Add" Click="OnAddHostClick" Padding="11,6" Margin="6,0,0,0"/>
-          </Grid>
-          <TextBlock x:Name="ManualMessageText" Classes="muted" FontSize="11" TextWrapping="Wrap" MinHeight="15"/>
-          <Border Height="1" Background="{DynamicResource BorderBrush}"/>
-          <TextBlock x:Name="VersionText" Classes="muted" FontSize="11" Text="Sethu · Windows preview"/>
-        </StackPanel>
-      </DockPanel>
-    </Border>
-
-    <!-- Detail -->
-    <Grid Grid.Column="1" RowDefinitions="Auto,*">
-      <Border Grid.Row="0" Background="{DynamicResource HeaderBg}" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,0,1" Padding="26,18">
-        <Grid ColumnDefinitions="*,Auto">
-          <StackPanel Spacing="3">
-            <TextBlock x:Name="PageTitleText" Classes="h1" Text="Spatial Bridge"/>
-            <TextBlock x:Name="PageSubtitleText" Classes="muted" FontSize="13" Text="Trusted discovery, pairing and presence for your Sethu link."/>
-          </StackPanel>
-          <Border Grid.Column="1" Background="{DynamicResource AccentSoft}" CornerRadius="14" Padding="12,6" VerticalAlignment="Center">
-            <TextBlock x:Name="HeaderBadgeText" Text="WINDOWS · TASK 3 UI PARITY" FontSize="10" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}"/>
-          </Border>
-        </Grid>
-      </Border>
-
-      <ScrollViewer Grid.Row="1">
-        <Grid Margin="24,18,24,24">
-          <!-- BRIDGE -->
-          <StackPanel x:Name="BridgePanel" Spacing="14">
-            <Border Classes="card">
-              <StackPanel Spacing="12">
-                <Grid ColumnDefinitions="*,Auto">
-                  <TextBlock Text="SPATIAL BRIDGE" Classes="eyebrow"/>
-                  <TextBlock x:Name="ConnectionStatusText" Grid.Column="1" FontSize="12" Foreground="{DynamicResource SuccessBrush}" Text="Listening for peers"/>
-                </Grid>
-                <Grid ColumnDefinitions="*,Auto,*">
-                  <Border Classes="inset" Padding="16">
-                    <StackPanel HorizontalAlignment="Center" Spacing="4">
-                      <TextBlock Text="▣" FontSize="28" Foreground="{DynamicResource AccentBrush}" HorizontalAlignment="Center"/>
-                      <TextBlock x:Name="BridgePcName" Classes="h2" HorizontalAlignment="Center"/>
-                      <TextBlock Text="This PC · Windows" Classes="muted" FontSize="12" HorizontalAlignment="Center"/>
+              <Border Classes="card">
+                <StackPanel Spacing="10">
+                  <TextBlock Text="PEOPLE &amp; MESSAGES" Classes="eyebrow"/>
+                  <TextBlock x:Name="PeopleSummaryText" Classes="caption" Text="Pair a phone to sync contacts and SMS conversations."/>
+                  <Grid ColumnDefinitions="*,*">
+                    <StackPanel Spacing="6" Margin="0,0,10,0">
+                      <TextBlock Text="CONTACTS" Classes="eyebrow"/>
+                      <TextBlock x:Name="ContactsEmptyText" Classes="caption" Text="No contacts synced yet."/>
+                      <ItemsControl x:Name="ContactsList">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate>
+                            <Border Classes="inset" Margin="0,0,0,6">
+                              <Grid ColumnDefinitions="34,*">
+                                <Border Width="28" Height="28" CornerRadius="9" Background="{DynamicResource BrandSoftBrush}">
+                                  <TextBlock Text="{Binding Initial}" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Grid.Column="1" Margin="8,0,0,0">
+                                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="12.5"/>
+                                  <TextBlock Text="{Binding Detail}" Classes="caption"/>
+                                </StackPanel>
+                              </Grid>
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
                     </StackPanel>
-                  </Border>
-                  <TextBlock Grid.Column="1" Text="······" Foreground="{DynamicResource TextMuted}" VerticalAlignment="Center" Margin="14,0"/>
-                  <Border Grid.Column="2" Classes="inset" Padding="16">
-                    <StackPanel HorizontalAlignment="Center" Spacing="4">
-                      <TextBlock Text="▯" FontSize="28" Foreground="{DynamicResource SuccessBrush}" HorizontalAlignment="Center"/>
-                      <TextBlock x:Name="BridgePeerName" Classes="h2" HorizontalAlignment="Center" Text="No peer connected"/>
-                      <TextBlock x:Name="BridgePeerSub" Classes="muted" FontSize="12" HorizontalAlignment="Center" Text="Waiting for a paired device"/>
+                    <StackPanel Grid.Column="1" Spacing="6">
+                      <TextBlock Text="MESSAGES" Classes="eyebrow"/>
+                      <TextBlock x:Name="SmsEmptyText" Classes="caption" Text="No SMS conversations yet."/>
+                      <ItemsControl x:Name="SmsList">
+                        <ItemsControl.ItemTemplate>
+                          <DataTemplate>
+                            <Border Classes="inset" Margin="0,0,0,6">
+                              <StackPanel Spacing="2">
+                                <TextBlock Text="{Binding Header}" Classes="caption"/>
+                                <TextBlock Text="{Binding Body}" TextWrapping="Wrap" FontSize="12.5"/>
+                              </StackPanel>
+                            </Border>
+                          </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                      </ItemsControl>
                     </StackPanel>
-                  </Border>
-                </Grid>
-                <WrapPanel>
-                  <Button x:Name="PairButton" Content="Pair" Click="OnPairClick" Margin="0,0,8,6" IsEnabled="False"/>
-                  <Button x:Name="AcceptPairButton" Content="Accept pairing" Click="OnAcceptPairClick" Margin="0,0,8,6" IsVisible="False"/>
-                  <Button x:Name="RejectPairButton" Content="Reject" Click="OnRejectPairClick" Margin="0,0,8,6" IsVisible="False"/>
-                  <Button x:Name="PingButton" Content="Send Ping" Click="OnPingClick" Margin="0,0,8,6" IsEnabled="False"/>
-                  <Button x:Name="DisconnectButton" Content="Disconnect" Click="OnDisconnectClick" Margin="0,0,8,6" IsEnabled="False"/>
-                  <Button x:Name="UnpairButton" Content="Unpair" Click="OnUnpairClick" Margin="0,0,8,6" IsVisible="False"/>
-                  <Button x:Name="FindPhoneButton" Content="Ring Phone" Click="OnFindPhoneClick" Margin="0,0,8,6" IsEnabled="False"/>
-                  <Button x:Name="StepAwayButton" Content="Step Away" Click="OnStepAwayClick" Margin="0,0,8,6" IsEnabled="False"/>
-                </WrapPanel>
-                <Border x:Name="PairingCard" Classes="inset" IsVisible="False">
-                  <StackPanel Spacing="5">
-                    <TextBlock x:Name="PairingTitleText" Classes="eyebrow" Text="PAIRING"/>
-                    <TextBlock x:Name="PairingCodeText" FontSize="24" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" Text="---- ----"/>
-                    <TextBlock x:Name="PairingHelpText" Classes="muted" FontSize="12" TextWrapping="Wrap"/>
-                  </StackPanel>
-                </Border>
-                <TextBlock x:Name="ActivityText" Classes="muted" FontSize="12" TextWrapping="Wrap" Text="Transport ready. Add a device by IP or wait for UDP/mDNS discovery."/>
-              </StackPanel>
-            </Border>
-
-            <Border Classes="card">
-              <StackPanel Spacing="10">
-                <TextBlock Text="CONTEXT RULES" Classes="eyebrow"/>
-                <TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="Opt-in · all off by default. Every destructive or system-level action requires explicit opt-in and is logged."/>
-                <Grid ColumnDefinitions="*,*" RowDefinitions="Auto,Auto">
-                  <Border Classes="inset" Margin="0,0,8,8"><Grid ColumnDefinitions="*,Auto"><StackPanel><TextBlock Text="Focus / DND mirroring" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/><TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="Suppress mirrored notifications while a paired device is in DND."/></StackPanel><ToggleSwitch x:Name="DndToggle" Grid.Column="1" IsChecked="False" VerticalAlignment="Center"/></Grid></Border>
-                  <Border Grid.Column="1" Classes="inset" Margin="0,0,0,8"><Grid ColumnDefinitions="*,Auto"><StackPanel><TextBlock Text="Auto-mute on incoming call" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/><TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="Pause Windows media and mute audio during calls; restore after the call."/></StackPanel><ToggleSwitch x:Name="CallMuteToggle" Grid.Column="1" IsChecked="False" VerticalAlignment="Center"/></Grid></Border>
-                  <Border Grid.Row="1" Classes="inset" Margin="0,0,8,0"><Grid ColumnDefinitions="*,Auto"><StackPanel><TextBlock Text="Step Away Lock" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/><TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="One-tap Step Away locks Windows, pauses playback and pauses notification mirroring."/></StackPanel><ToggleSwitch x:Name="StepAwayToggle" Grid.Column="1" IsChecked="False" VerticalAlignment="Center"/></Grid></Border>
-                  <Border Grid.Row="1" Grid.Column="1" Classes="inset"><Grid ColumnDefinitions="*,Auto"><StackPanel><TextBlock Text="LAN-drop auto-lock" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/><TextBlock Classes="muted" FontSize="11" TextWrapping="Wrap" Text="Lock Windows if the paired device drops off the local network for the grace period."/></StackPanel><ToggleSwitch x:Name="LanLockToggle" Grid.Column="1" IsChecked="False" VerticalAlignment="Center"/></Grid></Border>
-                </Grid>
-              </StackPanel>
-            </Border>
-
-            <StackPanel Spacing="6">
-              <TextBlock Text="SETHU SERVICES" Classes="eyebrow"/>
-              <TextBlock Classes="muted" FontSize="12" Text="Every capability is negotiated as one of eight Sethu-owned services."/>
-              <TextBlock x:Name="ServiceModesText" Classes="muted" FontSize="12" TextWrapping="Wrap" Text="Connect and pair a device to exchange the service directory."/>
-              <WrapPanel Margin="0,8,0,0">
-                <Border Classes="service"><StackPanel><TextBlock Text="L · Sethu Link" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/><TextBlock Classes="muted" FontSize="11" Text="Trusted discovery, pairing and presence"/></StackPanel></Border>
-                <Border Classes="service"><StackPanel><TextBlock Text="V · Sethu Vitals" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/><TextBlock Classes="muted" FontSize="11" Text="Battery, signal, connectivity and keep-awake"/></StackPanel></Border>
-                <Border Classes="service"><StackPanel><TextBlock Text="C · Sethu Clipboard" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/><TextBlock Classes="muted" FontSize="11" Text="Synced clipboard timeline and OTP autofill"/></StackPanel></Border>
-                <Border Classes="service"><StackPanel><TextBlock Text="D · Sethu Vault" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/><TextBlock Classes="muted" FontSize="11" Text="Encrypted files, drops, SFTP and synced folders"/></StackPanel></Border>
-                <Border Classes="service"><StackPanel><TextBlock Text="F · Sethu Feed" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/><TextBlock Classes="muted" FontSize="11" Text="Mirrored notifications, media previews and SMS"/></StackPanel></Border>
-                <Border Classes="service"><StackPanel><TextBlock Text="P · Sethu People" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/><TextBlock Classes="muted" FontSize="11" Text="Contacts, call activity and call etiquette"/></StackPanel></Border>
-                <Border Classes="service"><StackPanel><TextBlock Text="S · Sethu Studio" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/><TextBlock Classes="muted" FontSize="11" Text="Media, volume, remote input, presentation and Action Deck"/></StackPanel></Border>
-                <Border Classes="service"><StackPanel><TextBlock Text="G · Sethu Sentinel" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/><TextBlock Classes="muted" FontSize="11" Text="Find phone, lock, Step Away and Context Rules"/></StackPanel></Border>
-              </WrapPanel>
+                  </Grid>
+                </StackPanel>
+              </Border>
             </StackPanel>
-          </StackPanel>
 
-          <!-- DROP -->
-          <StackPanel x:Name="DropPanel" IsVisible="False" Spacing="14">
-            <Border Classes="card">
-              <StackPanel Spacing="10">
-                <TextBlock Text="LIVE DROP &amp; VAULT" Classes="eyebrow"/>
-                <TextBlock Text="Send text or links directly to your paired device." FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
-                <Grid ColumnDefinitions="*,Auto">
-                  <TextBox x:Name="ShareTextBox" Watermark="Message or https:// link to send"/>
-                  <Button Grid.Column="1" Content="Send to peer" Click="OnSendTextClick" Margin="8,0,0,0" Padding="14,8"/>
-                </Grid>
-                <TextBlock x:Name="DropStatusText" Classes="muted" FontSize="12" Text="Pair and connect a device to share. Incoming text and links appear in the Smart Pasteboard card."/>
-              </StackPanel>
-            </Border>
-            <Border Classes="card">
-              <Grid ColumnDefinitions="*,*">
-                <StackPanel Spacing="8"><TextBlock Text="DROP SHELF" Classes="eyebrow"/><TextBlock Text="Drop files or text anywhere on this window" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/><TextBlock Classes="muted" TextWrapping="Wrap" Text="File payload transfers use the encrypted Sethu side-channel; SFTP server and resumable multi-file queue follow in Task 6/remaining work."/><Button x:Name="ChooseFileButton" Content="Choose file…" Click="OnSendFileClick" HorizontalAlignment="Left"/></StackPanel>
-                <StackPanel Grid.Column="1" Spacing="8" Margin="18,0,0,0"><TextBlock Text="SMART PASTEBOARD" Classes="eyebrow"/><TextBlock x:Name="IncomingDropText" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" TextWrapping="Wrap" Text="No shared items yet"/><TextBlock Classes="muted" FontSize="12" TextWrapping="Wrap" Text="Last 20 copied items sync with your paired device; OTP codes auto-clear after 60 seconds."/></StackPanel>
-              </Grid>
-            </Border>
-          </StackPanel>
-
-          <!-- REMOTE -->
-          <StackPanel x:Name="RemotePanel" IsVisible="False" Spacing="14">
-            <Border Classes="card">
-              <StackPanel Spacing="10">
-                <TextBlock Text="ADAPTIVE STUDIO REMOTE" Classes="eyebrow"/>
-                <TextBlock Text="Windows • Media &amp; input host" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
-                <TextBlock Classes="muted" TextWrapping="Wrap" Text="Incoming phone trackpad/keyboard input is applied via Windows SendInput; media keys, volume and mute below use Windows native APIs."/>
-                <WrapPanel>
-                  <Button Classes="chip" Content="Auto"/><Button Classes="chip" Content="Trackpad"/><Button Classes="chip" Content="Media"/><Button Classes="chip" Content="Presenter"/>
-                </WrapPanel>
-                <Border Classes="inset" Padding="24"><StackPanel HorizontalAlignment="Center" Spacing="6"><TextBlock Text="GLASS TRACKPAD" Classes="eyebrow"/><TextBlock Text="Drag to move · tap to click · two-finger scroll · long-press right click" FontSize="14" Foreground="{DynamicResource TextPrimary}" TextWrapping="Wrap" HorizontalAlignment="Center"/><WrapPanel HorizontalAlignment="Center" Margin="0,10,0,0"><Button Content="⌨ Keyboard" Margin="4"/><Button Content="⌘ Space" Margin="4"/><Button Content="Esc" Margin="4"/><Button Content="‹ Back" Margin="4"/><Button Content="Forward ›" Margin="4"/><Button Content="Tab ←" Margin="4"/><Button Content="Tab →" Margin="4"/></WrapPanel></StackPanel></Border>
-                <Border Classes="inset">
-                  <StackPanel Spacing="8">
-                    <TextBlock Text="LOCAL MEDIA &amp; VOLUME CONTROL" Classes="eyebrow"/>
-                    <WrapPanel>
-                      <Button Content="⏮ Previous" Tag="Previous" Click="OnMediaActionClick" Margin="0,0,8,6"/>
-                      <Button Content="⏯ Play / Pause" Tag="PlayPause" Click="OnMediaActionClick" Margin="0,0,8,6"/>
-                      <Button Content="⏭ Next" Tag="Next" Click="OnMediaActionClick" Margin="0,0,8,6"/>
-                      <Button Content="🔇 Mute" Tag="Mute" Click="OnMediaActionClick" Margin="0,0,8,6"/>
-                      <Button Content="Vol −" Tag="VolDown" Click="OnMediaActionClick" Margin="0,0,8,6"/>
-                      <Button Content="Vol +" Tag="VolUp" Click="OnMediaActionClick" Margin="0,0,8,6"/>
-                    </WrapPanel>
-                    <TextBlock x:Name="RemoteActionStatusText" Classes="muted" FontSize="12" TextWrapping="Wrap" Text="These controls are also available to a paired phone over sethu.studio.mpris.request / systemvolume.request when connected."/>
+            <!-- ============ SETTINGS ============ -->
+            <StackPanel x:Name="SettingsPanel" IsVisible="False" Spacing="14">
+              <Border Classes="card">
+                <StackPanel Spacing="10">
+                  <TextBlock Text="THIS PC" Classes="eyebrow"/>
+                  <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
+                    <TextBlock Text="Device name" Classes="caption" VerticalAlignment="Center" Margin="0,3,14,3"/>
+                    <TextBox x:Name="DeviceNameBox" Grid.Column="1" Margin="0,3"/>
+                    <Button x:Name="SaveNameButton" Grid.Column="2" Classes="actionSecondary" Content="Save" Click="OnSaveNameClick" Margin="8,3,0,3" Width="86"/>
+                    <TextBlock Grid.Row="1" Text="Device ID" Classes="caption" Margin="0,6,14,3" VerticalAlignment="Top"/>
+                    <TextBlock x:Name="SettingsIdText" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Classes="tabular" Foreground="{DynamicResource TextPrimary}" Margin="0,6,0,3" TextWrapping="Wrap" FontSize="12"/>
+                  </Grid>
+                </StackPanel>
+              </Border>
+              <Border Classes="card">
+                <StackPanel Spacing="10">
+                  <TextBlock Text="APPEARANCE" Classes="eyebrow"/>
+                  <TextBlock x:Name="ThemeSummaryText" Classes="cardTitle" Text="Theme Catppuccin · White accent"/>
+                  <TextBlock Text="Theme" Classes="eyebrow"/>
+                  <WrapPanel x:Name="ThemesPanel"/>
+                  <TextBlock Text="Accent color" Classes="eyebrow" Margin="0,4,0,0"/>
+                  <WrapPanel x:Name="AccentsPanel"/>
+                </StackPanel>
+              </Border>
+              <Border Classes="card">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="DIAGNOSTICS &amp; CONNECTION" Classes="eyebrow"/>
+                  <TextBlock x:Name="UdpStatusText" Classes="caption tabular" TextWrapping="Wrap" Text="Starting transport…"/>
+                  <TextBlock Classes="caption" TextWrapping="Wrap" Text="UDP discovery on 1716, TCP link listener on 1716–1764, protocol v8. Local network and remote-input details live under Permissions &amp; Onboarding."/>
+                  <StackPanel Spacing="3" Margin="0,4,0,0">
+                    <TextBlock Text="LATEST ACTIVITY" Classes="eyebrow"/>
+                    <TextBlock x:Name="ActivityText" Classes="caption" TextWrapping="Wrap" Text="Ready"/>
                   </StackPanel>
-                </Border>
-              </StackPanel>
-            </Border>
-          </StackPanel>
-
-          <!-- FEED -->
-          <StackPanel x:Name="FeedPanel" IsVisible="False" Spacing="14">
-            <Border Classes="card">
-              <StackPanel Spacing="10">
-                <Grid ColumnDefinitions="*,Auto">
-                  <StackPanel><TextBlock Text="GROUPED FOCUS FEED" Classes="eyebrow"/><TextBlock x:Name="FeedSummaryText" Classes="muted" FontSize="12" Text="0 notifications"/></StackPanel>
-                  <Button Grid.Column="1" Content="Clear Feed" Click="OnClearFeedClick"/>
-                </Grid>
-                <TextBox x:Name="FeedSearchBox" Watermark="Search titles, senders, bodies" TextChanged="OnFeedFilterChanged"/>
-                <WrapPanel>
-                  <Button Classes="chip" Tag="all" Content="All" Click="OnFeedCategoryClick"/>
-                  <Button Classes="chip" Tag="messages" Content="Messages" Click="OnFeedCategoryClick"/>
-                  <Button Classes="chip" Tag="calls" Content="Calls" Click="OnFeedCategoryClick"/>
-                  <Button Classes="chip" Tag="apps" Content="Apps" Click="OnFeedCategoryClick"/>
-                  <Button Classes="chip" Tag="system" Content="System" Click="OnFeedCategoryClick"/>
-                </WrapPanel>
-                <TextBlock x:Name="FeedEmptyText" Classes="muted" Text="No notifications yet. Incoming peer notifications appear here with app grouping, category filters and search. Windows notification listener capture is added in Task 4."/>
-                <ItemsControl x:Name="FeedList">
-                  <ItemsControl.ItemTemplate>
-                    <DataTemplate>
-                      <Border Classes="inset" Margin="0,0,0,8">
-                        <Grid ColumnDefinitions="42,*,Auto">
-                          <Border Width="36" Height="36" CornerRadius="12" Background="{DynamicResource AccentSoft}" VerticalAlignment="Top"><TextBlock Text="{Binding Initial}" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
-                          <StackPanel Grid.Column="1" Margin="10,0,10,0" Spacing="2">
-                            <TextBlock Text="{Binding AppName}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/>
-                            <TextBlock Text="{Binding Meta}" Classes="muted" FontSize="11"/>
-                            <TextBlock Text="{Binding Preview}" Foreground="{DynamicResource TextPrimary}" FontSize="13" TextWrapping="Wrap"/>
-                          </StackPanel>
-                          <StackPanel Grid.Column="2"><TextBlock Text="{Binding TimeText}" Classes="muted" FontSize="11"/><TextBlock Text="{Binding Category}" Classes="eyebrow" Margin="0,4,0,0"/></StackPanel>
-                        </Grid>
-                      </Border>
-                    </DataTemplate>
-                  </ItemsControl.ItemTemplate>
-                </ItemsControl>
-              </StackPanel>
-            </Border>
-            <Border Classes="card">
-              <StackPanel Spacing="10">
-                <TextBlock Text="PEOPLE &amp; MESSAGES" Classes="eyebrow"/>
-                <TextBlock x:Name="PeopleSummaryText" Classes="muted" FontSize="12" Text="Pair a phone to sync contacts and SMS conversations."/>
-                <Grid ColumnDefinitions="*,*">
-                  <StackPanel Spacing="6" Margin="0,0,10,0">
-                    <TextBlock Text="CONTACTS" Classes="eyebrow"/>
-                    <TextBlock x:Name="ContactsEmptyText" Classes="muted" FontSize="12" Text="No contacts synced yet."/>
-                    <ItemsControl x:Name="ContactsList">
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                          <Border Classes="inset" Margin="0,0,0,6"><Grid ColumnDefinitions="34,*"><Border Width="28" Height="28" CornerRadius="9" Background="{DynamicResource AccentSoft}"><TextBlock Text="{Binding Initial}" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border><StackPanel Grid.Column="1" Margin="8,0,0,0"><TextBlock Text="{Binding Name}" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/><TextBlock Text="{Binding Detail}" Classes="muted" FontSize="11"/></StackPanel></Grid></Border>
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                </StackPanel>
+              </Border>
+              <Border Classes="card">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="GENERAL &amp; UPDATES" Classes="eyebrow"/>
+                  <TextBlock x:Name="IncomingFolderText" Classes="caption" TextWrapping="Wrap" Text="Incoming files: Downloads\Sethu"/>
+                  <TextBlock x:Name="SettingsVersionText" Classes="cardTitle" Text="Sethu · Windows"/>
+                  <TextBlock x:Name="UpdateStatusText" Classes="caption" TextWrapping="Wrap" Text="Check GitHub for the latest Sethu Windows installer."/>
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button x:Name="CheckUpdatesButton" Classes="actionSecondary" Content="Check for updates" Click="OnCheckUpdatesClick" Width="148"/>
+                    <Button x:Name="DownloadUpdateButton" Classes="primaryAction" Content="Download installer .exe" Click="OnDownloadUpdateClick" IsVisible="False" Width="182"/>
                   </StackPanel>
-                  <StackPanel Grid.Column="1" Spacing="6">
-                    <TextBlock Text="MESSAGES" Classes="eyebrow"/>
-                    <TextBlock x:Name="SmsEmptyText" Classes="muted" FontSize="12" Text="No SMS conversations yet."/>
-                    <ItemsControl x:Name="SmsList">
-                      <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                          <Border Classes="inset" Margin="0,0,0,6"><StackPanel Spacing="2"><TextBlock Text="{Binding Header}" Classes="muted" FontSize="11"/><TextBlock Text="{Binding Body}" Foreground="{DynamicResource TextPrimary}" TextWrapping="Wrap"/></StackPanel></Border>
-                        </DataTemplate>
-                      </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                  </StackPanel>
-                </Grid>
-              </StackPanel>
-            </Border>
-          </StackPanel>
+                </StackPanel>
+              </Border>
+            </StackPanel>
 
-          <!-- SETTINGS -->
-          <StackPanel x:Name="SettingsPanel" IsVisible="False" Spacing="14">
-            <Border Classes="card">
-              <StackPanel Spacing="10">
-                <TextBlock Text="THIS PC" Classes="eyebrow"/>
-                <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
-                  <TextBlock Text="Device name" Classes="muted" VerticalAlignment="Center" Margin="0,3,14,3"/>
-                  <TextBox x:Name="DeviceNameBox" Grid.Column="1" Margin="0,3"/>
-                  <Button x:Name="SaveNameButton" Grid.Column="2" Content="Save" Click="OnSaveNameClick" Margin="8,3,0,3"/>
-                  <TextBlock Grid.Row="1" Text="Device ID" Classes="muted" Margin="0,3,14,3"/>
-                  <TextBlock x:Name="SettingsIdText" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Foreground="{DynamicResource TextPrimary}" Margin="0,3" TextWrapping="Wrap"/>
-                </Grid>
-              </StackPanel>
-            </Border>
-            <Border Classes="card">
-              <StackPanel Spacing="10">
-                <TextBlock Text="APPEARANCE" Classes="eyebrow"/>
-                <TextBlock x:Name="ThemeSummaryText" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Text="Theme Catppuccin · White accent"/>
-                <TextBlock Text="Theme" Classes="eyebrow"/>
-                <WrapPanel x:Name="ThemesPanel"/>
-                <TextBlock Text="Accent color" Classes="eyebrow" Margin="0,4,0,0"/>
-                <WrapPanel x:Name="AccentsPanel"/>
-              </StackPanel>
-            </Border>
-            <Border Classes="card">
-              <StackPanel Spacing="8">
-                <TextBlock Text="GENERAL &amp; UPDATES" Classes="eyebrow"/>
-                <TextBlock x:Name="IncomingFolderText" Classes="muted" TextWrapping="Wrap" Text="Incoming files: Downloads\Sethu"/>
-                <TextBlock x:Name="SettingsVersionText" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" Text="Sethu · Windows preview"/>
-                <TextBlock x:Name="UpdateStatusText" Classes="muted" TextWrapping="Wrap" Text="Check GitHub for the latest Sethu Windows installer."/>
-                <WrapPanel>
-                  <Button x:Name="CheckUpdatesButton" Content="Check for updates" Click="OnCheckUpdatesClick" Margin="0,0,8,4"/>
-                  <Button x:Name="DownloadUpdateButton" Content="Download installer .exe" Click="OnDownloadUpdateClick" IsVisible="False" Margin="0,0,8,4"/>
-                </WrapPanel>
-              </StackPanel>
-            </Border>
-          </StackPanel>
+            <!-- ============ PERMISSIONS ============ -->
+            <StackPanel x:Name="PermissionsPanel" IsVisible="False" Spacing="14">
+              <Border Classes="card">
+                <StackPanel Spacing="7">
+                  <TextBlock Text="LOCAL NETWORK SERVICE" Classes="eyebrow"/>
+                  <TextBlock x:Name="PermissionNetworkText" Classes="cardTitle" TextWrapping="Wrap"/>
+                  <TextBlock Classes="caption" TextWrapping="Wrap" Text="Allow Sethu through Windows Defender Firewall for Private networks so discovery and TLS connections work. Discovery uses UDP 1716 + mDNS _sethu._udp; connections use TCP 1716–1764."/>
+                </StackPanel>
+              </Border>
+              <Border Classes="card">
+                <StackPanel Spacing="7">
+                  <TextBlock Text="NOTIFICATIONS" Classes="eyebrow"/>
+                  <TextBlock Text="Windows notifications active" Classes="cardTitle" Foreground="#6EE7B7"/>
+                  <TextBlock Classes="caption" TextWrapping="Wrap" Text="Incoming peer notifications appear in Focus Feed and raise Windows toasts. Local Windows app notifications are captured through the UserNotificationListener helper when Windows allows access."/>
+                </StackPanel>
+              </Border>
+              <Border Classes="card">
+                <StackPanel Spacing="7">
+                  <TextBlock Text="REMOTE INPUT &amp; SYSTEM ACTIONS" Classes="eyebrow"/>
+                  <TextBlock Text="Opt-in only" Classes="cardTitle"/>
+                  <TextBlock Classes="caption" TextWrapping="Wrap" Text="Remote pointer and keyboard use SendInput; media and volume use SMTC/CoreAudio. Destructive rules remain off by default; Step Away lock uses Windows LockWorkStation."/>
+                </StackPanel>
+              </Border>
+            </StackPanel>
 
-          <!-- PERMISSIONS -->
-          <StackPanel x:Name="PermissionsPanel" IsVisible="False" Spacing="14">
-            <Border Classes="card"><StackPanel Spacing="9"><TextBlock Text="LOCAL NETWORK SERVICE" Classes="eyebrow"/><TextBlock x:Name="PermissionNetworkText" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}" TextWrapping="Wrap"/><TextBlock Classes="muted" TextWrapping="Wrap" Text="Allow Sethu through Windows Defender Firewall for Private networks so discovery and TLS connections work. Discovery uses UDP 1716 + mDNS _sethu._udp; connections use TCP 1716–1764."/></StackPanel></Border>
-            <Border Classes="card"><StackPanel Spacing="9"><TextBlock Text="NOTIFICATIONS" Classes="eyebrow"/><TextBlock Text="Windows notifications active" FontWeight="SemiBold" Foreground="{DynamicResource SuccessBrush}"/><TextBlock Classes="muted" TextWrapping="Wrap" Text="Incoming peer notifications show in Focus Feed and raise Windows toasts. Local Windows app notifications are captured through the UserNotificationListener helper when Windows allows access."/></StackPanel></Border>
-            <Border Classes="card"><StackPanel Spacing="9"><TextBlock Text="REMOTE INPUT &amp; SYSTEM ACTIONS" Classes="eyebrow"/><TextBlock Text="Opt-in only" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/><TextBlock Classes="muted" TextWrapping="Wrap" Text="Remote pointer/keyboard uses SendInput and media/volume uses SMTC/CoreAudio. Destructive rules remain off by default; Step Away lock uses Windows LockWorkStation."/></StackPanel></Border>
-          </StackPanel>
-
-          <!-- HELP -->
-          <StackPanel x:Name="HelpPanel" IsVisible="False" Spacing="14">
-            <Border Classes="card"><StackPanel Spacing="10"><TextBlock Text="HELP &amp; ABOUT" Classes="eyebrow"/><TextBlock Text="Sethu for Windows · protocol v8" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource TextPrimary}"/><TextBlock Classes="muted" TextWrapping="Wrap" Text="Sethu for Windows mirrors the macOS/Android Continuity Surfaces: Bridge, Drop, Remote, Feed and the eight Sethu services. UDP/mDNS/manual discovery, pinned TLS, pairing and paired reconnect are active in the core."/><TextBlock Classes="muted" TextWrapping="Wrap" Text="• Windows uses native tray, toast, media, input and lock APIs instead of macOS AppKit or Android surfaces.&#10;• All packet identifiers are sethu.* only and interoperate with current Sethu macOS and Android builds.&#10;• Sharing input devices and Virtual Monitor are not supported features."/></StackPanel></Border>
-          </StackPanel>
-        </Grid>
-      </ScrollViewer>
+            <!-- ============ HELP ============ -->
+            <StackPanel x:Name="HelpPanel" IsVisible="False" Spacing="14">
+              <Border Classes="card">
+                <StackPanel Spacing="10">
+                  <TextBlock Text="HELP &amp; ABOUT" Classes="eyebrow"/>
+                  <TextBlock Text="Sethu for Windows · Fluent Continuity" FontSize="18" FontWeight="SemiBold"/>
+                  <TextBlock Classes="caption" TextWrapping="Wrap" Text="Sethu for Windows mirrors the macOS and Android Continuity surfaces: Spatial Bridge, Drop &amp; Vault, Studio Remote, Focus Feed and the negotiated Sethu services."/>
+                  <TextBlock Classes="caption" TextWrapping="Wrap" Text="• Native Windows tray, toast, media, input and lock APIs are used in place of AppKit or Android surfaces."/>
+                  <TextBlock Classes="caption" TextWrapping="Wrap" Text="• All packet identifiers use sethu.* and interoperate with current macOS and Android builds."/>
+                  <TextBlock Classes="caption" TextWrapping="Wrap" Text="• Sharing input devices and Virtual Monitor are not supported features."/>
+                </StackPanel>
+              </Border>
+            </StackPanel>
+          </Grid>
+        </ScrollViewer>
+      </Grid>
     </Grid>
 
-  <Border x:Name="OtpCard" Grid.Column="1" HorizontalAlignment="Right" VerticalAlignment="Top"
-          Margin="0,86,24,0" Width="330" Classes="card" IsVisible="False">
-    <StackPanel Spacing="6">
-      <TextBlock Text="VERIFICATION CODE" Classes="eyebrow"/>
-      <TextBlock x:Name="OtpCodeText" FontSize="28" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}"/>
-      <TextBlock x:Name="OtpSourceText" Classes="muted" FontSize="12" TextWrapping="Wrap"/>
-      <WrapPanel>
-        <Button Content="Copy code" Click="OnCopyOtpClick" Margin="0,0,8,4"/>
-        <Button Content="Dismiss" Click="OnDismissOtpClick" Margin="0,0,0,4"/>
-      </WrapPanel>
-    </StackPanel>
-  </Border>
-</Grid>
+    <!-- OTP HUD -->
+    <Border x:Name="OtpCard" HorizontalAlignment="Right" VerticalAlignment="Top"
+            Margin="0,88,26,0" Width="300" Classes="card" IsVisible="False" BoxShadow="0 18 44 0 #55000000">
+      <StackPanel Spacing="6">
+        <TextBlock Text="VERIFICATION CODE" Classes="eyebrow"/>
+        <TextBlock x:Name="OtpCodeText" Classes="tabular" FontSize="28" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}"/>
+        <TextBlock x:Name="OtpSourceText" Classes="caption" TextWrapping="Wrap"/>
+        <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,4,0,0">
+          <Button Classes="primaryAction" Content="Copy code" Click="OnCopyOtpClick" Width="106" Height="34" Padding="10,5" HorizontalAlignment="Left"/>
+          <Button Classes="actionSecondary" Content="Dismiss" Click="OnDismissOtpClick" Width="88" Height="34" Padding="10,5" HorizontalAlignment="Left"/>
+        </StackPanel>
+      </StackPanel>
+    </Border>
+  </Grid>
 </Window>
