@@ -27,8 +27,8 @@ This release fixes mirrored phone notifications being dropped or delivered silen
 
 - `Sethu-1.1.28-unsigned.dmg` — macOS app, ad-hoc signed, not Developer ID notarized. 3,789,728 bytes. SHA-256 `85209702f1bcf2fc8f1d2a4b8b425539d1fa2a2895b8e9719c3083e535184cc3`
 - `Sethu-1.1.28-android.apk` — Android companion, release-signed. 1,079,959 bytes. SHA-256 `91859284944511d3471d07bede0556f714a08cc175f210b23d17ba200f9adbbd`
-- `Sethu-1.1.28-win-x64-preview.exe` — Windows preview app (self-contained x64), built by GitHub Actions CI. PENDING_WINDOWS_PREVIEW
-- `Sethu-Setup-1.1.28-win-x64.exe` — Windows Inno Setup installer, built by GitHub Actions CI. PENDING_WINDOWS_SETUP
+- `Sethu-1.1.28-win-x64-preview.exe` — Windows preview app (self-contained x64), built by GitHub Actions CI. 45,308,889 bytes. SHA-256 `fa611d46b574b6cb0b678ab9ab768256e9881882bb9b8a79fdc2aec08405fd9d`
+- `Sethu-Setup-1.1.28-win-x64.exe` — Windows Inno Setup installer, built by GitHub Actions CI. 40,529,694 bytes. SHA-256 `fc1efae680ea0f68756dbc0f70387605e882384e5f4ff71b39a0b985fe277922`
 - `SHA256SUMS.txt` — combined checksums for all four files; `SHA256SUMS-windows-preview.txt` for Windows files.
 
 Verify with `shasum -a 256 -c SHA256SUMS.txt`.
@@ -37,7 +37,7 @@ Verify with `shasum -a 256 -c SHA256SUMS.txt`.
 
 - macOS: **247/247** XCTest tests pass (including the new duplicate notification presentation test and 1.1.27 fragmentation tests); Release build succeeds.
 - Android: **104/104** JVM unit tests pass; release APK builds and verifies as `versionName 1.1.28`, `versionCode 30`; `:app:lintRelease` 0 errors.
-- Windows: **39/39** Core tests plus preview build and installer smoke in the tag-triggered GitHub Actions run.
+- Windows: **39/39** Core tests plus preview build and installer silent install/uninstall smoke passed in tag-triggered GitHub Actions run `52680393856` (windows job success).
 - Source fingerprint `9ebf8ac9eb9eec54cf2f`.
 
 ## Install
