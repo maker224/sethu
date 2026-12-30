@@ -38,7 +38,8 @@ This release increments the visible version to **1.1.23 / build 25 / versionCode
 
 - `Sethu-1.1.23-unsigned.dmg` — macOS app, ad-hoc signed, not Developer ID notarized. 3,767,377 bytes. SHA-256 `dc4479f37826abf1527e2d356e4a025fa562788f59368bd93a1be674a7a02b08`
 - `Sethu-1.1.23-android.apk` — Android companion, release-signed. 1,076,883 bytes. SHA-256 `3f1df879e0d754887ee6eff6f88f4741899051605d741b9ea8649f88ffdcffaa`
-- Windows preview and installer are built by the tag-triggered GitHub Actions Release workflow; see the release assets and `SHA256SUMS.txt` for exact sizes and SHA-256 digests.
+- `Sethu-1.1.23-win-x64-preview.exe` — Windows preview app (self-contained x64), built by GitHub Actions CI. 45,308,890 bytes. SHA-256 `37fa35afcbccc3bd14ecb7dc035d97b48cd631a489f8bce4204e2c0965144716`
+- `Sethu-Setup-1.1.23-win-x64.exe` — Windows Inno Setup installer, built by GitHub Actions CI. 40,530,104 bytes. SHA-256 `f7316d88a1e05ae8eb2cbef32f39ced6a259126bbcdf0d6a4bc9d089f619e543`
 - `SHA256SUMS.txt` — combined checksums for all four files; `SHA256SUMS-windows-preview.txt` for Windows files.
 
 Verify with `shasum -a 256 -c SHA256SUMS.txt`.
@@ -47,7 +48,7 @@ Verify with `shasum -a 256 -c SHA256SUMS.txt`.
 
 - macOS: **242/242** XCTest tests pass (2 new tests: discovery-reply wire flag, manual endpoint persistence; service announcement access round-trip and plugin access event); Release build succeeds.
 - Android: **103/103** JVM unit tests pass (new `SethuServicesSupportTest` access-announcement test); release APK builds and verifies as `versionName 1.1.23`, `versionCode 25`; `:app:lintRelease` 0 errors.
-- Windows: **39/39** Core tests pass via GitHub Actions Release workflow.
+- Windows: **39/39** Core tests, preview build and installer silent install/uninstall smoke passed in GitHub Actions run `52574973085` (android + windows jobs succeeded; macOS runner job cancelled, release published manually from verified local DMG/APK plus CI Windows artifacts).
 - Source fingerprint `fe31f5634cf4f120fcdc`.
 
 ## Install
