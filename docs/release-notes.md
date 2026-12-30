@@ -22,15 +22,15 @@ macOS SecureTransport asked its read callback for a 5-byte TLS record header, th
 - **Tests added (`FragmentedTLSReadTests`):**
   - A fragmenting TCP proxy forwards every read as a 5-byte teaser, a delay, then small chunks. A 30 KB packet and a burst of 8 packets must survive. The old 1.1.26 callback fails this test with `tlsHandshakeTimedOut` / `tlsReadFailed(-50)`; the fix passes.
   - A record delayed 2.5 s in the middle must complete and leave the link usable.
-- **Live verification:** debug build with this fix connected to the real phone running 1.1.26. Logs showed one `Connected to …` and **zero** `Active link closed` / `Disconnected` entries for the entire 2+ minute run.
+- **Live verification:** debug build with this fix connected to the real phone running 1.1.26. Logs showed one `Connected to …` and **zero** `Active link closed` / `Disconnected` entries for the entire 2 m 37 s run. The installed Release **1.1.27 (build 29)** at `/Applications/Sethu.app` then held the same phone on one TCP session for **4 m 53 s** with one `Connected to …` and zero closes.
 - **Suites:** macOS **246/246**, Android **104/104**, Android lint 0 errors.
 
 ## Downloadables
 
 - `Sethu-1.1.27-unsigned.dmg` — macOS app, ad-hoc signed, not Developer ID notarized. 3,785,431 bytes. SHA-256 `2b0912ab3c91a7f781b5476e14ae7ab05d3b0b0866ca4d38c63a340cb74779fb`
 - `Sethu-1.1.27-android.apk` — Android companion, release-signed. 1,077,915 bytes. SHA-256 `72c6d720a3eb2cf0073e84db1c7b85b82fbf93f572b211a81c14624294e14f8c`
-- `Sethu-1.1.27-win-x64-preview.exe` — Windows preview app (self-contained x64), built by GitHub Actions CI. PENDING_WINDOWS_PREVIEW
-- `Sethu-Setup-1.1.27-win-x64.exe` — Windows Inno Setup installer, built by GitHub Actions CI. PENDING_WINDOWS_SETUP
+- `Sethu-1.1.27-win-x64-preview.exe` — Windows preview app (self-contained x64), built by GitHub Actions CI. 45,308,890 bytes. SHA-256 `05a418da6f6a768688f0abea7cb5fbe3d8393783c64f92d630e72d6c461a2359`
+- `Sethu-Setup-1.1.27-win-x64.exe` — Windows Inno Setup installer, built by GitHub Actions CI. 40,530,209 bytes. SHA-256 `b2cb707750cdd3d97572c0ece385e10e57ffefee0da8432c67af73a5a25115bc`
 - `SHA256SUMS.txt` — combined checksums for all four files; `SHA256SUMS-windows-preview.txt` for Windows files.
 
 Verify with `shasum -a 256 -c SHA256SUMS.txt`.
@@ -39,7 +39,7 @@ Verify with `shasum -a 256 -c SHA256SUMS.txt`.
 
 - macOS: **246/246** XCTest tests pass (including the two fragmentation regression tests and stalled-handshake timeout); Release build succeeds.
 - Android: **104/104** JVM unit tests pass; release APK builds and verifies as `versionName 1.1.27`, `versionCode 29`; `:app:lintRelease` 0 errors.
-- Windows: **39/39** Core tests plus preview build and installer smoke in the tag-triggered GitHub Actions run.
+- Windows: **39/39** Core tests plus preview build and installer silent install/uninstall smoke passed in tag-triggered GitHub Actions run `52669689019` (windows job success).
 - Source fingerprint `bfc820ea12ae135e9179`.
 
 ## Install
