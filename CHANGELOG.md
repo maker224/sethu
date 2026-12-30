@@ -2,6 +2,12 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.1.24] - 2026-12-30
+
+- **macOS sidebar cleanup:** removed the Settings row from the sidebar panel (Settings remains available from the menu-bar gear and ⌘,).
+- **Sidebar Shortcuts section:** added a compact Shortcuts list below Help showing Settings `⌘,`, Refresh Devices `⇧⌘R`, and Ping Selected Device `⇧⌘P`; the Help page shortcuts list is updated to match.
+- **Version:** 1.1.24 build 26 / Android versionCode 26 / Windows 1.1.24.26; fingerprint `95f60e230b86dfeac980`; macOS 242/242 tests, Android 103/103, lint 0 errors.
+
 ## [1.1.23] - 2026-12-29
 
 - **Manual IP connections fixed (macOS + Android):** manual endpoints on macOS persist across launches, are re-probed every 3s, seed disconnected paired devices on launch and dial immediately from "Add device by IP"; both platforms now send a rate-limited unicast identity reply to received identity packets (flagged `discoveryReply`) so discovery succeeds when broadcasts are filtered; Android manual hosts use UDP 1716 and hold Wi-Fi multicast/high-performance locks; Android Settings adds a disable-battery-optimization action.

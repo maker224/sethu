@@ -62,12 +62,13 @@ struct ContentView: View {
                         Label("Pasteboard Timeline", systemImage: "doc.on.clipboard")
                             .badge(model.pasteboardHistory.count)
                             .tag(SidebarSelection.pasteboard)
-                        SettingsLink {
-                            Label("Settings", systemImage: "gearshape")
-                        }
-                        .help("Open Sethu settings (⌘,)")
                         Label("Help", systemImage: "questionmark.circle")
                             .tag(SidebarSelection.help)
+                    }
+                    Section("Shortcuts") {
+                        shortcutRow("Settings", keys: "⌘,")
+                        shortcutRow("Refresh Devices", keys: "⇧⌘R")
+                        shortcutRow("Ping Selected Device", keys: "⇧⌘P")
                     }
                 }
                 .scrollContentBackground(.hidden)
@@ -212,6 +213,25 @@ struct ContentView: View {
         .overlay(alignment: .topTrailing) {
             OTPGlassHUD(model: model)
         }
+    }
+
+    private func shortcutRow(_ title: String, keys: String) -> some View {
+        HStack(spacing: 8) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            Spacer(minLength: 6)
+            Text(keys)
+                .font(.system(.caption2, design: .rounded).weight(.semibold))
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+        }
+        .selectionDisabled(true)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("\(title), shortcut \(keys)")
     }
 
     private func applyRequestedSidebarRoute() {
@@ -463,7 +483,9 @@ struct HelpView: View {
                 }
                 GroupBox("Shortcuts") {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Ping: ⇧⌘P (when a connected device is selected)")
+                        Text("Settings: ⌘,")
+                        Text("Refresh devices: ⇧⌘R")
+                        Text("Ping selected device: ⇧⌘P (when a connected device is selected)")
                         Text("Send file/text: use the Share panel in the device detail.")
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(4)
                 }

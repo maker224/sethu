@@ -59,4 +59,4 @@ Verify with `shasum -a 256 -c SHA256SUMS.txt`.
 
 For connection issues: use **Add device by IP** on either device; with 1.1.23 on both sides a single manual IP is enough even when Wi-Fi client isolation blocks broadcasts. If the router blocks all unicast client-to-client traffic in both directions, use a hotspot/Tailscale or the optional self-hosted Relay for messages/control.
 
-<!-- sethu-release: {"android":{"build":25,"fingerprint":"fe31f5634cf4f120fcdc","version":"1.1.23"},"macos":{"build":25,"fingerprint":"fe31f5634cf4f120fcdc","version":"1.1.23"}} -->
+<!-- sethu-release: {"android":{"build":26,"fingerprint":"95f60e230b86dfeac980","version":"1.1.24"},"macos":{"build":26,"fingerprint":"95f60e230b86dfeac980","version":"1.1.24"}} -->
