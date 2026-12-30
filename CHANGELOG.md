@@ -2,6 +2,14 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.1.26] - 2026-12-30
+
+- **Connection flipping root cause:** Android's `TlsConnection.writeBytes` passed up to the full remaining packet buffer to `SSLEngine.wrap`, so large responses (SMS conversations, system volume list, initial state bursts) were emitted as **16,408-byte TLS 1.2 ciphertext records** (observed `17 03 03 40 18`). Apple's SecureTransport `SSLRead` on macOS rejected these records with `errSecParam` (`tlsReadFailed(-50)`), closing the link ~50–300ms after connect; Android then saw `Broken pipe`/`Connection reset` and reconnected, producing the endless Connected/Disconnected flipping.
+- **Android fix:** `TlsConnection.writeBytes` now wraps at most **8 KiB of plaintext per TLS record**, keeping ciphertext records below 16 KiB for Apple SecureTransport compatibility.
+- **macOS hardening:** `TLSChannel.readNextPacket` reads with a 64 KiB buffer (larger than any TLS 1.2 record); `readRaw` reuses its buffer across `errSSLWouldBlock` retries and holds the TLS I/O lock across mid-record partial reads so concurrent `SSLWrite` cannot interleave with a pending `SSLRead` (another source of `errSecParam`/`-50`). Added idle-after-burst, concurrent bidirectional read/write, and large multi-record packet transport tests.
+- **Android tests:** added concurrent multi-thread `writeLine` framing test (`PayloadChannelTest`).
+- **Version:** 1.1.26 build 28 / Android versionCode 28 / Windows 1.1.26.28; fingerprint `cb46410221a628b6f0fe`; macOS 244/244 tests, Android 104/104, lint 0 errors.
+
 ## [1.1.25] - 2026-12-30
 
 - **Connection stability (macOS):** made `AppModel.start()` re-entrancy-safe and shared it process-wide so launch/window restoration cannot create two DeviceManager/DiscoveryService stacks (duplicate UDP sockets + TCP listeners 1716/1717) that fight over the same phone link; guarded duplicate status-bar controllers. Fixed inbound link adoption overwriting the peer's listening TCP port with its ephemeral source port (which broke reconnects/manual IP).

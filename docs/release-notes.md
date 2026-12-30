@@ -46,4 +46,4 @@ Verify with `shasum -a 256 -c SHA256SUMS.txt`.
 
 After installing Android 1.1.25, open Sethu on the phone and leave it open for ~10 seconds. The Mac log will then show `Peer access status ... appVersion=1.1.25,lastEvent=...` (and `lastCrash=...` if the phone app is crashing), which identifies the exact phone-side disconnect cause.
 
-<!-- sethu-release: {"android":{"build":27,"fingerprint":"c76a66c6e5579d59ce2a","version":"1.1.25"},"macos":{"build":27,"fingerprint":"c76a66c6e5579d59ce2a","version":"1.1.25"}} -->
+<!-- sethu-release: {"android":{"build":28,"fingerprint":"cb46410221a628b6f0fe","version":"1.1.26"},"macos":{"build":28,"fingerprint":"cb46410221a628b6f0fe","version":"1.1.26"}} -->

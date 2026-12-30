@@ -11,10 +11,10 @@
     <ApplicationIcon />
     <BuiltInComInteropSupport>true</BuiltInComInteropSupport>
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
-    <Version>1.1.25</Version>
-    <AssemblyVersion>1.1.25.27</AssemblyVersion>
-    <FileVersion>1.1.25.27</FileVersion>
-    <InformationalVersion>1.1.25-windows-preview</InformationalVersion>
+    <Version>1.1.26</Version>
+    <AssemblyVersion>1.1.26.28</AssemblyVersion>
+    <FileVersion>1.1.26.28</FileVersion>
+    <InformationalVersion>1.1.26-windows-preview</InformationalVersion>
   </PropertyGroup>
 
   <ItemGroup>

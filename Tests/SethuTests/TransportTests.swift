@@ -605,4 +605,19 @@ final class TransportTests: XCTestCase {
             XCTAssertEqual(reply?.body["message"]?.stringValue, "b-\(index)")
         }
     }
+
+    func testLargePacketAcrossMultipleTLSRecords() async throws {
+        let a = try makePeer(name: "Alice Mac")
+        let b = try makePeer(name: "Bob Phone")
+        let (linkA, linkB, listener) = try await establishLinks(a: a, b: b, isPaired: true)
+        defer { linkA.close(); linkB.close(); listener.stop() }
+
+        let large = String(repeating: "x", count: 220_000)
+        let sendTask = Task.detached {
+            try linkA.send(NetworkPacket(type: PacketTypes.ping, body: ["message": .string(large)]))
+        }
+        let packet = try linkB.readNextPacket()
+        try await sendTask.value
+        XCTAssertEqual(packet?.body["message"]?.stringValue?.count, large.count)
+    }
 }

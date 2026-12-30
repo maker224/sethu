@@ -5,9 +5,31 @@ import Security
 /// Raw socket pointer passed to SecureTransport I/O callbacks.
 final class TLSSocketBox: @unchecked Sendable {
     let fd: Int32
+    private let statsLock = NSLock()
+    private var bytesReadInCurrentCall = 0
 
     init(fd: Int32) {
         self.fd = fd
+    }
+
+    func resetReadStats() {
+        statsLock.lock()
+        bytesReadInCurrentCall = 0
+        statsLock.unlock()
+    }
+
+    func addBytesRead(_ count: Int) {
+        statsLock.lock()
+        bytesReadInCurrentCall += count
+        statsLock.unlock()
+    }
+
+    func takeBytesRead() -> Int {
+        statsLock.lock()
+        let value = bytesReadInCurrentCall
+        bytesReadInCurrentCall = 0
+        statsLock.unlock()
+        return value
     }
 }
 
@@ -22,6 +44,7 @@ private func kdcSSLReadCallback(
         let count = recv(box.fd, data, requested, 0)
         if count > 0 {
             dataLength.pointee = count
+            box.addBytesRead(count)
             return errSecSuccess
         }
         if count == 0 {
@@ -290,34 +313,67 @@ public final class TLSChannel: @unchecked Sendable {
     /// Reads up to `maxBytes` decrypted bytes. Returns nil on clean EOF.
     public func readRaw(maxBytes: Int) throws -> Data? {
         let size = max(1, maxBytes)
+        // SecureTransport is not safe for concurrent SSLRead/SSLWrite when a
+        // read ends with errSSLWouldBlock after consuming part of a TLS record.
+        // Once the read callback has consumed bytes without producing app
+        // data, keep ioLock held across the poll/SSLRead retries until the
+        // record completes so a writer cannot interleave an SSLWrite between
+        // partial-record reads (which surfaces as errSecParam / -50).
+        var buffer = [UInt8](repeating: 0, count: size)
+        ioLock.lock()
+        var lockHeld = true
+        defer {
+            if lockHeld { ioLock.unlock() }
+        }
         while true {
-            var buffer = [UInt8](repeating: 0, count: size)
-            var processed = 0
-            ioLock.lock()
             if isClosed() {
+                lockHeld = false
                 ioLock.unlock()
                 throw TransportError.connectionClosed
             }
             guard let currentContext = currentContext() else {
+                lockHeld = false
                 ioLock.unlock()
                 throw TransportError.connectionClosed
             }
+            var processed = 0
+            box.resetReadStats()
             let status: OSStatus = buffer.withUnsafeMutableBytes { rawBuffer in
                 guard let base = rawBuffer.baseAddress else { return errSecSuccess }
                 return kdcSSLRead(currentContext, base, size, &processed)
             }
-            ioLock.unlock()
+            let rawConsumed = box.takeBytesRead()
             if processed > 0 {
+                lockHeld = false
+                ioLock.unlock()
                 return Data(buffer[0..<processed])
             }
             switch status {
             case errSecSuccess, errSSLWouldBlock:
-                // Release ioLock and wait for socket readability so concurrent
-                // writers can use the SSLContext while we wait for peer data.
+                if rawConsumed > 0 {
+                    // Mid-record partial read: hold ioLock while waiting for
+                    // the remaining record bytes.
+                    do {
+                        try waitForIO(events: Int16(POLLIN))
+                    } catch {
+                        lockHeld = false
+                        ioLock.unlock()
+                        throw error
+                    }
+                    continue
+                }
+                lockHeld = false
+                ioLock.unlock()
                 try waitForIO(events: Int16(POLLIN))
+                ioLock.lock()
+                lockHeld = true
             case errSSLClosedGraceful, errSSLClosedNoNotify, errSSLClosedAbort:
+                lockHeld = false
+                ioLock.unlock()
                 return nil
             default:
+                lockHeld = false
+                ioLock.unlock()
                 throw TransportError.tlsReadFailed(status)
             }
         }
@@ -375,7 +431,10 @@ public final class TLSChannel: @unchecked Sendable {
             if !pendingPackets.isEmpty {
                 return pendingPackets.removeFirst()
             }
-            guard let chunk = try readRaw(maxBytes: 16_384), !chunk.isEmpty else {
+            // Pass a buffer larger than a maximum TLS 1.2 record (Android's
+            // SSLEngine can emit 16,408-byte ciphertext records); a 16 KiB
+            // buffer makes SecureTransport SSLRead fail with errSecParam (-50).
+            guard let chunk = try readRaw(maxBytes: 65_536), !chunk.isEmpty else {
                 return nil
             }
             let packets = try framer.append(chunk)
