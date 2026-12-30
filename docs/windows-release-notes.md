@@ -53,11 +53,13 @@ Drop & Vault, Studio Remote, Focus Feed, Settings, Permissions & Onboarding and 
 
 ## Downloadables
 
-- `Sethu-1.2.0-win-x64-preview.exe` — self-contained Windows x64 preview app. 45,321,273 bytes. SHA-256 `0fbaa3c65dbafee5368ee224740acfcddf87ff6a21adb0fd6dc913a116af9ec4`
-- `Sethu-Setup-1.2.0-win-x64.exe` — Windows Inno Setup installer, built and smoke-tested by the Windows-only GitHub Actions workflow. 40,541,149 bytes. SHA-256 `3ce947b0c36b6e9f51f43ea218bfb4e57fa0cb68e04a01c109a1cd5bdf9295ff`
+- `Sethu-1.2.0-win-x64-preview.exe` — self-contained Windows x64 preview app. 45,321,271 bytes. SHA-256 `7aaca37e6d2bfad190242d6bf83b3c0554602e120a8a8a9e8ab41f00fabf13b6`
+- `Sethu-Setup-1.2.0-win-x64.exe` — Windows Inno Setup installer, built and smoke-tested by the Windows-only GitHub Actions workflow. 40,541,294 bytes. SHA-256 `2be187e6d76d2834e55ecb5ef01c41e570ce7dcf2e7884d1fdc3cc127f3c9594`
 - `SHA256SUMS-windows.txt` — combined checksum for preview + installer.
 - `SHA256SUMS-windows-preview.txt` — checksum for the preview executable.
 
 ## Install / update
 
-Run `Sethu-Setup-1.2.0-win-x64.exe` (recommended) or `Sethu-1.2.0-win-x64-preview.exe`. Existing Windows installs can update in place; **Settings → Check for Updates** will offer **1.2.0** from the Windows-only release. macOS and Android stay on 1.1.28 and will not be offered this Windows-only release.
+Release: https://github.com/maker224/sethu/releases/tag/vv1.2.0
+
+Run `Sethu-Setup-1.2.0-win-x64.exe` (recommended) or `Sethu-1.2.0-win-x64-preview.exe`. Existing Windows 1.1.28 installs can update in place: **Settings → Check for Updates** now sees **Sethu 1.2.0** and offers **Download installer .exe** (the release tag `vv1.2.0` is required because the shipped 1.1.28 updater strips all leading `v` characters, while macOS/Android strip one `v` and ignore the tag). macOS and Android stay on 1.1.28 and are not offered this Windows-only release.
