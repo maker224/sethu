@@ -35,14 +35,14 @@ This release makes updates happen **inside each app** on every platform and remo
 
 - macOS: **248/248** XCTest tests pass, including new `InAppUpdaterCleanupTests` (stale staging/backup cleanup + backup restore).
 - Android: **105/105** JVM tests pass, including new `UpdateCacheSupport` cache-cleanup test; `:app:lintRelease` 0 errors.
-- Windows: **40/40** Core xUnit tests pass; Windows Release CI build + installer smoke test run on tag `v1.2.1`.
+- Windows: **40/40** Core xUnit tests pass; Windows Release CI run `52713322286` built preview + installer and passed the silent install/uninstall smoke test.
 
 ## Downloadables
 
 - `Sethu-1.2.1-unsigned.dmg` — macOS app, ad-hoc signed. 3,791,926 bytes. SHA-256 `2847208746d55e32b76a5d77deb63361cc591f38108b55f93e1770a82b2c8e99`
 - `Sethu-1.2.1-android.apk` — Android companion, release-signed. 1,078,163 bytes. SHA-256 `d2a947e1724e0dbf22fc049e6c03fd2df9155c7e7fd059ee594af88ba4a26341`
-- `Sethu-1.2.1-win-x64-preview.exe` — Windows preview app. PENDING_WINDOWS_PREVIEW
-- `Sethu-Setup-1.2.1-win-x64.exe` — Windows Inno Setup installer. PENDING_WINDOWS_SETUP
+- `Sethu-1.2.1-win-x64-preview.exe` — Windows preview app. 45,325,669 bytes. SHA-256 `47508b530881dc49c54645410111cbc141703dbe774523b955f4d79371eeb634`
+- `Sethu-Setup-1.2.1-win-x64.exe` — Windows Inno Setup installer. 40,545,193 bytes. SHA-256 `4e2abf21ac458841204f0d6f11638bb6c8ca55b38c47a577fe2fa71e109ec747`
 - `SHA256SUMS.txt` — combined checksums for all four files; `SHA256SUMS-windows-preview.txt` for Windows files.
 
 Source fingerprint: `2e74a262d0071842c536`.

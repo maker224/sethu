@@ -5,7 +5,7 @@ same Sethu-owned protocol v8 and eight-service catalog as the macOS and Android
 apps. This folder is intentionally isolated from the SwiftUI/Xcode macOS app
 and the Android Gradle project.
 
-## Current milestone — Windows 1.2.0 Fluent UI Overhaul
+## Current milestone — Windows 1.2.1 In-App Self-Updates
 
 - Windows 11 Fluent / WinUI 3-inspired shell with Mica/Acrylic tinted backdrop,
   frosted layered cards, specular 1px borders, cyan-blue accents, Inter typography
@@ -20,6 +20,7 @@ and the Android Gradle project.
 - Horizontally scrollable compact Sethu Services strip with color-coded statuses.
 - Restyled Drop & Vault, Studio Remote, Focus Feed, Settings (with diagnostics),
   Permissions and Help surfaces sharing the same design system.
+- Windows 1.2.1 adds the full in-app updater: Update Now downloads internally to `%TEMP%\SethuUpdate`, verifies SHA-256 + size, runs a hidden silent Inno Setup replace after exit, deletes the temp installer and old Sethu download artifacts, and relaunches the installed app. No browser or Downloads file.
 - Windows-only release workflow (`vv*` tags) and updater tag parsing;
   macOS/Android releases remain untouched.
 - Live `SethuNode` integration: UDP/manual discovery, TCP listener, pinned mutual
@@ -44,9 +45,9 @@ Requirements: .NET SDK 8.
 
 Artifacts:
 
-- `dist/Sethu-1.2.0-win-x64-preview.exe` — self-contained single-file
+- `dist/Sethu-1.2.1-win-x64-preview.exe` — self-contained single-file
   win-x64 executable (Windows 10/11 x64), built with
-  `./Windows/scripts/build-windows.sh 1.2.0`.
+  `./Windows/scripts/build-windows.sh 1.2.1`.
 - `dist/SHA256SUMS-windows-preview.txt`.
 
 The GitHub Actions `windows-latest` jobs run the same script. The executable is
