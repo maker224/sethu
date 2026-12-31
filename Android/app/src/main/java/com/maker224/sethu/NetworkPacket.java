@@ -71,6 +71,7 @@ public final class NetworkPacket {
     public static final String TYPE_HANDOFF_ACK = "sethu.handoff.ack";
     public static final String TYPE_HANDOFF_SYNC = "sethu.handoff.sync";
     public static final String TYPE_BROWSER_HANDOFF = SethuProtocolV1.BROWSER_HANDOFF;
+    public static final String TYPE_SETHU_DEV_TUNNEL_ANNOUNCE = SethuProtocolV1.TUNNEL_ANNOUNCE;
 
     public long id;
     public String type;

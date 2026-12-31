@@ -67,6 +67,12 @@ final class SethuV1ProtocolTests: XCTestCase {
         try await plugin.sendHandoff(to: peerId, urlString: "https://example.com/article", title: "Article", scroll: 128)
         XCTAssertEqual(recorder.sent.last?.type, PacketTypes.browserHandoff)
         XCTAssertEqual(recorder.sent.last?.body["url"], .string("https://example.com/article"))
+        XCTAssertEqual(recorder.sent.last?.body["sourceDeviceName"], .string("Local Mac"))
+        if case .number(let timestamp)? = recorder.sent.last?.body["timestamp"] {
+            XCTAssertGreaterThan(timestamp, 1_700_000_000_000)
+        } else {
+            XCTFail("browser handoff must include a numeric timestamp")
+        }
 
         let incoming = try NetworkPacket(
             type: PacketTypes.browserHandoff,

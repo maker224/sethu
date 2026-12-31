@@ -62,7 +62,8 @@ public final class DeviceIdentity {
             "sethu.handoff.item",
             "sethu.handoff.ack",
             "sethu.handoff.sync",
-            "sethu.browser.handoff"
+            "sethu.browser.handoff",
+            "sethu.dev.tunnel.announce"
     };
 
     public static final String[] OUTGOING_CAPABILITIES = new String[] {
@@ -121,7 +122,8 @@ public final class DeviceIdentity {
             "sethu.handoff.item",
             "sethu.handoff.ack",
             "sethu.handoff.sync",
-            "sethu.browser.handoff"
+            "sethu.browser.handoff",
+            "sethu.dev.tunnel.announce"
     };
 
     public String deviceId;

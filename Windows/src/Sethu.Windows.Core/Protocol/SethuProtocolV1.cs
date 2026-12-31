@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 
 namespace Sethu.Windows.Core.Protocol;
@@ -14,6 +15,7 @@ public static class SethuProtocolV1
     {
         SethuConstants.GuestDropOffer, SethuConstants.GuestDropRevoke,
         SethuConstants.TunnelRequest, SethuConstants.TunnelResponse, SethuConstants.TunnelOffer,
+        SethuConstants.TunnelAnnounce,
         SethuConstants.BrowserHandoff,
         SethuConstants.ScannerRequest, SethuConstants.ScannerResult, SethuConstants.ScannerPage,
         SethuConstants.PrivateVaultRequest, SethuConstants.PrivateVaultChunk,
@@ -52,5 +54,81 @@ public sealed record BrowserHandoffPayload(Uri Url, string? Title, double? Scrol
         if (!string.IsNullOrEmpty(cleanedTitle) && cleanedTitle.Length > 200) cleanedTitle = cleanedTitle[..200];
         double? normalizedScroll = scroll is { } s && double.IsFinite(s) && s >= 0 ? s : null;
         return new BrowserHandoffPayload(uri, string.IsNullOrEmpty(cleanedTitle) ? null : cleanedTitle, normalizedScroll);
+    }
+}
+
+
+/// <summary>Validated `sethu.dev.tunnel.announce` state shared by host and client.</summary>
+public sealed record TunnelAnnouncement(string TunnelId, string Label, int Port, string Url, bool Active)
+{
+    public static TunnelAnnouncement? TryCreate(string? tunnelId, string? label, int port, string? url, bool active)
+    {
+        var id = (tunnelId ?? "").Trim();
+        if (id.Length > 80) id = id[..80];
+        var cleanLabel = (label ?? "").Trim();
+        if (cleanLabel.Length > 60) cleanLabel = cleanLabel[..60];
+        if (string.IsNullOrEmpty(id) || port is < 1 or > 65535) return null;
+        if (!active) return new TunnelAnnouncement(id, cleanLabel, port, "", false);
+        if (!IsValidTunnelUrl(url)) return null;
+        return new TunnelAnnouncement(id, cleanLabel, port, url!.Trim(), true);
+    }
+
+    public static bool IsValidTunnelUrl(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw)) return false;
+        if (!Uri.TryCreate(raw.Trim(), UriKind.Absolute, out var uri)) return false;
+        return (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps) && !string.IsNullOrWhiteSpace(uri.Host);
+    }
+
+    public JsonObject ToJsonObject()
+    {
+        var body = new JsonObject
+        {
+            ["tunnelId"] = TunnelId,
+            ["label"] = Label,
+            ["port"] = Port,
+            ["url"] = Url,
+            ["active"] = Active
+        };
+        return body;
+    }
+
+    /// <summary>
+    /// Parses a tunnel announcement. Teardown/start packets with an invalid
+    /// active payload still produce an inactive state carrying the tunnel id so
+    /// callers can match it against the currently active tunnel.
+    /// </summary>
+    public static TunnelAnnouncement? TryParse(JsonObject? body)
+    {
+        if (body is null) return null;
+        var active = body["active"]?.GetValue<bool>() ?? false;
+        var id = (body["tunnelId"]?.GetValue<string>() ?? "").Trim();
+        if (id.Length > 80) id = id[..80];
+        var label = (body["label"]?.GetValue<string>() ?? "").Trim();
+        if (label.Length > 60) label = label[..60];
+        var port = body["port"]?.GetValue<int>() ?? 0;
+        if (port is < 1 or > 65535) port = 0;
+        var url = (body["url"]?.GetValue<string>() ?? "").Trim();
+        var validUrl = IsValidTunnelUrl(url);
+        if (!active)
+            return new TunnelAnnouncement(id, label, port, "", false);
+        if (string.IsNullOrEmpty(id) || port == 0 || !validUrl)
+            return new TunnelAnnouncement(id, label, port, "", false);
+        return new TunnelAnnouncement(id, label, port, url, true);
+    }
+
+    /// <summary>Applies an incoming announcement to the current client state.</summary>
+    public static TunnelAnnouncement? Apply(TunnelAnnouncement? current, TunnelAnnouncement? incoming)
+    {
+        if (incoming is null) return current;
+        if (!incoming.Active)
+        {
+            // A stale teardown for another tunnel id must not clear the active one.
+            if (current is { Active: true } && !string.IsNullOrEmpty(incoming.TunnelId) &&
+                !string.Equals(current.TunnelId, incoming.TunnelId, StringComparison.Ordinal))
+                return current;
+            return null;
+        }
+        return incoming;
     }
 }

@@ -76,6 +76,7 @@ public enum PacketTypes {
     public static let tunnelRequest = "sethu.dev.tunnel.request"
     public static let tunnelResponse = "sethu.dev.tunnel.response"
     public static let tunnelOffer = "sethu.dev.tunnel.offer"
+    public static let tunnelAnnounce = "sethu.dev.tunnel.announce"
     public static let scannerRequest = "sethu.scanner.request"
     public static let scannerResult = "sethu.scanner.result"
     public static let scannerPage = "sethu.scanner.page"

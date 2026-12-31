@@ -68,6 +68,7 @@ public static class SethuConstants
     public const string TunnelRequest = "sethu.dev.tunnel.request";
     public const string TunnelResponse = "sethu.dev.tunnel.response";
     public const string TunnelOffer = "sethu.dev.tunnel.offer";
+    public const string TunnelAnnounce = "sethu.dev.tunnel.announce";
     public const string ScannerRequest = "sethu.scanner.request";
     public const string ScannerResult = "sethu.scanner.result";
     public const string ScannerPage = "sethu.scanner.page";
@@ -113,7 +114,8 @@ public static class SethuPacketTypes
         SethuConstants.ActiveApp, SethuConstants.RunCommandCancel,
         SethuConstants.FindMyPhoneRequest, SethuConstants.Lock,
         SethuConstants.LockRequest, SethuConstants.ServiceState,
-        SethuConstants.BrowserHandoff
+        SethuConstants.BrowserHandoff,
+        SethuConstants.TunnelAnnounce
     };
 
     public static readonly IReadOnlyList<string> OutgoingCapabilities = new[]
@@ -143,7 +145,8 @@ public static class SethuPacketTypes
         SethuConstants.ActiveApp, SethuConstants.RunCommandCancel,
         SethuConstants.FindMyPhoneRequest, SethuConstants.Lock,
         SethuConstants.LockRequest, SethuConstants.ServiceState,
-        SethuConstants.BrowserHandoff
+        SethuConstants.BrowserHandoff,
+        SethuConstants.TunnelAnnounce
     };
 
     public static readonly IReadOnlyList<string> UnpairedAllowedTypes = new[]

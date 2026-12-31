@@ -114,6 +114,12 @@ struct DropShelfView: View {
                     model.chooseAndSendFiles(to: target.deviceId)
                 }
                 .disabled(targetDevice == nil)
+                Button {
+                    model.startGuestDrop()
+                } label: {
+                    Label("Guest Drop", systemImage: "qrcode")
+                }
+                .help("Let nearby guests send or receive files through a one-time local web page")
                 Spacer()
                 if let message {
                     Text(message)
@@ -150,6 +156,9 @@ struct DropShelfView: View {
         .padding(16)
         .frame(minWidth: 360, minHeight: 220, alignment: .topLeading)
         .background(.ultraThinMaterial)
+        .sheet(isPresented: $model.showGuestDropSheet) {
+            GuestDropSheet(model: model)
+        }
     }
 }
 

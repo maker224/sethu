@@ -22,6 +22,15 @@ struct BrowserHandoffBanner: Identifiable, Equatable {
     let scroll: Double?
 }
 
+struct ActiveLocalTunnel: Identifiable, Equatable {
+    let id: String
+    let label: String
+    let deviceId: String
+    let deviceName: String
+    let port: Int
+    let url: String
+}
+
 struct PendingPairing: Identifiable, Equatable {
     let id = UUID()
     let deviceId: String
@@ -82,6 +91,13 @@ final class AppModel {
     var otpBanner: OTPBanner?
     var fileReceivedConfirmation: FileReceivedConfirmation?
     var browserHandoffBanner: BrowserHandoffBanner?
+    // Phase 1 continuity modules (all modular + capability gated).
+    var localTunnel: ActiveLocalTunnel?
+    var tunnelStatusMessage: String = ""
+    var guestDropActive: Bool = false
+    var guestDropConnected: Bool = false
+    var guestDropURL: String = ""
+    var showGuestDropSheet: Bool = false
     var activeMacAppName: String = ""
     var activeMacContext: String = "desktop"
     var automationRules: AutomationRules = .allOff
@@ -104,6 +120,8 @@ final class AppModel {
     @ObservationIgnored private var discovery: DiscoveryService?
     @ObservationIgnored private var sharePlugin: SharePlugin?
     @ObservationIgnored private var handoffPlugin: HandoffPlugin?
+    @ObservationIgnored private var guestDropPortal: GuestDropPortal?
+    @ObservationIgnored private var tunnelProxy: LocalhostTunnelProxy?
     @ObservationIgnored private var handoffScreenshotWatcher: HandoffScreenshotWatcher?
     @ObservationIgnored private var clipboardPlugin: ClipboardPlugin?
     @ObservationIgnored private var contextBridgePlugin: ContextBridgePlugin?
@@ -232,6 +250,7 @@ final class AppModel {
                 self.handoffItems = handoff.visibleItems
                 await manager.registerPlugin(handoff)
                 await manager.registerPlugin(BrowserHandoffPlugin())
+                await manager.registerPlugin(DevTunnelPlugin())
                 let historyStore = FocusFeedStore()
                 self.feedStore = historyStore
                 self.reloadFeedFromStore()
@@ -377,6 +396,9 @@ final class AppModel {
             Task { [weak self] in await self?.refresh() }
         case .deviceDisconnected(let deviceId, let reason):
             clearPluginError(for: deviceId)
+            if localTunnel?.deviceId == deviceId {
+                stopLocalTunnel()
+            }
             log.info("Disconnected from \(deviceId, privacy: .public): \(reason ?? "unknown", privacy: .public)")
             Task { [weak self] in await self?.refresh() }
         case .pairingRequest(let deviceId, let code, let deadline, let incoming):
@@ -909,6 +931,153 @@ final class AppModel {
 
     func dismissBrowserHandoff() {
         browserHandoffBanner = nil
+    }
+
+    // MARK: - Phase 1 continuity modules (Guest Drop, Localhost Tunnel)
+
+    /// Whether the connected peer explicitly advertises the capability needed
+    /// to receive a given module's packets. UI entries stay disabled otherwise.
+    func peerSupports(_ packetType: String, deviceId: String) -> Bool {
+        guard let device = devices.first(where: { $0.deviceId == deviceId }),
+              device.state == .connected, device.isPaired else { return false }
+        return device.capabilities?.canReceive(packetType) ?? false
+    }
+
+    func startGuestDrop() {
+        if guestDropActive, guestDropPortal?.isActive == true {
+            guestDropURL = guestDropPortal?.url ?? guestDropURL
+            showGuestDropSheet = true
+            return
+        }
+        let base = URL(fileURLWithPath: downloadDirectoryPath, isDirectory: true)
+        let directory = base.appendingPathComponent("Guest Drop", isDirectory: true)
+        let portal = GuestDropPortal(directory: directory)
+        portal.onStatus = { [weak self] connected in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.guestDropConnected = connected
+                if !connected, self.guestDropPortal?.isActive != true {
+                    self.guestDropActive = false
+                    self.guestDropURL = ""
+                    self.guestDropPortal = nil
+                }
+            }
+        }
+        portal.onFile = { [weak self] fileURL in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.presentFileReceivedConfirmation(FileReceivedConfirmation(
+                    transferId: "guestdrop-\(UUID().uuidString)",
+                    filename: fileURL.lastPathComponent,
+                    deviceName: "Guest Drop",
+                    savedURL: fileURL
+                ))
+            }
+        }
+        do {
+            try portal.start()
+        } catch {
+            manualMessage = "Guest Drop failed to start: \(error.localizedDescription)"
+            return
+        }
+        guestDropPortal = portal
+        guestDropURL = portal.url
+        guestDropConnected = false
+        guestDropActive = true
+        showGuestDropSheet = true
+    }
+
+    func stopGuestDrop() {
+        guestDropPortal?.stop()
+        guestDropPortal = nil
+        guestDropActive = false
+        guestDropConnected = false
+        guestDropURL = ""
+        showGuestDropSheet = false
+    }
+
+    func startLocalTunnel(portText: String, label: String, deviceId: String) {
+        guard let device = devices.first(where: { $0.deviceId == deviceId }) else { return }
+        let trimmedPort = portText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let port = Int(trimmedPort), (1...65535).contains(port) else {
+            tunnelStatusMessage = "Enter a port between 1 and 65535."
+            return
+        }
+        guard peerSupports(PacketTypes.tunnelAnnounce, deviceId: deviceId) else {
+            tunnelStatusMessage = "This device does not support Localhost Tunnel yet."
+            return
+        }
+        stopLocalTunnel(notifyPeer: true)
+        let cleanLabel = label.trimmingCharacters(in: .whitespacesAndNewlines)
+        let proxy = LocalhostTunnelProxy(label: cleanLabel.isEmpty ? "localhost:\(port)" : cleanLabel, targetPort: UInt16(port))
+        do {
+            try proxy.start()
+        } catch {
+            tunnelStatusMessage = "Could not start tunnel: \(error.localizedDescription)"
+            return
+        }
+        tunnelProxy = proxy
+        let tunnel = ActiveLocalTunnel(
+            id: proxy.tunnelId,
+            label: proxy.label,
+            deviceId: deviceId,
+            deviceName: device.name,
+            port: port,
+            url: proxy.url
+        )
+        localTunnel = tunnel
+        tunnelStatusMessage = "Tunnel active — open on \(device.name)"
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                guard let plugin = await self.manager?.plugin(id: "dev-tunnel") as? DevTunnelPlugin else {
+                    throw PluginError.notActivated
+                }
+                try await plugin.sendAnnouncement(
+                    to: deviceId,
+                    tunnelId: tunnel.id,
+                    label: tunnel.label,
+                    port: tunnel.port,
+                    url: tunnel.url,
+                    active: true
+                )
+            } catch {
+                await MainActor.run {
+                    self.tunnelStatusMessage = "Tunnel unavailable: \(error)"
+                    self.stopLocalTunnel(notifyPeer: false)
+                }
+            }
+        }
+    }
+
+    func stopLocalTunnel(notifyPeer: Bool = true) {
+        guard let tunnel = localTunnel else {
+            tunnelProxy?.stop()
+            tunnelProxy = nil
+            return
+        }
+        localTunnel = nil
+        tunnelProxy?.stop()
+        tunnelProxy = nil
+        tunnelStatusMessage = "Tunnel stopped"
+        guard notifyPeer else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            if let plugin = await self.manager?.plugin(id: "dev-tunnel") as? DevTunnelPlugin {
+                try? await plugin.sendAnnouncement(
+                    to: tunnel.deviceId,
+                    tunnelId: tunnel.id,
+                    label: tunnel.label,
+                    port: tunnel.port,
+                    url: "",
+                    active: false
+                )
+            }
+        }
+    }
+
+    func stopLocalTunnelForDisconnect() {
+        stopLocalTunnel(notifyPeer: false)
     }
 
     func requestPeerLockState(_ deviceId: String) {

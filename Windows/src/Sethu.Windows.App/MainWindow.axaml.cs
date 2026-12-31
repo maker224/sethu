@@ -13,9 +13,11 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using AvaloniaPath = Avalonia.Controls.Shapes.Path;
+using QRCoder;
 using Sethu.Windows.Core;
 using Sethu.Windows.Core.Integrations;
 using Sethu.Windows.Core.Protocol;
@@ -58,6 +60,12 @@ public partial class MainWindow : Window
     private DateTimeOffset _lastSyncAt = DateTimeOffset.MinValue;
     private double _beamPhase;
     private DispatcherTimer? _beamTimer;
+    private GuestDropPortal? _guestDropPortal;
+    private Window? _guestDropWindow;
+    private TextBlock? _guestDropStatusText;
+    private DispatcherTimer? _guestDropTimer;
+    private LocalhostTunnelProxy? _tunnelProxy;
+    private string _tunnelDeviceId = "";
 
     public MainWindow()
     {
@@ -124,6 +132,11 @@ public partial class MainWindow : Window
         {
             _integrationTimer?.Stop();
             _beamTimer?.Stop();
+            _guestDropTimer?.Stop();
+            _guestDropPortal?.Stop();
+            _guestDropPortal = null;
+            _tunnelProxy?.Stop();
+            _tunnelProxy = null;
             _notificationBridge?.Dispose();
             if (_node is not null) await _node.DisposeAsync();
         };
@@ -232,6 +245,7 @@ public partial class MainWindow : Window
             FindPhoneButton.IsEnabled = false;
             StepAwayButton.IsEnabled = false;
             BrowserHandoffButton.IsEnabled = false;
+            UpdateContinuityControls(null);
             PairButton.IsEnabled = false;
             PairButton.IsVisible = false;
             UnpairButton.IsVisible = false;
@@ -258,7 +272,7 @@ public partial class MainWindow : Window
         UnpairButton.IsEnabled = link.IsPaired;
         FindPhoneButton.IsEnabled = link.IsPaired;
         StepAwayButton.IsEnabled = link.IsPaired;
-        BrowserHandoffButton.IsEnabled = link.IsPaired;
+        UpdateContinuityControls(link);
         DisconnectButton.IsEnabled = true;
         UnpairButton.IsVisible = link.IsPaired;
 
@@ -715,6 +729,11 @@ public partial class MainWindow : Window
     private async void OnBrowserHandoffClick(object? sender, RoutedEventArgs e)
     {
         if (_node?.Link is not { IsPaired: true } link) { LogActivity("Pair and connect first"); return; }
+        if (!LinkSupports(link, SethuConstants.BrowserHandoff))
+        {
+            LogActivity("Browser Handoff is unavailable for this device — update Sethu on both devices");
+            return;
+        }
         try
         {
             var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
@@ -728,11 +747,295 @@ public partial class MainWindow : Window
             await link.SendAsync(new NetworkPacket(SethuConstants.BrowserHandoff, new JsonObject
             {
                 ["url"] = payload.Url.ToString(),
-                ["title"] = payload.Title ?? ""
+                ["title"] = payload.Title ?? "",
+                ["sourceDeviceName"] = _identity.DeviceName,
+                ["timestamp"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
             }));
             LogActivity($"Browser tab sent to {link.PeerIdentity.DeviceName}");
         }
         catch (Exception ex) { LogActivity("Browser handoff failed: " + ex.Message); }
+    }
+
+    // MARK: - Phase 1 continuity modules (Guest Drop, Localhost Tunnel)
+
+    private static bool LinkSupports(TransportLink? link, string packetType) =>
+        link is not null && link.IsPaired && link.PeerIdentity.Capabilities.CanReceive(packetType);
+
+    private void UpdateContinuityControls(TransportLink? link)
+    {
+        BrowserHandoffButton.IsEnabled = LinkSupports(link, SethuConstants.BrowserHandoff);
+        var tunnelSupported = LinkSupports(link, SethuConstants.TunnelAnnounce);
+        var proxyActive = _tunnelProxy is { IsActive: true };
+        if (!tunnelSupported && proxyActive)
+        {
+            StopTunnelLocal();
+            proxyActive = false;
+        }
+        TunnelShareButton.IsEnabled = tunnelSupported && !proxyActive;
+        if (proxyActive)
+        {
+            TunnelLiveChip.IsVisible = true;
+            TunnelStopButton.IsVisible = true;
+            TunnelActiveCard.IsVisible = true;
+            return;
+        }
+        TunnelLiveChip.IsVisible = false;
+        TunnelStopButton.IsVisible = false;
+        TunnelActiveCard.IsVisible = false;
+        TunnelUrlText.Text = "";
+        TunnelStatusText.Text = link is null || !link.IsPaired
+            ? "Pair and connect a phone that supports Localhost Tunnel to share a port."
+            : !tunnelSupported
+                ? "Localhost Tunnel is unavailable for this device — update Sethu on both devices to enable it."
+                : $"Ready to share a localhost port with {link.PeerIdentity.DeviceName}.";
+    }
+
+    private void StopTunnelLocal()
+    {
+        var proxy = _tunnelProxy;
+        _tunnelProxy = null;
+        _tunnelDeviceId = "";
+        try { proxy?.Stop(); } catch { }
+        TunnelLiveChip.IsVisible = false;
+        TunnelStopButton.IsVisible = false;
+        TunnelActiveCard.IsVisible = false;
+        TunnelUrlText.Text = "";
+    }
+
+    private async Task StopTunnelAsync(bool notifyPeer)
+    {
+        var proxy = _tunnelProxy;
+        if (proxy is null) return;
+        var deviceId = _tunnelDeviceId;
+        var link = _node?.Link;
+        var tunnelId = proxy.TunnelId;
+        var label = proxy.Label;
+        var port = proxy.TargetPort;
+        StopTunnelLocal();
+        if (notifyPeer && link is not null && link.PeerIdentity.DeviceId == deviceId)
+        {
+            try
+            {
+                await link.SendAsync(new NetworkPacket(SethuConstants.TunnelAnnounce, new JsonObject
+                {
+                    ["tunnelId"] = tunnelId,
+                    ["label"] = label,
+                    ["port"] = port,
+                    ["url"] = "",
+                    ["active"] = false
+                }));
+            }
+            catch { }
+        }
+        UpdateContinuityControls(_node?.Link);
+        LogActivity("Localhost tunnel stopped");
+    }
+
+    private async void OnShareTunnelClick(object? sender, RoutedEventArgs e)
+    {
+        if (_node?.Link is not { IsPaired: true } link)
+        {
+            LogActivity("Pair and connect first");
+            return;
+        }
+        if (!LinkSupports(link, SethuConstants.TunnelAnnounce))
+        {
+            TunnelStatusText.Text = "Localhost Tunnel is unavailable for this device — update Sethu on both devices to enable it.";
+            return;
+        }
+        if (!int.TryParse((TunnelPortBox.Text ?? "").Trim(), out var port) || port is < 1 or > 65535)
+        {
+            TunnelStatusText.Text = "Enter a port between 1 and 65535.";
+            return;
+        }
+        var rawLabel = (TunnelLabelBox.Text ?? "").Trim();
+        var label = string.IsNullOrEmpty(rawLabel) ? $"localhost:{port}" : rawLabel;
+        var proxy = new LocalhostTunnelProxy(label, port);
+        try { proxy.Start(); }
+        catch (Exception ex)
+        {
+            TunnelStatusText.Text = "Could not start tunnel: " + ex.Message;
+            return;
+        }
+        _tunnelProxy = proxy;
+        _tunnelDeviceId = link.PeerIdentity.DeviceId;
+        try
+        {
+            await link.SendAsync(new NetworkPacket(SethuConstants.TunnelAnnounce, new JsonObject
+            {
+                ["tunnelId"] = proxy.TunnelId,
+                ["label"] = proxy.Label,
+                ["port"] = port,
+                ["url"] = proxy.Url,
+                ["active"] = true
+            }));
+        }
+        catch (Exception ex)
+        {
+            StopTunnelLocal();
+            UpdateContinuityControls(link);
+            TunnelStatusText.Text = "Tunnel unavailable: peer does not advertise " + SethuConstants.TunnelAnnounce + " (" + ex.Message + ")";
+            return;
+        }
+        TunnelLiveChip.IsVisible = true;
+        TunnelStopButton.IsVisible = true;
+        TunnelActiveCard.IsVisible = true;
+        TunnelUrlText.Text = proxy.Url;
+        TunnelShareButton.IsEnabled = false;
+        TunnelStatusText.Text = $"Tunnel active — open Sethu › Bridge on {link.PeerIdentity.DeviceName} and tap Open on Phone.";
+        LogActivity($"Localhost tunnel active: {label} → localhost:{port}");
+    }
+
+    private async void OnStopTunnelClick(object? sender, RoutedEventArgs e)
+    {
+        await StopTunnelAsync(notifyPeer: true);
+    }
+
+    private static Bitmap? CreateQrBitmap(string text, int pixelsPerModule = 8)
+    {
+        try
+        {
+            using var generator = new QRCodeGenerator();
+            using var data = generator.CreateQrCode(text, QRCodeGenerator.ECCLevel.M);
+            var png = new PngByteQRCode(data).GetGraphic(pixelsPerModule);
+            using var stream = new MemoryStream(png);
+            return new Bitmap(stream);
+        }
+        catch { return null; }
+    }
+
+    private void OnGuestDropClick(object? sender, RoutedEventArgs e)
+    {
+        if (_guestDropPortal is { IsActive: true })
+        {
+            ShowGuestDropWindow();
+            return;
+        }
+        var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "Sethu", "Guest Drop");
+        var portal = new GuestDropPortal(directory);
+        portal.GuestConnected += () => Dispatcher.UIThread.Post(() => UpdateGuestDropStatus());
+        portal.FileReceived += path => Dispatcher.UIThread.Post(() =>
+        {
+            var name = Path.GetFileName(path);
+            LogActivity($"Received {name} from Guest Drop");
+            ToastNotifier.Show("Sethu", $"Received {name} from Guest Drop");
+            UpdateGuestDropStatus(name + " received");
+        });
+        portal.Stopped += () => Dispatcher.UIThread.Post(() =>
+        {
+            if (_guestDropStatusText is not null) _guestDropStatusText.Text = "Session stopped";
+            LogActivity("Guest Drop session stopped");
+        });
+        try { portal.Start(); }
+        catch (Exception ex)
+        {
+            LogActivity("Guest Drop failed to start: " + ex.Message);
+            return;
+        }
+        _guestDropPortal = portal;
+        LogActivity("Guest Drop started — one-time local portal ready");
+        ShowGuestDropWindow();
+    }
+
+    private void UpdateGuestDropStatus(string? prefix = null)
+    {
+        if (_guestDropPortal is null || _guestDropStatusText is null) return;
+        var state = _guestDropPortal.IsConnected ? "Connected · waiting for files" : "Waiting for guest...";
+        _guestDropStatusText.Text = string.IsNullOrEmpty(prefix) ? state : $"{prefix} · {state}";
+    }
+
+    private void ShowGuestDropWindow()
+    {
+        if (_guestDropPortal is not { IsActive: true } portal) return;
+        if (_guestDropWindow is not null)
+        {
+            _guestDropWindow.Activate();
+            return;
+        }
+        var qr = CreateQrBitmap(portal.Url, 8);
+        var image = new Image { Width = 232, Height = 232, Source = qr, HorizontalAlignment = HorizontalAlignment.Center };
+        var qrFrame = new Border
+        {
+            Background = Brushes.White,
+            CornerRadius = new CornerRadius(16),
+            Padding = new Thickness(12),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            Child = image
+        };
+        var urlBox = new TextBox
+        {
+            Text = portal.Url,
+            IsReadOnly = true,
+            BorderThickness = new Thickness(0),
+            Background = Brushes.Transparent,
+            FontFamily = new FontFamily("monospace"),
+            FontSize = 12,
+            TextWrapping = TextWrapping.Wrap,
+            TextAlignment = TextAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Stretch
+        };
+        var status = new TextBlock
+        {
+            Text = portal.IsConnected ? "Connected · waiting for files" : "Waiting for guest...",
+            FontSize = 12,
+            Foreground = ColorBrush("#94A3B8"),
+            HorizontalAlignment = HorizontalAlignment.Center
+        };
+        _guestDropStatusText = status;
+        var hint = new TextBlock
+        {
+            Text = "Files arrive in Downloads › Sethu › Guest Drop. This one-time session stops automatically after 15 minutes of inactivity.",
+            FontSize = 11,
+            Foreground = ColorBrush("#94A3B8"),
+            TextWrapping = TextWrapping.Wrap,
+            TextAlignment = TextAlignment.Center
+        };
+        var stopButton = new Button { Content = "Stop Session", Classes = { "primaryAction" }, MinWidth = 140, HorizontalAlignment = HorizontalAlignment.Center };
+        var stack = new StackPanel { Spacing = 12, Margin = new Thickness(24) };
+        stack.Children.Add(new TextBlock { Text = "GUEST DROP", FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = ColorBrush("#38BDF8"), HorizontalAlignment = HorizontalAlignment.Center });
+        stack.Children.Add(new TextBlock { Text = "Scan to share files", FontSize = 20, FontWeight = FontWeight.SemiBold, HorizontalAlignment = HorizontalAlignment.Center });
+        stack.Children.Add(qrFrame);
+        stack.Children.Add(urlBox);
+        stack.Children.Add(status);
+        stack.Children.Add(hint);
+        stack.Children.Add(stopButton);
+
+        var window = new Window
+        {
+            Title = "Guest Drop",
+            Width = 400,
+            Height = 560,
+            CanResize = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            Content = stack
+        };
+        stopButton.Click += (_, _) =>
+        {
+            _guestDropPortal?.Stop();
+            window.Close();
+        };
+        window.Closed += (_, _) =>
+        {
+            _guestDropTimer?.Stop();
+            _guestDropTimer = null;
+            _guestDropWindow = null;
+            _guestDropStatusText = null;
+            if (_guestDropPortal is { IsActive: false }) _guestDropPortal = null;
+        };
+        _guestDropWindow = window;
+        window.Show(this);
+        _guestDropTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
+        _guestDropTimer.Tick += (_, _) =>
+        {
+            if (_guestDropPortal is not { IsActive: true } || _guestDropWindow is null)
+            {
+                _guestDropTimer?.Stop();
+                _guestDropWindow?.Close();
+                return;
+            }
+            UpdateGuestDropStatus();
+        };
+        _guestDropTimer.Start();
     }
 
     private async Task RequestPeerPeopleAndMessagesAsync(TransportLink link)

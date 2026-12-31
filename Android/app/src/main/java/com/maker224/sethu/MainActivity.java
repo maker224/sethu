@@ -92,6 +92,10 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import com.google.zxing.BarcodeFormat;
+import com.google.zxing.common.BitMatrix;
+import com.google.zxing.qrcode.QRCodeWriter;
+
 /** Sethu Android UI: four Continuity Surfaces plus Sethu-owned service controls. */
 public final class MainActivity extends Activity {
     private static final int REQUEST_SHARE_FILE = 201;
@@ -173,6 +177,27 @@ public final class MainActivity extends Activity {
     private LinearLayout browserHandoffPill;
     private TextView browserHandoffText;
     private String browserHandoffShownUrl = "";
+    private GuestDropPortal guestDropPortal;
+    private AlertDialog guestDropDialog;
+    private TextView guestDropStatusText;
+    private final Runnable guestDropStatusTick = new Runnable() {
+        @Override
+        public void run() {
+            if (guestDropPortal == null || !guestDropPortal.isActive()) {
+                stopGuestDrop();
+                return;
+            }
+            if (guestDropStatusText != null) {
+                guestDropStatusText.setText(guestDropPortal.isConnected()
+                        ? "Connected · waiting for files" : "Waiting for guest...");
+                handler.postDelayed(this, 600);
+            }
+        }
+    };
+    private LinearLayout tunnelCard;
+    private TextView tunnelLabelText;
+    private Button tunnelOpenButton;
+    private String tunnelOpenUrl = "";
     private TextView transferTargetText;
     private TextView transferHistoryText;
     private TextView transferReceivedText;
@@ -460,6 +485,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        stopGuestDrop();
         activityResumed = false;
         core.removeListener(coreListener);
         handler.removeCallbacksAndMessages(null);
@@ -1297,6 +1323,165 @@ public final class MainActivity extends Activity {
         }
         boolean sent = core.sendBrowserHandoff(url, "", 0);
         Toast.makeText(this, sent ? "Browser tab sent to Mac" : "Connect a paired Mac first", Toast.LENGTH_SHORT).show();
+    }
+
+    private LinearLayout buildTunnelCard() {
+        LinearLayout card = heroCardContainer();
+        card.addView(textView("LOCALHOST TUNNEL", 10f, COLOR_BLUE, true));
+        tunnelLabelText = textView("Local dev server", 16f, COLOR_TEXT, true);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        titleParams.topMargin = dp(2);
+        card.addView(tunnelLabelText, titleParams);
+        TextView hint = textView("Preview this localhost port on your phone over the local link.",
+                12f, COLOR_MUTED, false);
+        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        hintParams.topMargin = dp(2);
+        card.addView(hint, hintParams);
+        tunnelOpenButton = button("Open on Phone", true, false);
+        tunnelOpenButton.setContentDescription("Open localhost tunnel on phone browser");
+        tunnelOpenButton.setOnClickListener(v -> {
+            if (tunnelOpenUrl == null || tunnelOpenUrl.isEmpty()) return;
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(tunnelOpenUrl)));
+            } catch (Exception e) {
+                Toast.makeText(this, "No browser available", Toast.LENGTH_SHORT).show();
+            }
+        });
+        LinearLayout.LayoutParams openParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48));
+        openParams.topMargin = dp(10);
+        card.addView(tunnelOpenButton, openParams);
+        return card;
+    }
+
+    private void updateTunnelCard(SethuState.UiSnapshot snapshot) {
+        if (tunnelCard == null || snapshot == null) return;
+        boolean active = snapshot.tunnelActive && TunnelSupport.isValidUrl(snapshot.tunnelUrl);
+        tunnelCard.setVisibility(active ? View.VISIBLE : View.GONE);
+        if (!active) {
+            tunnelOpenUrl = "";
+            return;
+        }
+        tunnelOpenUrl = snapshot.tunnelUrl;
+        String label = snapshot.tunnelLabel == null || snapshot.tunnelLabel.isEmpty()
+                ? "Localhost :" + snapshot.tunnelPort : snapshot.tunnelLabel;
+        tunnelLabelText.setText(label + " · port " + snapshot.tunnelPort);
+        tunnelOpenButton.setEnabled(true);
+    }
+
+    private void startGuestDrop() {
+        if (guestDropPortal != null && guestDropPortal.isActive()) {
+            showGuestDropDialog();
+            return;
+        }
+        File downloads;
+        if (core != null && core.getShareDownloadDirectoryPath() != null) {
+            downloads = new File(core.getShareDownloadDirectoryPath(), "Guest Drop");
+        } else {
+            downloads = new File(getFilesDir(), "Download/Guest Drop");
+        }
+        GuestDropPortal portal = new GuestDropPortal(downloads, new GuestDropPortal.Listener() {
+            @Override public void onGuestConnected() {
+                handler.post(() -> { if (guestDropStatusText != null) guestDropStatusText.setText("Connected"); });
+            }
+            @Override public void onFileReceived(File file) {
+                handler.post(() -> {
+                    Toast.makeText(MainActivity.this,
+                            "Received " + file.getName() + " from Guest Drop", Toast.LENGTH_LONG).show();
+                    if (guestDropStatusText != null) {
+                        guestDropStatusText.setText("Received " + file.getName());
+                    }
+                });
+            }
+        });
+        if (!portal.start()) {
+            Toast.makeText(this, "Could not start Guest Drop", Toast.LENGTH_LONG).show();
+            return;
+        }
+        guestDropPortal = portal;
+        showGuestDropDialog();
+    }
+
+    private void showGuestDropDialog() {
+        if (guestDropPortal == null || !guestDropPortal.isActive()) return;
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setGravity(Gravity.CENTER_HORIZONTAL);
+        content.setPadding(dp(20), dp(16), dp(20), dp(8));
+        ImageView qr = new ImageView(this);
+        Bitmap qrBitmap = createQrBitmap(guestDropPortal.getUrl(), dp(230));
+        if (qrBitmap != null) qr.setImageBitmap(qrBitmap);
+        qr.setContentDescription("Guest Drop QR code");
+        qr.setBackgroundColor(Color.WHITE);
+        int qrPad = dp(10);
+        qr.setPadding(qrPad, qrPad, qrPad, qrPad);
+        content.addView(qr, new LinearLayout.LayoutParams(dp(250), dp(250)));
+        TextView urlView = textView(guestDropPortal.getUrl(), 11f, COLOR_TEXT, false);
+        urlView.setTypeface(Typeface.MONOSPACE, Typeface.NORMAL);
+        urlView.setTextIsSelectable(true);
+        urlView.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams urlParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        urlParams.topMargin = dp(12);
+        content.addView(urlView, urlParams);
+        guestDropStatusText = textView(guestDropPortal.isConnected() ? "Connected" : "Waiting for guest...",
+                12f, COLOR_MUTED, false);
+        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        statusParams.topMargin = dp(6);
+        guestDropStatusText.setGravity(Gravity.CENTER);
+        content.addView(guestDropStatusText, statusParams);
+        TextView hint = textView("One-time session · stops after 15 minutes idle", 11f, COLOR_MUTED, false);
+        hint.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        hintParams.topMargin = dp(4);
+        content.addView(hint, hintParams);
+        guestDropDialog = new AlertDialog.Builder(this)
+                .setTitle("Guest Drop")
+                .setView(content)
+                .setNegativeButton("Stop Session", (dialog, which) -> stopGuestDrop())
+                .setOnCancelListener(dialog -> stopGuestDrop())
+                .create();
+        guestDropDialog.show();
+        handler.removeCallbacks(guestDropStatusTick);
+        handler.post(guestDropStatusTick);
+    }
+
+    private void stopGuestDrop() {
+        handler.removeCallbacks(guestDropStatusTick);
+        if (guestDropPortal != null) {
+            guestDropPortal.stop();
+            guestDropPortal = null;
+        }
+        guestDropStatusText = null;
+        if (guestDropDialog != null) {
+            try { guestDropDialog.dismiss(); } catch (Exception ignored) {}
+            guestDropDialog = null;
+        }
+    }
+
+    private Bitmap createQrBitmap(String text, int size) {
+        if (text == null || text.isEmpty() || size <= 0) return null;
+        try {
+            BitMatrix matrix = new QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, size, size);
+            int width = matrix.getWidth();
+            int height = matrix.getHeight();
+            int[] pixels = new int[width * height];
+            for (int y = 0; y < height; y++) {
+                int offset = y * width;
+                for (int x = 0; x < width; x++) {
+                    pixels[offset + x] = matrix.get(x, y) ? Color.BLACK : Color.WHITE;
+                }
+            }
+            Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+            bitmap.setPixels(pixels, 0, width, 0, 0, width, height);
+            return bitmap;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private View buildRoot() {
@@ -2508,6 +2693,9 @@ public final class MainActivity extends Activity {
         LinearLayout content = pageContent();
         content.addView(pageHeader("OVERVIEW", "Bridge", "Live link, context rules and quick actions."));
         addSpatialBridgeSurface(content);
+        tunnelCard = buildTunnelCard();
+        tunnelCard.setVisibility(View.GONE);
+        content.addView(tunnelCard);
 
         LinearLayout statusCard = cardContainer();
         statusCard.addView(textView("THIS PHONE", 11f, COLOR_MUTED, true));
@@ -2637,6 +2825,23 @@ public final class MainActivity extends Activity {
         activeParams.topMargin = dp(6);
         activeCard.addView(activeTransfersContainer, activeParams);
         content.addView(activeCard);
+
+        LinearLayout guestCard = cardContainer();
+        guestCard.addView(textView("GUEST DROP", 11f, COLOR_MUTED, true));
+        TextView guestHint = textView("Share files with nearby guests over a private local web page.",
+                12f, COLOR_MUTED, false);
+        LinearLayout.LayoutParams guestHintParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        guestHintParams.topMargin = dp(3);
+        guestCard.addView(guestHint, guestHintParams);
+        Button guestButton = button("Guest Drop", true, false);
+        guestButton.setContentDescription("Start Guest Drop QR portal");
+        guestButton.setOnClickListener(v -> startGuestDrop());
+        LinearLayout.LayoutParams guestButtonParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48));
+        guestButtonParams.topMargin = dp(10);
+        guestCard.addView(guestButton, guestButtonParams);
+        content.addView(guestCard);
 
         LinearLayout transferCard = heroCardContainer();
         transferCard.addView(textView("SEND TO MAC", 10f, COLOR_BLUE, true));
@@ -4495,6 +4700,7 @@ public final class MainActivity extends Activity {
         stopRingingButton.setVisibility(snapshot.ringing ? View.VISIBLE : View.GONE);
         updateHeaderAndTransfer(snapshot);
         updateBrowserHandoffPill(snapshot);
+        updateTunnelCard(snapshot);
         if (snapshot.contactsPermissionRequested && !snapshot.contactsPermission
                 && !contactsPermissionPromptPending && hasWindowFocus()) {
             if (core.consumeContactsPermissionRequest()) {

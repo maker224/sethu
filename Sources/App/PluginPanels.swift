@@ -184,6 +184,7 @@ struct TransferRow: View {
 struct SharePanel: View {
     @Bindable var model: AppModel
     let device: ManagedDevice
+    @Environment(\.openWindow) private var openWindow
     @State private var shareText = ""
     @State private var shareURL = ""
 
@@ -216,6 +217,13 @@ struct SharePanel: View {
                     } label: {
                         Label("Send Files…", systemImage: "doc.badge.plus")
                     }
+                    Button {
+                        openWindow(id: "drop-shelf")
+                        model.startGuestDrop()
+                    } label: {
+                        Label("Guest Drop", systemImage: "qrcode")
+                    }
+                    .help("Start a one-time local web portal for nearby guests")
                     Text("Incoming files: \(model.downloadDirectoryPath)")
                         .font(.caption)
                         .foregroundStyle(.secondary)

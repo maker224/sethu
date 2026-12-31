@@ -357,6 +357,35 @@
                 </StackPanel>
               </Border>
 
+              <!-- LOCALHOST TUNNEL -->
+              <Border Classes="card">
+                <StackPanel Spacing="10">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Spacing="2">
+                      <TextBlock Text="LOCALHOST TUNNEL" Classes="eyebrow"/>
+                      <TextBlock Text="Preview a local dev server on your phone" FontSize="16" FontWeight="SemiBold"/>
+                    </StackPanel>
+                    <Border x:Name="TunnelLiveChip" Grid.Column="1" Classes="statusChip" Padding="8,4" VerticalAlignment="Center" IsVisible="False">
+                      <TextBlock Text="LIVE" FontSize="10.5" FontWeight="SemiBold" Foreground="#34D399"/>
+                    </Border>
+                  </Grid>
+                  <TextBlock Classes="caption" TextWrapping="Wrap" Text="Share a localhost port with your paired Android device over Sethu's encrypted peer link. The tunnel stops when you tap Stop."/>
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <TextBox x:Name="TunnelPortBox" Watermark="Port (e.g. 3000)" Text="3000" Width="140"/>
+                    <TextBox x:Name="TunnelLabelBox" Watermark="Label (optional)" Width="180"/>
+                    <Button x:Name="TunnelShareButton" Classes="primaryAction" Content="Share Port" Click="OnShareTunnelClick" IsEnabled="False" MinWidth="112"/>
+                    <Button x:Name="TunnelStopButton" Classes="actionSecondary" Content="Stop Tunnel" Click="OnStopTunnelClick" IsVisible="False" MinWidth="112"/>
+                  </StackPanel>
+                  <Border x:Name="TunnelActiveCard" Classes="inset" Padding="12" IsVisible="False">
+                    <StackPanel Spacing="4">
+                      <TextBlock x:Name="TunnelUrlText" FontFamily="monospace" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource TextPrimary}"/>
+                      <TextBlock Classes="caption" TextWrapping="Wrap" Text="Open Sethu on Android › Bridge, then tap Open on Phone."/>
+                    </StackPanel>
+                  </Border>
+                  <TextBlock x:Name="TunnelStatusText" Classes="caption" TextWrapping="Wrap" Text="Pair and connect a phone that supports Localhost Tunnel to share a port."/>
+                </StackPanel>
+              </Border>
+
               <!-- CONTEXT RULES -->
               <StackPanel Spacing="10">
                 <Grid ColumnDefinitions="*,Auto" Margin="2,2,2,0">
@@ -558,6 +587,16 @@
                   </StackPanel>
                 </Border>
               </Grid>
+              <Border Classes="card">
+                <Grid ColumnDefinitions="*,Auto">
+                  <StackPanel Spacing="3">
+                    <TextBlock Text="GUEST DROP" Classes="eyebrow"/>
+                    <TextBlock Text="Share files with nearby guests over a one-time local web page" Classes="cardTitle" TextWrapping="Wrap"/>
+                    <TextBlock Classes="caption" TextWrapping="Wrap" Text="Guests on the same Wi-Fi scan a QR code — no app needed. The session stops after 15 minutes idle."/>
+                  </StackPanel>
+                  <Button x:Name="GuestDropButton" Grid.Column="1" Classes="primaryAction" Content="Start Guest Drop" Click="OnGuestDropClick" VerticalAlignment="Center" Margin="14,0,0,0" MinWidth="150"/>
+                </Grid>
+              </Border>
             </StackPanel>
 
             <!-- ============ STUDIO REMOTE ============ -->

@@ -18,6 +18,7 @@ public final class SethuProtocolV1 {
     public static final String TUNNEL_REQUEST = "sethu.dev.tunnel.request";
     public static final String TUNNEL_RESPONSE = "sethu.dev.tunnel.response";
     public static final String TUNNEL_OFFER = "sethu.dev.tunnel.offer";
+    public static final String TUNNEL_ANNOUNCE = "sethu.dev.tunnel.announce";
     public static final String SCANNER_REQUEST = "sethu.scanner.request";
     public static final String SCANNER_RESULT = "sethu.scanner.result";
     public static final String SCANNER_PAGE = "sethu.scanner.page";
@@ -35,7 +36,7 @@ public final class SethuProtocolV1 {
 
     public static final List<String> ALL_CAPABILITIES = Collections.unmodifiableList(Arrays.asList(
             BROWSER_HANDOFF, GUEST_DROP_OFFER, GUEST_DROP_REVOKE,
-            TUNNEL_REQUEST, TUNNEL_RESPONSE, TUNNEL_OFFER,
+            TUNNEL_REQUEST, TUNNEL_RESPONSE, TUNNEL_OFFER, TUNNEL_ANNOUNCE,
             SCANNER_REQUEST, SCANNER_RESULT, SCANNER_PAGE,
             PRIVATE_VAULT_REQUEST, PRIVATE_VAULT_CHUNK,
             AUTH_APPROVE_REQUEST, AUTH_APPROVE_RESULT,

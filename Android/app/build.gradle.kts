@@ -89,6 +89,8 @@ dependencies {
         exclude(group = "org.slf4j", module = "jcl-over-slf4j")
     }
     implementation("org.slf4j:slf4j-nop:1.7.36")
+    // Pure-Java QR encoder for the local Guest Drop web portal sheet.
+    implementation("com.google.zxing:core:3.5.3")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

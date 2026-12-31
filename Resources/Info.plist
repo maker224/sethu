@@ -28,6 +28,7 @@
 	<string>Sethu controls Music and Spotify playback on this Mac when requested from your paired devices.</string>
 	<key>NSBonjourServices</key>
 	<array>
+		<string>_sethu._tcp</string>
 		<string>_sethu._udp</string>
 	</array>
 	<key>NSDownloadsFolderUsageDescription</key>

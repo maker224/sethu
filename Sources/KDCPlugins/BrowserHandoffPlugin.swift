@@ -77,7 +77,10 @@ public final class BrowserHandoffPlugin: PacketPlugin, @unchecked Sendable {
         guard peerSupportsHandoff(deviceId: deviceId) else {
             throw PluginError.invalidPacket("Peer does not advertise \(PacketTypes.browserHandoff)")
         }
-        let packet = try NetworkPacket(type: PacketTypes.browserHandoff, body: payload.body)
+        var body = payload.body
+        body["sourceDeviceName"] = .string(currentContext.localDeviceName)
+        body["timestamp"] = .number(Date().timeIntervalSince1970 * 1000)
+        let packet = try NetworkPacket(type: PacketTypes.browserHandoff, body: body)
         try await currentContext.sendPacket(packet, deviceId)
     }
 }

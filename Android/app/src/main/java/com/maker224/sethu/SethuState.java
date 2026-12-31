@@ -224,6 +224,11 @@ public final class SethuState {
         public String browserHandoffUrl = "";
         public String browserHandoffTitle = "";
         public String browserHandoffDevice = "";
+        public boolean tunnelActive = false;
+        public String tunnelId = "";
+        public String tunnelLabel = "";
+        public int tunnelPort = 0;
+        public String tunnelUrl = "";
         public boolean feedFocusSummaryPending = false;
         public int feedFocusQueuedCount = 0;
         public long feedRevision = 0L;

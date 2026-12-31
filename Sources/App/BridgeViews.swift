@@ -62,6 +62,7 @@ struct SpatialBridgeView: View {
     @Bindable var model: AppModel
     let device: ManagedDevice
     @Environment(\.appTheme) private var theme
+    @Environment(\.openWindow) private var openWindow
 
     private var connected: Bool { device.state == .connected }
     private var paired: Bool { device.isPaired }
@@ -196,14 +197,20 @@ struct SpatialBridgeView: View {
                     quickAction("Send File", icon: "paperplane", disabled: !connected || !paired) {
                         model.chooseAndSendFiles(to: device.deviceId)
                     }
-                    quickAction("Browser Tab", icon: "safari", disabled: !connected || !paired) {
+                    quickAction("Browser Tab", icon: "safari", disabled: !connected || !paired || !model.peerSupports(PacketTypes.browserHandoff, deviceId: device.deviceId)) {
                         model.sendBrowserHandoff(device.deviceId)
+                    }
+                    quickAction("Guest Drop", icon: "qrcode", disabled: false) {
+                        openWindow(id: "drop-shelf")
+                        model.startGuestDrop()
                     }
                     quickAction("Refresh", icon: "arrow.clockwise", disabled: false) {
                         Task { await model.refresh() }
                     }
                 }
             }
+
+            LocalhostTunnelSection(model: model, device: device)
         }
         .padding(16)
         .background(

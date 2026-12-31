@@ -284,6 +284,7 @@ public final class SethuCore {
     private volatile String browserHandoffUrl = "";
     private volatile String browserHandoffTitle = "";
     private volatile String browserHandoffDevice = "";
+    private TunnelSupport.State tunnelState = new TunnelSupport.State();
     private volatile String lastAnnouncedAccess = "";
     private volatile String lastConnectionEvent = "";
     private long lastNotificationPromptMs = 0L;
@@ -1643,6 +1644,9 @@ public final class SethuCore {
         connection.closeTransport();
         if (wasActive) {
             stopSftpForPeer(connection.deviceId, "SFTP session closed (disconnected)");
+            synchronized (lock) {
+                if (tunnelState != null && tunnelState.active) tunnelState = new TunnelSupport.State();
+            }
         }
         if (wasActive) {
             List<HandoffSupport.Item> requeued = handoffStore.markPeerDisconnected(connection.deviceId);
@@ -2354,6 +2358,9 @@ public final class SethuCore {
                 break;
             case NetworkPacket.TYPE_BROWSER_HANDOFF:
                 handleBrowserHandoff(connection, packet.body);
+                break;
+            case NetworkPacket.TYPE_SETHU_DEV_TUNNEL_ANNOUNCE:
+                handleTunnelAnnouncement(connection, packet.body);
                 break;
             case NetworkPacket.TYPE_HANDOFF_ITEM:
                 handleHandoffItem(connection, packet);
@@ -6841,6 +6848,19 @@ public final class SethuCore {
         }
     }
 
+    private void handleTunnelAnnouncement(Connection connection, JSONObject body) {
+        synchronized (lock) {
+            tunnelState = TunnelSupport.applyAnnouncement(tunnelState, body);
+        }
+        if (tunnelState.active) {
+            log("Localhost tunnel ready from " + (connection == null ? "Mac" : connection.name)
+                    + ": " + tunnelState.label + " (port " + tunnelState.port + ")");
+        } else {
+            log("Localhost tunnel stopped");
+        }
+        notifyChanged();
+    }
+
     private void handleBrowserHandoff(Connection connection, JSONObject body) {
         double scroll = body == null ? 0.0 : body.optDouble("scroll", 0.0);
         BrowserHandoffSupport payload = BrowserHandoffSupport.parse(
@@ -6898,6 +6918,8 @@ public final class SethuCore {
             body.put("url", payload.url);
             if (!payload.title.isEmpty()) body.put("title", payload.title);
             if (payload.scroll > 0.0) body.put("scroll", payload.scroll);
+            body.put("sourceDeviceName", deviceName);
+            body.put("timestamp", System.currentTimeMillis());
             sendToPaired(target, packet(NetworkPacket.TYPE_BROWSER_HANDOFF, body), true);
             log("Browser tab sent to " + target.name + ": " + payload.url);
             return true;
@@ -7440,6 +7462,12 @@ public final class SethuCore {
             snapshot.browserHandoffUrl = browserHandoffUrl;
             snapshot.browserHandoffTitle = browserHandoffTitle;
             snapshot.browserHandoffDevice = browserHandoffDevice;
+            TunnelSupport.State tunnelCopy = tunnelState;
+            snapshot.tunnelActive = tunnelCopy != null && tunnelCopy.active;
+            snapshot.tunnelId = tunnelCopy == null ? "" : tunnelCopy.id;
+            snapshot.tunnelLabel = tunnelCopy == null ? "" : tunnelCopy.label;
+            snapshot.tunnelPort = tunnelCopy == null ? 0 : tunnelCopy.port;
+            snapshot.tunnelUrl = tunnelCopy == null ? "" : tunnelCopy.url;
             snapshot.manualHosts.addAll(manualHosts);
             snapshot.events.addAll(events);
             snapshot.otpCode = otpCode;
