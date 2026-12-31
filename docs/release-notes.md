@@ -31,11 +31,13 @@ This release tightens the macOS left sidebar vertical rhythm and removes the bot
 
 ## Downloadables
 
-- `Sethu-1.2.5-unsigned.dmg` — macOS app, ad-hoc signed. 3,884,662 bytes. SHA-256 `462e06a80b7b0837c4fda6784e4ab77455d1d90cce7a0282392075346e31c648`
-- `Sethu-1.2.5-android.apk` — Android companion, release-signed. 1,086,507 bytes. SHA-256 `ea919cc3ab7dff171fdeb3f8623103c931df81e5be4455df9c38771715f5d625`
-- `Sethu-1.2.5-win-x64-preview.exe` — Windows preview app. __WIN_PREVIEW_SIZE__ bytes. SHA-256 `__WIN_PREVIEW_SHA__`
-- `Sethu-Setup-1.2.5-win-x64.exe` — Windows Inno Setup installer. __WIN_SETUP_SIZE__ bytes. SHA-256 `__WIN_SETUP_SHA__`
+- `Sethu-1.2.5-unsigned.dmg` — macOS app, ad-hoc signed. 3,934,583 bytes. SHA-256 `cd32a33ff3875a31bef24055a3ab6420bddc61ad1e0cbe7b96fbbc6056062c1b`
+- `Sethu-1.2.5-android.apk` — Android companion, release-signed. 1,086,507 bytes. SHA-256 `8f3bf0767ec636818de832011134993307e46ab7877555293d0df44e48860980`
+- `Sethu-1.2.5-win-x64-preview.exe` — Windows preview app. 45,325,661 bytes. SHA-256 `225a42005aef7686bb6fc2cc379fa59303c0486871468dde5bb33c7e284577ce`
+- `Sethu-Setup-1.2.5-win-x64.exe` — Windows Inno Setup installer. 40,546,465 bytes. SHA-256 `6a92bab9857d3420c6c097f9ba58b21ca02e80d4f80e09bdf8724df8e9a61c15`
 - `SHA256SUMS.txt` — combined checksums for all four files; `SHA256SUMS-windows-preview.txt` for Windows files.
+
+Published by release workflow run `52912331001` (macOS, Android, Windows and publish jobs all succeeded).
 
 Source fingerprint: `d699c679b5a4ab2936ac`.
 
