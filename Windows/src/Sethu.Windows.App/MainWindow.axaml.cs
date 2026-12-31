@@ -9,6 +9,7 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -75,6 +76,20 @@ public partial class MainWindow : Window
     private readonly Dictionary<string, string> _scannerOCRByFilename = new();
     private Window? _fileReceivedWindow;
     private readonly Dictionary<string, string> _receivedNameMap = new();
+    private readonly CameraStreamSession _cameraSession = new();
+    private string _cameraPeerId = "";
+    private SeamlessHandoffState _seamlessState = new(SeamlessEdge.Off);
+    private string _seamlessPeerId = "";
+    private DateTimeOffset _lastSeamlessPointerSent = DateTimeOffset.MinValue;
+    private bool _seamlessCapturedNotified = false;
+    private double _lastStudioPointerX = double.NaN;
+    private DateTimeOffset _lastStudioPointerAt = DateTimeOffset.MinValue;
+    private readonly ProximityMonitor _proximityMonitor = new();
+    private string _proximityPeerId = "";
+    private readonly AudioBridgeSession _audioSession = new();
+    private string _audioPeerId = "";
+    private bool _updatingStudioUi = false;
+    private int _cameraPreviewFrames = 0;
 
     public MainWindow()
     {
@@ -124,6 +139,15 @@ public partial class MainWindow : Window
         RefreshFeedUi();
         AutoCopyScanToggle.IsChecked = _prefs.AutoCopyScannerText;
         PhoneApprovalToggle.IsChecked = _prefs.PhoneApprovalForHighRisk;
+        _audioSession.SetVolume(_prefs.AudioBridgeVolume);
+        _seamlessState = new SeamlessHandoffState(_prefs.SeamlessScreenEdge switch
+        {
+            "left" => SeamlessEdge.Left,
+            "right" => SeamlessEdge.Right,
+            _ => SeamlessEdge.Off
+        });
+        AddHandler(PointerMovedEvent, OnStudioPointerMoved, RoutingStrategies.Tunnel);
+        AddHandler(KeyDownEvent, OnStudioKeyDown, RoutingStrategies.Tunnel);
         _privateVaultTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _privateVaultTimer.Tick += (_, _) => CheckPrivateVaultAutoLock();
         _privateVaultTimer.Start();
@@ -133,6 +157,11 @@ public partial class MainWindow : Window
                 LockPrivateVault("Locked when the app was minimized");
         };
         RefreshPrivateVaultUi();
+        _updatingStudioUi = true;
+        AudioVolumeSlider.Value = _prefs.AudioBridgeVolume;
+        ProximityToggle.IsChecked = _prefs.ProximityAutoWake;
+        _updatingStudioUi = false;
+        UpdateStudioUi();
         _integrationTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
         _integrationTimer.Tick += async (_, _) => await IntegrationTickAsync();
         _integrationTimer.Start();
@@ -153,6 +182,7 @@ public partial class MainWindow : Window
             _integrationTimer?.Stop();
             _beamTimer?.Stop();
             _privateVaultTimer?.Stop();
+            ReleaseStudioSession("window closed");
             LockPrivateVault("Locked");
             _fileReceivedWindow?.Close();
             _guestDropTimer?.Stop();
@@ -711,6 +741,25 @@ public partial class MainWindow : Window
             case SethuConstants.PrivateVaultSync:
                 _ = PrivateVaultSyncManifest.TryParse(packet.Body);
                 break;
+            case SethuConstants.MediaCameraStatus:
+                HandleCameraStatus(packet);
+                break;
+            case SethuConstants.MediaCameraFrame:
+                HandleCameraFrame(packet);
+                break;
+            case SethuConstants.InputControl:
+                HandleSeamlessControl(packet);
+                break;
+            case SethuConstants.ProximityRssi:
+                HandleProximityRssi(packet);
+                break;
+            case SethuConstants.ProximityEnable:
+                HandleProximityEnable(packet);
+                break;
+            case SethuConstants.AudioBridgeState:
+            case SethuConstants.AudioBridgeControl:
+                HandleAudioBridgeState(packet);
+                break;
             case SethuConstants.BrowserHandoff:
                 double? scrollOffset = null;
                 if (packet.Body["scroll"] is JsonValue scrollValue && scrollValue.TryGetValue<double>(out var parsedScroll))
@@ -811,6 +860,7 @@ public partial class MainWindow : Window
             proxyActive = false;
         }
         TunnelShareButton.IsEnabled = tunnelSupported && !proxyActive;
+        RefreshStudioCapabilities(link);
         if (proxyActive)
         {
             TunnelLiveChip.IsVisible = true;
@@ -1923,6 +1973,495 @@ public partial class MainWindow : Window
                 Dispatcher.UIThread.Post(() => { try { window.Close(); } catch { } }));
         }
         catch { }
+    }
+
+    // MARK: - Phase 3 continuity (Camera, Seamless Input, Proximity, Audio Bridge)
+
+    private void RefreshStudioCapabilities(TransportLink? link)
+    {
+        var cameraSupported = LinkSupports(link, SethuConstants.MediaCameraStart);
+        CameraStartButton.IsEnabled = cameraSupported && !_cameraSession.IsActive;
+        var audioSupported = LinkSupports(link, SethuConstants.AudioBridgeControl);
+        var audioActive = _audioSession.Phase is AudioBridgePhase.Offering or AudioBridgePhase.Streaming or AudioBridgePhase.Paused;
+        AudioPhoneToDesktopButton.IsEnabled = audioSupported && !audioActive;
+        AudioDesktopToPhoneButton.IsEnabled = audioSupported && !audioActive;
+        var edgeSupported = LinkSupports(link, SethuConstants.InputControl);
+        SeamlessOffButton.IsEnabled = true;
+        SeamlessLeftButton.IsEnabled = edgeSupported;
+        SeamlessRightButton.IsEnabled = edgeSupported;
+        ProximityToggle.IsEnabled = LinkSupports(link, SethuConstants.ProximityEnable);
+        if (link is null || !link.IsPaired)
+        {
+            if (_cameraSession.IsActive) StopCamera(notifyPeer: false);
+            if (_seamlessState.Captured) SetSeamlessEdge(SeamlessEdge.Off, notifyPeer: false);
+            if (audioActive) StopAudio(notifyPeer: false);
+        }
+        UpdateStudioUi();
+    }
+
+    private void UpdateStudioUi()
+    {
+        if (CameraStartButton is null) return;
+        var cameraActive = _cameraSession.IsActive;
+        CameraStartButton.IsVisible = !cameraActive;
+        CameraStopButton.IsVisible = cameraActive;
+        CameraTorchButton.IsVisible = cameraActive;
+        CameraLensButton.IsVisible = cameraActive;
+        CameraPauseButton.IsVisible = cameraActive;
+        CameraMuteButton.IsVisible = cameraActive;
+        CameraTorchButton.Content = _cameraSession.TorchOn ? "Torch On" : "Torch Off";
+        CameraLensButton.Content = "Lens: " + (_cameraSession.Lens == "ultraWide" ? "Ultra Wide" : _cameraSession.Lens == "front" ? "Front" : "Wide");
+        CameraPauseButton.Content = _cameraSession.Paused ? "Resume" : "Pause";
+        CameraMuteButton.Content = _cameraSession.Muted ? "Mic Muted" : "Mic On";
+        CameraPreviewImage.IsVisible = cameraActive && CameraPreviewImage.Source is not null;
+        if (!cameraActive) CameraPreviewImage.Source = null;
+
+        SeamlessOffButton.Content = _seamlessState.Edge == SeamlessEdge.Off ? "✓ Off" : "Off";
+        SeamlessLeftButton.Content = _seamlessState.Edge == SeamlessEdge.Left ? "✓ Edge: Left" : "Screen Edge: Left";
+        SeamlessRightButton.Content = _seamlessState.Edge == SeamlessEdge.Right ? "✓ Edge: Right" : "Screen Edge: Right";
+        SeamlessStopButton.IsVisible = _seamlessState.Captured;
+        ProximityToggle.IsChecked = _prefs.ProximityAutoWake;
+
+        var audioActive = _audioSession.Phase is AudioBridgePhase.Offering or AudioBridgePhase.Streaming or AudioBridgePhase.Paused;
+        StopAudioButton.IsVisible = audioActive;
+        var modeText = _audioSession.Mode == AudioBridgeMode.PhoneToDesktop ? "Phone → PC" :
+            _audioSession.Mode == AudioBridgeMode.DesktopToPhone ? "PC → Phone" : "";
+        var latencyText = _audioSession.LatencyMs is { } ms ? $"{ms:0} ms" : "— ms";
+        AudioStatusText.Text = $"Audio Bridge: {_audioSession.Phase.ToString().ToLowerInvariant()}{(modeText.Length > 0 ? " · " + modeText : "")} · {latencyText}";
+        StudioActiveChip.IsVisible = cameraActive || _seamlessState.Captured || audioActive;
+        StudioActiveChipText.Text = "ACTIVE";
+    }
+
+    private async Task SendStudioPacketAsync(NetworkPacket packet)
+    {
+        try
+        {
+            if (_node?.Link is { IsPaired: true } link) await link.SendAsync(packet);
+        }
+        catch (Exception ex) { LogActivity("Continuity packet failed: " + ex.Message); }
+    }
+
+    // Camera
+
+    private async void OnCameraStartClick(object? sender, RoutedEventArgs e)
+    {
+        if (_node?.Link is not { IsPaired: true } link) { LogActivity("Pair and connect first"); return; }
+        if (!LinkSupports(link, SethuConstants.MediaCameraStart))
+        {
+            LogActivity("Continuity Camera is unavailable for this device — update Sethu on both devices");
+            return;
+        }
+        if (_cameraSession.IsActive) return;
+        var config = CameraStreamConfig.TryCreate("1080p", 30, "wide", true);
+        if (config is null || !_cameraSession.Negotiate(config)) return;
+        _cameraPeerId = link.PeerIdentity.DeviceId;
+        _cameraPreviewFrames = 0;
+        CameraStatusText.Text = "Waiting for phone camera…";
+        UpdateStudioUi();
+        await SendStudioPacketAsync(new NetworkPacket(SethuConstants.MediaCameraStart, config.ToJsonObject()));
+        LogActivity("Continuity Camera requested from " + link.PeerIdentity.DeviceName);
+    }
+
+    private void OnCameraStopClick(object? sender, RoutedEventArgs e) => StopCamera(notifyPeer: true);
+
+    private void StopCamera(bool notifyPeer)
+    {
+        var peer = _cameraPeerId;
+        _cameraSession.Teardown();
+        _cameraPeerId = "";
+        CameraPreviewImage.Source = null;
+        CameraStatusText.Text = "Camera stopped";
+        UpdateStudioUi();
+        if (notifyPeer && peer.Length > 0)
+            _ = SendStudioPacketAsync(new NetworkPacket(SethuConstants.MediaCameraStop, new JsonObject()));
+        if (_node?.Link is { } link) RefreshStudioCapabilities(link);
+    }
+
+    private void SendCameraControl(CameraControl control)
+    {
+        if (!_cameraSession.IsActive || !_cameraSession.Apply(control)) return;
+        UpdateStudioUi();
+        _ = SendStudioPacketAsync(new NetworkPacket(SethuConstants.MediaCameraControl, control.ToJsonObject()));
+    }
+
+    private void OnCameraTorchClick(object? sender, RoutedEventArgs e) => SendCameraControl(CameraControl.SetTorch(!_cameraSession.TorchOn)!);
+    private void OnCameraPauseClick(object? sender, RoutedEventArgs e) => SendCameraControl(CameraControl.SetPause(!_cameraSession.Paused)!);
+    private void OnCameraMuteClick(object? sender, RoutedEventArgs e) => SendCameraControl(CameraControl.SetMute(!_cameraSession.Muted)!);
+    private void OnCameraLensClick(object? sender, RoutedEventArgs e)
+    {
+        var next = _cameraSession.Lens == "wide" ? "ultraWide" : _cameraSession.Lens == "ultraWide" ? "front" : "wide";
+        var control = CameraControl.LensSwitch(next);
+        if (control is not null) SendCameraControl(control);
+    }
+
+    private void HandleCameraStatus(NetworkPacket packet)
+    {
+        var state = (packet.GetString("state") ?? "").ToLowerInvariant();
+        var message = packet.GetString("message");
+        switch (state)
+        {
+            case "negotiating":
+                CameraStatusText.Text = "Phone is starting the camera…";
+                break;
+            case "streaming":
+                _cameraSession.MarkStreaming();
+                CameraStatusText.Text = "Camera live · waiting for frames";
+                break;
+            case "paused":
+                CameraStatusText.Text = "Camera paused on phone";
+                break;
+            case "stopped":
+                _cameraSession.Teardown();
+                _cameraPeerId = "";
+                CameraPreviewImage.Source = null;
+                CameraStatusText.Text = string.IsNullOrWhiteSpace(message) ? "Camera stopped" : message!;
+                break;
+            case "failed":
+                _cameraSession.Teardown();
+                _cameraPeerId = "";
+                CameraPreviewImage.Source = null;
+                CameraStatusText.Text = "Camera failed: " + (message ?? "unknown error");
+                break;
+        }
+        UpdateStudioUi();
+    }
+
+    private void HandleCameraFrame(NetworkPacket packet)
+    {
+        if (!_cameraSession.IsActive) return;
+        var encoded = packet.GetString("data");
+        if (string.IsNullOrEmpty(encoded) || encoded.Length > 80_000) return;
+        try
+        {
+            var bytes = Convert.FromBase64String(encoded);
+            if (bytes.Length == 0 || bytes.Length > 60_000) return;
+            using var stream = new MemoryStream(bytes);
+            var bitmap = new Bitmap(stream);
+            CameraPreviewImage.Source = bitmap;
+            CameraPreviewImage.IsVisible = true;
+            _cameraPreviewFrames++;
+            CameraStatusText.Text = $"Camera live · {_cameraPreviewFrames} frames · {_cameraSession.BitrateKbps} kbps";
+        }
+        catch { }
+    }
+
+    // Universal Cursor & Keyboard
+
+    private void OnSeamlessEdgeClick(object? sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string tag }) return;
+        var edge = tag switch { "left" => SeamlessEdge.Left, "right" => SeamlessEdge.Right, _ => SeamlessEdge.Off };
+        SetSeamlessEdge(edge, notifyPeer: true);
+    }
+
+    private void OnSeamlessStopClick(object? sender, RoutedEventArgs e) => SetSeamlessEdge(SeamlessEdge.Off, notifyPeer: true);
+
+    private void SetSeamlessEdge(SeamlessEdge edge, bool notifyPeer)
+    {
+        if (edge != SeamlessEdge.Off)
+        {
+            if (_node?.Link is not { IsPaired: true } link || !LinkSupports(link, SethuConstants.InputControl))
+            {
+                LogActivity("Universal Cursor is unavailable for this device — pair a phone that advertises sethu.input.seamless");
+                UpdateStudioUi();
+                return;
+            }
+            _seamlessPeerId = link.PeerIdentity.DeviceId;
+        }
+        var wasCaptured = _seamlessState.Captured;
+        var action = _seamlessState.SetEdge(edge);
+        if (wasCaptured && notifyPeer && _seamlessPeerId.Length > 0)
+        {
+            _ = SendStudioPacketAsync(new NetworkPacket(SethuConstants.InputControl, new JsonObject
+            {
+                ["active"] = false, ["reason"] = "Screen Edge changed on PC"
+            }));
+        }
+        _seamlessCapturedNotified = false;
+        _prefs.SeamlessScreenEdge = edge == SeamlessEdge.Left ? "left" : edge == SeamlessEdge.Right ? "right" : "off";
+        _prefs.Save(_preferencesPath);
+        if (edge == SeamlessEdge.Off)
+        {
+            _seamlessPeerId = "";
+            SeamlessStatusText.Text = "Off · cursor stays on this PC";
+        }
+        else
+        {
+            SeamlessStatusText.Text = $"Screen Edge {edge} armed · move the pointer to the {edge} edge of this window and dwell briefly. Failsafe: Esc ×3 or Ctrl+Alt+Esc.";
+        }
+        UpdateStudioUi();
+        LogActivity(SeamlessStatusText.Text);
+    }
+
+    private void OnStudioPointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (_seamlessState.Edge == SeamlessEdge.Off || Bounds.Width <= 0 || Bounds.Height <= 0) return;
+        var pos = e.GetPosition(this);
+        var nx = pos.X / Bounds.Width;
+        var ny = pos.Y / Bounds.Height;
+        var now = DateTimeOffset.UtcNow;
+        var dx = double.IsNaN(_lastStudioPointerX) ? 0 : pos.X - _lastStudioPointerX;
+        var seconds = Math.Max(0.004, (now - _lastStudioPointerAt).TotalSeconds);
+        _lastStudioPointerX = pos.X;
+        _lastStudioPointerAt = now;
+        var action = _seamlessState.UpdatePointer(nx, ny, dx / seconds, Environment.TickCount64);
+        HandleSeamlessAction(action, pos.X - dx, pos.Y, dx, e.GetCurrentPoint(this).Properties.IsLeftButtonPressed ? 1 : 0, now);
+    }
+
+    private void OnStudioKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (!_seamlessState.Captured) return;
+        var key = e.Key == Key.Escape ? "escape" : e.Key.ToString();
+        var ctrl = e.KeyModifiers.HasFlag(KeyModifiers.Control);
+        var alt = e.KeyModifiers.HasFlag(KeyModifiers.Alt);
+        var action = _seamlessState.HandleKey(key, ctrl, alt, Environment.TickCount64);
+        if (action.Kind == SeamlessHandoffActionKind.Released)
+        {
+            HandleSeamlessAction(action, 0, 0, 0, 0, DateTimeOffset.UtcNow);
+            return;
+        }
+        if (action.Kind == SeamlessHandoffActionKind.ForwardedKey && _seamlessPeerId.Length > 0)
+        {
+            var mods = new List<string>();
+            if (ctrl) mods.Add("ctrl");
+            if (alt) mods.Add("alt");
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Shift)) mods.Add("shift");
+            if (e.KeyModifiers.HasFlag(KeyModifiers.Meta)) mods.Add("cmd");
+            var text = key == "escape" ? null : key.ToString();
+            var keyEvent = new SeamlessKeyEvent(key, text, string.Join("+", mods), "down");
+            _ = SendStudioPacketAsync(new NetworkPacket(SethuConstants.InputKey, keyEvent.ToJsonObject()));
+        }
+    }
+
+    private void HandleSeamlessAction(SeamlessHandoffAction action, double previousX, double previousY, double dx, double dy, DateTimeOffset now)
+    {
+        if (action.Kind == SeamlessHandoffActionKind.Captured && !_seamlessCapturedNotified)
+        {
+            _seamlessCapturedNotified = true;
+            SeamlessStatusText.Text = "Cursor handed off to phone — Esc ×3 or Ctrl+Alt+Esc releases.";
+            _ = SendStudioPacketAsync(new NetworkPacket(SethuConstants.InputControl, new JsonObject { ["active"] = true }));
+            UpdateStudioUi();
+            LogActivity(SeamlessStatusText.Text);
+            return;
+        }
+        if (action.Kind == SeamlessHandoffActionKind.Released)
+        {
+            _seamlessCapturedNotified = false;
+            var reason = action.Reason switch
+            {
+                SeamlessReleaseReason.FailsafeEscapeTriple => "Released by Esc ×3 failsafe",
+                SeamlessReleaseReason.FailsafeCtrlAltEsc => "Released by Ctrl+Alt+Esc failsafe",
+                SeamlessReleaseReason.EdgeDisabled => "Released because Screen Edge is Off",
+                _ => "Released"
+            };
+            SeamlessStatusText.Text = reason;
+            _ = SendStudioPacketAsync(new NetworkPacket(SethuConstants.InputControl, new JsonObject
+            {
+                ["active"] = false, ["reason"] = reason
+            }));
+            UpdateStudioUi();
+            LogActivity(reason);
+            return;
+        }
+        if (_seamlessState.Captured && _seamlessPeerId.Length > 0)
+        {
+            if (now - _lastSeamlessPointerSent >= TimeSpan.FromMilliseconds(12))
+            {
+                _lastSeamlessPointerSent = now;
+                var pointer = new SeamlessPointerEvent(Math.Round(dx, 2), Math.Round(dy, 2), 0, 0);
+                _ = SendStudioPacketAsync(new NetworkPacket(SethuConstants.InputPointer, pointer.ToJsonObject()));
+            }
+        }
+    }
+
+    private void HandleSeamlessControl(NetworkPacket packet)
+    {
+        var active = packet.GetBool("active");
+        var reason = packet.GetString("reason");
+        if (!active)
+        {
+            _seamlessState.Release(SeamlessReleaseReason.Manual);
+            _seamlessCapturedNotified = false;
+            _seamlessPeerId = "";
+            SeamlessStatusText.Text = string.IsNullOrWhiteSpace(reason) ? "Cursor released on phone" : reason!;
+            UpdateStudioUi();
+        }
+    }
+
+    // Proximity Auto-Wake
+
+    private void OnProximityToggle(object? sender, RoutedEventArgs e)
+    {
+        if (_updatingStudioUi || _prefs is null) return;
+        var enabled = ProximityToggle.IsChecked == true;
+        if (enabled && (_node?.Link is not { IsPaired: true } link || !LinkSupports(link, SethuConstants.ProximityEnable)))
+        {
+            LogActivity("Proximity Auto-Wake is unavailable for this device — update Sethu on both devices");
+            _updatingStudioUi = true;
+            ProximityToggle.IsChecked = false;
+            _updatingStudioUi = false;
+            return;
+        }
+        _prefs.ProximityAutoWake = enabled;
+        _prefs.Save(_preferencesPath);
+        _proximityMonitor.Reset();
+        _proximityPeerId = enabled && _node?.Link is { } activeLink ? activeLink.PeerIdentity.DeviceId : "";
+        ProximityStatusText.Text = enabled
+            ? "On · waiting for BLE RSSI samples (8s average · 2s near / 6s far hysteresis)"
+            : "Off · rolling 8s RSSI average with 2s near / 6s far hysteresis";
+        if (enabled) _ = SendStudioPacketAsync(new NetworkPacket(SethuConstants.ProximityEnable, new JsonObject { ["enabled"] = true }));
+        LogActivity(enabled ? "Proximity Auto-Wake enabled" : "Proximity Auto-Wake disabled");
+    }
+
+    private void HandleProximityEnable(NetworkPacket packet)
+    {
+        var enabled = packet.GetBool("enabled");
+        _updatingStudioUi = true;
+        ProximityToggle.IsChecked = enabled;
+        _updatingStudioUi = false;
+        _prefs.ProximityAutoWake = enabled;
+        _prefs.Save(_preferencesPath);
+        _proximityMonitor.Reset();
+        ProximityStatusText.Text = enabled
+            ? "On · waiting for BLE RSSI samples (8s average · 2s near / 6s far hysteresis)"
+            : "Off · rolling 8s RSSI average with 2s near / 6s far hysteresis";
+    }
+
+    private void HandleProximityRssi(NetworkPacket packet)
+    {
+        if (!_prefs.ProximityAutoWake) return;
+        double rssi;
+        if (packet.Body["rssi"] is JsonValue rssiValue && rssiValue.TryGetValue<double>(out var parsed)) rssi = parsed;
+        else if (packet.Body["rssi"] is JsonValue rssiInt && rssiInt.TryGetValue<int>(out var parsedInt)) rssi = parsedInt;
+        else return;
+        long timestamp = packet.GetLong("timestamp") ?? DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var action = _proximityMonitor.Ingest(rssi, timestamp);
+        var avg = _proximityMonitor.RollingAverageDbm is { } value ? $"{value:0} dBm" : "—";
+        ProximityStatusText.Text = $"On · {_proximityMonitor.State.ToString().ToLowerInvariant()} · rolling avg {avg}";
+        if (action == ProximityAction.Lock)
+        {
+            LockPrivateVault("Locked by Proximity Auto-Wake");
+            if (StepAwayToggle.IsChecked == true && WindowsNative.IsSupported)
+            {
+                if (WindowsNative.LockWorkstation()) LogActivity("Proximity: phone left range — PC locked");
+            }
+            else LogActivity("Proximity: phone left range — Step Away lock skipped (enable Step Away Lock opt-in)");
+        }
+        else if (action == ProximityAction.Wake)
+        {
+            LogActivity("Proximity: phone returned close — display wake requested");
+        }
+    }
+
+    // Audio Bridge
+
+    private void OnAudioPhoneToDesktopClick(object? sender, RoutedEventArgs e) => StartAudio(AudioBridgeMode.PhoneToDesktop);
+    private void OnAudioDesktopToPhoneClick(object? sender, RoutedEventArgs e) => StartAudio(AudioBridgeMode.DesktopToPhone);
+
+    private void StartAudio(AudioBridgeMode mode)
+    {
+        if (_node?.Link is not { IsPaired: true } link)
+        {
+            LogActivity("Pair and connect first");
+            return;
+        }
+        if (!LinkSupports(link, SethuConstants.AudioBridgeControl))
+        {
+            LogActivity("Wireless Audio Bridge is unavailable for this device — update Sethu on both devices");
+            return;
+        }
+        if (!_audioSession.Offer(mode) || !_audioSession.Start()) return;
+        _audioPeerId = link.PeerIdentity.DeviceId;
+        _audioSession.SetVolume(_prefs.AudioBridgeVolume);
+        UpdateStudioUi();
+        var peer = link;
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await peer.SendAsync(new NetworkPacket(SethuConstants.AudioBridgeControl, AudioBridgeControl.Offer(mode).ToJsonObject()));
+                await peer.SendAsync(new NetworkPacket(SethuConstants.AudioBridgeControl, AudioBridgeControl.Start().ToJsonObject()));
+                await peer.SendAsync(new NetworkPacket(SethuConstants.AudioBridgeControl, AudioBridgeControl.SetVolume(_audioSession.Volume).ToJsonObject()));
+            }
+            catch (Exception ex) { Dispatcher.UIThread.Post(() => LogActivity("Audio Bridge send failed: " + ex.Message)); }
+        });
+        LogActivity("Wireless Audio Bridge started · " + (mode == AudioBridgeMode.PhoneToDesktop ? "Phone → PC" : "PC → Phone"));
+    }
+
+    private void OnStopAudioClick(object? sender, RoutedEventArgs e) => StopAudio(notifyPeer: true);
+
+    private void StopAudio(bool notifyPeer)
+    {
+        var peer = _audioPeerId;
+        _audioSession.Stop();
+        _audioPeerId = "";
+        UpdateStudioUi();
+        if (notifyPeer && peer.Length > 0)
+            _ = SendStudioPacketAsync(new NetworkPacket(SethuConstants.AudioBridgeControl, AudioBridgeControl.Stop().ToJsonObject()));
+        LogActivity("Wireless Audio Bridge stopped");
+    }
+
+    private void OnAudioVolumeChanged(object? sender, RangeBaseValueChangedEventArgs e)
+    {
+        if (_updatingStudioUi || _prefs is null || AudioVolumeSlider is null) return;
+        var volume = _audioSession.SetVolume(e.NewValue);
+        _prefs.AudioBridgeVolume = volume;
+        _prefs.Save(_preferencesPath);
+        if (_audioSession.Phase is AudioBridgePhase.Offering or AudioBridgePhase.Streaming or AudioBridgePhase.Paused)
+            _ = SendStudioPacketAsync(new NetworkPacket(SethuConstants.AudioBridgeControl, AudioBridgeControl.SetVolume(volume).ToJsonObject()));
+    }
+
+    private void HandleAudioBridgeState(NetworkPacket packet)
+    {
+        var state = (packet.GetString("state") ?? "").ToLowerInvariant();
+        var mode = packet.GetString("mode");
+        var volume = packet.Body["volume"] is JsonValue volumeValue && volumeValue.TryGetValue<double>(out var parsedVolume)
+            ? parsedVolume
+            : (double?)null;
+        double? latency = null;
+        if (packet.Body["latencyMs"] is JsonValue latencyValue && latencyValue.TryGetValue<double>(out var parsedLatency))
+            latency = parsedLatency;
+        switch (state)
+        {
+            case "offering":
+                var parsedMode = AudioBridgeControl.ParseMode(mode);
+                if (parsedMode is not null) _audioSession.Offer(parsedMode.Value);
+                break;
+            case "streaming":
+                _audioSession.Start();
+                break;
+            case "paused":
+                _audioSession.Pause();
+                break;
+            case "stopped":
+                _audioSession.Stop();
+                _audioPeerId = "";
+                break;
+            case "failed":
+                _audioSession.Fail();
+                break;
+        }
+        if (volume is not null)
+        {
+            _updatingStudioUi = true;
+            AudioVolumeSlider.Value = _audioSession.SetVolume(volume.Value);
+            _updatingStudioUi = false;
+        }
+        if (latency is not null) _audioSession.SetLatency(latency.Value);
+        UpdateStudioUi();
+    }
+
+    private void ReleaseStudioSession(string reason)
+    {
+        if (_cameraSession.IsActive) StopCamera(notifyPeer: false);
+        if (_seamlessState.Captured) _seamlessState.Release(SeamlessReleaseReason.Disconnect);
+        _seamlessCapturedNotified = false;
+        _seamlessPeerId = "";
+        _proximityMonitor.Reset();
+        _proximityPeerId = "";
+        _audioSession.Stop();
+        _audioPeerId = "";
+        UpdateStudioUi();
     }
 
     private async Task<AuthApprovalOutcome> RequestPhoneApprovalAsync(TransportLink link, string actionTitle, string actionDetail)

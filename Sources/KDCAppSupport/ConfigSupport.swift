@@ -347,6 +347,12 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     public var autoCopyScannerText: Bool
     /// Require phone biometric approval before running Action Deck scripts.
     public var phoneApprovalForCommands: Bool
+    /// Universal Cursor & Keyboard screen-edge handoff setting: off | left | right.
+    public var seamlessScreenEdge: String
+    /// Opt-in BLE RSSI proximity auto-wake/protection toggle.
+    public var proximityAutoWake: Bool
+    /// Wireless Audio Bridge volume (0...1).
+    public var audioBridgeVolume: Double
 
     public init(
         schemaVersion: Int = AppPreferences.currentSchemaVersion,
@@ -358,7 +364,10 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         handoffFlowlistURLTemplate: String? = nil,
         handoffFlowlistHookPath: String? = nil,
         autoCopyScannerText: Bool = false,
-        phoneApprovalForCommands: Bool = false
+        phoneApprovalForCommands: Bool = false,
+        seamlessScreenEdge: String = "off",
+        proximityAutoWake: Bool = false,
+        audioBridgeVolume: Double = 0.7
     ) {
         self.schemaVersion = schemaVersion
         self.downloadDirectoryPath = downloadDirectoryPath
@@ -370,6 +379,9 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         self.handoffFlowlistHookPath = handoffFlowlistHookPath
         self.autoCopyScannerText = autoCopyScannerText
         self.phoneApprovalForCommands = phoneApprovalForCommands
+        self.seamlessScreenEdge = seamlessScreenEdge
+        self.proximityAutoWake = proximityAutoWake
+        self.audioBridgeVolume = audioBridgeVolume
     }
 
     enum CodingKeys: String, CodingKey {
@@ -383,6 +395,9 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         case handoffFlowlistHookPath
         case autoCopyScannerText
         case phoneApprovalForCommands
+        case seamlessScreenEdge
+        case proximityAutoWake
+        case audioBridgeVolume
     }
 
     public init(from decoder: Decoder) throws {
@@ -398,6 +413,9 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         self.handoffFlowlistHookPath = try container.decodeIfPresent(String.self, forKey: .handoffFlowlistHookPath)
         self.autoCopyScannerText = try container.decodeIfPresent(Bool.self, forKey: .autoCopyScannerText) ?? false
         self.phoneApprovalForCommands = try container.decodeIfPresent(Bool.self, forKey: .phoneApprovalForCommands) ?? false
+        self.seamlessScreenEdge = try container.decodeIfPresent(String.self, forKey: .seamlessScreenEdge) ?? "off"
+        self.proximityAutoWake = try container.decodeIfPresent(Bool.self, forKey: .proximityAutoWake) ?? false
+        self.audioBridgeVolume = min(1, max(0, try container.decodeIfPresent(Double.self, forKey: .audioBridgeVolume) ?? 0.7))
     }
 }
 

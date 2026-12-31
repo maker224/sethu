@@ -189,6 +189,7 @@ struct ContentView: View {
         }
         .overlay(alignment: .topTrailing) {
             VStack(alignment: .trailing, spacing: 10) {
+                ContinuityActiveStrip(model: model)
                 OTPGlassHUD(model: model)
                 FileReceivedGlassHUD(model: model)
                 BrowserHandoffGlassPill(model: model)

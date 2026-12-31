@@ -77,7 +77,28 @@ public final class DeviceIdentity {
             "sethu.auth.request",
             "sethu.auth.response",
             "sethu.auth.approve.request",
-            "sethu.auth.approve.result"
+            "sethu.auth.approve.result",
+            "sethu.media.camera",
+            "sethu.media.camera.offer",
+            "sethu.media.camera.start",
+            "sethu.media.camera.control",
+            "sethu.media.camera.stop",
+            "sethu.media.camera.frame",
+            "sethu.media.camera.status",
+            "sethu.input.seamless",
+            "sethu.input.seamless.pointer",
+            "sethu.input.seamless.key",
+            "sethu.input.pointer",
+            "sethu.input.key",
+            "sethu.input.control",
+            "sethu.proximity",
+            "sethu.proximity.signal",
+            "sethu.proximity.rssi",
+            "sethu.proximity.enable",
+            "sethu.audio.bridge",
+            "sethu.audio.bridge.offer",
+            "sethu.audio.bridge.control",
+            "sethu.audio.bridge.state"
     };
 
     public static final String[] OUTGOING_CAPABILITIES = new String[] {
@@ -151,7 +172,28 @@ public final class DeviceIdentity {
             "sethu.auth.request",
             "sethu.auth.response",
             "sethu.auth.approve.request",
-            "sethu.auth.approve.result"
+            "sethu.auth.approve.result",
+            "sethu.media.camera",
+            "sethu.media.camera.offer",
+            "sethu.media.camera.start",
+            "sethu.media.camera.control",
+            "sethu.media.camera.stop",
+            "sethu.media.camera.frame",
+            "sethu.media.camera.status",
+            "sethu.input.seamless",
+            "sethu.input.seamless.pointer",
+            "sethu.input.seamless.key",
+            "sethu.input.pointer",
+            "sethu.input.key",
+            "sethu.input.control",
+            "sethu.proximity",
+            "sethu.proximity.signal",
+            "sethu.proximity.rssi",
+            "sethu.proximity.enable",
+            "sethu.audio.bridge",
+            "sethu.audio.bridge.offer",
+            "sethu.audio.bridge.control",
+            "sethu.audio.bridge.state"
     };
 
     public String deviceId;

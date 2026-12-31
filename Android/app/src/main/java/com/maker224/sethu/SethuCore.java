@@ -178,6 +178,9 @@ public final class SethuCore {
     public interface ContinuityHost {
         void onScanRequested(String peerId, String peerName, ScannerSupport.Request request);
         void onAuthApprovalRequested(String peerId, String peerName, AuthApprovalSupport.Request request);
+        default void onCameraStreamStart(String peerId, String peerName, CameraStreamSupport.StreamConfig config) {}
+        default void onCameraStreamControl(String peerId, CameraStreamSupport.Control control) {}
+        default void onCameraStreamStop() {}
     }
 
     private final Context app;
@@ -297,6 +300,14 @@ public final class SethuCore {
     private final Map<String, ScannerSupport.Progress> activeScans = new HashMap<>();
     private PrivateVaultStore privateVaultStore;
     private long privateVaultLastActivityMs = 0L;
+    private CameraStreamSupport.Session cameraSession = new CameraStreamSupport.Session();
+    private String cameraPeerId = "";
+    private volatile boolean seamlessInputActive = false;
+    private String seamlessPeerId = "";
+    private final ProximitySupport.Monitor proximityMonitor = new ProximitySupport.Monitor();
+    private volatile boolean proximityEnabled = false;
+    private final AudioBridgeSupport.Session audioSession = new AudioBridgeSupport.Session();
+    private String audioPeerId = "";
     private volatile String lastAnnouncedAccess = "";
     private volatile String lastConnectionEvent = "";
     private long lastNotificationPromptMs = 0L;
@@ -1659,6 +1670,32 @@ public final class SethuCore {
             synchronized (lock) {
                 if (tunnelState != null && tunnelState.active) tunnelState = new TunnelSupport.State();
             }
+            boolean cameraStopped = false;
+            boolean seamlessStopped = false;
+            boolean audioStopped = false;
+            synchronized (lock) {
+                if (connection.deviceId.equals(cameraPeerId)) {
+                    cameraSession.handleDisconnect();
+                    cameraPeerId = "";
+                    cameraStopped = true;
+                }
+                if (connection.deviceId.equals(seamlessPeerId)) {
+                    seamlessInputActive = false;
+                    seamlessPeerId = "";
+                    seamlessStopped = true;
+                }
+                if (connection.deviceId.equals(audioPeerId)) {
+                    audioSession.stop();
+                    audioPeerId = "";
+                    audioStopped = true;
+                }
+            }
+            if (seamlessStopped) SethuLockAccessibilityService.stopSeamlessInput();
+            if (cameraStopped) {
+                final ContinuityHost cameraHost = continuityHost;
+                if (cameraHost != null) mainHandler.post(cameraHost::onCameraStreamStop);
+            }
+            if (audioStopped) notifyChanged();
         }
         if (wasActive) {
             List<HandoffSupport.Item> requeued = handoffStore.markPeerDisconnected(connection.deviceId);
@@ -2380,6 +2417,33 @@ public final class SethuCore {
                 break;
             case NetworkPacket.TYPE_PRIVATE_VAULT_SYNC:
                 handlePrivateVaultSync(packet.body);
+                break;
+            case NetworkPacket.TYPE_MEDIA_CAMERA_START:
+                handleCameraStart(connection, packet.body);
+                break;
+            case NetworkPacket.TYPE_MEDIA_CAMERA_CONTROL:
+                handleCameraControl(connection, packet.body);
+                break;
+            case NetworkPacket.TYPE_MEDIA_CAMERA_STOP:
+                handleCameraStop(connection);
+                break;
+            case NetworkPacket.TYPE_INPUT_POINTER:
+                handleInputPointer(packet.body);
+                break;
+            case NetworkPacket.TYPE_INPUT_KEY:
+                handleInputKey(packet.body);
+                break;
+            case NetworkPacket.TYPE_INPUT_CONTROL:
+                handleInputControl(connection, packet.body);
+                break;
+            case NetworkPacket.TYPE_PROXIMITY_ENABLE:
+                handleProximityEnable(packet.body);
+                break;
+            case NetworkPacket.TYPE_PROXIMITY_RSSI:
+                handleProximityRssi(packet.body);
+                break;
+            case NetworkPacket.TYPE_AUDIO_BRIDGE_CONTROL:
+                handleAudioBridgeControl(connection, packet.body);
                 break;
             case NetworkPacket.TYPE_SETHU_DEV_TUNNEL_ANNOUNCE:
                 handleTunnelAnnouncement(connection, packet.body);
@@ -7460,6 +7524,325 @@ public final class SethuCore {
         }
     }
 
+    // MARK: - Phase 3 continuity (Camera, Seamless Input, Proximity, Audio Bridge)
+
+    private String audioBridgeDeviceName(String peerId) {
+        if (peerId == null || peerId.isEmpty()) return "";
+        Connection c = activeConnection(peerId);
+        return c == null || c.name == null ? "" : c.name;
+    }
+
+    private void handleCameraStart(Connection connection, JSONObject body) {
+        CameraStreamSupport.StreamConfig config = CameraStreamSupport.StreamConfig.parse(body);
+        if (config == null) {
+            log("Camera start ignored: invalid stream config");
+            return;
+        }
+        boolean started;
+        synchronized (lock) {
+            cameraSession = new CameraStreamSupport.Session();
+            started = cameraSession.negotiate(config);
+            if (started) cameraPeerId = connection.deviceId;
+        }
+        if (!started) return;
+        log("Continuity Camera start requested by " + safePeerName(connection) + " (" + config.resolution
+                + " · " + config.fps + " fps · " + config.lens + ")");
+        ContinuityHost host = continuityHost;
+        if (host == null) {
+            reportCameraStopped("Phone UI unavailable");
+            return;
+        }
+        sendCameraStatusTo(connection, "negotiating", "Starting camera on phone");
+        host.onCameraStreamStart(connection.deviceId, safePeerName(connection), config);
+    }
+
+    private void handleCameraControl(Connection connection, JSONObject body) {
+        CameraStreamSupport.Control control = CameraStreamSupport.Control.parse(body);
+        if (control == null) {
+            log("Camera control ignored: invalid payload");
+            return;
+        }
+        boolean applied;
+        synchronized (lock) {
+            if (!connection.deviceId.equals(cameraPeerId)) return;
+            applied = cameraSession.apply(control);
+        }
+        if (!applied) return;
+        log("Camera control from " + safePeerName(connection) + ": " + control.action);
+        ContinuityHost host = continuityHost;
+        if (host != null) host.onCameraStreamControl(connection.deviceId, control);
+        notifyChanged();
+    }
+
+    private void handleCameraStop(Connection connection) {
+        boolean wasActive;
+        synchronized (lock) {
+            wasActive = cameraSession.isActive();
+            cameraSession.teardown();
+            if (connection.deviceId.equals(cameraPeerId)) cameraPeerId = "";
+        }
+        ContinuityHost host = continuityHost;
+        if (host != null) host.onCameraStreamStop();
+        if (wasActive || host != null) {
+            log("Continuity Camera stopped" + (connection == null ? "" : " by " + safePeerName(connection)));
+            notifyChanged();
+        }
+    }
+
+    private void sendCameraStatusTo(Connection connection, String phase, String message) {
+        if (connection == null || connection.closed) return;
+        try {
+            JSONObject body = new JSONObject().put("state", phase);
+            if (message != null && !message.trim().isEmpty()) {
+                String clean = message.trim();
+                body.put("message", clean.length() > 200 ? clean.substring(0, 200) : clean);
+            }
+            sendToPaired(connection, packet(NetworkPacket.TYPE_MEDIA_CAMERA_STATUS, body), false);
+        } catch (Exception e) {
+            log("Camera status send failed: " + friendlyMessage(e));
+        }
+    }
+
+    /** Called by CameraStreamActivity once the camera preview/stream is live. */
+    public void reportCameraStatus(String phase, String message) {
+        String peerId;
+        synchronized (lock) { peerId = cameraPeerId; }
+        if (peerId.isEmpty()) return;
+        workers.execute(() -> sendCameraStatusTo(activeConnection(peerId), phase, message));
+        notifyChanged();
+    }
+
+    public void reportCameraStopped(String reason) {
+        String peerId;
+        synchronized (lock) {
+            peerId = cameraPeerId;
+            cameraSession.teardown();
+            cameraPeerId = "";
+        }
+        if (!peerId.isEmpty()) {
+            workers.execute(() -> sendCameraStatusTo(activeConnection(peerId), "stopped", reason));
+        }
+        log("Continuity Camera stopped on phone" + (reason == null || reason.isEmpty() ? "" : " — " + reason));
+        notifyChanged();
+    }
+
+    /** Sends a JPEG frame from CameraStreamActivity to the paired desktop preview. */
+    public void reportCameraFrame(byte[] jpeg, int width, int height) {
+        if (jpeg == null || jpeg.length == 0) return;
+        String peerId;
+        synchronized (lock) {
+            if (!cameraSession.isActive() || cameraPeerId.isEmpty()) return;
+            peerId = cameraPeerId;
+        }
+        String encoded = java.util.Base64.getEncoder().encodeToString(jpeg);
+        if (encoded.length() > 58000) return; // stay below the 64 KB packet line limit
+        workers.execute(() -> {
+            Connection connection = activeConnection(peerId);
+            if (connection == null || connection.closed) return;
+            try {
+                JSONObject body = new JSONObject()
+                        .put("mime", "image/jpeg")
+                        .put("width", width)
+                        .put("height", height)
+                        .put("data", encoded)
+                        .put("bitrateKbps", cameraSession.bitrateKbps);
+                sendToPaired(connection, packet(NetworkPacket.TYPE_MEDIA_CAMERA_FRAME, body), false);
+            } catch (Exception ignored) {}
+        });
+    }
+
+    private void handleInputControl(Connection connection, JSONObject body) {
+        boolean active = body != null && body.optBoolean("active", false);
+        if (active) {
+            boolean started = SethuLockAccessibilityService.startSeamlessInput();
+            synchronized (lock) {
+                seamlessInputActive = started;
+                seamlessPeerId = started ? connection.deviceId : "";
+            }
+            if (!started) {
+                try {
+                    JSONObject reply = new JSONObject().put("active", false)
+                            .put("reason", "Enable Sethu Accessibility permission on Android");
+                    sendToPaired(connection, packet(NetworkPacket.TYPE_INPUT_CONTROL, reply), false);
+                } catch (Exception ignored) {}
+                log("Universal cursor blocked: Accessibility service is not enabled");
+            } else {
+                log("Universal cursor & keyboard active from " + safePeerName(connection));
+            }
+        } else {
+            synchronized (lock) {
+                seamlessInputActive = false;
+                seamlessPeerId = "";
+            }
+            SethuLockAccessibilityService.stopSeamlessInput();
+            log("Universal cursor & keyboard released");
+        }
+        notifyChanged();
+    }
+
+    /** One-tap release sent by the Android overlay/Stop button. */
+    public void stopSeamlessInputFromPhone() {
+        String peerId = seamlessPeerId;
+        synchronized (lock) {
+            seamlessInputActive = false;
+            seamlessPeerId = "";
+        }
+        SethuLockAccessibilityService.stopSeamlessInput();
+        if (peerId != null && !peerId.isEmpty()) {
+            Connection connection = activeConnection(peerId);
+            if (connection != null) {
+                try {
+                    sendToPaired(connection, packet(NetworkPacket.TYPE_INPUT_CONTROL,
+                            new JSONObject().put("active", false).put("reason", "Stopped on phone")), false);
+                } catch (Exception ignored) {}
+            }
+        }
+        log("Universal cursor & keyboard released from phone");
+        notifyChanged();
+    }
+
+    private void handleInputPointer(JSONObject body) {
+        SeamlessInputSupport.PointerEvent event = SeamlessInputSupport.PointerEvent.parse(body);
+        if (event == null) return;
+        boolean active;
+        synchronized (lock) { active = seamlessInputActive; }
+        if (!active) return;
+        if (!SethuLockAccessibilityService.handlePointer(event)) {
+            synchronized (lock) { seamlessInputActive = false; seamlessPeerId = ""; }
+            notifyChanged();
+        }
+    }
+
+    private void handleInputKey(JSONObject body) {
+        SeamlessInputSupport.KeyEvent event = SeamlessInputSupport.KeyEvent.parse(body);
+        if (event == null) return;
+        boolean active;
+        synchronized (lock) { active = seamlessInputActive; }
+        if (!active) return;
+        SethuLockAccessibilityService.handleKey(event);
+    }
+
+    private void handleProximityEnable(JSONObject body) {
+        boolean enabled = body != null && body.optBoolean("enabled", false);
+        synchronized (lock) {
+            proximityEnabled = enabled;
+            proximityMonitor.reset();
+        }
+        log(enabled ? "Proximity Auto-Wake enabled" : "Proximity Auto-Wake disabled");
+        notifyChanged();
+    }
+
+    private void handleProximityRssi(JSONObject body) {
+        if (body == null) return;
+        double rssi = body.optDouble("rssi", Double.NaN);
+        long now = body.optLong("timestamp", System.currentTimeMillis());
+        ProximitySupport.Action action;
+        synchronized (lock) {
+            if (!proximityEnabled) return;
+            action = proximityMonitor.ingest(rssi, now);
+        }
+        if (action != ProximitySupport.Action.NONE) {
+            log("Proximity " + (action == ProximitySupport.Action.LOCK ? "out of range — auto-lock" : "returned close — wake display"));
+        }
+        notifyChanged();
+    }
+
+    public void setProximityEnabled(boolean enabled) {
+        synchronized (lock) {
+            proximityEnabled = enabled;
+            proximityMonitor.reset();
+        }
+        try {
+            JSONObject body = new JSONObject().put("enabled", enabled);
+            List<Connection> targets = pairedConnectionsSnapshot();
+            for (Connection c : targets) sendToPaired(c, packet(NetworkPacket.TYPE_PROXIMITY_ENABLE, body), false);
+        } catch (Exception ignored) {}
+        log(enabled ? "Proximity Auto-Wake enabled" : "Proximity Auto-Wake disabled");
+        notifyChanged();
+    }
+
+    private void handleAudioBridgeControl(Connection connection, JSONObject body) {
+        AudioBridgeSupport.Control control = AudioBridgeSupport.Control.parse(body);
+        if (control == null) {
+            log("Audio Bridge control ignored: invalid payload");
+            return;
+        }
+        synchronized (lock) {
+            switch (control.kind) {
+                case OFFER:
+                    if (!audioSession.offer(control.mode)) return;
+                    audioPeerId = connection.deviceId;
+                    break;
+                case START:
+                    if (!audioSession.start()) return;
+                    break;
+                case PAUSE:
+                    if (!audioSession.pause()) return;
+                    break;
+                case STOP:
+                    audioSession.stop();
+                    break;
+                case VOLUME:
+                    audioSession.setVolume(control.volume);
+                    break;
+            }
+        }
+        log("Audio Bridge " + control.kind + (control.kind == AudioBridgeSupport.Control.Kind.OFFER
+                ? " (" + control.mode.value + ")" : ""));
+        sendAudioBridgeState(connection);
+        notifyChanged();
+    }
+
+    public void stopAudioBridge() {
+        String peerId;
+        synchronized (lock) {
+            peerId = audioPeerId;
+            audioSession.stop();
+            audioPeerId = "";
+        }
+        if (!peerId.isEmpty()) {
+            Connection connection = activeConnection(peerId);
+            if (connection != null) sendAudioBridgeStateTo(connection, "stopped", null);
+        }
+        log("Wireless Audio Bridge stopped");
+        notifyChanged();
+    }
+
+    public void setAudioBridgeVolume(double volume) {
+        double applied;
+        synchronized (lock) { applied = audioSession.setVolume(volume); }
+        String peerId;
+        synchronized (lock) { peerId = audioPeerId; }
+        if (!peerId.isEmpty()) {
+            Connection connection = activeConnection(peerId);
+            if (connection != null) sendAudioBridgeStateTo(connection, audioSession.phase, null);
+        }
+        notifyChanged();
+    }
+
+    private void sendAudioBridgeState(Connection connection) {
+        try {
+            JSONObject body = new JSONObject()
+                    .put("state", audioSession.phase)
+                    .put("mode", audioSession.mode == null ? "" : audioSession.mode.value)
+                    .put("volume", audioSession.volume)
+                    .put("latencyMs", audioSession.latencyMs);
+            sendToPaired(connection, packet(NetworkPacket.TYPE_AUDIO_BRIDGE_STATE, body), false);
+        } catch (Exception ignored) {}
+    }
+
+    private void sendAudioBridgeStateTo(Connection connection, String state, String message) {
+        try {
+            JSONObject body = new JSONObject()
+                    .put("state", state)
+                    .put("mode", audioSession.mode == null ? "" : audioSession.mode.value)
+                    .put("volume", audioSession.volume)
+                    .put("latencyMs", audioSession.latencyMs);
+            if (message != null) body.put("message", message);
+            sendToPaired(connection, packet(NetworkPacket.TYPE_AUDIO_BRIDGE_STATE, body), false);
+        } catch (Exception ignored) {}
+    }
+
     // MARK: - Phase 2 continuity (Scanner, Private Vault, Phone Approval)
 
     public void setContinuityHost(ContinuityHost host) {
@@ -7791,6 +8174,17 @@ public final class SethuCore {
             snapshot.browserHandoffTitle = browserHandoffTitle;
             snapshot.browserHandoffDevice = browserHandoffDevice;
             snapshot.privateVaultUnlocked = privateVaultStore != null;
+            CameraStreamSupport.Session cameraCopy = cameraSession;
+            snapshot.cameraStreaming = cameraCopy.isActive();
+            snapshot.cameraStatus = cameraCopy.phase;
+            snapshot.seamlessInputActive = seamlessInputActive;
+            snapshot.proximityEnabled = proximityEnabled;
+            snapshot.proximityState = proximityMonitor.state.name().toLowerCase(Locale.US);
+            snapshot.audioBridgePhase = audioSession.phase;
+            snapshot.audioBridgeMode = audioSession.mode == null ? "" : audioSession.mode.value;
+            snapshot.audioBridgeVolume = audioSession.volume;
+            snapshot.audioBridgeLatencyMs = audioSession.latencyMs;
+            snapshot.audioBridgeDevice = audioBridgeDeviceName(audioPeerId);
             TunnelSupport.State tunnelCopy = tunnelState;
             snapshot.tunnelActive = tunnelCopy != null && tunnelCopy.active;
             snapshot.tunnelId = tunnelCopy == null ? "" : tunnelCopy.id;

@@ -215,6 +215,7 @@ struct SpatialBridgeView: View {
 
             ScannerStatusPill(model: model)
             LocalhostTunnelSection(model: model, device: device)
+            ContinuityStudioCard(model: model, device: device)
         }
         .padding(16)
         .background(

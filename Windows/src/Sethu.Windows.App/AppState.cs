@@ -12,6 +12,9 @@ public sealed class UserPreferences
     public string Accent { get; set; } = "White";
     public bool AutoCopyScannerText { get; set; } = false;
     public bool PhoneApprovalForHighRisk { get; set; } = false;
+    public string SeamlessScreenEdge { get; set; } = "off";
+    public bool ProximityAutoWake { get; set; } = false;
+    public double AudioBridgeVolume { get; set; } = 0.7;
 
     public static readonly string[] Themes =
     {
@@ -69,6 +72,10 @@ public sealed class UserPreferences
                     var accent = node["accent"]?.GetValue<string>() ?? "White";
                     var autoCopy = node["autoCopyScannerText"]?.GetValue<bool>() ?? false;
                     var phoneApproval = node["phoneApprovalForHighRisk"]?.GetValue<bool>() ?? false;
+                    var seamlessEdge = node["seamlessScreenEdge"]?.GetValue<string>() ?? "off";
+                    if (seamlessEdge is not ("off" or "left" or "right")) seamlessEdge = "off";
+                    var proximityWake = node["proximityAutoWake"]?.GetValue<bool>() ?? false;
+                    var audioVolume = Math.Clamp(node["audioBridgeVolume"]?.GetValue<double>() ?? 0.7, 0.0, 1.0);
                     // Blue was the old built-in accent default; migrate it to the
                     // new White default while preserving explicit non-blue choices.
                     if (version < 2 && string.Equals(accent, "Blue", StringComparison.OrdinalIgnoreCase))
@@ -79,7 +86,10 @@ public sealed class UserPreferences
                         Theme = NormalizeTheme(theme),
                         Accent = NormalizeAccent(accent),
                         AutoCopyScannerText = autoCopy,
-                        PhoneApprovalForHighRisk = phoneApproval
+                        PhoneApprovalForHighRisk = phoneApproval,
+                        SeamlessScreenEdge = seamlessEdge,
+                        ProximityAutoWake = proximityWake,
+                        AudioBridgeVolume = audioVolume
                     };
                 }
             }
@@ -97,7 +107,10 @@ public sealed class UserPreferences
                 {
                     ["version"] = 2, ["theme"] = Theme, ["accent"] = Accent,
                     ["autoCopyScannerText"] = AutoCopyScannerText,
-                    ["phoneApprovalForHighRisk"] = PhoneApprovalForHighRisk
+                    ["phoneApprovalForHighRisk"] = PhoneApprovalForHighRisk,
+                    ["seamlessScreenEdge"] = SeamlessScreenEdge,
+                    ["proximityAutoWake"] = ProximityAutoWake,
+                    ["audioBridgeVolume"] = AudioBridgeVolume
                 }.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         }
         catch { }

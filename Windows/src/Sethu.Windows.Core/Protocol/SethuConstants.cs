@@ -83,13 +83,27 @@ public static class SethuConstants
     public const string AuthResponse = "sethu.auth.response";
     public const string AuthApproveRequest = "sethu.auth.approve.request";
     public const string AuthApproveResult = "sethu.auth.approve.result";
+    public const string MediaCameraCapability = "sethu.media.camera";
     public const string MediaCameraOffer = "sethu.media.camera.offer";
+    public const string MediaCameraStart = "sethu.media.camera.start";
     public const string MediaCameraControl = "sethu.media.camera.control";
+    public const string MediaCameraStop = "sethu.media.camera.stop";
     public const string MediaCameraFrame = "sethu.media.camera.frame";
+    public const string MediaCameraStatus = "sethu.media.camera.status";
+    public const string SeamlessInputCapability = "sethu.input.seamless";
     public const string InputSeamlessPointer = "sethu.input.seamless.pointer";
     public const string InputSeamlessKey = "sethu.input.seamless.key";
+    public const string InputPointer = "sethu.input.pointer";
+    public const string InputKey = "sethu.input.key";
+    public const string InputControl = "sethu.input.control";
+    public const string ProximityCapability = "sethu.proximity";
     public const string ProximitySignal = "sethu.proximity.signal";
+    public const string ProximityRssi = "sethu.proximity.rssi";
+    public const string ProximityEnable = "sethu.proximity.enable";
+    public const string AudioBridgeCapability = "sethu.audio.bridge";
     public const string AudioBridgeOffer = "sethu.audio.bridge.offer";
+    public const string AudioBridgeControl = "sethu.audio.bridge.control";
+    public const string AudioBridgeState = "sethu.audio.bridge.state";
 }
 
 public static class SethuPacketTypes
@@ -128,7 +142,17 @@ public static class SethuPacketTypes
         SethuConstants.PrivateVaultCapability, SethuConstants.PrivateVaultRequest,
         SethuConstants.PrivateVaultChunk, SethuConstants.PrivateVaultSync,
         SethuConstants.AuthApprovalCapability, SethuConstants.AuthRequest, SethuConstants.AuthResponse,
-        SethuConstants.AuthApproveRequest, SethuConstants.AuthApproveResult
+        SethuConstants.AuthApproveRequest, SethuConstants.AuthApproveResult,
+        SethuConstants.MediaCameraCapability, SethuConstants.MediaCameraOffer,
+        SethuConstants.MediaCameraStart, SethuConstants.MediaCameraControl,
+        SethuConstants.MediaCameraStop, SethuConstants.MediaCameraFrame, SethuConstants.MediaCameraStatus,
+        SethuConstants.SeamlessInputCapability, SethuConstants.InputSeamlessPointer,
+        SethuConstants.InputSeamlessKey, SethuConstants.InputPointer, SethuConstants.InputKey,
+        SethuConstants.InputControl,
+        SethuConstants.ProximityCapability, SethuConstants.ProximitySignal,
+        SethuConstants.ProximityRssi, SethuConstants.ProximityEnable,
+        SethuConstants.AudioBridgeCapability, SethuConstants.AudioBridgeOffer,
+        SethuConstants.AudioBridgeControl, SethuConstants.AudioBridgeState
     };
 
     public static readonly IReadOnlyList<string> OutgoingCapabilities = new[]
@@ -165,7 +189,17 @@ public static class SethuPacketTypes
         SethuConstants.PrivateVaultCapability, SethuConstants.PrivateVaultRequest,
         SethuConstants.PrivateVaultChunk, SethuConstants.PrivateVaultSync,
         SethuConstants.AuthApprovalCapability, SethuConstants.AuthRequest, SethuConstants.AuthResponse,
-        SethuConstants.AuthApproveRequest, SethuConstants.AuthApproveResult
+        SethuConstants.AuthApproveRequest, SethuConstants.AuthApproveResult,
+        SethuConstants.MediaCameraCapability, SethuConstants.MediaCameraOffer,
+        SethuConstants.MediaCameraStart, SethuConstants.MediaCameraControl,
+        SethuConstants.MediaCameraStop, SethuConstants.MediaCameraFrame, SethuConstants.MediaCameraStatus,
+        SethuConstants.SeamlessInputCapability, SethuConstants.InputSeamlessPointer,
+        SethuConstants.InputSeamlessKey, SethuConstants.InputPointer, SethuConstants.InputKey,
+        SethuConstants.InputControl,
+        SethuConstants.ProximityCapability, SethuConstants.ProximitySignal,
+        SethuConstants.ProximityRssi, SethuConstants.ProximityEnable,
+        SethuConstants.AudioBridgeCapability, SethuConstants.AudioBridgeOffer,
+        SethuConstants.AudioBridgeControl, SethuConstants.AudioBridgeState
     };
 
     public static readonly IReadOnlyList<string> UnpairedAllowedTypes = new[]

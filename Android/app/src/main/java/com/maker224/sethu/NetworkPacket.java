@@ -77,6 +77,18 @@ public final class NetworkPacket {
     public static final String TYPE_PRIVATE_VAULT_SYNC = SethuProtocolV1.PRIVATE_VAULT_SYNC;
     public static final String TYPE_AUTH_REQUEST = SethuProtocolV1.AUTH_REQUEST;
     public static final String TYPE_AUTH_RESPONSE = SethuProtocolV1.AUTH_RESPONSE;
+    public static final String TYPE_MEDIA_CAMERA_START = SethuProtocolV1.MEDIA_CAMERA_START;
+    public static final String TYPE_MEDIA_CAMERA_CONTROL = SethuProtocolV1.MEDIA_CAMERA_CONTROL;
+    public static final String TYPE_MEDIA_CAMERA_STOP = SethuProtocolV1.MEDIA_CAMERA_STOP;
+    public static final String TYPE_MEDIA_CAMERA_FRAME = SethuProtocolV1.MEDIA_CAMERA_FRAME;
+    public static final String TYPE_MEDIA_CAMERA_STATUS = SethuProtocolV1.MEDIA_CAMERA_STATUS;
+    public static final String TYPE_INPUT_POINTER = SethuProtocolV1.INPUT_POINTER;
+    public static final String TYPE_INPUT_KEY = SethuProtocolV1.INPUT_KEY;
+    public static final String TYPE_INPUT_CONTROL = SethuProtocolV1.INPUT_CONTROL;
+    public static final String TYPE_PROXIMITY_RSSI = SethuProtocolV1.PROXIMITY_RSSI;
+    public static final String TYPE_PROXIMITY_ENABLE = SethuProtocolV1.PROXIMITY_ENABLE;
+    public static final String TYPE_AUDIO_BRIDGE_CONTROL = SethuProtocolV1.AUDIO_BRIDGE_CONTROL;
+    public static final String TYPE_AUDIO_BRIDGE_STATE = SethuProtocolV1.AUDIO_BRIDGE_STATE;
     public static final String TYPE_SETHU_DEV_TUNNEL_ANNOUNCE = SethuProtocolV1.TUNNEL_ANNOUNCE;
 
     public long id;

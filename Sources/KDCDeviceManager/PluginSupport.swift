@@ -80,6 +80,11 @@ public enum PluginEvent: Sendable, Equatable {
     case scanResultReceived(deviceId: String, scanId: String, filename: String, ocrText: String?, size: Int?, mime: String?)
     case authApprovalResponseReceived(deviceId: String, response: AuthApprovalResponse)
     case privateVaultSyncReceived(deviceId: String, entries: [PrivateVaultEntry])
+    case cameraStreamStatusReceived(deviceId: String, state: String, message: String?)
+    case cameraFrameReceived(deviceId: String, jpeg: Data, width: Int, height: Int)
+    case seamlessInputControlReceived(deviceId: String, active: Bool, reason: String?)
+    case proximityRssiReceived(deviceId: String, rssi: Double, timestampMs: Double)
+    case audioBridgeStateReceived(deviceId: String, state: String, mode: String?, volume: Double?, latencyMs: Double?)
 
     public var deviceId: String {
         switch self {
@@ -138,6 +143,11 @@ public enum PluginEvent: Sendable, Equatable {
              .scanResultReceived(let deviceId, _, _, _, _, _),
              .authApprovalResponseReceived(let deviceId, _),
              .privateVaultSyncReceived(let deviceId, _),
+             .cameraStreamStatusReceived(let deviceId, _, _),
+             .cameraFrameReceived(let deviceId, _, _, _),
+             .seamlessInputControlReceived(let deviceId, _, _),
+             .proximityRssiReceived(let deviceId, _, _),
+             .audioBridgeStateReceived(let deviceId, _, _, _, _),
              .handoffItemUpdated(let deviceId, _):
             return deviceId
         }

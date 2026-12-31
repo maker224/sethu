@@ -109,6 +109,7 @@ public final class MainActivity extends Activity implements SethuCore.Continuity
     private static final int REQUEST_VAULT_FILE = 203;
     private static final int REQUEST_VAULT_BIOMETRIC = 204;
     private static final int REQUEST_AUTH_BIOMETRIC = 205;
+    private static final int REQUEST_CAMERA_PERMISSION = 206;
     private static final int REQUEST_FULL_STORAGE = 103;
     private static final int REQUEST_INSTALL_UNKNOWN_SOURCES = 104;
     private static final int REQUEST_CONTACTS_SYNC = 105;
@@ -222,6 +223,20 @@ public final class MainActivity extends Activity implements SethuCore.Continuity
     private AuthApprovalSupport.Request pendingAuthRequest;
     private String pendingAuthPeerId = "";
     private String pendingAuthPeerName = "";
+    // Phase 3 continuity studio fields.
+    private TextView continuityCameraStatus;
+    private TextView continuitySeamlessStatus;
+    private TextView continuityAudioStatus;
+    private TextView continuityProximityStatus;
+    private Button continuityCameraStopButton;
+    private Button continuitySeamlessStopButton;
+    private Button continuityAudioStopButton;
+    private Switch continuityProximitySwitch;
+    private SeekBar continuityVolumeSeek;
+    private boolean updatingContinuityUi = false;
+    private String pendingCameraPeerId = "";
+    private String pendingCameraPeerName = "";
+    private CameraStreamSupport.StreamConfig pendingCameraConfig;
     private final ExecutorService scanExecutor = Executors.newSingleThreadExecutor(r -> {
         Thread t = new Thread(r, "sethu-scan");
         t.setDaemon(true);
@@ -615,6 +630,14 @@ public final class MainActivity extends Activity implements SethuCore.Continuity
                         Toast.LENGTH_LONG).show();
             }
         }
+        if (requestCode == REQUEST_CAMERA_PERMISSION) {
+            if (grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED) {
+                launchPendingCameraStream();
+            } else if (core != null) {
+                core.reportCameraStopped("Camera permission denied");
+                Toast.makeText(this, "Camera permission is required for Continuity Camera", Toast.LENGTH_LONG).show();
+            }
+        }
         core.announceAccessStateIfChanged();
         refresh();
     }
@@ -805,6 +828,169 @@ public final class MainActivity extends Activity implements SethuCore.Continuity
         if (request != null && core != null && !peerId.isEmpty()) {
             core.respondAuthApproval(peerId, request, approved, reason == null ? "" : reason);
         }
+    }
+
+    @Override
+    public void onCameraStreamStart(String peerId, String peerName, CameraStreamSupport.StreamConfig config) {
+        runOnUiThread(() -> {
+            if (core == null || config == null) return;
+            if (!activityResumed || isFinishing() || isDestroyed()) {
+                core.reportCameraStopped("Open Sethu on phone to start the camera");
+                return;
+            }
+            if (CameraStreamActivity.isStreaming()) {
+                core.reportCameraStopped("Camera stream is already active");
+                return;
+            }
+            pendingCameraPeerId = peerId == null ? "" : peerId;
+            pendingCameraPeerName = peerName == null ? "Mac" : peerName;
+            pendingCameraConfig = config;
+            if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[] { Manifest.permission.CAMERA }, REQUEST_CAMERA_PERMISSION);
+                return;
+            }
+            launchPendingCameraStream();
+        });
+    }
+
+    private void launchPendingCameraStream() {
+        if (core == null || pendingCameraConfig == null) return;
+        CameraStreamSupport.StreamConfig config = pendingCameraConfig;
+        String peerId = pendingCameraPeerId;
+        String peerName = pendingCameraPeerName;
+        pendingCameraPeerId = "";
+        pendingCameraPeerName = "";
+        pendingCameraConfig = null;
+        core.reportCameraStatus("negotiating", "Opening camera on phone");
+        CameraStreamActivity.start(this, peerId, peerName, config);
+    }
+
+    @Override
+    public void onCameraStreamControl(String peerId, CameraStreamSupport.Control control) {
+        runOnUiThread(() -> CameraStreamActivity.applyControl(control));
+    }
+
+    @Override
+    public void onCameraStreamStop() {
+        runOnUiThread(CameraStreamActivity::stopIfActive);
+    }
+
+    private LinearLayout buildContinuityStudioCard() {
+        LinearLayout card = cardContainer();
+        TextView header = textView("CONTINUITY STUDIO", 11f, COLOR_BLUE, true);
+        card.addView(header);
+        TextView hint = textView(
+                "Camera preview frames, universal cursor/keyboard, proximity wake and wireless audio controls. Active streams can be stopped instantly below.",
+                12f, COLOR_MUTED, false);
+        LinearLayout.LayoutParams hintParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        hintParams.topMargin = dp(3);
+        card.addView(hint, hintParams);
+
+        continuityCameraStatus = textView("Camera: idle", 13f, COLOR_TEXT, true);
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rowParams.topMargin = dp(10);
+        card.addView(continuityCameraStatus, rowParams);
+        continuityCameraStopButton = button("Stop Camera Stream", false, false);
+        continuityCameraStopButton.setOnClickListener(v -> {
+            if (core != null) core.reportCameraStopped("Stopped on phone");
+            CameraStreamActivity.stopIfActive();
+        });
+        LinearLayout.LayoutParams stopParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(46));
+        stopParams.topMargin = dp(6);
+        continuityCameraStopButton.setVisibility(View.GONE);
+        card.addView(continuityCameraStopButton, stopParams);
+
+        continuitySeamlessStatus = textView("Universal Cursor: idle", 13f, COLOR_TEXT, true);
+        LinearLayout.LayoutParams row2 = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        row2.topMargin = dp(12);
+        card.addView(continuitySeamlessStatus, row2);
+        continuitySeamlessStopButton = button("Stop Cursor Control", false, false);
+        continuitySeamlessStopButton.setOnClickListener(v -> {
+            if (core != null) core.stopSeamlessInputFromPhone();
+        });
+        LinearLayout.LayoutParams stop2 = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(46));
+        stop2.topMargin = dp(6);
+        continuitySeamlessStopButton.setVisibility(View.GONE);
+        card.addView(continuitySeamlessStopButton, stop2);
+
+        LinearLayout proximityRow = new LinearLayout(this);
+        proximityRow.setOrientation(LinearLayout.HORIZONTAL);
+        proximityRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams proxParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        proxParams.topMargin = dp(12);
+        LinearLayout proximityLabels = new LinearLayout(this);
+        proximityLabels.setOrientation(LinearLayout.VERTICAL);
+        TextView proxTitle = textView("Proximity Auto-Wake", 13f, COLOR_TEXT, true);
+        continuityProximityStatus = textView("Off · BLE RSSI hysteresis", 11f, COLOR_MUTED, false);
+        proximityLabels.addView(proxTitle);
+        proximityLabels.addView(continuityProximityStatus);
+        proximityRow.addView(proximityLabels, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        continuityProximitySwitch = new Switch(this);
+        continuityProximitySwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            if (updatingContinuityUi || core == null) return;
+            core.setProximityEnabled(isChecked);
+        });
+        proximityRow.addView(continuityProximitySwitch);
+        card.addView(proximityRow, proxParams);
+
+        continuityAudioStatus = textView("Audio Bridge: idle", 13f, COLOR_TEXT, true);
+        LinearLayout.LayoutParams row3 = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        row3.topMargin = dp(12);
+        card.addView(continuityAudioStatus, row3);
+        continuityVolumeSeek = new SeekBar(this);
+        continuityVolumeSeek.setMax(100);
+        continuityVolumeSeek.setProgress(70);
+        continuityVolumeSeek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                if (fromUser && core != null) core.setAudioBridgeVolume(progress / 100.0);
+            }
+            @Override public void onStartTrackingTouch(SeekBar seekBar) {}
+            @Override public void onStopTrackingTouch(SeekBar seekBar) {}
+        });
+        LinearLayout.LayoutParams seekParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        seekParams.topMargin = dp(4);
+        card.addView(continuityVolumeSeek, seekParams);
+        continuityAudioStopButton = button("Stop Audio", false, false);
+        continuityAudioStopButton.setOnClickListener(v -> {
+            if (core != null) core.stopAudioBridge();
+        });
+        LinearLayout.LayoutParams stop3 = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(46));
+        stop3.topMargin = dp(4);
+        card.addView(continuityAudioStopButton, stop3);
+        return card;
+    }
+
+    private void updateContinuityStudio(SethuState.UiSnapshot snapshot) {
+        if (snapshot == null || continuityCameraStatus == null) return;
+        updatingContinuityUi = true;
+        boolean cameraActive = snapshot.cameraStreaming || CameraStreamActivity.isStreaming();
+        continuityCameraStatus.setText("Camera: " + (cameraActive
+                ? (snapshot.cameraStatus.isEmpty() ? "active" : snapshot.cameraStatus) : "idle"));
+        continuityCameraStopButton.setVisibility(cameraActive ? View.VISIBLE : View.GONE);
+        continuitySeamlessStatus.setText(snapshot.seamlessInputActive
+                ? "Universal Cursor: ACTIVE · move cursor on Mac or press Esc ×3 to release"
+                : "Universal Cursor: idle");
+        continuitySeamlessStopButton.setVisibility(snapshot.seamlessInputActive ? View.VISIBLE : View.GONE);
+        continuityProximitySwitch.setChecked(snapshot.proximityEnabled);
+        continuityProximityStatus.setText((snapshot.proximityEnabled ? "On" : "Off")
+                + " · state " + snapshot.proximityState + " · 8s hysteresis window");
+        String latency = snapshot.audioBridgeLatencyMs >= 0
+                ? String.format(Locale.US, "%.0f ms", snapshot.audioBridgeLatencyMs) : "— ms";
+        String mode = snapshot.audioBridgeMode.isEmpty() ? "" : " · " + snapshot.audioBridgeMode;
+        continuityAudioStatus.setText("Audio Bridge: " + snapshot.audioBridgePhase + mode + " · " + latency
+                + (snapshot.audioBridgeDevice.isEmpty() ? "" : " · " + snapshot.audioBridgeDevice));
+        continuityAudioStopButton.setEnabled(!"idle".equals(snapshot.audioBridgePhase)
+                && !"stopped".equals(snapshot.audioBridgePhase));
+        updatingContinuityUi = false;
     }
 
     private LinearLayout buildPrivateVaultCard() {
@@ -3114,6 +3300,7 @@ public final class MainActivity extends Activity implements SethuCore.Continuity
         tunnelCard = buildTunnelCard();
         tunnelCard.setVisibility(View.GONE);
         content.addView(tunnelCard);
+        content.addView(buildContinuityStudioCard());
 
         LinearLayout statusCard = cardContainer();
         statusCard.addView(textView("THIS PHONE", 11f, COLOR_MUTED, true));
@@ -5123,6 +5310,7 @@ public final class MainActivity extends Activity implements SethuCore.Continuity
         updateBrowserHandoffPill(snapshot);
         updateTunnelCard(snapshot);
         updatePrivateVaultCard(snapshot);
+        updateContinuityStudio(snapshot);
         if (snapshot.contactsPermissionRequested && !snapshot.contactsPermission
                 && !contactsPermissionPromptPending && hasWindowFocus()) {
             if (core.consumeContactsPermissionRequest()) {

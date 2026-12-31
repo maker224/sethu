@@ -106,6 +106,25 @@ final class AppModel {
     var privateVaultEntries: [PrivateVaultEntry] = []
     var privateVaultMessage: String = "Locked · unlock with Touch ID or phone approval"
     var privateVaultApprovalPending: Bool = false
+    // Phase 3 continuity modules (camera, seamless input, proximity, audio bridge).
+    var cameraStreamActive: Bool = false
+    var cameraStreamStatus: String = ""
+    var cameraTorchOn: Bool = false
+    var cameraLens: CameraStreamSupport.Lens = .wide
+    var cameraMuted: Bool = false
+    var cameraPaused: Bool = false
+    var cameraPreviewImage: NSImage?
+    var cameraPreviewFrameCount: Int = 0
+    var seamlessInputActive: Bool = false
+    var seamlessInputMessage: String = "Screen Edge handoff is off"
+    var seamlessEdgeSetting: String = "off"
+    var proximityAutoWakeEnabled: Bool = false
+    var proximityStateText: String = "Off · BLE RSSI hysteresis"
+    var audioBridgePhase: String = "idle"
+    var audioBridgeMode: AudioBridgeSupport.Mode?
+    var audioBridgeVolume: Double = 0.7
+    var audioBridgeLatencyMs: Double = -1
+    var audioBridgeDeviceName: String = ""
     var activeMacAppName: String = ""
     var activeMacContext: String = "desktop"
     var automationRules: AutomationRules = .allOff
@@ -138,6 +157,15 @@ final class AppModel {
     @ObservationIgnored private var pendingApprovalCompletions: [String: @MainActor (AuthApprovalOutcome) -> Void] = [:]
     @ObservationIgnored private var approvalTimeoutTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var scannerOCRByFilename: [String: String] = [:]
+    @ObservationIgnored private var cameraSession = CameraStreamSupport.Session()
+    @ObservationIgnored private var cameraPeerDeviceId: String?
+    @ObservationIgnored private var seamlessMonitor: SeamlessInputHostMonitor?
+    @ObservationIgnored private var seamlessPeerDeviceId: String?
+    @ObservationIgnored private var lastSeamlessPointerSent: TimeInterval = 0
+    @ObservationIgnored private var proximityMonitor = ProximitySupport.Monitor()
+    @ObservationIgnored private var proximityPeerDeviceId: String?
+    @ObservationIgnored private var audioSession = AudioBridgeSupport.Session()
+    @ObservationIgnored private var audioPeerDeviceId: String?
     @ObservationIgnored private var handoffScreenshotWatcher: HandoffScreenshotWatcher?
     @ObservationIgnored private var clipboardPlugin: ClipboardPlugin?
     @ObservationIgnored private var contextBridgePlugin: ContextBridgePlugin?
@@ -193,6 +221,10 @@ final class AppModel {
             try? preferencesStore.save(loadedPreferences)
         }
         preferences = loadedPreferences
+        seamlessEdgeSetting = loadedPreferences.seamlessScreenEdge
+        proximityAutoWakeEnabled = loadedPreferences.proximityAutoWake
+        audioBridgeVolume = loadedPreferences.audioBridgeVolume
+        audioSession.setVolume(loadedPreferences.audioBridgeVolume)
         relayAddress = loadedPreferences.relayEndpoint ?? ""
         relayMessage = loadedPreferences.relayEndpoint == nil
             ? nil
@@ -271,6 +303,7 @@ final class AppModel {
                 await manager.registerPlugin(DocumentScannerPlugin())
                 await manager.registerPlugin(AuthApprovalPlugin())
                 await manager.registerPlugin(PrivateVaultPlugin())
+                await manager.registerPlugin(Phase3ContinuityPlugin())
                 let historyStore = FocusFeedStore()
                 self.feedStore = historyStore
                 self.reloadFeedFromStore()
@@ -419,6 +452,7 @@ final class AppModel {
             if localTunnel?.deviceId == deviceId {
                 stopLocalTunnel()
             }
+            handlePhase3Disconnect(deviceId: deviceId)
             log.info("Disconnected from \(deviceId, privacy: .public): \(reason ?? "unknown", privacy: .public)")
             Task { [weak self] in await self?.refresh() }
         case .pairingRequest(let deviceId, let code, let deadline, let incoming):
@@ -500,6 +534,27 @@ final class AppModel {
                 handleAuthApprovalResponse(deviceId: deviceId, response: response)
             case .privateVaultSyncReceived(_, let entries):
                 log.info("Private Vault sync manifest validated: \(entries.count) entries")
+            case .cameraStreamStatusReceived(_, let state, let message):
+                handleCameraStreamStatus(state: state, message: message)
+            case .cameraFrameReceived(_, let jpeg, _, _):
+                if let image = NSImage(data: jpeg) {
+                    cameraPreviewImage = image
+                    cameraPreviewFrameCount += 1
+                    if cameraStreamActive { cameraStreamStatus = "Camera live · \(cameraPreviewFrameCount) frames" }
+                }
+            case .seamlessInputControlReceived(_, let active, let reason):
+                if active {
+                    seamlessInputActive = true
+                    seamlessInputMessage = "Phone cursor active"
+                } else {
+                    seamlessInputActive = false
+                    seamlessInputMessage = reason ?? "Released on phone"
+                    seamlessMonitor?.stop(silent: true)
+                }
+            case .proximityRssiReceived(_, let rssi, let timestampMs):
+                handleProximityRssi(rssi, timestampMs: timestampMs)
+            case .audioBridgeStateReceived(_, let state, let mode, let volume, let latency):
+                applyAudioBridgeRemoteState(state: state, mode: mode, volume: volume, latency: latency)
             case .shareTransferUpdated(let deviceId, let transfer):
                 handleShareTransferEvent(deviceId: deviceId, transfer: transfer)
             case .lockResult(let deviceId, let success):
@@ -1449,6 +1504,379 @@ final class AppModel {
         }
         approvalTimeoutTasks.removeValue(forKey: response.requestId)?.cancel()
         completion(outcome)
+    }
+
+    // MARK: - Phase 3 continuity modules (Camera, Seamless Input, Proximity, Audio Bridge)
+
+    // Continuity Camera
+
+    func startCameraStream(deviceId: String) {
+        guard peerSupports(PacketTypes.mediaCameraStart, deviceId: deviceId) else {
+            manualMessage = "Continuity Camera is unavailable for this device — update Sethu on both devices."
+            return
+        }
+        guard let config = CameraStreamSupport.StreamConfig(resolution: "1080p", fps: 30, lens: "wide", audioEnabled: true) else { return }
+        var session = CameraStreamSupport.Session()
+        guard session.negotiate(config) else { return }
+        cameraSession = session
+        cameraPeerDeviceId = deviceId
+        cameraStreamActive = true
+        cameraStreamStatus = "Waiting for phone camera…"
+        cameraTorchOn = false
+        cameraLens = .wide
+        cameraMuted = false
+        cameraPaused = false
+        cameraPreviewImage = nil
+        cameraPreviewFrameCount = 0
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                guard let manager = self.manager else { throw PluginError.notActivated }
+                let packet = try NetworkPacket(type: PacketTypes.mediaCameraStart, body: config.body)
+                try await manager.send(packet, to: deviceId)
+            } catch {
+                self.cameraStreamActive = false
+                self.cameraStreamStatus = "Camera request failed: \(error)"
+                self.cameraPeerDeviceId = nil
+                self.cameraSession.teardown()
+            }
+        }
+    }
+
+    func stopCameraStream() { stopCameraStream(notifyPeer: true) }
+
+    private func stopCameraStream(notifyPeer: Bool) {
+        let peer = cameraPeerDeviceId
+        cameraSession.teardown()
+        cameraStreamActive = false
+        cameraStreamStatus = "Camera stopped"
+        cameraPreviewImage = nil
+        cameraTorchOn = false
+        cameraPaused = false
+        cameraPeerDeviceId = nil
+        guard notifyPeer, let peer else { return }
+        Task { [weak self] in
+            try? await self?.manager?.send(try NetworkPacket(type: PacketTypes.mediaCameraStop, body: [:]), to: peer)
+        }
+    }
+
+    func sendCameraControl(_ control: CameraStreamSupport.Control) {
+        guard cameraStreamActive, cameraSession.apply(control) else { return }
+        switch control.action {
+        case .torch(let on): cameraTorchOn = on
+        case .lens(let lens): cameraLens = lens
+        case .mute(let muted): cameraMuted = muted
+        case .pause(let paused): cameraPaused = paused
+        }
+        guard let peer = cameraPeerDeviceId else { return }
+        Task { [weak self] in
+            try? await self?.manager?.send(try NetworkPacket(type: PacketTypes.mediaCameraControl, body: control.body), to: peer)
+        }
+    }
+
+    private func handleCameraStreamStatus(state: String, message: String?) {
+        switch state {
+        case "negotiating":
+            cameraStreamStatus = "Phone is starting the camera…"
+        case "streaming":
+            _ = cameraSession.markStreaming()
+            cameraStreamActive = true
+            cameraStreamStatus = "Camera live · waiting for frames"
+        case "paused":
+            cameraStreamStatus = "Camera paused on phone"
+            cameraPaused = true
+        case "stopped":
+            cameraSession.teardown()
+            cameraStreamActive = false
+            cameraStreamStatus = message ?? "Camera stopped"
+            cameraPreviewImage = nil
+            cameraPeerDeviceId = nil
+        case "failed":
+            cameraSession.teardown()
+            cameraStreamActive = false
+            cameraStreamStatus = "Camera failed: \(message ?? "unknown error")"
+            cameraPeerDeviceId = nil
+        default:
+            break
+        }
+    }
+
+    // Universal Cursor & Keyboard
+
+    func setSeamlessEdge(_ setting: String) {
+        guard let edge = SeamlessInputSupport.Edge(setting: setting) else { return }
+        if edge != .off {
+            guard let device = devices.first(where: {
+                $0.state == .connected && $0.isPaired && peerSupports(PacketTypes.inputControl, deviceId: $0.deviceId)
+            }) else {
+                resetSeamlessEdgeWithMessage("Connect a paired phone that advertises \(PacketTypes.seamlessInputCapability) first.")
+                return
+            }
+            guard AXIsProcessTrusted() else {
+                resetSeamlessEdgeWithMessage("Accessibility permission is required for Screen Edge cursor handoff. Grant it in Settings, then choose the edge again.")
+                return
+            }
+            seamlessPeerDeviceId = device.deviceId
+        }
+        seamlessEdgeSetting = edge.rawValue
+        preferences.seamlessScreenEdge = edge.rawValue
+        try? preferencesStore.save(preferences)
+        if edge == .off {
+            seamlessMonitor?.stop()
+            seamlessInputActive = false
+            seamlessInputMessage = "Screen Edge handoff is off"
+            if let peer = seamlessPeerDeviceId {
+                sendSeamlessControl(active: false, reason: "Edge disabled", to: peer)
+            }
+            seamlessPeerDeviceId = nil
+            return
+        }
+        if seamlessMonitor == nil { seamlessMonitor = SeamlessInputHostMonitor() }
+        guard let monitor = seamlessMonitor else { return }
+        monitor.onCapture = { [weak self] in
+            guard let self, let peer = self.seamlessPeerDeviceId else { return }
+            self.seamlessInputActive = true
+            self.sendSeamlessControl(active: true, reason: nil, to: peer)
+            self.seamlessInputMessage = "Controlling phone — Esc ×3 or Ctrl+Alt+Esc releases"
+        }
+        monitor.onRelease = { [weak self] reason in
+            guard let self else { return }
+            self.seamlessInputActive = false
+            self.seamlessInputMessage = SeamlessInputHostMonitor.reasonText(reason)
+            if let peer = self.seamlessPeerDeviceId {
+                self.sendSeamlessControl(active: false, reason: SeamlessInputHostMonitor.reasonText(reason), to: peer)
+            }
+        }
+        monitor.onPointer = { [weak self] event in self?.sendSeamlessPointer(event) }
+        monitor.onKey = { [weak self] event in self?.sendSeamlessKey(event) }
+        monitor.start(edge: edge)
+        seamlessInputActive = false
+        seamlessInputMessage = "Screen Edge \(edge.rawValue.capitalized) armed · move the cursor to the \(edge.rawValue) edge"
+        manualMessage = seamlessInputMessage
+    }
+
+    private func resetSeamlessEdgeWithMessage(_ message: String) {
+        seamlessEdgeSetting = "off"
+        preferences.seamlessScreenEdge = "off"
+        try? preferencesStore.save(preferences)
+        seamlessMonitor?.stop()
+        seamlessInputActive = false
+        seamlessInputMessage = message
+        manualMessage = message
+    }
+
+    func stopSeamlessInput() {
+        let peer = seamlessPeerDeviceId
+        seamlessMonitor?.stop(silent: true)
+        seamlessEdgeSetting = "off"
+        preferences.seamlessScreenEdge = "off"
+        try? preferencesStore.save(preferences)
+        seamlessInputActive = false
+        seamlessInputMessage = "Screen Edge handoff stopped"
+        if let peer { sendSeamlessControl(active: false, reason: "Stopped on Mac", to: peer) }
+        seamlessPeerDeviceId = nil
+    }
+
+    private func sendSeamlessControl(active: Bool, reason: String?, to deviceId: String) {
+        var body: [String: JSONValue] = ["active": .bool(active)]
+        if let reason { body["reason"] = .string(reason) }
+        Task { [weak self] in
+            try? await self?.manager?.send(try NetworkPacket(type: PacketTypes.inputControl, body: body), to: deviceId)
+        }
+    }
+
+    private func sendSeamlessPointer(_ event: SeamlessInputSupport.PointerEvent) {
+        guard seamlessInputActive, let peer = seamlessPeerDeviceId else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        if event.scroll == 0, event.buttons == 0, now - lastSeamlessPointerSent < 0.012 { return }
+        lastSeamlessPointerSent = now
+        Task { [weak self] in
+            try? await self?.manager?.send(try NetworkPacket(type: PacketTypes.inputPointer, body: event.body), to: peer)
+        }
+    }
+
+    private func sendSeamlessKey(_ event: SeamlessInputSupport.KeyEvent) {
+        guard seamlessInputActive, let peer = seamlessPeerDeviceId else { return }
+        Task { [weak self] in
+            try? await self?.manager?.send(try NetworkPacket(type: PacketTypes.inputKey, body: event.body), to: peer)
+        }
+    }
+
+    // Proximity Auto-Wake
+
+    func setProximityAutoWake(_ enabled: Bool) {
+        if !enabled {
+            proximityAutoWakeEnabled = false
+            preferences.proximityAutoWake = false
+            try? preferencesStore.save(preferences)
+            proximityMonitor.reset()
+            proximityStateText = "Off · BLE RSSI hysteresis"
+            if let peer = proximityPeerDeviceId {
+                sendProximityEnable(false, to: peer)
+            }
+            proximityPeerDeviceId = nil
+            return
+        }
+        guard let device = devices.first(where: {
+            $0.state == .connected && $0.isPaired && peerSupports(PacketTypes.proximityEnable, deviceId: $0.deviceId)
+        }) else {
+            manualMessage = "Proximity Auto-Wake is unavailable for this device — update Sethu on both devices."
+            return
+        }
+        proximityAutoWakeEnabled = true
+        preferences.proximityAutoWake = true
+        try? preferencesStore.save(preferences)
+        proximityPeerDeviceId = device.deviceId
+        proximityMonitor.reset()
+        proximityStateText = "On · waiting for BLE RSSI samples"
+        sendProximityEnable(true, to: device.deviceId)
+    }
+
+    private func sendProximityEnable(_ enabled: Bool, to deviceId: String) {
+        Task { [weak self] in
+            try? await self?.manager?.send(
+                try NetworkPacket(type: PacketTypes.proximityEnable, body: ["enabled": .bool(enabled)]),
+                to: deviceId
+            )
+        }
+    }
+
+    private func handleProximityRssi(_ rssi: Double, timestampMs: Double) {
+        guard proximityAutoWakeEnabled else { return }
+        let action = proximityMonitor.ingest(rssiDbm: rssi, nowMs: timestampMs)
+        let avg = proximityMonitor.rollingAverageDbm.map { String(format: "%.0f", $0) } ?? "—"
+        proximityStateText = "On · \(proximityMonitor.state.rawValue) · rolling avg \(avg) dBm"
+        switch action {
+        case .lock:
+            manualMessage = "Proximity: phone left range — Step Away lock triggered"
+            if let peer = proximityPeerDeviceId ?? devices.first(where: { $0.state == .connected && $0.isPaired })?.deviceId {
+                triggerStepAway(deviceId: peer)
+            }
+        case .wake:
+            wakeDisplay()
+            manualMessage = "Proximity: phone returned close — display awake"
+        case .none:
+            break
+        }
+    }
+
+    private func wakeDisplay() {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/caffeinate")
+        process.arguments = ["-u", "-t", "2"]
+        try? process.run()
+    }
+
+    // Wireless Audio Bridge
+
+    func startAudioBridge(mode: AudioBridgeSupport.Mode) {
+        guard let device = devices.first(where: {
+            $0.state == .connected && $0.isPaired && peerSupports(PacketTypes.audioBridgeControl, deviceId: $0.deviceId)
+        }) else {
+            manualMessage = "Wireless Audio Bridge is unavailable for this device — update Sethu on both devices."
+            return
+        }
+        audioPeerDeviceId = device.deviceId
+        audioBridgeDeviceName = device.name
+        guard audioSession.offer(mode: mode) else { return }
+        _ = audioSession.start()
+        audioSession.setVolume(preferences.audioBridgeVolume)
+        syncAudioBridgeState()
+        manualMessage = "Wireless Audio Bridge: \(mode == .phoneToDesktop ? "Phone → Mac" : "Mac → Phone")"
+        let peer = device.deviceId
+        let offer = AudioBridgeSupport.Control(action: .offer(mode))
+        let start = AudioBridgeSupport.Control(action: .start)
+        let volume = AudioBridgeSupport.Control(action: .volume(audioSession.volume))
+        Task { [weak self] in
+            guard let manager = self?.manager else { return }
+            try? await manager.send(try NetworkPacket(type: PacketTypes.audioBridgeControl, body: offer.body), to: peer)
+            try? await manager.send(try NetworkPacket(type: PacketTypes.audioBridgeControl, body: start.body), to: peer)
+            try? await manager.send(try NetworkPacket(type: PacketTypes.audioBridgeControl, body: volume.body), to: peer)
+        }
+    }
+
+    func stopAudioBridge() {
+        let peer = audioPeerDeviceId
+        let wasActive = audioSession.stop()
+        audioBridgePhase = wasActive ? "stopped" : "stopped"
+        audioBridgeLatencyMs = -1
+        syncAudioBridgeState()
+        audioPeerDeviceId = nil
+        if let peer {
+            Task { [weak self] in
+                try? await self?.manager?.send(
+                    try NetworkPacket(type: PacketTypes.audioBridgeControl, body: AudioBridgeSupport.Control(action: .stop).body),
+                    to: peer
+                )
+            }
+        }
+        manualMessage = "Wireless Audio Bridge stopped"
+    }
+
+    func setAudioBridgeVolume(_ value: Double) {
+        let clamped = audioSession.setVolume(value)
+        audioBridgeVolume = clamped
+        preferences.audioBridgeVolume = clamped
+        try? preferencesStore.save(preferences)
+        guard let peer = audioPeerDeviceId else { return }
+        let control = AudioBridgeSupport.Control(action: .volume(clamped))
+        Task { [weak self] in
+            try? await self?.manager?.send(try NetworkPacket(type: PacketTypes.audioBridgeControl, body: control.body), to: peer)
+        }
+    }
+
+    private func syncAudioBridgeState() {
+        audioBridgePhase = audioSession.phase.rawValue
+        audioBridgeMode = audioSession.mode
+        audioBridgeLatencyMs = audioSession.latencyMs ?? -1
+    }
+
+    private func applyAudioBridgeRemoteState(state: String, mode: String?, volume: Double?, latency: Double?) {
+        switch state {
+        case "offering":
+            if let mode, let parsed = AudioBridgeSupport.Mode(setting: mode) {
+                _ = audioSession.offer(mode: parsed)
+            }
+        case "streaming":
+            _ = audioSession.start()
+        case "paused":
+            _ = audioSession.pause()
+        case "stopped":
+            _ = audioSession.stop()
+            audioPeerDeviceId = nil
+        case "failed":
+            audioSession.fail()
+        default:
+            break
+        }
+        if let volume { _ = audioSession.setVolume(volume); audioBridgeVolume = audioSession.volume }
+        if let latency { audioSession.setLatency(latency) }
+        syncAudioBridgeState()
+    }
+
+    private func handlePhase3Disconnect(deviceId: String) {
+        if cameraPeerDeviceId == deviceId || cameraStreamActive {
+            stopCameraStream(notifyPeer: false)
+        }
+        if seamlessPeerDeviceId == deviceId || seamlessInputActive {
+            seamlessMonitor?.stop(silent: true)
+            seamlessEdgeSetting = "off"
+            preferences.seamlessScreenEdge = "off"
+            try? preferencesStore.save(preferences)
+            seamlessInputActive = false
+            seamlessInputMessage = "Cursor released on disconnect"
+            seamlessPeerDeviceId = nil
+        }
+        if proximityPeerDeviceId == deviceId {
+            proximityMonitor.reset()
+            proximityStateText = proximityAutoWakeEnabled ? "On · waiting for BLE RSSI samples" : "Off · BLE RSSI hysteresis"
+        }
+        if audioPeerDeviceId == deviceId {
+            _ = audioSession.stop()
+            audioPeerDeviceId = nil
+            syncAudioBridgeState()
+            audioBridgeDeviceName = ""
+        }
     }
 
     func requestPeerLockState(_ deviceId: String) {

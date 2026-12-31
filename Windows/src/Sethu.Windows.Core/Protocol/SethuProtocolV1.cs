@@ -23,9 +23,16 @@ public static class SethuProtocolV1
         SethuConstants.PrivateVaultChunk, SethuConstants.PrivateVaultSync,
         SethuConstants.AuthApprovalCapability, SethuConstants.AuthApproveRequest,
         SethuConstants.AuthApproveResult, SethuConstants.AuthRequest, SethuConstants.AuthResponse,
-        SethuConstants.MediaCameraOffer, SethuConstants.MediaCameraControl, SethuConstants.MediaCameraFrame,
-        SethuConstants.InputSeamlessPointer, SethuConstants.InputSeamlessKey,
-        SethuConstants.ProximitySignal, SethuConstants.AudioBridgeOffer
+        SethuConstants.MediaCameraCapability, SethuConstants.MediaCameraOffer, SethuConstants.MediaCameraStart,
+        SethuConstants.MediaCameraControl, SethuConstants.MediaCameraStop,
+        SethuConstants.MediaCameraFrame, SethuConstants.MediaCameraStatus,
+        SethuConstants.SeamlessInputCapability, SethuConstants.InputSeamlessPointer,
+        SethuConstants.InputSeamlessKey, SethuConstants.InputPointer, SethuConstants.InputKey,
+        SethuConstants.InputControl,
+        SethuConstants.ProximityCapability, SethuConstants.ProximitySignal,
+        SethuConstants.ProximityRssi, SethuConstants.ProximityEnable,
+        SethuConstants.AudioBridgeCapability, SethuConstants.AudioBridgeOffer,
+        SethuConstants.AudioBridgeControl, SethuConstants.AudioBridgeState
     };
 
     public static bool PeerSupports(string packetType, Capabilities peer) =>

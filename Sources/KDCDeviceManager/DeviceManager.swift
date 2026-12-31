@@ -574,7 +574,9 @@ public actor DeviceManager {
                 break
             case .browserHandoffReceived:
                 break
-            case .scanStatusReceived, .scanResultReceived, .authApprovalResponseReceived, .privateVaultSyncReceived:
+            case .scanStatusReceived, .scanResultReceived, .authApprovalResponseReceived, .privateVaultSyncReceived,
+                 .cameraStreamStatusReceived, .cameraFrameReceived, .seamlessInputControlReceived,
+                 .proximityRssiReceived, .audioBridgeStateReceived:
                 break
             }
             devices[deviceId] = device

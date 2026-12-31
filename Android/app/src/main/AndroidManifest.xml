@@ -60,6 +60,13 @@
         </activity>
 
         <activity
+            android:name=".CameraStreamActivity"
+            android:label="Continuity Camera"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@android:style/Theme.Material.NoActionBar" />
+
+        <activity
             android:name=".HandoffShareActivity"
             android:exported="true"
             android:label="@string/handoff_share_target"

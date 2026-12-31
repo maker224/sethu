@@ -225,6 +225,16 @@ public final class SethuState {
         public String browserHandoffTitle = "";
         public String browserHandoffDevice = "";
         public boolean privateVaultUnlocked = false;
+        public boolean cameraStreaming = false;
+        public String cameraStatus = "";
+        public boolean seamlessInputActive = false;
+        public boolean proximityEnabled = false;
+        public String proximityState = "unknown";
+        public String audioBridgePhase = "idle";
+        public String audioBridgeMode = "";
+        public double audioBridgeVolume = 0.7;
+        public double audioBridgeLatencyMs = -1;
+        public String audioBridgeDevice = "";
         public boolean tunnelActive = false;
         public String tunnelId = "";
         public String tunnelLabel = "";
