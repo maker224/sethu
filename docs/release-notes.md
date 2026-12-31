@@ -19,11 +19,13 @@
 
 ## Downloadables
 
-- `Sethu-1.2.6-unsigned.dmg` — macOS app, ad-hoc signed. 3,882,922 bytes. SHA-256 `26c58f5e88014d14af7dd5083b81207bc125cffea2188c713b0efc38dc900ced`
-- `Sethu-1.2.6-android.apk` — Android companion, release-signed. 1,086,515 bytes. SHA-256 `98b5528fef20477c3d900e56b55f41534fab145b682a8d482e69a8b25a16880f`
-- `Sethu-1.2.6-win-x64-preview.exe` — Windows preview app. __WIN_PREVIEW_SIZE__ bytes. SHA-256 `__WIN_PREVIEW_SHA__`
-- `Sethu-Setup-1.2.6-win-x64.exe` — Windows Inno Setup installer. __WIN_SETUP_SIZE__ bytes. SHA-256 `__WIN_SETUP_SHA__`
+- `Sethu-1.2.6-unsigned.dmg` — macOS app, ad-hoc signed. 3,927,580 bytes. SHA-256 `b9668fe118b6ac2a96f29eea9992ef68d3574c1179349b06daadb050a00ed582`
+- `Sethu-1.2.6-android.apk` — Android companion, release-signed. 1,086,515 bytes. SHA-256 `cd34e87c2291e09915ce01c3b3b72cbec7c2ce7d182feed6adfb3143a23d1849`
+- `Sethu-1.2.6-win-x64-preview.exe` — Windows preview app. 45,325,660 bytes. SHA-256 `d8cd8ba8a63ed6cf16468b832c4fd8c1dc9afc578e300b90ed4b0365cf2fe384`
+- `Sethu-Setup-1.2.6-win-x64.exe` — Windows Inno Setup installer. 40,545,918 bytes. SHA-256 `94b145796afaf4250c40c36a7ab318cac6c0efc13fdda6a8ed9b8db3cfefc5b1`
 - `SHA256SUMS.txt` — combined checksums for all four files; `SHA256SUMS-windows-preview.txt` for Windows files.
+
+Published by release workflow run `52914040269` (macOS, Android, Windows and publish jobs all succeeded).
 
 Source fingerprint: `a7a165d52d38079ffb98`.
 
