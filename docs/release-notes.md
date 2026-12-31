@@ -50,8 +50,8 @@ This release fixes five UI, session-management and cross-device reliability issu
 
 - `Sethu-1.2.2-unsigned.dmg` — macOS app, ad-hoc signed. 3,880,266 bytes. SHA-256 `2825afdfb26d281f49a73d79763ab805aaed7b98a868603a593c110ce4ba344d`
 - `Sethu-1.2.2-android.apk` — Android companion, release-signed. 1,083,007 bytes. SHA-256 `452fab7bdc36cb924d1ea01917d508fffdc37e271cb559badd863415ef42a7a2`
-- `Sethu-1.2.2-win-x64-preview.exe` — Windows preview app. __WIN_PREVIEW_SIZE__ bytes. SHA-256 `__WIN_PREVIEW_SHA__`
-- `Sethu-Setup-1.2.2-win-x64.exe` — Windows Inno Setup installer. __WIN_SETUP_SIZE__ bytes. SHA-256 `__WIN_SETUP_SHA__`
+- `Sethu-1.2.2-win-x64-preview.exe` — Windows preview app. 45,325,661 bytes. SHA-256 `ae94c999b329cf4c7365a97c7f08b52a47d691dc33ce306aa4468ce309fff4ea`
+- `Sethu-Setup-1.2.2-win-x64.exe` — Windows Inno Setup installer. 40,546,128 bytes. SHA-256 `2ce73be705fbd632b8d9f76a66d60bab47e60a9a2a5c1a0d47a79e84c06261ea`
 - `SHA256SUMS.txt` — combined checksums for all four files; `SHA256SUMS-windows-preview.txt` for Windows files.
 
 Source fingerprint: `1e117a3a15bb7778323d`.
