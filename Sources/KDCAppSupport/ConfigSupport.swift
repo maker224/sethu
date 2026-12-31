@@ -252,6 +252,7 @@ public enum AppearanceMode: String, Codable, Sendable, CaseIterable {
     case tokyoNight
     case rosePine
     case liquidGlass
+    case light
 
     public static let defaultValue: AppearanceMode = .catppuccin
 
@@ -264,6 +265,7 @@ public enum AppearanceMode: String, Codable, Sendable, CaseIterable {
         case .tokyoNight: return "Tokyo Night"
         case .rosePine: return "Rose Pine"
         case .liquidGlass: return "Liquid Glass"
+        case .light: return "Light"
         }
     }
 
@@ -276,10 +278,11 @@ public enum AppearanceMode: String, Codable, Sendable, CaseIterable {
         case .tokyoNight: return "Neon city night blue"
         case .rosePine: return "Muted rose, pine & iris"
         case .liquidGlass: return "Frosted prism & deep translucency"
+        case .light: return "Clean daylight clarity"
         }
     }
 
-    public var isDarkLike: Bool { true }
+    public var isDarkLike: Bool { self != .light }
 
     /// Maps legacy saved theme names to the closest new theme so upgrading
     /// never resets preferences or leaves an invalid theme selected.
@@ -292,7 +295,8 @@ public enum AppearanceMode: String, Codable, Sendable, CaseIterable {
         case "tokyonight", "tokyo night", "tokyo_night", "aurora": return .tokyoNight
         case "rosepine", "rose pine", "rose_pine", "rose": return .rosePine
         case "liquidglass", "liquid glass", "liquid_glass", "liquid-glass": return .liquidGlass
-        case "system", "light", "dark", "glass", "midnight": return .catppuccin
+        case "light", "daylight": return .light
+        case "system", "dark", "glass", "midnight": return .catppuccin
         default: return .defaultValue
         }
     }

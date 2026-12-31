@@ -4,17 +4,7 @@
         Width="1240" Height="840" MinWidth="960" MinHeight="640"
         Title="Sethu" Background="Transparent"
         TransparencyLevelHint="Mica, AcrylicBlur, Blur">
-  <Grid>
-    <!-- Tinted Windows 11 Mica-style composite backdrop. On Windows 11 the
-         Window transparency hint lets the Mica material show through the
-         near-opaque navy tint; on hosts without Mica this is the fallback. -->
-    <Grid.Background>
-      <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
-        <GradientStop Offset="0" Color="#EB0F141E"/>
-        <GradientStop Offset="0.55" Color="#EE121A27"/>
-        <GradientStop Offset="1" Color="#F2161D2B"/>
-      </LinearGradientBrush>
-    </Grid.Background>
+  <Grid Background="{DynamicResource BackdropGradient}">
     <Canvas IsHitTestVisible="False" ClipToBounds="True">
       <Ellipse Width="620" Height="620" Canvas.Left="-210" Canvas.Top="-280">
         <Ellipse.Fill>
@@ -37,7 +27,7 @@
     <Grid ColumnDefinitions="276,*">
       <!-- SIDEBAR -->
       <Border Grid.Column="0" Background="{DynamicResource SidebarBg}"
-              BorderBrush="#14FFFFFF" BorderThickness="0,0,1,0" Padding="16,16,16,14">
+              BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,0,1,0" Padding="16,16,16,14">
         <DockPanel LastChildFill="True">
           <StackPanel DockPanel.Dock="Top" Spacing="12">
             <StackPanel Orientation="Horizontal" Spacing="11">
@@ -70,7 +60,7 @@
                            TextTrimming="CharacterEllipsis" Margin="0,3,0,1"/>
                 <StackPanel Orientation="Horizontal" Spacing="6">
                   <Ellipse x:Name="LocalStatusDot" Width="7" Height="7" Fill="{DynamicResource SuccessBrush}" VerticalAlignment="Center"/>
-                  <TextBlock x:Name="LocalStatusText" Text="Online • LAN 192.168.0.100" FontSize="11.5" Foreground="#A7F3D0"
+                  <TextBlock x:Name="LocalStatusText" Text="Online • LAN 192.168.0.100" FontSize="11.5" Foreground="{DynamicResource SuccessBrush}"
                              TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                 </StackPanel>
                 <TextBlock x:Name="LocalIdText" IsVisible="False"/>
@@ -96,10 +86,10 @@
                   <Grid ColumnDefinitions="3,26,*,Auto">
                     <Border Classes="navIndicator"/>
                     <Path Grid.Column="1" Data="M10 13a5 5 0 0 0 7.07 0l2-2a5 5 0 0 0-7.07-7.07l-1 1 M14 11a5 5 0 0 0-7.07 0l-2 2a5 5 0 0 0 7.07 7.07l1-1"
-                          Width="16" Height="16" Stretch="Uniform" Stroke="#7DD3FC" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
+                          Width="16" Height="16" Stretch="Uniform" Stroke="{DynamicResource BrandAccentBrush}" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
                           VerticalAlignment="Center" Margin="6,0,0,0"/>
                     <TextBlock Grid.Column="2" Text="Spatial Bridge" VerticalAlignment="Center" Margin="6,0,0,0" FontSize="13" Foreground="{DynamicResource TextPrimary}"/>
-                    <Border Grid.Column="3" Classes="navBadge"><TextBlock Text="Active" FontSize="9" FontWeight="Bold" Foreground="#7DD3FC"/></Border>
+                    <Border Grid.Column="3" Classes="navBadge"><TextBlock Text="Active" FontSize="9" FontWeight="Bold" Foreground="{DynamicResource EyebrowBrush}"/></Border>
                   </Grid>
                 </Button>
                 <Button x:Name="NavDrop" Classes="nav" Tag="drop" Click="OnNavClick">
@@ -109,7 +99,7 @@
                           Width="16" Height="16" Stretch="Uniform" Stroke="{DynamicResource TextMuted}" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
                           VerticalAlignment="Center" Margin="6,0,0,0"/>
                     <TextBlock Grid.Column="2" Text="Drop (Vault &amp; Shelf)" VerticalAlignment="Center" Margin="6,0,0,0" FontSize="13"/>
-                    <Border Grid.Column="3" Classes="navBadge"><TextBlock Text="Active" FontSize="9" FontWeight="Bold" Foreground="#7DD3FC"/></Border>
+                    <Border Grid.Column="3" Classes="navBadge"><TextBlock Text="Active" FontSize="9" FontWeight="Bold" Foreground="{DynamicResource EyebrowBrush}"/></Border>
                   </Grid>
                 </Button>
                 <Button x:Name="NavRemote" Classes="nav" Tag="remote" Click="OnNavClick">
@@ -119,7 +109,7 @@
                           Width="16" Height="16" Stretch="Uniform" Stroke="{DynamicResource TextMuted}" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
                           VerticalAlignment="Center" Margin="6,0,0,0"/>
                     <TextBlock Grid.Column="2" Text="Studio Remote" VerticalAlignment="Center" Margin="6,0,0,0" FontSize="13"/>
-                    <Border Grid.Column="3" Classes="navBadge"><TextBlock Text="Active" FontSize="9" FontWeight="Bold" Foreground="#7DD3FC"/></Border>
+                    <Border Grid.Column="3" Classes="navBadge"><TextBlock Text="Active" FontSize="9" FontWeight="Bold" Foreground="{DynamicResource EyebrowBrush}"/></Border>
                   </Grid>
                 </Button>
                 <Button x:Name="NavFeed" Classes="nav" Tag="feed" Click="OnNavClick">
@@ -129,7 +119,7 @@
                           Width="16" Height="16" Stretch="Uniform" Stroke="{DynamicResource TextMuted}" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
                           VerticalAlignment="Center" Margin="6,0,0,0"/>
                     <TextBlock x:Name="NavFeedText" Grid.Column="2" Text="Focus Feed" VerticalAlignment="Center" Margin="6,0,0,0" FontSize="13"/>
-                    <Border Grid.Column="3" Classes="navBadge"><TextBlock Text="Active" FontSize="9" FontWeight="Bold" Foreground="#7DD3FC"/></Border>
+                    <Border Grid.Column="3" Classes="navBadge"><TextBlock Text="Active" FontSize="9" FontWeight="Bold" Foreground="{DynamicResource EyebrowBrush}"/></Border>
                   </Grid>
                 </Button>
                 <Button x:Name="NavSettings" Classes="nav" Tag="settings" Click="OnNavClick">
@@ -139,7 +129,7 @@
                           Width="16" Height="16" Stretch="Uniform" Stroke="{DynamicResource TextMuted}" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
                           VerticalAlignment="Center" Margin="6,0,0,0"/>
                     <TextBlock Grid.Column="2" Text="Settings" VerticalAlignment="Center" Margin="6,0,0,0" FontSize="13"/>
-                    <Border Grid.Column="3" Classes="navBadge"><TextBlock Text="Active" FontSize="9" FontWeight="Bold" Foreground="#7DD3FC"/></Border>
+                    <Border Grid.Column="3" Classes="navBadge"><TextBlock Text="Active" FontSize="9" FontWeight="Bold" Foreground="{DynamicResource EyebrowBrush}"/></Border>
                   </Grid>
                 </Button>
                 <Button x:Name="NavPermissions" Classes="nav" Tag="permissions" Click="OnNavClick">
@@ -149,7 +139,7 @@
                           Width="16" Height="16" Stretch="Uniform" Stroke="{DynamicResource TextMuted}" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
                           VerticalAlignment="Center" Margin="6,0,0,0"/>
                     <TextBlock Grid.Column="2" Text="Permissions &amp; Onboarding" VerticalAlignment="Center" Margin="6,0,0,0" FontSize="12.5" TextTrimming="CharacterEllipsis"/>
-                    <Border Grid.Column="3" Classes="navBadge"><TextBlock Text="Active" FontSize="9" FontWeight="Bold" Foreground="#7DD3FC"/></Border>
+                    <Border Grid.Column="3" Classes="navBadge"><TextBlock Text="Active" FontSize="9" FontWeight="Bold" Foreground="{DynamicResource EyebrowBrush}"/></Border>
                   </Grid>
                 </Button>
                 <Button x:Name="NavHelp" Classes="nav" Tag="help" Click="OnNavClick">
@@ -159,7 +149,7 @@
                           Width="16" Height="16" Stretch="Uniform" Stroke="{DynamicResource TextMuted}" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
                           VerticalAlignment="Center" Margin="6,0,0,0"/>
                     <TextBlock Grid.Column="2" Text="Help" VerticalAlignment="Center" Margin="6,0,0,0" FontSize="13"/>
-                    <Border Grid.Column="3" Classes="navBadge"><TextBlock Text="Active" FontSize="9" FontWeight="Bold" Foreground="#7DD3FC"/></Border>
+                    <Border Grid.Column="3" Classes="navBadge"><TextBlock Text="Active" FontSize="9" FontWeight="Bold" Foreground="{DynamicResource EyebrowBrush}"/></Border>
                   </Grid>
                 </Button>
               </StackPanel>
@@ -174,7 +164,7 @@
                           <Grid ColumnDefinitions="Auto,*,Auto">
                             <Border Classes="iconBadge" Width="32" Height="32" CornerRadius="9">
                               <Path Data="M7 3h10a2 2 0 0 1 2 2v10H5V5a2 2 0 0 1 2-2z M2 17h20 M8 21h8"
-                                    Width="15" Height="15" Stretch="Uniform" Stroke="#7DD3FC" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"
+                                    Width="15" Height="15" Stretch="Uniform" Stroke="{DynamicResource BrandAccentBrush}" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"
                                     HorizontalAlignment="Center" VerticalAlignment="Center"/>
                             </Border>
                             <StackPanel Grid.Column="1" Margin="9,0,6,0" VerticalAlignment="Center" Spacing="1">
@@ -218,7 +208,7 @@
               </Button>
               <Button x:Name="ConnectNewButton" Classes="toolbarButton" Click="OnConnectNewClick" ToolTip.Tip="Connect a new device by IP">
                 <StackPanel Orientation="Horizontal" Spacing="5">
-                  <Path Data="M12 5v14 M5 12h14" Width="14" Height="14" Stretch="Uniform" Stroke="#7DD3FC" StrokeThickness="2" StrokeLineCap="Round"
+                  <Path Data="M12 5v14 M5 12h14" Width="14" Height="14" Stretch="Uniform" Stroke="{DynamicResource BrandAccentBrush}" StrokeThickness="2" StrokeLineCap="Round"
                         VerticalAlignment="Center"/>
                   <TextBlock Text="Connect new" FontSize="12" FontWeight="SemiBold" VerticalAlignment="Center"/>
                 </StackPanel>
@@ -274,7 +264,7 @@
                               </Border.Background>
                             </Border>
                             <Path Data="M10 13a5 5 0 0 0 7.07 0l2-2a5 5 0 0 0-7.07-7.07l-1 1 M14 11a5 5 0 0 0-7.07 0l-2 2a5 5 0 0 0 7.07 7.07l1-1"
-                                  Width="24" Height="24" Stretch="Uniform" Stroke="#7DD3FC" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"
+                                  Width="24" Height="24" Stretch="Uniform" Stroke="{DynamicResource BrandAccentBrush}" StrokeThickness="1.6" StrokeLineCap="Round" StrokeJoin="Round"
                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
                           </Grid>
                         </Border>
@@ -333,7 +323,7 @@
                       <Button x:Name="FindPhoneButton" Grid.Column="2" Classes="actionSecondary" Click="OnFindPhoneClick" IsEnabled="False" Margin="0,0,8,0">
                         <StackPanel Orientation="Horizontal" Spacing="7" HorizontalAlignment="Center">
                           <Path Data="M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2z M18 16v-5a6 6 0 0 0-12 0v5l-2 2h16z" Width="15" Height="15" Stretch="Uniform"
-                                Stroke="#7DD3FC" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center"/>
+                                Stroke="{DynamicResource BrandAccentBrush}" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" VerticalAlignment="Center"/>
                           <TextBlock Text="Ring Phone" FontSize="12.5" FontWeight="SemiBold" VerticalAlignment="Center"/>
                         </StackPanel>
                       </Button>
@@ -382,7 +372,7 @@
                     <Grid ColumnDefinitions="Auto,*,Auto">
                       <Border Width="34" Height="34" CornerRadius="17" Background="#1F38BDF8" VerticalAlignment="Center">
                         <Path Data="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9 M10 21h4" Width="15" Height="15" Stretch="Uniform"
-                              Stroke="#7DD3FC" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                              Stroke="{DynamicResource BrandAccentBrush}" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                       </Border>
                       <StackPanel Grid.Column="1" Margin="10,0,8,0" VerticalAlignment="Center" Spacing="1">
                         <TextBlock Text="Focus / DND Mirroring" Classes="cardTitle"/>
@@ -408,7 +398,7 @@
                     <Grid ColumnDefinitions="Auto,*,Auto">
                       <Border Width="34" Height="34" CornerRadius="17" Background="#1F34D399" VerticalAlignment="Center">
                         <Path Data="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z M9 12l2 2 4-4" Width="15" Height="15" Stretch="Uniform"
-                              Stroke="#6EE7B7" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                              Stroke="{DynamicResource SuccessBrush}" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                       </Border>
                       <StackPanel Grid.Column="1" Margin="10,0,8,0" VerticalAlignment="Center" Spacing="1">
                         <TextBlock Text="Step Away Lock" Classes="cardTitle"/>
@@ -450,7 +440,7 @@
                         <Grid ColumnDefinitions="Auto,*,Auto">
                           <Border Width="28" Height="28" CornerRadius="9" Background="#1F38BDF8">
                             <Path Data="M10 13a5 5 0 0 0 7.07 0l2-2a5 5 0 0 0-7.07-7.07l-1 1 M14 11a5 5 0 0 0-7.07 0l-2 2a5 5 0 0 0 7.07 7.07l1-1"
-                                  Width="14" Height="14" Stretch="Uniform" Stroke="#7DD3FC" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"
+                                  Width="14" Height="14" Stretch="Uniform" Stroke="{DynamicResource BrandAccentBrush}" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round"
                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
                           </Border>
                           <Border x:Name="ServiceLinkStatusPill" Grid.Column="2" Classes="statusPill ready" VerticalAlignment="Center">
@@ -464,7 +454,7 @@
                       <Grid RowDefinitions="Auto,*">
                         <Grid ColumnDefinitions="Auto,*,Auto">
                           <Border Width="28" Height="28" CornerRadius="9" Background="#1F34D399">
-                            <Path Data="M3 12h4l3-9 4 18 3-9h4" Width="15" Height="15" Stretch="Uniform" Stroke="#6EE7B7" StrokeThickness="1.8"
+                            <Path Data="M3 12h4l3-9 4 18 3-9h4" Width="15" Height="15" Stretch="Uniform" Stroke="{DynamicResource SuccessBrush}" StrokeThickness="1.8"
                                   StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                           </Border>
                           <Border x:Name="ServiceVitalsStatusPill" Grid.Column="2" Classes="statusPill ready" VerticalAlignment="Center">
@@ -479,7 +469,7 @@
                         <Grid ColumnDefinitions="Auto,*,Auto">
                           <Border Width="28" Height="28" CornerRadius="9" Background="#1F38BDF8">
                             <Path Data="M9 5H7a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2 M9 3h6v4H9z"
-                                  Width="15" Height="15" Stretch="Uniform" Stroke="#7DD3FC" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
+                                  Width="15" Height="15" Stretch="Uniform" Stroke="{DynamicResource BrandAccentBrush}" StrokeThickness="1.7" StrokeLineCap="Round" StrokeJoin="Round"
                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
                           </Border>
                           <Border x:Name="ServiceClipboardStatusPill" Grid.Column="2" Classes="statusPill ready" VerticalAlignment="Center">
@@ -522,7 +512,7 @@
                       <Grid RowDefinitions="Auto,*">
                         <Grid ColumnDefinitions="Auto,*,Auto">
                           <Border Width="28" Height="28" CornerRadius="9" Background="#1F34D399">
-                            <Path Data="M3 5h18v11H3z M8 21h8 M12 16v5" Width="14" Height="14" Stretch="Uniform" Stroke="#6EE7B7" StrokeThickness="1.8"
+                            <Path Data="M3 5h18v11H3z M8 21h8 M12 16v5" Width="14" Height="14" Stretch="Uniform" Stroke="{DynamicResource SuccessBrush}" StrokeThickness="1.8"
                                   StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                           </Border>
                           <Border x:Name="ServiceStudioStatusPill" Grid.Column="2" Classes="statusPill ready" VerticalAlignment="Center">
@@ -635,7 +625,7 @@
                     <Border Classes="ruleCard" Margin="0,0,0,8">
                       <Grid ColumnDefinitions="42,*,Auto">
                         <Border Width="36" Height="36" CornerRadius="11" Background="{DynamicResource BrandSoftBrush}" VerticalAlignment="Top">
-                          <TextBlock Text="{Binding Initial}" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                          <TextBlock Text="{Binding Initial}" FontWeight="Bold" Foreground="{DynamicResource EyebrowBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
                         <StackPanel Grid.Column="1" Margin="10,0,10,0" Spacing="2">
                           <TextBlock Text="{Binding AppName}" Classes="cardTitle"/>
@@ -665,7 +655,7 @@
                             <Border Classes="inset" Margin="0,0,0,6">
                               <Grid ColumnDefinitions="34,*">
                                 <Border Width="28" Height="28" CornerRadius="9" Background="{DynamicResource BrandSoftBrush}">
-                                  <TextBlock Text="{Binding Initial}" FontWeight="Bold" Foreground="#7DD3FC" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                  <TextBlock Text="{Binding Initial}" FontWeight="Bold" Foreground="{DynamicResource EyebrowBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                                 </Border>
                                 <StackPanel Grid.Column="1" Margin="8,0,0,0">
                                   <TextBlock Text="{Binding Name}" FontWeight="SemiBold" FontSize="12.5"/>
@@ -759,7 +749,7 @@
               <Border Classes="card">
                 <StackPanel Spacing="7">
                   <TextBlock Text="NOTIFICATIONS" Classes="eyebrow"/>
-                  <TextBlock Text="Windows notifications active" Classes="cardTitle" Foreground="#6EE7B7"/>
+                  <TextBlock Text="Windows notifications active" Classes="cardTitle" Foreground="{DynamicResource SuccessBrush}"/>
                   <TextBlock Classes="caption" TextWrapping="Wrap" Text="Incoming peer notifications appear in Focus Feed and raise Windows toasts. Local Windows app notifications are captured through the UserNotificationListener helper when Windows allows access."/>
                 </StackPanel>
               </Border>

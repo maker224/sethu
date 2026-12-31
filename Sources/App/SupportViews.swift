@@ -172,7 +172,7 @@ struct SettingsView: View {
                                         .overlay(
                                             RoundedRectangle(cornerRadius: 8, style: .continuous)
                                                 .strokeBorder(
-                                                    Color.white.opacity(isGlass ? (selected ? 0.55 : 0.28) : (selected ? 0.65 : 0.22)),
+                                                    (mode.isLight ? Color.black.opacity(selected ? 0.55 : 0.22) : Color.white.opacity(isGlass ? (selected ? 0.55 : 0.28) : (selected ? 0.65 : 0.22))),
                                                     lineWidth: 1
                                                 )
                                         )

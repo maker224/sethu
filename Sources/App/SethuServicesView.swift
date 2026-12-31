@@ -67,7 +67,7 @@ struct SethuServicesView: View {
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(.white.opacity(0.16), lineWidth: 1)
+                .strokeBorder(theme.isLight ? Color.black.opacity(0.08) : Color.white.opacity(0.16), lineWidth: 1)
         )
         .glassCardOverlay(theme, cornerRadius: 22)
         .frame(maxWidth: .infinity, alignment: .leading)

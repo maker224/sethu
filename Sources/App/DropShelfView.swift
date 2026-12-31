@@ -47,7 +47,7 @@ struct DropShelfView: View {
                     .fill(.ultraThinMaterial)
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .strokeBorder(
-                        isTargeted ? Color.accentColor : Color.white.opacity(0.18),
+                        isTargeted ? Color.accentColor : (theme.isLight ? Color.black.opacity(0.12) : Color.white.opacity(0.18)),
                         style: StrokeStyle(lineWidth: isTargeted ? 2 : 1, dash: isTargeted ? [] : [6, 5])
                     )
                 VStack(spacing: 6) {

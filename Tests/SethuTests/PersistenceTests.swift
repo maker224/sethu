@@ -127,10 +127,16 @@ final class PersistenceTests: XCTestCase {
         try store.save(nord)
         XCTAssertEqual(store.load(), nord)
         XCTAssertEqual(store.load().appearance, .nord)
-        XCTAssertEqual(AppearanceMode.allCases.count, 7)
+        XCTAssertEqual(AppearanceMode.allCases.count, 8)
         XCTAssertEqual(AppearanceMode.allCases.map(\.displayName), [
-            "Catppuccin", "Nord", "Gruvbox", "Everforest", "Tokyo Night", "Rose Pine", "Liquid Glass"
+            "Catppuccin", "Nord", "Gruvbox", "Everforest", "Tokyo Night", "Rose Pine", "Liquid Glass", "Light"
         ])
+        XCTAssertEqual(AppearanceMode.light.subtitle, "Clean daylight clarity")
+        XCTAssertTrue(AppearanceMode.light.isLight)
+        XCTAssertFalse(AppearanceMode.light.isDarkLike)
+        XCTAssertEqual(AppearanceMode.light.colorScheme, .light)
+        XCTAssertEqual(AppearanceMode.normalize("light"), .light)
+        XCTAssertEqual(AppearanceMode.normalize("daylight"), .light)
         XCTAssertEqual(AppearanceMode.liquidGlass.subtitle, "Frosted prism & deep translucency")
         XCTAssertEqual(AppearanceMode.normalize("liquidGlass"), .liquidGlass)
         XCTAssertEqual(AppearanceMode.normalize("liquid glass"), .liquidGlass)
@@ -160,11 +166,11 @@ final class PersistenceTests: XCTestCase {
         let migrated2 = store.load(legacyDownloadPath: "/tmp/legacy-fallback")
         XCTAssertEqual(migrated2.schemaVersion, AppPreferences.currentSchemaVersion)
         XCTAssertEqual(migrated2.downloadDirectoryPath, "/tmp/legacy-fallback")
-        XCTAssertEqual(migrated2.appearance, .catppuccin)
+        XCTAssertEqual(migrated2.appearance, .light)
 
         // Legacy theme names map to the closest new theme without resetting config.
         for (legacy, expected): (String, AppearanceMode) in [
-            ("glass", .catppuccin), ("system", .catppuccin), ("light", .catppuccin),
+            ("glass", .catppuccin), ("system", .catppuccin), ("light", .light), ("daylight", .light),
             ("dark", .catppuccin), ("midnight", .catppuccin), ("ocean", .nord),
             ("sunset", .gruvbox), ("forest", .everforest), ("aurora", .tokyoNight),
             ("rose", .rosePine), ("tokyoNight", .tokyoNight), ("rosePine", .rosePine)

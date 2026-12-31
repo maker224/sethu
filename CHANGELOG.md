@@ -2,6 +2,12 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.3.2] - 2026-12-31
+
+- **Light theme across all formats:** extended the Android Light theme to macOS (`Preferences → Appearance → Light`, Aqua appearance, daylight backdrop, white cards/ink text/blue default accent, light shadows/borders) and Windows (`Settings → Theme → Light`, Avalonia light theme variant, daylight gradient resources, light Fluent controls/brand accents). Legacy `light`/`daylight` prefs map to Light on all platforms.
+- **Tests:** macOS **267/267** XCTest (PersistenceTests expanded for 8 themes + Light); Android **110/110** JVM + lint 0 errors; Windows App builds cleanly.
+- **Version:** macOS 1.3.2 build 39 / Android 1.3.2 versionCode 39 / Windows 1.3.2.39; fingerprint `db1d213cb412dda84f1a`.
+
 ## [1.3.1] - 2026-12-31
 
 - **Android Light theme:** added `Light` ("Clean daylight clarity") to Settings → Appearance — `#F4F6FB` background, white cards, `#101828` ink text, `#5B677A` muted, `#2563EB` blue accent, `#4F46E5` secondary; automatic dark system-bar icons, daylight-aware backdrop glows and bordered Light swatch. Legacy `light`/`daylight` prefs map to Light; ThemeSupport tests updated for 8 themes and light contrast.

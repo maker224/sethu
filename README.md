@@ -44,7 +44,7 @@ are negotiated on top of the Sethu core service channels.
 - **Developer themes (macOS + Android):** eight palettes — **Catppuccin**
   (Mocha), **Nord**, **Gruvbox**, **Everforest**, **Tokyo Night**, **Rose
   Pine**, **Liquid Glass** ("Frosted prism & deep translucency") and the
-  Android **Light** ("Clean daylight clarity") theme — with true layered translucency, frosted blur, directional
+  cross-platform **Light** ("Clean daylight clarity") theme — with true layered translucency, frosted blur, directional
   1px specular glass rims, a prism-gradient picker card with luminous cyan
   selected state, cyan `#38BDF8` accent + indigo `#6366F1` highlight, and
   automatic legacy theme migration. The other six themes keep 9 selectable

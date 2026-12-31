@@ -1554,3 +1554,12 @@ error response (no bundled SFTP server).
 - **Tests:** Android **110/110** JVM PASS (ThemeSupportTest updated to 8 themes, light contrast, light/daylight mapping), lint 0 errors; macOS 267/267 XCTest retained.
 - **Version:** 1.3.1 build 38 / versionCode 38 / Windows 1.3.1.38; fingerprint `a05643fa2b614f8ec4c6`.
 - **Release workflow run `52919770792`:** first Windows job hit flaky `NodeTests.ManualDiscoveryAutoConnectPairThenReconnectWithPin` failure; rerun `--failed` succeeded; macOS/Android/Windows/publish all SUCCESS and published `v1.3.1`. Assets: DMG 3,927,596 B `a4affb242586d9e33849d5715a54e005592af37bc302cb5b4c4dc8126b6fe07c`; APK 1,092,859 B `b106f32b07d3ef3f4113692d0857248e03fdadd2d8b8d3e5d58495eb7c455246`; preview 45,325,664 B `829c3b72cc825ff9e20ecc29b1ff4f1c5ac998d9ae81620ccfe4955036e05c37`; setup 40,545,400 B `81f886533bb1838e9866de182a6cd21bc87e890c5bfcfe16fd644a475a5bd768`. Local builds: DMG 3,882,918 B `491b44ffab4846633858847299f6d61b324ffd10b1ecca3b3264b4c4aa4c9f43`; APK 1,092,859 B `0018993c7ef072b8a6f7a340bc436e0ed76616f2e4f8799feca902841146f460`; fingerprint `a05643fa2b614f8ec4c6`; local app 1.3.1 (38).
+
+## v1.3.2 — Light theme across macOS, Android and Windows (2026-12-31)
+
+- **macOS Light:** added `AppearanceMode.light` ("Clean daylight clarity") to 8-theme catalogue; palette F4F6FB bg/FFFFFF surface/D8E0EE overlay/101828 text/5B677A muted/2563EB accent; colorScheme .light drives Aqua NSApp appearance; daylight backdrop gradient, white cards, light border/shadow, white-accent fallback to blue, light-aware sidebar/services/drop borders; normalize light/daylight -> .light.
+- **Windows Light:** added Light to UserPreferences.Themes + normalize aliases; ThemeManager returns light resource set (WindowBg #F4F6FB, SidebarBg white 86%, CardBg white 90%, InsetBg #EEF2F8, Text #101828/#5B677A, borders #D8E0EE/#C3CEDF, blue accent/brand, light Fluent controls, BackdropGradient/Beam dynamic) and sets Avalonia ThemeVariant.Light; MainWindow root backdrop uses DynamicResource BackdropGradient; sidebar border/highlight text dynamic resources. App project `dotnet build` succeeded (0 errors, 1 existing warning).
+- **Android:** keeps 1.3.1 Light theme; 110/110 JVM tests pass.
+- **macOS tests:** 267/267 XCTest PASS including PersistenceTests Light assertions and normalization; Android lint 0 errors.
+- **Version:** 1.3.2 build 39 / versionCode 39 / Windows 1.3.2.39; fingerprint `db1d213cb412dda84f1a`.
+- **CI/assets:** pending publish.

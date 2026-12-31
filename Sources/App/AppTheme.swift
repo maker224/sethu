@@ -66,10 +66,17 @@ extension AppearanceMode {
                 base: 0x0A0F1A, surface: 0x0F172A, overlay: 0x1E3A5F,
                 text: 0xF8FAFC, muted: 0x94A3B8, accent: 0x38BDF8
             )
+        case .light:
+            // Light — crisp daylight surfaces with ink typography.
+            return ThemePalette(
+                base: 0xF4F6FB, surface: 0xFFFFFF, overlay: 0xD8E0EE,
+                text: 0x101828, muted: 0x5B677A, accent: 0x2563EB
+            )
         }
     }
 
     var isLiquidGlass: Bool { self == .liquidGlass }
+    var isLight: Bool { self == .light }
 
     /// Theme-defined primary accent (#38BDF8) used by Liquid Glass for tints,
     /// focus rings, progress and selected states.
@@ -104,11 +111,14 @@ extension AppearanceMode {
         )
     }
 
-    var colorScheme: ColorScheme? { .dark }
+    var colorScheme: ColorScheme? { self == .light ? .light : .dark }
 
     var previewColors: [Color] {
         if self == .liquidGlass {
             return [themeColor(0x0B101B), themeColor(0x1E3A5F), themeColor(0x38BDF8, opacity: 0.35)]
+        }
+        if self == .light {
+            return [themeColor(0xFFFFFF), themeColor(0xE8EEF8), themeColor(0x2563EB)]
         }
         let p = palette
         return [themeColor(p.base), themeColor(p.overlay), themeColor(p.accent)]
@@ -116,12 +126,17 @@ extension AppearanceMode {
 
     /// Luminous accent dot shown in the bottom-right corner of theme swatches.
     var previewDotColor: Color {
-        self == .liquidGlass ? themeColor(0x38BDF8) : (previewColors.last ?? .white)
+        if self == .liquidGlass { return themeColor(0x38BDF8) }
+        if self == .light { return themeColor(0x2563EB) }
+        return previewColors.last ?? .white
     }
 
     var backdropColors: [Color] {
         if self == .liquidGlass {
             return [themeColor(0x080D18), themeColor(0x0F172A)]
+        }
+        if self == .light {
+            return [themeColor(0xF4F6FB), themeColor(0xF8FAFD), themeColor(0xE8EEF8)]
         }
         let p = palette
         return [themeColor(p.base), themeColor(p.surface), themeColor(p.overlay)]
@@ -132,11 +147,13 @@ extension AppearanceMode {
     /// Card surface color for the selected theme.
     var cardSurface: Color {
         if self == .liquidGlass { return Color.white.opacity(0.07) }
+        if self == .light { return themeColor(0xFFFFFF, opacity: 0.96) }
         return themeColor(palette.surface, opacity: 0.94)
     }
 
     var cardBorder: Color {
         if self == .liquidGlass { return Color.white.opacity(0.26) }
+        if self == .light { return themeColor(0xD8E0EE) }
         return themeColor(palette.accent, opacity: 0.34)
     }
 }
@@ -148,13 +165,18 @@ extension AppModel {
         if preferences.appearance.isLiquidGlass {
             return AppearanceMode.liquidGlass.liquidGlassAccent
         }
+        if preferences.appearance.isLight && preferences.accentColor == .white {
+            return themeColor(0x2563EB)
+        }
         return preferences.accentColor.color
     }
 
     var secondaryAccentColor: Color {
-        preferences.appearance.isLiquidGlass
-            ? AppearanceMode.liquidGlass.liquidGlassSecondaryAccent
-            : effectiveAccentColor
+        if preferences.appearance.isLiquidGlass {
+            return AppearanceMode.liquidGlass.liquidGlassSecondaryAccent
+        }
+        if preferences.appearance.isLight { return themeColor(0x4F46E5) }
+        return effectiveAccentColor
     }
 }
 
@@ -243,9 +265,9 @@ struct ThemeBackground: View {
                     )
                     LinearGradient(
                         colors: [
-                            theme.previewColors.last?.opacity(0.12) ?? Color.clear,
+                            theme.previewColors.last?.opacity(theme.isLight ? 0.07 : 0.12) ?? Color.clear,
                             Color.clear,
-                            Color.black.opacity(0.18)
+                            theme.isLight ? Color.white.opacity(0.28) : Color.black.opacity(0.18)
                         ],
                         startPoint: .topTrailing,
                         endPoint: .bottomLeading
@@ -321,7 +343,7 @@ struct ThemedGroupBoxStyle: GroupBoxStyle {
         VStack(alignment: .leading, spacing: 8) {
             configuration.label
                 .font(.headline)
-                .foregroundStyle(theme.isLiquidGlass ? theme.liquidGlassPrimaryText : Color.white.opacity(0.94))
+                .foregroundStyle(theme.isLiquidGlass ? theme.liquidGlassPrimaryText : (theme.isLight ? Color(red: 0.063, green: 0.094, blue: 0.157) : Color.white.opacity(0.94)))
             configuration.content
         }
         .padding(14)
@@ -347,7 +369,7 @@ struct ThemedGroupBoxStyle: GroupBoxStyle {
                     .strokeBorder(theme.cardBorder, lineWidth: 1)
             }
         }
-        .shadow(color: Color.black.opacity(theme.isLiquidGlass ? 0.28 : 0.24), radius: 8, x: 0, y: 3)
+        .shadow(color: Color.black.opacity(theme.isLight ? 0.08 : (theme.isLiquidGlass ? 0.28 : 0.24)), radius: theme.isLight ? 5 : 8, x: 0, y: theme.isLight ? 1 : 3)
     }
 }
 

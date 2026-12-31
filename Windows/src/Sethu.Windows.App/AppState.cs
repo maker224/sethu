@@ -13,7 +13,7 @@ public sealed class UserPreferences
 
     public static readonly string[] Themes =
     {
-        "Catppuccin", "Nord", "Gruvbox", "Everforest", "Tokyo Night", "Rose Pine"
+        "Catppuccin", "Nord", "Gruvbox", "Everforest", "Tokyo Night", "Rose Pine", "Light"
     };
 
     /// Maps removed legacy theme names to the closest new theme so existing
@@ -32,6 +32,8 @@ public sealed class UserPreferences
             "forest" => "Everforest",
             "aurora" => "Tokyo Night",
             "rose" => "Rose Pine",
+            "light" => "Light",
+            "daylight" => "Light",
             _ => "Catppuccin"
         };
     }
@@ -106,7 +108,8 @@ public static class ThemeManager
             ["Gruvbox"] = ("#12151B", "#0F1218", "#1A1E26", "#222832", "#F0E6D2", "#A89984", "#333B47", "#FDBA74"),
             ["Everforest"] = ("#10171A", "#0D1316", "#162126", "#1C2B30", "#E3E8DC", "#9DA9A0", "#2B3D42", "#A7C080"),
             ["Tokyo Night"] = ("#0F1422", "#0C101B", "#161D33", "#1D2743", "#DCE3FF", "#94A3C4", "#29365A", "#7AA2F7"),
-            ["Rose Pine"] = ("#14121D", "#100E18", "#1D1A2B", "#262237", "#F0ECF9", "#A29DB8", "#352F4B", "#C4A7E7")
+            ["Rose Pine"] = ("#14121D", "#100E18", "#1D1A2B", "#262237", "#F0ECF9", "#A29DB8", "#352F4B", "#C4A7E7"),
+            ["Light"] = ("#F4F6FB", "#FFFFFF", "#FFFFFF", "#EEF2F8", "#101828", "#5B677A", "#D8E0EE", "#2563EB")
         };
 
     private static readonly Dictionary<string, Color> AccentColors = new(StringComparer.OrdinalIgnoreCase)
@@ -129,9 +132,49 @@ public static class ThemeManager
 
     public static void Apply(Application app, UserPreferences prefs)
     {
-        var p = Palettes.TryGetValue(UserPreferences.NormalizeTheme(prefs.Theme), out var palette) ? palette : Palettes["Catppuccin"];
-        var accent = AccentColor(prefs.Accent);
+        var themeName = UserPreferences.NormalizeTheme(prefs.Theme);
+        var p = Palettes.TryGetValue(themeName, out var palette) ? palette : Palettes["Catppuccin"];
+        bool isLight = themeName == "Light";
+        var accent = isLight && string.Equals(prefs.Accent, "White", StringComparison.OrdinalIgnoreCase)
+            ? Color.Parse("#2563EB") : AccentColor(prefs.Accent);
         var resources = app.Resources;
+        app.RequestedThemeVariant = isLight ? Avalonia.Styling.ThemeVariant.Light : Avalonia.Styling.ThemeVariant.Dark;
+        if (isLight)
+        {
+            resources["WindowBg"] = Brush("#F4F6FB");
+            resources["SidebarBg"] = WithAlpha("#FFFFFF", 0.86);
+            resources["CardBg"] = WithAlpha("#FFFFFF", 0.90);
+            resources["InsetBg"] = Brush("#EEF2F8");
+            resources["HeaderBg"] = Brush("#00000000");
+            resources["TextPrimary"] = Brush("#101828");
+            resources["TextMuted"] = Brush("#5B677A");
+            resources["BorderBrush"] = Brush("#D8E0EE");
+            resources["BorderStrongBrush"] = Brush("#C3CEDF");
+            resources["EyebrowBrush"] = Brush("#2563EB");
+            resources["AccentBrush"] = new SolidColorBrush(accent);
+            resources["AccentSoft"] = new SolidColorBrush(accent, 0.14);
+            resources["SuccessBrush"] = Brush("#047857");
+            resources["WarningBrush"] = Brush("#B45309");
+            resources["DangerBrush"] = Brush("#DC2626");
+            resources["NavHover"] = WithAlpha("#101828", 0.06);
+            resources["NavActiveBg"] = WithAlpha("#2563EB", 0.12);
+            resources["BrandAccentBrush"] = Brush("#2563EB");
+            resources["BrandBlueBrush"] = Brush("#1D4ED8");
+            resources["BrandSoftBrush"] = WithAlpha("#2563EB", 0.12);
+            resources["BrandBorderBrush"] = WithAlpha("#2563EB", 0.32);
+            resources["BackdropGradient"] = Gradient("#F4F6FB", "#F8FAFD", "#E8EEF8");
+            resources["BeamBrush"] = HorizontalBeam("#002563EB", "#802563EB", "#FF2563EB", "#804F46E5", "#004F46E5");
+            resources["BrandGradientBrush"] = Gradient2("#3B82F6", "#2563EB");
+            resources["BrandGradientHoverBrush"] = Gradient2("#60A5FA", "#3B82F6");
+            resources["SystemAccentColor"] = Color.Parse("#2563EB");
+            resources["SystemAccentColorDark1"] = Color.Parse("#1D4ED8");
+            resources["SystemAccentColorDark2"] = Color.Parse("#1E40AF");
+            resources["SystemAccentColorDark3"] = Color.Parse("#1E3A8A");
+            resources["SystemAccentColorLight1"] = Color.Parse("#3B82F6");
+            resources["SystemAccentColorLight2"] = Color.Parse("#60A5FA");
+            resources["SystemAccentColorLight3"] = Color.Parse("#93C5FD");
+            return;
+        }
         resources["WindowBg"] = Brush(p.Win);
         resources["SidebarBg"] = WithAlpha(p.Side, 0.82);
         resources["CardBg"] = WithAlpha("#FFFFFF", 0.05);
@@ -153,28 +196,10 @@ public static class ThemeManager
         resources["BrandBlueBrush"] = Brush("#2563EB");
         resources["BrandSoftBrush"] = WithAlpha("#38BDF8", 0.15);
         resources["BrandBorderBrush"] = WithAlpha("#38BDF8", 0.35);
-        resources["BrandGradientBrush"] = new LinearGradientBrush
-        {
-            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
-            EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
-            GradientStops =
-            {
-                new GradientStop(Color.Parse("#38BDF8"), 0),
-                new GradientStop(Color.Parse("#2563EB"), 1)
-            }
-        };
-        resources["BrandGradientHoverBrush"] = new LinearGradientBrush
-        {
-            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
-            EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
-            GradientStops =
-            {
-                new GradientStop(Color.Parse("#5CCBF8"), 0),
-                new GradientStop(Color.Parse("#3B82F6"), 1)
-            }
-        };
-        // Fluent controls (ToggleSwitch, focus rings) use the cyan-blue
-        // flagship accent regardless of the legacy accent preference.
+        resources["BackdropGradient"] = Gradient("#0F141E", "#121A27", "#161D2B");
+        resources["BeamBrush"] = HorizontalBeam("#0038BDF8", "#8038BDF8", "#FF38BDF8", "#8060A5FA", "#0060A5FA");
+        resources["BrandGradientBrush"] = Gradient2("#38BDF8", "#2563EB");
+        resources["BrandGradientHoverBrush"] = Gradient2("#5CCBF8", "#3B82F6");
         resources["SystemAccentColor"] = Color.Parse("#38BDF8");
         resources["SystemAccentColorDark1"] = Color.Parse("#0EA5E9");
         resources["SystemAccentColorDark2"] = Color.Parse("#0284C7");
@@ -183,6 +208,43 @@ public static class ThemeManager
         resources["SystemAccentColorLight2"] = Color.Parse("#BAE6FD");
         resources["SystemAccentColorLight3"] = Color.Parse("#E0F2FE");
     }
+
+    private static IBrush Gradient(string a, string b, string c) => new LinearGradientBrush
+    {
+        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+        EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+        GradientStops =
+        {
+            new GradientStop(Color.Parse(a), 0),
+            new GradientStop(Color.Parse(b), 0.55),
+            new GradientStop(Color.Parse(c), 1)
+        }
+    };
+
+    private static IBrush Gradient2(string a, string b) => new LinearGradientBrush
+    {
+        StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+        EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+        GradientStops =
+        {
+            new GradientStop(Color.Parse(a), 0),
+            new GradientStop(Color.Parse(b), 1)
+        }
+    };
+
+    private static IBrush HorizontalBeam(string a, string b, string c, string d, string e) => new LinearGradientBrush
+    {
+        StartPoint = new RelativePoint(0, 0.5, RelativeUnit.Relative),
+        EndPoint = new RelativePoint(1, 0.5, RelativeUnit.Relative),
+        GradientStops =
+        {
+            new GradientStop(Color.Parse(a), 0),
+            new GradientStop(Color.Parse(b), 0.25),
+            new GradientStop(Color.Parse(c), 0.5),
+            new GradientStop(Color.Parse(d), 0.75),
+            new GradientStop(Color.Parse(e), 1)
+        }
+    };
 
     private static IBrush Brush(string hex) => new SolidColorBrush(Color.Parse(hex));
     private static IBrush ColorBrush(string raw) => new SolidColorBrush(Color.Parse(raw));
