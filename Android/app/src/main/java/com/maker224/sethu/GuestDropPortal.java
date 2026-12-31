@@ -34,6 +34,7 @@ final class GuestDropPortal {
 
     private final File directory;
     private final Listener listener;
+    private final int maxFileBytes;
     private final String token = GuestDropSupport.generateToken();
     private volatile boolean active;
     private volatile boolean connected;
@@ -43,8 +44,13 @@ final class GuestDropPortal {
     private Thread acceptThread;
 
     GuestDropPortal(File directory, Listener listener) {
+        this(directory, listener, GuestDropSupport.MAX_FILE_BYTES);
+    }
+
+    GuestDropPortal(File directory, Listener listener, int maxFileBytes) {
         this.directory = directory;
         this.listener = listener;
+        this.maxFileBytes = Math.max(1, maxFileBytes);
     }
 
     synchronized boolean start() {
@@ -182,12 +188,12 @@ final class GuestDropPortal {
                     respond(s.getOutputStream(), 200, "application/octet-stream", bytes, disposition);
                 }
             } else if ("POST".equals(method) && "/upload".equals(path)) {
-                if (contentLength <= 0 || contentLength > GuestDropSupport.MAX_FILE_BYTES + 1_048_576) {
+                if (contentLength <= 0 || contentLength > maxFileBytes + 1_048_576) {
                     respond(s.getOutputStream(), 413, "text/plain; charset=utf-8", "File too large".getBytes(StandardCharsets.UTF_8), null);
                     return;
                 }
                 byte[] body = readExact(s.getInputStream(), contentLength);
-                UploadPart part = parseUpload(contentType, body);
+                UploadPart part = parseUpload(contentType, body, maxFileBytes);
                 if (part == null || part.filename == null) {
                     respond(s.getOutputStream(), 400, "text/plain; charset=utf-8", "Invalid upload".getBytes(StandardCharsets.UTF_8), null);
                     return;
@@ -214,7 +220,7 @@ final class GuestDropPortal {
         byte[] data;
     }
 
-    private static UploadPart parseUpload(String contentType, byte[] body) {
+    private static UploadPart parseUpload(String contentType, byte[] body, int maxFileBytes) {
         String boundary = null;
         for (String part : contentType.split(";")) {
             String trimmed = part.trim();
@@ -256,7 +262,7 @@ final class GuestDropPortal {
             }
             if (filename != null) {
                 int len = Math.max(0, dataEnd - dataStart);
-                if (len > GuestDropSupport.MAX_FILE_BYTES) return null;
+                if (len > maxFileBytes) return null;
                 UploadPart part = new UploadPart();
                 part.filename = filename;
                 part.data = new byte[len];

@@ -40,7 +40,7 @@ public enum GuestDropSupport {
         public let data: Data
     }
 
-    public static func parseMultipartUpload(contentType: String, body: Data) -> UploadPart? {
+    public static func parseMultipartUpload(contentType: String, body: Data, maxFileBytes: Int = GuestDropSupport.maxFileBytes) -> UploadPart? {
         guard let boundaryRange = contentType.range(of: "boundary=", options: .caseInsensitive) else { return nil }
         var boundary = String(contentType[boundaryRange.upperBound...]).trimmingCharacters(in: .whitespaces)
         if let semi = boundary.firstIndex(of: ";") { boundary = String(boundary[..<semi]) }

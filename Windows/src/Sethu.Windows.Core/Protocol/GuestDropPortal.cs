@@ -22,6 +22,7 @@ public sealed class GuestDropPortal : IDisposable
     private long _lastActivityTicks;
 
     public int Port { get; private set; }
+    public int MaxFileBytes { get; }
     public string Token => _token;
     public string DirectoryPath => _directory;
     public bool IsActive => _active;
@@ -32,10 +33,11 @@ public sealed class GuestDropPortal : IDisposable
     public event Action<string>? FileReceived;
     public event Action? Stopped;
 
-    public GuestDropPortal(string directory, string? token = null)
+    public GuestDropPortal(string directory, string? token = null, int maxFileBytes = GuestDropSupport.MaxFileBytes)
     {
         _directory = directory;
         _token = string.IsNullOrEmpty(token) ? GuestDropSupport.GenerateToken() : token;
+        MaxFileBytes = Math.Max(1, maxFileBytes);
     }
 
     public void Start()
@@ -175,7 +177,7 @@ public sealed class GuestDropPortal : IDisposable
                 }
                 Touch();
                 if (!_connected) { _connected = true; GuestConnected?.Invoke(); }
-                if (contentLength < 0 || contentLength > GuestDropSupport.MaxFileBytes + 1_048_576)
+                if (contentLength < 0 || contentLength > MaxFileBytes + 1_048_576)
                 {
                     await RespondAsync(stream, 413, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("File too large")).ConfigureAwait(false);
                     return;
@@ -199,7 +201,7 @@ public sealed class GuestDropPortal : IDisposable
                         return;
                     }
                     var info = new FileInfo(file);
-                    if (info.Attributes.HasFlag(FileAttributes.ReparsePoint) || info.Length > GuestDropSupport.MaxFileBytes)
+                    if (info.Attributes.HasFlag(FileAttributes.ReparsePoint) || info.Length > MaxFileBytes)
                     {
                         await RespondAsync(stream, 404, "text/plain; charset=utf-8", Encoding.UTF8.GetBytes("Not found")).ConfigureAwait(false);
                         return;
@@ -216,7 +218,7 @@ public sealed class GuestDropPortal : IDisposable
                         return;
                     }
                     var body = await ReadExactAsync(stream, contentLength, headerCts.Token).ConfigureAwait(false);
-                    var part = GuestDropSupport.ParseMultipartUpload(contentType, body);
+                    var part = GuestDropSupport.ParseMultipartUpload(contentType, body, MaxFileBytes);
                     var safe = part is null ? null : GuestDropSupport.SanitizeFilename(part.Filename);
                     if (part is null || safe is null)
                     {

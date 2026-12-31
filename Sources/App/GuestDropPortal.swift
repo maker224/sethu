@@ -5,6 +5,7 @@ import Network
 final class GuestDropPortal: @unchecked Sendable {
     let directory: URL
     let token: String
+    let maxFileBytes: Int
     private let queue = DispatchQueue(label: "com.maker224.sethu.guestdrop")
     private let lock = NSLock()
     private var listener: NWListener?
@@ -16,9 +17,10 @@ final class GuestDropPortal: @unchecked Sendable {
     var onStatus: (@Sendable (Bool) -> Void)?
     var onFile: (@Sendable (URL) -> Void)?
 
-    init(directory: URL, token: String = GuestDropSupport.generateToken()) {
+    init(directory: URL, token: String = GuestDropSupport.generateToken(), maxFileBytes: Int = GuestDropSupport.maxFileBytes) {
         self.directory = directory
         self.token = token
+        self.maxFileBytes = max(1, maxFileBytes)
         self.onStatus = nil
         self.onFile = nil
     }
@@ -129,7 +131,7 @@ final class GuestDropPortal: @unchecked Sendable {
                 if key == "content-length" { contentLength = Int(value) ?? 0 }
                 else if key == "content-type" { contentType = value }
             }
-            if contentLength > GuestDropSupport.maxFileBytes + 1_048_576 {
+            if contentLength > maxFileBytes + 1_048_576 {
                 self.respond(connection, status: 413, type: "text/plain; charset=utf-8", body: Data("File too large".utf8))
                 return
             }
@@ -174,13 +176,14 @@ final class GuestDropPortal: @unchecked Sendable {
             guard fileURL.path.hasPrefix(directory.path + "/"),
                   let attrs = try? FileManager.default.attributesOfItem(atPath: fileURL.path),
                   (attrs[.type] as? FileAttributeType) == .typeRegular,
+                  (attrs[.size] as? NSNumber)?.intValue ?? 0 <= maxFileBytes,
                   let data = try? Data(contentsOf: fileURL) else {
                 respond(connection, status: 404, type: "text/plain; charset=utf-8", body: Data("Not found".utf8)); return
             }
             respond(connection, status: 200, type: "application/octet-stream", body: data,
                     extraHeaders: "Content-Disposition: attachment; filename=\"\(safe.replacingOccurrences(of: "\"", with: ""))\"\r\n")
         } else if method == "POST" && path == "/upload" {
-            guard let part = GuestDropSupport.parseMultipartUpload(contentType: contentType, body: body),
+            guard let part = GuestDropSupport.parseMultipartUpload(contentType: contentType, body: body, maxFileBytes: maxFileBytes),
                   let safe = GuestDropSupport.sanitizeFilename(part.filename) else {
                 respond(connection, status: 400, type: "text/plain; charset=utf-8", body: Data("Invalid upload".utf8)); return
             }

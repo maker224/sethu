@@ -15,7 +15,7 @@ struct BrowserHandoffGlassPill: View {
                     .frame(width: 34, height: 34)
                     .background(Color.accentColor.gradient, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("Continue on Mac")
+                    Text("Continue from \(banner.deviceName)")
                         .font(.callout.weight(.semibold))
                     Text(banner.title ?? banner.url.host ?? banner.url.absoluteString)
                         .font(.caption2)
@@ -47,7 +47,7 @@ struct BrowserHandoffGlassPill: View {
             .shadow(color: .black.opacity(0.22), radius: 16, y: 6)
             .frame(maxWidth: 360)
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("Continue on Mac: \(banner.title ?? banner.url.absoluteString)")
+            .accessibilityLabel("Continue from \(banner.deviceName): \(banner.title ?? banner.url.absoluteString)")
         }
     }
 }

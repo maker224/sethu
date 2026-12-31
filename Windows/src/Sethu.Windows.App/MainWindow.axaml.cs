@@ -699,7 +699,7 @@ public partial class MainWindow : Window
         {
             var button = new Button
             {
-                Content = $"Continue on Windows  ·  {payload.Title ?? payload.Url.Host}",
+                Content = $"Continue from {peer}: {payload.Title ?? payload.Url.Host}",
                 HorizontalAlignment = HorizontalAlignment.Stretch,
                 HorizontalContentAlignment = HorizontalAlignment.Center
             };

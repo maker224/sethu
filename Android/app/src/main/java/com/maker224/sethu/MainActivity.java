@@ -1264,11 +1264,23 @@ public final class MainActivity extends Activity {
         pill.setContentDescription("Continue on Android");
         TextView icon = textView("↗", 16f, COLOR_BLUE, true);
         pill.addView(icon);
-        browserHandoffText = textView("Continue on Android", 12f, COLOR_TEXT, true);
+        browserHandoffText = textView("Continue from Mac", 12f, COLOR_TEXT, true);
         LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         textParams.leftMargin = dp(8);
         pill.addView(browserHandoffText, textParams);
+        TextView close = textView("✕", 11f, COLOR_MUTED, true);
+        LinearLayout.LayoutParams closeParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        closeParams.leftMargin = dp(10);
+        close.setPadding(dp(4), dp(2), dp(4), dp(2));
+        close.setContentDescription("Dismiss browser handoff");
+        close.setOnClickListener(v -> {
+            browserHandoffShownUrl = "";
+            browserHandoffPill.setVisibility(View.GONE);
+            if (core != null) core.clearBrowserHandoff();
+        });
+        pill.addView(close, closeParams);
         pill.setOnClickListener(v -> {
             String url = browserHandoffShownUrl;
             if (url != null && !url.isEmpty()) {
@@ -1298,9 +1310,9 @@ public final class MainActivity extends Activity {
         String device = snapshot.browserHandoffDevice == null || snapshot.browserHandoffDevice.isEmpty()
                 ? "device" : snapshot.browserHandoffDevice;
         browserHandoffText.setText(title.isEmpty()
-                ? "Continue on Android · " + device
-                : "Continue on Android · " + title);
-        browserHandoffPill.setContentDescription("Continue on Android: " + (title.isEmpty() ? url : title));
+                ? "Continue from " + device
+                : "Continue from " + device + " · " + title);
+        browserHandoffPill.setContentDescription("Continue from " + device + ": " + (title.isEmpty() ? url : title));
         browserHandoffPill.setVisibility(View.VISIBLE);
     }
 

@@ -81,7 +81,7 @@ public static class GuestDropSupport
         return -1;
     }
 
-    public static UploadPart? ParseMultipartUpload(string? contentType, byte[] body)
+    public static UploadPart? ParseMultipartUpload(string? contentType, byte[] body, int maxFileBytes = MaxFileBytes)
     {
         if (string.IsNullOrEmpty(contentType) || body.Length == 0) return null;
         string? boundary = null;
@@ -130,7 +130,7 @@ public static class GuestDropSupport
             if (filename is not null)
             {
                 var length = Math.Max(0, dataEnd - dataStart);
-                if (length > MaxFileBytes) return null;
+                if (length > maxFileBytes) return null;
                 var data = new byte[length];
                 Buffer.BlockCopy(body, dataStart, data, 0, length);
                 return new UploadPart(filename, data);
