@@ -65,6 +65,7 @@ public final class SethuState {
         public String error = "";
         public String path = "";
         public boolean fileExists = false;
+        public boolean deliveryConfirmed = false;
     }
 
     public static final class HandoffItemUi {
@@ -117,6 +118,7 @@ public final class SethuState {
     public static final class BridgeUi {
         public String peerId = "";
         public String peerName = "";
+        public String peerType = "";
         public boolean connected = false;
         public boolean paired = false;
         public boolean metricsCapable = false;

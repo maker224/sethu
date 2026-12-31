@@ -48,6 +48,9 @@ public final class NetworkPacket {
     public static final String TYPE_MOUSEPAD_KEYBOARD_STATE = "sethu.studio.mousepad.keyboardstate";
     public static final String TYPE_SHARE_REQUEST = "sethu.vault.share.request";
     public static final String TYPE_SHARE_REQUEST_UPDATE = "sethu.vault.share.request.update";
+    public static final String TYPE_SHARE_RECEIVED = "sethu.vault.share.received";
+    public static final String TYPE_LEGACY_LOCK = "kdeconnect.lock";
+    public static final String TYPE_LEGACY_LOCK_REQUEST = "kdeconnect.lock.request";
     public static final String TYPE_PRESENTER = "sethu.studio.presenter";
     public static final String TYPE_DIGITIZER = "sethu.studio.digitizer";
     public static final String TYPE_DIGITIZER_SESSION = "sethu.studio.digitizer.session";

@@ -66,8 +66,8 @@ struct FocusFeedView: View {
                     }
                 }
             }
-            .padding(20)
-            .frame(maxWidth: 980, alignment: .leading)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }

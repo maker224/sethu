@@ -54,6 +54,11 @@ public struct NetworkPacket: Sendable, Equatable {
     /// Sethu-owned packets use `sethu.<service>.<action>` segments. Action
     /// segments may use camelCase (such as `sethu.context.activeApp`).
     public static func isValidType(_ type: String) -> Bool {
+        // Only the explicitly supported legacy KDE Connect lock fallback
+        // packets are accepted outside the `sethu.*` namespace.
+        if type == PacketTypes.legacyLock || type == PacketTypes.legacyLockRequest {
+            return true
+        }
         let pattern = /^sethu(\.[a-z][A-Za-z0-9_]*)+$/
         return type.wholeMatch(of: pattern) != nil
     }

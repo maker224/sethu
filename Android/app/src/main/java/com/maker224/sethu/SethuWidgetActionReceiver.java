@@ -17,7 +17,8 @@ public final class SethuWidgetActionReceiver extends BroadcastReceiver {
         if (SystemSurfacesSupport.WIDGET_ACTION_CLIPBOARD.equals(action)
                 || SystemSurfacesSupport.WIDGET_ACTION_FILE.equals(action)
                 || SystemSurfacesSupport.WIDGET_ACTION_STEP_AWAY.equals(action)
-                || SystemSurfacesSupport.WIDGET_ACTION_REMOTE.equals(action)) {
+                || SystemSurfacesSupport.WIDGET_ACTION_REMOTE.equals(action)
+                || SystemSurfacesSupport.WIDGET_ACTION_RING.equals(action)) {
             SethuWidgetProvider.handleWidgetAction(context, action);
         }
     }

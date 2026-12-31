@@ -81,8 +81,8 @@ struct PasteboardTimelineView: View {
                 }
                 .padding(.top, 4)
             }
-            .padding(24)
-            .frame(maxWidth: 920, alignment: .leading)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -229,6 +229,66 @@ struct OTPGlassHUD: View {
             .padding(.trailing, 22)
             .transition(.move(edge: .top).combined(with: .opacity))
             .animation(.spring(response: 0.38, dampingFraction: 0.82), value: banner.id)
+        }
+    }
+}
+
+
+/// Immediate in-app confirmation HUD shown when a file transfer completes and
+/// has been verified on disk. Offers Open / Reveal before auto-dismissing.
+struct FileReceivedGlassHUD: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        if let confirmation = model.fileReceivedConfirmation {
+            HStack(spacing: 12) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(.white)
+                    .frame(width: 36, height: 36)
+                    .background(Color.green.gradient, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Received \(confirmation.filename)")
+                        .font(.callout.weight(.semibold))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    Text("from \(confirmation.deviceName) · verified")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 10)
+                Button("Open") { model.openFileReceivedConfirmation() }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .accessibilityLabel("Open received file \(confirmation.filename)")
+                Button("Reveal") { model.revealFileReceivedConfirmation() }
+                    .controlSize(.small)
+                    .accessibilityLabel("Reveal received file \(confirmation.filename) in Finder")
+                Button {
+                    model.dismissFileReceivedConfirmation()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.caption.weight(.bold))
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Dismiss received file confirmation")
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.22), lineWidth: 1)
+            )
+            .shadow(color: .black.opacity(0.22), radius: 18, y: 8)
+            .padding(.top, model.otpBanner == nil ? 62 : 142)
+            .padding(.trailing, 22)
+            .transition(.move(edge: .top).combined(with: .opacity))
+            .animation(.spring(response: 0.38, dampingFraction: 0.82), value: confirmation.id)
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Received \(confirmation.filename) from \(confirmation.deviceName)")
         }
     }
 }

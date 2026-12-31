@@ -13,6 +13,7 @@ final class SystemSurfacesSupport {
     static final String ACTION_CLIPBOARD = "clipboard";
     static final String ACTION_STEP_AWAY = "stepAway";
     static final String ACTION_DROP = "drop";
+    static final String ACTION_RING = "ring";
 
     static final String EXTRA_OPEN_DROP = "sethu_open_drop";
     static final String EXTRA_OPEN_TAB = "sethu_open_tab";
@@ -22,22 +23,29 @@ final class SystemSurfacesSupport {
     static final String WIDGET_ACTION_FILE = "com.maker224.sethu.widget.FILE";
     static final String WIDGET_ACTION_STEP_AWAY = "com.maker224.sethu.widget.STEP_AWAY";
     static final String WIDGET_ACTION_REMOTE = "com.maker224.sethu.widget.REMOTE";
+    static final String WIDGET_ACTION_RING = "com.maker224.sethu.widget.RING";
 
     private SystemSurfacesSupport() {}
 
     static String normalizeTileAction(String raw) {
         if (raw == null) return ACTION_CLIPBOARD;
         String value = raw.trim();
-        if (ACTION_CLIPBOARD.equals(value) || ACTION_STEP_AWAY.equals(value) || ACTION_DROP.equals(value)) {
+        if (ACTION_CLIPBOARD.equals(value) || ACTION_STEP_AWAY.equals(value)
+                || ACTION_DROP.equals(value) || ACTION_RING.equals(value)) {
             return value;
         }
         return ACTION_CLIPBOARD;
     }
 
     static String tileActionLabel(String action) {
+        return tileActionLabel(action, "", "");
+    }
+
+    static String tileActionLabel(String action, String deviceType, String peerName) {
         switch (normalizeTileAction(action)) {
             case ACTION_STEP_AWAY: return "Step Away / Lock Mac";
             case ACTION_DROP: return "Open File Drop";
+            case ACTION_RING: return RingLabelSupport.label(deviceType, peerName);
             default: return "Push Clipboard to Mac";
         }
     }
@@ -52,6 +60,11 @@ final class SystemSurfacesSupport {
     }
 
     static TileState tileState(boolean connected, boolean paired, String peerName, String actionPref) {
+        return tileState(connected, paired, peerName, "", actionPref);
+    }
+
+    static TileState tileState(boolean connected, boolean paired, String peerName,
+                               String deviceType, String actionPref) {
         TileState state = new TileState();
         state.action = normalizeTileAction(actionPref);
         state.paired = connected && paired;
@@ -66,12 +79,15 @@ final class SystemSurfacesSupport {
         } else {
             state.subtitle = "Disconnected";
         }
-        state.contentDescription = "Sethu — " + state.subtitle + " · " + tileActionLabel(state.action);
+        state.contentDescription = "Sethu — " + state.subtitle + " · "
+                + tileActionLabel(state.action, deviceType, name);
         return state;
     }
 
     static final class WidgetState {
         String peerName = "Sethu";
+        String deviceType = "";
+        String ringLabel = "Ring Mac";
         boolean connected = false;
         boolean paired = false;
         long lastSeenMs = 0L;
@@ -108,6 +124,8 @@ final class SystemSurfacesSupport {
             JSONObject body = new JSONObject();
             try {
                 body.put("peerName", peerName);
+                body.put("deviceType", deviceType);
+                body.put("ringLabel", ringLabel);
                 body.put("connected", connected);
                 body.put("paired", paired);
                 body.put("lastSeenMs", lastSeenMs);
@@ -134,6 +152,11 @@ final class SystemSurfacesSupport {
                 JSONObject body = new JSONObject(raw);
                 state.peerName = body.optString("peerName", "Sethu");
                 if (state.peerName.trim().isEmpty()) state.peerName = "Sethu";
+                state.deviceType = body.optString("deviceType", "");
+                state.ringLabel = body.optString("ringLabel", "");
+                if (state.ringLabel.isEmpty()) {
+                    state.ringLabel = RingLabelSupport.label(state.deviceType, state.peerName);
+                }
                 state.connected = body.optBoolean("connected", false);
                 state.paired = body.optBoolean("paired", false);
                 state.lastSeenMs = Math.max(0L, body.optLong("lastSeenMs", 0L));
@@ -178,6 +201,8 @@ final class SystemSurfacesSupport {
         boolean online = connected && paired;
         String name = peerName == null ? "" : peerName.trim();
         state.peerName = name.isEmpty() ? "Sethu" : name;
+        state.deviceType = "";
+        state.ringLabel = RingLabelSupport.label("", state.peerName);
         state.connected = connected;
         state.paired = paired;
         state.lastSeenMs = Math.max(0L, lastSeenMs);
@@ -205,7 +230,7 @@ final class SystemSurfacesSupport {
                     ? (int) Math.min(100L, Math.max(0L, transfer.bytes * 100L / transfer.totalBytes)) : 0;
         }
         long lastSeen = bridge.lastHeartbeatMs > 0L ? bridge.lastHeartbeatMs : (connected ? nowMs : 0L);
-        return createWidgetState(
+        WidgetState state = createWidgetState(
                 bridge.connected,
                 bridge.paired,
                 bridge.peerName,
@@ -217,5 +242,8 @@ final class SystemSurfacesSupport {
                 bridge.throughputMbps,
                 nowMs
         );
+        state.deviceType = bridge.peerType == null ? "" : bridge.peerType;
+        state.ringLabel = RingLabelSupport.label(state.deviceType, state.peerName);
+        return state;
     }
 }

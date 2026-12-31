@@ -16,7 +16,9 @@ struct DeviceDetailView: View {
                     SpatialBridgeView(model: model, device: device)
                     ContextRulesCard(model: model, device: device)
                     header(device)
-                    connectionSection(device)
+                    if ConnectionCardPolicy.shouldShow(for: device) {
+                        connectionSection(device)
+                    }
                     quickActions(device)
                     SethuServicesView(model: model, device: device)
                     if device.state == .connected {
@@ -62,8 +64,8 @@ struct DeviceDetailView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                .padding(20)
-                .frame(maxWidth: 900, alignment: .leading)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 20)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         } else {
@@ -94,6 +96,31 @@ struct DeviceDetailView: View {
                         .font(.caption.weight(.medium))
                         .foregroundStyle(.secondary)
                 }
+                Spacer()
+                Menu {
+                    if device.state == .connected && !device.isPaired {
+                        Button("Pair…") { model.requestPairing(device.deviceId) }
+                    }
+                    if device.state == .connected {
+                        Button("Refresh Peer State") { model.requestPeerLockState(device.deviceId) }
+                    }
+                    if device.isPaired {
+                        Button("Unpair", role: .destructive) { model.unpair(device.deviceId) }
+                    }
+                    if ConnectionCardPolicy.shouldShow(for: device) {
+                        Divider()
+                        if device.state != .connected, device.address != nil, device.tcpPort != nil {
+                            Button("Connect Now") { model.connect(device.deviceId) }
+                        }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                        .font(.title3)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .accessibilityLabel("Device settings for \(device.name)")
+                .help("Pair, Unpair and connection controls")
             }
             Text(device.deviceId)
                 .font(.system(.caption, design: .monospaced))
@@ -214,17 +241,17 @@ struct DeviceDetailView: View {
                     Button {
                         model.ringPhone(device.deviceId)
                     } label: {
-                        Label("Find Phone", systemImage: "iphone.radiowaves.left.and.right")
+                        Label(RingActionLabel.title(for: device), systemImage: RingActionLabel.iconName(for: device))
                     }
                     .disabled(device.state != .connected || !model.isPluginSupported(pluginId: "findmyphone", device: device))
-                    .help(model.isPluginSupported(pluginId: "findmyphone", device: device) ? "Make the phone ring" : "Not supported by this device")
+                    .help(model.isPluginSupported(pluginId: "findmyphone", device: device) ? "Make \(device.name) ring" : "Not supported by this device")
                     Button {
                         model.lockPeer(device.deviceId)
                     } label: {
                         Label("Lock Device", systemImage: "lock")
                     }
                     .disabled(device.state != .connected || !model.isPluginSupported(pluginId: "lockdevice", device: device))
-                    .help(model.isPluginSupported(pluginId: "lockdevice", device: device) ? "Lock the phone screen" : "Not available yet (Sethu Sentinel lock or Device admin missing)")
+                    .help(model.isPluginSupported(pluginId: "lockdevice", device: device) ? "Lock \(device.name) now (requires Sethu Sentinel lock / Device Admin)" : "Not available yet (Sethu Sentinel lock or Device admin missing)")
                     Button {
                         model.muteRinger(device.deviceId)
                     } label: {
@@ -294,10 +321,14 @@ struct DeviceDetailView: View {
                 if device.state == .connecting {
                     Label("Connecting…", systemImage: "arrow.triangle.2.circlepath")
                         .foregroundStyle(.secondary)
-                } else if device.address != nil, device.tcpPort != nil {
+                } else if ConnectionCardPolicy.shouldShow(for: device), device.address != nil, device.tcpPort != nil {
                     Button("Connect Now") { model.connect(device.deviceId) }
                         .buttonStyle(.borderedProminent)
                         .help("Connect to \(device.name) at \(device.address ?? ""):\(device.tcpPort.map(String.init) ?? "")")
+                } else if !ConnectionCardPolicy.shouldShow(for: device) {
+                    Label("Reconnecting automatically…", systemImage: "arrow.triangle.2.circlepath")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
                 } else {
                     Label("Waiting for the device to reconnect. Open Sethu on the phone, use Remote Sync Relay for different networks, or add its IP in the sidebar; it reconnects automatically.", systemImage: "wifi.exclamationmark")
                         .font(.callout)

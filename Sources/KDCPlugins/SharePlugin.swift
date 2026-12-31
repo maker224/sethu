@@ -123,8 +123,8 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
         // The custom capability advertises that this Mac can accept Sethu's
         // inverted payload role (Mac = TLS server, Android = TLS client), which
         // matches the role pairing that works across older Android TLS stacks.
-        incomingPacketTypes: [PacketTypes.shareRequest, PacketTypes.shareRequestUpdate, SharePlugin.invertedPayloadCapability],
-        outgoingPacketTypes: [PacketTypes.shareRequest, PacketTypes.shareRequestUpdate, SharePlugin.invertedPayloadCapability]
+        incomingPacketTypes: [PacketTypes.shareRequest, PacketTypes.shareRequestUpdate, PacketTypes.shareReceived, SharePlugin.invertedPayloadCapability],
+        outgoingPacketTypes: [PacketTypes.shareRequest, PacketTypes.shareRequestUpdate, PacketTypes.shareReceived, SharePlugin.invertedPayloadCapability]
     )
 
     public static let invertedPayloadCapability = "sethu.vault.payload.inverted"
@@ -154,6 +154,7 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
     private var progressChecksums: [String: String] = [:]
     private var lastProgressPersistAt: [String: Date] = [:]
     private var lastProgressPublishAt: [String: Date] = [:]
+    private var peerCapabilitiesByDevice: [String: Capabilities] = [:]
     private static let progressPersistInterval: TimeInterval = 1.0
     private static let progressPublishInterval: TimeInterval = 0.1
     private static let safeAutoOpenExtensions: Set<String> = [
@@ -232,10 +233,19 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
         }
     }
 
+    public func deviceConnected(deviceId: String, peerCapabilities: Capabilities) async {
+        lock.withLock { peerCapabilitiesByDevice[deviceId] = peerCapabilities }
+    }
+
+    public func devicePaired(deviceId: String, peerCapabilities: Capabilities) async {
+        await deviceConnected(deviceId: deviceId, peerCapabilities: peerCapabilities)
+    }
+
     public func deviceDisconnected(deviceId: String) async {
         lock.withLock {
             pendingBatch.removeValue(forKey: deviceId)
             batchRemaining.removeValue(forKey: deviceId)
+            peerCapabilitiesByDevice.removeValue(forKey: deviceId)
         }
     }
 
@@ -484,10 +494,12 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
 
         let modified = (attributes?[.modificationDate] as? Date) ?? started
         let created = (attributes?[.creationDate] as? Date) ?? modified
+        let transferId = transfer.id
         var body: [String: JSONValue] = [
             "filename": .string(filename),
             "creationTime": .number(Double(Int64(created.timeIntervalSince1970 * 1000))),
-            "lastModified": .number(Double(Int64(modified.timeIntervalSince1970 * 1000)))
+            "lastModified": .number(Double(Int64(modified.timeIntervalSince1970 * 1000))),
+            "sethuTransferId": .string(transferId)
         ]
         if let numberOfFiles {
             body["numberOfFiles"] = .number(Double(numberOfFiles))
@@ -496,7 +508,6 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
             body["totalPayloadSize"] = .number(Double(totalPayloadSize))
         }
 
-        let transferId = transfer.id
         // Compute the resume checksum once, off the per-chunk progress path.
         let checksum = TransferChunkPlanner.sha256Hex(ofFileAt: fileURL) ?? ""
         lock.withLock { progressChecksums[transferId] = checksum }
@@ -562,8 +573,39 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
             handleBatchUpdate(packet, deviceId: deviceId)
         case PacketTypes.shareRequest:
             await handleShareRequest(packet, deviceId: deviceId)
+        case PacketTypes.shareReceived:
+            await handleShareReceived(packet, deviceId: deviceId)
         default:
             break
+        }
+    }
+
+    private func handleShareReceived(_ packet: NetworkPacket, deviceId: String) async {
+        let transferId = packet.body["id"]?.stringValue ?? ""
+        let filename = packet.body["filename"]?.stringValue ?? ""
+        let ackedSize = packet.body["size"]?.intValue
+        let currentContext = lock.withLock { context }
+        guard let currentContext else { return }
+        let updated: ShareTransfer? = lock.withLock {
+            let match: ShareTransfer? = {
+                if !transferId.isEmpty, let exact = transfers[transferId] { return exact }
+                return transfers.values.first { transfer in
+                    transfer.direction == .outgoing
+                        && transfer.state == .completed
+                        && transfer.filename == filename
+                        && (ackedSize == nil || transfer.totalBytes == ackedSize)
+                }
+            }()
+            guard var current = match, current.direction == .outgoing else { return nil }
+            if current.deliveredAt == nil {
+                current.deliveredAt = now()
+                transfers[current.id] = current
+                persistHistoryLocked()
+            }
+            return current
+        }
+        if let updated {
+            await publishTransfer(updated, context: currentContext)
         }
     }
 
@@ -715,6 +757,13 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
                 return current
             }
             await publishTransfer(transfer, context: currentContext)
+            await sendReceivedAcknowledgement(
+                deviceId: deviceId,
+                transferId: packet.body["sethuTransferId"]?.stringValue ?? "",
+                filename: filename,
+                size: receivedBytes,
+                context: currentContext
+            )
             // Never honour a remote `open: true` request. Opening is opt-in
             // locally and limited to non-executable preview-friendly types.
             if autoOpenReceivedFiles, Self.isSafeToAutoOpen(url: savedURL) {
@@ -732,6 +781,28 @@ public final class SharePlugin: PacketPlugin, @unchecked Sendable {
             }
             await publishTransfer(transfer, context: currentContext)
             finishBatchTransfer(deviceId: deviceId, explicitCount: packet.body["numberOfFiles"]?.intValue.map { Int($0) })
+        }
+    }
+
+    private func sendReceivedAcknowledgement(
+        deviceId: String,
+        transferId: String,
+        filename: String,
+        size: Int64,
+        context: PluginContext
+    ) async {
+        let peerSupportsAck = lock.withLock {
+            peerCapabilitiesByDevice[deviceId]?.incoming.contains(PacketTypes.shareReceived) == true
+        }
+        guard peerSupportsAck else { return }
+        var body: [String: JSONValue] = [
+            "filename": .string(filename),
+            "size": .number(Double(size)),
+            "receivedAtMs": .number(Double(Int64(now().timeIntervalSince1970 * 1000)))
+        ]
+        if !transferId.isEmpty { body["id"] = .string(transferId) }
+        if let packet = try? NetworkPacket(type: PacketTypes.shareReceived, body: body) {
+            try? await context.sendPacket(packet, deviceId)
         }
     }
 

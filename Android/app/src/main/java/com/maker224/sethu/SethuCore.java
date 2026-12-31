@@ -127,6 +127,7 @@ public final class SethuCore {
     private static final String CHANNEL_MAC = "sethu_mac";
     private static final String CHANNEL_ALARM = "sethu_alarm";
     private static final String CHANNEL_PERMISSION = "sethu_permissions";
+    private static final String CHANNEL_FILES = "sethu_files";
     private static final int NOTIFICATION_ID_CONTACTS_PERMISSION = 2401;
 
     private static volatile SethuCore instance;
@@ -173,6 +174,7 @@ public final class SethuCore {
 
     private final Context app;
     private final Object lock = new Object();
+    private final java.util.Set<String> pendingShareDeliveryIds = new java.util.HashSet<>();
     private final CopyOnWriteArrayList<Listener> listeners = new CopyOnWriteArrayList<>();
     private final ExecutorService workers = Executors.newCachedThreadPool(daemonFactory("sethu-worker"));
     // Serializes notification post/remove/forward work so cancels cannot race
@@ -692,6 +694,7 @@ public final class SethuCore {
                     item.state = object.optString("state", "completed");
                     item.error = object.optString("error", "");
                     item.path = object.optString("path", "");
+                    item.deliveryConfirmed = object.optBoolean("deliveryConfirmed", false);
                     if (item.id.isEmpty()) item.id = UUID.randomUUID().toString();
                     if (item.filename.isEmpty()) continue;
                     // Drop legacy v1.1.14 failed rows that carried no reason;
@@ -722,6 +725,7 @@ public final class SethuCore {
                 object.put("state", item.state);
                 object.put("error", item.error == null ? "" : item.error);
                 object.put("path", item.path);
+                object.put("deliveryConfirmed", item.deliveryConfirmed);
                 array.put(object);
             } catch (Exception ignored) {}
         }
@@ -733,9 +737,15 @@ public final class SethuCore {
      * the Transfer page across restarts and can be opened later. */
     private void recordTransfer(String filename, String direction, String peerName,
                                 long bytes, String state, String path, String error) {
+        recordTransferWithId(null, filename, direction, peerName, bytes, state, path, error);
+    }
+
+    private void recordTransferWithId(String transferId, String filename, String direction, String peerName,
+                                      long bytes, String state, String path, String error) {
         synchronized (lock) {
             SethuState.TransferUi item = new SethuState.TransferUi();
-            item.id = UUID.randomUUID().toString();
+            item.id = (transferId == null || transferId.trim().isEmpty())
+                    ? UUID.randomUUID().toString() : transferId.trim();
             item.filename = ShareSupport.sanitizeFilename(filename);
             item.direction = "outgoing".equals(direction) ? "outgoing" : "incoming";
             item.peerName = peerName == null ? "" : DeviceIdentity.sanitizeName(peerName);
@@ -745,6 +755,13 @@ public final class SethuCore {
             item.state = state == null || state.isEmpty() ? "completed" : state;
             item.error = error == null ? "" : error;
             item.path = path == null ? "" : path;
+            if ("outgoing".equals(item.direction) && "completed".equals(item.state)) {
+                String ackKey = item.filename + "|" + item.bytes;
+                if (pendingShareDeliveryIds.remove(item.id)
+                        || pendingShareDeliveryIds.remove(ackKey)) {
+                    item.deliveryConfirmed = true;
+                }
+            }
             // A successful receive supersedes earlier failed attempts for the
             // same file from the same peer so the list doesn't keep showing a
             // stale failure after a resend succeeds.
@@ -2238,6 +2255,16 @@ public final class SethuCore {
             case NetworkPacket.TYPE_LOCK_REQUEST:
                 handleLockRequest(connection, packet.body);
                 break;
+            case NetworkPacket.TYPE_LEGACY_LOCK_REQUEST:
+                handleLockRequest(connection, packet.body);
+                break;
+            case NetworkPacket.TYPE_LEGACY_LOCK:
+            case NetworkPacket.TYPE_LOCK:
+                if (packet.body.has("isLocked") || packet.body.has("lockResult")) {
+                    log("Lock state from " + connection.name + ": "
+                            + (packet.body.optBoolean("isLocked", false) ? "locked" : "unlocked"));
+                }
+                break;
             case NetworkPacket.TYPE_CONNECTIVITY_REPORT_REQUEST:
                 workers.execute(() -> sendConnectivityReport(connection));
                 break;
@@ -2288,6 +2315,9 @@ public final class SethuCore {
                 break;
             case NetworkPacket.TYPE_SHARE_REQUEST_UPDATE:
                 handleShareRequestUpdate(connection, packet.body);
+                break;
+            case NetworkPacket.TYPE_SHARE_RECEIVED:
+                handleShareReceived(connection, packet.body);
                 break;
             case NetworkPacket.TYPE_SETHU_PASTEBOARD_HISTORY:
                 handleSethuPasteboardHistory(connection, packet.body);
@@ -2794,6 +2824,22 @@ public final class SethuCore {
                 notifyChanged();
                 break;
             }
+            case "lock":
+            case "lockdevice": {
+                if (active) {
+                    boolean success = lockDeviceNow();
+                    sendLockState(connection, success);
+                    if (success) {
+                        log("Automation: Remote lock command locked this phone");
+                    } else {
+                        log("Automation: Remote lock failed — enable Sethu Sentinel Device Admin");
+                        postAlertNotification(CHANNEL_PERMISSION, 2402, "Remote lock failed",
+                                "Enable Sethu Sentinel Device Admin in Permissions & Onboarding to allow remote lock.");
+                    }
+                }
+                notifyChanged();
+                break;
+            }
             default:
                 break;
         }
@@ -2927,6 +2973,7 @@ public final class SethuCore {
         if (chosen != null) {
             bridge.peerId = chosen.deviceId;
             bridge.peerName = chosen.name;
+            bridge.peerType = chosen.deviceType == null ? "" : chosen.deviceType;
             bridge.connected = !chosen.closed;
             bridge.paired = chosen.isPaired;
             bridge.metricsCapable = peerCanReceive(chosen, NetworkPacket.TYPE_SETHU_BRIDGE_METRICS);
@@ -3726,11 +3773,14 @@ public final class SethuCore {
         NotificationChannel mac = new NotificationChannel(CHANNEL_MAC, "Mac notifications", NotificationManager.IMPORTANCE_DEFAULT);
         NotificationChannel alarm = new NotificationChannel(CHANNEL_ALARM, "Find this device", NotificationManager.IMPORTANCE_HIGH);
         NotificationChannel permission = new NotificationChannel(CHANNEL_PERMISSION, "Permission requests", NotificationManager.IMPORTANCE_HIGH);
+        NotificationChannel files = new NotificationChannel(CHANNEL_FILES, "File received", NotificationManager.IMPORTANCE_HIGH);
         permission.setDescription("Prompts to allow contacts sync with your Mac");
+        files.setDescription("Confirmation when a file from your Mac is received and verified");
         manager.createNotificationChannel(ping);
         manager.createNotificationChannel(mac);
         manager.createNotificationChannel(alarm);
         manager.createNotificationChannel(permission);
+        manager.createNotificationChannel(files);
     }
 
     private void postAlertNotification(String channel, int id, String title, String text) {
@@ -4794,13 +4844,23 @@ public final class SethuCore {
     }
 
     private void handleLockRequest(Connection connection, JSONObject body) {
-        boolean requestLocked = body.optBoolean("requestLocked", false);
-        boolean setLocked = body.optBoolean("setLocked", false);
+        // Bare/empty bodies come from legacy kdeconnect.lock[.request] clients.
+        // A state query (`requestLocked: true` without `setLocked`) must never
+        // lock the phone.
+        boolean legacy = body == null || body.length() == 0;
+        boolean requestLocked = body != null && body.optBoolean("requestLocked", false);
+        boolean setLocked = legacy || (body != null && body.has("setLocked")
+                && body.optBoolean("setLocked", false));
         if (setLocked) {
             boolean success = lockDeviceNow();
-            boolean locked = isDeviceLocked() || success;
             sendLockState(connection, success);
-            log(success ? "Device locked by remote request" : "Lock request failed: enable Device admin on phone");
+            if (success) {
+                log("Device locked by remote request");
+            } else {
+                log("Lock request failed: enable Sethu Sentinel Device Admin on this phone");
+                postAlertNotification(CHANNEL_PERMISSION, 2402, "Remote lock failed",
+                        "Enable Sethu Sentinel Device Admin in Permissions & Onboarding to allow remote lock.");
+            }
         } else if (requestLocked) {
             sendLockState(connection, null);
         }
@@ -5802,6 +5862,7 @@ public final class SethuCore {
         File target = null;
         String failure = null;
         boolean received = false;
+        String transferId = packet.body.optString("sethuTransferId", "");
         try {
             socket = connectPayloadSocket(connection, port);
             payloadTls = new TlsConnection(socket, crypto.sslContext, true);
@@ -5840,6 +5901,9 @@ public final class SethuCore {
                     }
                 });
             }
+            if (target == null || !target.isFile() || target.length() != size) {
+                throw new IOException("Received file failed size verification");
+            }
             received = true;
         } catch (Exception e) {
             failure = friendlyMessage(e);
@@ -5849,15 +5913,21 @@ public final class SethuCore {
         }
         unregisterActiveTransfer(job);
         if (received && target != null) {
+            String senderName = connection == null || connection.name == null || connection.name.isEmpty()
+                    ? "Mac" : connection.name;
             try {
-                recordTransfer(target.getName(), "incoming", connection.name, size,
+                recordTransferWithId(transferId, target.getName(), "incoming", senderName, size,
                         "completed", target.getAbsolutePath(), "");
-                log("File received from " + connection.name + ": " + target.getName()
+                log("File received from " + senderName + ": " + target.getName()
                         + " (" + size + " bytes) saved to " + target.getAbsolutePath());
             } catch (Exception e) {
-                log("File received from " + connection.name + ": " + target.getName()
+                log("File received from " + senderName + ": " + target.getName()
                         + " but history could not be saved: " + friendlyMessage(e));
             }
+            String confirmation = FileReceivedSupport.confirmationMessage(target.getName(), senderName);
+            postHandoffToast(confirmation);
+            showFileReceivedNotification(target, confirmation, senderName);
+            sendShareReceivedAck(connection, transferId, target.getName(), size);
             notifyChanged();
             return;
         }
@@ -5870,6 +5940,101 @@ public final class SethuCore {
                 state, "", reason);
         log("File receive failed: " + reason);
         notifyChanged();
+    }
+
+    private void sendShareReceivedAck(Connection connection, String transferId,
+                                      String filename, long size) {
+        if (connection == null || connection.closed || !connection.isPaired) return;
+        if (!peerCanReceive(connection, NetworkPacket.TYPE_SHARE_RECEIVED)) return;
+        try {
+            JSONObject body = new JSONObject();
+            if (transferId != null && !transferId.trim().isEmpty()) body.put("id", transferId.trim());
+            body.put("filename", filename == null ? "" : filename);
+            body.put("size", size);
+            body.put("receivedAtMs", System.currentTimeMillis());
+            sendToPaired(connection, packet(NetworkPacket.TYPE_SHARE_RECEIVED, body), false);
+        } catch (Exception ignored) {}
+    }
+
+    private void handleShareReceived(Connection connection, JSONObject body) {
+        String id = body.optString("id", "");
+        String filename = ShareSupport.sanitizeFilename(body.optString("filename", ""));
+        long size = body.optLong("size", -1L);
+        boolean changed = false;
+        String matchedName = filename;
+        synchronized (lock) {
+            boolean matched = false;
+            for (SethuState.TransferUi item : transfers) {
+                if (!"outgoing".equals(item.direction)) continue;
+                boolean terminal = "completed".equals(item.state);
+                boolean matches = !id.isEmpty() ? id.equals(item.id)
+                        : (!filename.isEmpty() && item.filename.equals(filename)
+                            && (size < 0 || item.bytes == size));
+                if (!matches) continue;
+                matched = true;
+                matchedName = item.filename;
+                // Only mark terminal transfers as delivered in the UI; a
+                // pending transfer already carries the delivery flag and will
+                // inherit it when completion lands.
+                if (terminal && !item.deliveryConfirmed) {
+                    item.deliveryConfirmed = true;
+                    changed = true;
+                }
+                break;
+            }
+            if (!matched) {
+                // Ack raced ahead of the local completion record; remember it
+                // so recordTransferWithId marks delivery as soon as it lands.
+                if (!id.isEmpty()) pendingShareDeliveryIds.add(id);
+                if (!filename.isEmpty() && size >= 0) {
+                    pendingShareDeliveryIds.add(filename + "|" + size);
+                }
+            } else if (!id.isEmpty()) {
+                pendingShareDeliveryIds.remove(id);
+            }
+            if (changed) saveTransfersLocked();
+        }
+        if (changed) {
+            String peer = connection == null || connection.name == null ? "device" : connection.name;
+            log(FileReceivedSupport.deliveredMessage(matchedName, peer));
+            postHandoffToast(FileReceivedSupport.deliveredMessage(matchedName, peer));
+            notifyChanged();
+        }
+    }
+
+    private void showFileReceivedNotification(File file, String confirmation, String peerName) {
+        try {
+            NotificationManager manager = (NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (manager == null || file == null) return;
+            Uri uri = SethuFileProvider.uriFor(app, file);
+            String mime = app.getContentResolver().getType(uri);
+            Intent open = new Intent(Intent.ACTION_VIEW);
+            open.setDataAndType(uri, mime == null || mime.isEmpty() ? "*/*" : mime);
+            open.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            PendingIntent openPending = PendingIntent.getActivity(app, 4301, open,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            Intent reveal = new Intent(app, MainActivity.class)
+                    .putExtra(SystemSurfacesSupport.EXTRA_OPEN_TAB, "drop")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            PendingIntent revealPending = PendingIntent.getActivity(app, 4302, reveal,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            Notification.Builder builder = Build.VERSION.SDK_INT >= 26
+                    ? new Notification.Builder(app, CHANNEL_FILES) : new Notification.Builder(app);
+            builder.setSmallIcon(R.drawable.ic_stat_sethu)
+                    .setContentTitle("File received")
+                    .setContentText(confirmation)
+                    .setStyle(new Notification.BigTextStyle().bigText(confirmation))
+                    .setAutoCancel(true)
+                    .setContentIntent(openPending)
+                    .addAction(new Notification.Action.Builder(
+                            android.graphics.drawable.Icon.createWithResource(app, R.drawable.ic_stat_sethu),
+                            "Open", openPending).build())
+                    .addAction(new Notification.Action.Builder(
+                            android.graphics.drawable.Icon.createWithResource(app, R.drawable.ic_stat_sethu),
+                            "Reveal", revealPending).build());
+            int id = 3000 + Math.abs((file.getAbsolutePath() + peerName).hashCode() % 5000);
+            manager.notify(id, builder.build());
+        } catch (Exception ignored) {}
     }
 
     // MARK: - Share
@@ -6077,18 +6242,20 @@ public final class SethuCore {
             ActiveTransferJob job = null;
             try {
                 payload = prepareUriPayload(uri, ShareSupport.MAX_SHARE_FILE_SIZE);
+                String transferId = UUID.randomUUID().toString();
                 JSONObject body = ShareSupport.buildFileShareBody(payload.displayName,
                         payload.size, payload.creationTimeMs, payload.lastModifiedMs);
+                body.put("sethuTransferId", transferId);
                 job = registerActiveTransfer(payload.displayName, "outgoing", payload.size);
                 String sendError = sendFilePayloadResult(connection,
                         NetworkPacket.TYPE_SHARE_REQUEST, body, payload.file, payload.size,
                         "File shared to ", job);
                 if (sendError == null) {
-                    recordTransfer(payload.displayName, "outgoing", connection.name,
+                    recordTransferWithId(transferId, payload.displayName, "outgoing", connection.name,
                             payload.size, "completed", "", "");
                 } else {
                     String state = sendError.toLowerCase(Locale.US).contains("cancel") ? "cancelled" : "failed";
-                    recordTransfer(payload.displayName, "outgoing", connection.name,
+                    recordTransferWithId(transferId, payload.displayName, "outgoing", connection.name,
                             payload.size, state, "", sendError);
                     log("Share file failed: " + sendError);
                 }

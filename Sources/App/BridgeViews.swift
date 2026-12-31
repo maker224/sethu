@@ -184,7 +184,7 @@ struct SpatialBridgeView: View {
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
-                    quickAction("Ring Phone", icon: "iphone.radiowaves.left.and.right", disabled: !connected || !paired) {
+                    quickAction(RingActionLabel.title(for: device), icon: RingActionLabel.iconName(for: device), disabled: !connected || !paired) {
                         model.ringPhone(device.deviceId)
                     }
                     quickAction("Step Away", icon: "lock.shield", disabled: !connected || !paired || !model.automationRules.stepAwayLock) {

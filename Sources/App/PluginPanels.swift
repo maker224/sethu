@@ -156,7 +156,11 @@ struct TransferRow: View {
         if transfer.isPaused == true, case .inProgress = transfer.state { return "Paused" }
         switch transfer.state {
         case .inProgress: return "In progress"
-        case .completed: return "Completed"
+        case .completed:
+            if transfer.direction == .outgoing {
+                return transfer.deliveredAt == nil ? "Sent · confirming…" : "Delivered"
+            }
+            return "Received · verified"
         case .failed(let message): return "Failed: \(message)"
         case .cancelled: return "Cancelled"
         }

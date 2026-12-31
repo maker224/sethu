@@ -129,7 +129,11 @@ struct MenuBarPopoverView: View {
             }
 
             HStack(spacing: 6) {
-                iconAction("Ring Phone", icon: "iphone.radiowaves.left.and.right", disabled: !header.isConnected || !header.isPaired) {
+                iconAction(
+                    RingActionLabel.title(deviceType: header.deviceType, deviceName: header.deviceName, fromMac: true),
+                    icon: RingActionLabel.iconName(deviceType: header.deviceType, deviceName: header.deviceName, fromMac: true),
+                    disabled: !header.isConnected || !header.isPaired
+                ) {
                     if let id = header.deviceId { model.ringPhone(id) }
                 }
                 iconAction("Step Away", icon: "lock.shield", disabled: !header.isConnected || !header.isPaired || !model.automationRules.stepAwayLock) {

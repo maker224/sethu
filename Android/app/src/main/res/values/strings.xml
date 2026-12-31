@@ -8,6 +8,7 @@
     <string name="widget_action_clipboard">Push Clipboard</string>
     <string name="widget_action_file">Send File</string>
     <string name="widget_action_stepaway">Step Away</string>
+    <string name="widget_action_ring">Ring Mac</string>
     <string name="widget_action_remote">Remote</string>
     <string name="tile_label">Sethu</string>
     <string name="handoff_share_target">Send to Sethu Handoff</string>

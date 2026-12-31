@@ -135,6 +135,7 @@ public final class MainActivity extends Activity {
     private TextView bridgeBatteryText;
     private TextView bridgeActivityText;
     private Button bridgeRingButton;
+    private Button remoteRingButton;
     private Button bridgeStepAwayButton;
     private Button bridgeClipboardButton;
     private Button bridgeSendFileButton;
@@ -1815,7 +1816,7 @@ public final class MainActivity extends Activity {
         LinearLayout quickStrip = new LinearLayout(this);
         quickStrip.setOrientation(LinearLayout.HORIZONTAL);
         quickStrip.setPadding(0, 0, dp(4), 0);
-        bridgeRingButton = bridgePill("Ring Phone", false, v -> {
+        bridgeRingButton = bridgePill("Ring Mac", false, v -> {
             String peerId = core.getSnapshot().bridge.peerId;
             if (!peerId.isEmpty()) core.sendFindMyPhone(peerId);
             else Toast.makeText(this, "Connect and pair your Mac first", Toast.LENGTH_SHORT).show();
@@ -1839,7 +1840,6 @@ public final class MainActivity extends Activity {
             }
         });
         Button openRemote = bridgePill("Open Remote", false, v -> showPage(2));
-        bridgeRingButton.setContentDescription("Ring Phone");
         bridgeStepAwayButton.setContentDescription("Step Away — lock Mac");
         bridgeClipboardButton.setContentDescription("Push Clipboard to Mac");
         bridgeSendFileButton.setContentDescription("Send file to Mac");
@@ -1975,6 +1975,15 @@ public final class MainActivity extends Activity {
         boolean linked = connected && paired;
         boolean dnd = bridge.localDnd || bridge.remoteDnd;
         bridgeBeamView.setState(linked, dnd, bridge.callActive, bridge.stepAwayActive);
+        String ringPeerType = bridge.peerType == null ? "" : bridge.peerType;
+        String ringPeerName = bridge.peerName == null ? "" : bridge.peerName;
+        if (ringPeerType.isEmpty() && livePaired != null) ringPeerType = livePaired.deviceType;
+        if (ringPeerName.isEmpty() && livePaired != null) ringPeerName = livePaired.name;
+        String ringLabel = RingLabelSupport.label(ringPeerType, ringPeerName);
+        if (bridgeRingButton != null) {
+            bridgeRingButton.setText(ringLabel);
+            bridgeRingButton.setContentDescription(ringLabel + " — " + (ringPeerName.isEmpty() ? "connected device" : ringPeerName));
+        }
 
         String statusText;
         int statusColor;
@@ -2770,14 +2779,15 @@ public final class MainActivity extends Activity {
         String[] tileActions = new String[] {
                 SystemSurfacesSupport.ACTION_CLIPBOARD,
                 SystemSurfacesSupport.ACTION_STEP_AWAY,
+                SystemSurfacesSupport.ACTION_RING,
                 SystemSurfacesSupport.ACTION_DROP
         };
         for (String action : tileActions) {
-            Button actionButton = button(SystemSurfacesSupport.tileActionLabel(action), false, false);
+            Button actionButton = button(tileActionLabelNow(action), false, false);
             actionButton.setTextSize(10f);
             actionButton.setPadding(dp(8), dp(7), dp(8), dp(7));
             actionButton.setTag(action);
-            actionButton.setContentDescription("Tile action " + SystemSurfacesSupport.tileActionLabel(action));
+            actionButton.setContentDescription("Tile action " + tileActionLabelNow(action));
             actionButton.setOnClickListener(v -> {
                 saveTileAction(action);
                 refresh();
@@ -2821,7 +2831,15 @@ public final class MainActivity extends Activity {
         getSharedPreferences(SystemSurfacesSupport.PREFS_TILE, MODE_PRIVATE).edit()
                 .putString(SystemSurfacesSupport.KEY_TILE_ACTION, normalized).apply();
         Toast.makeText(this, "Quick Settings tile: "
-                + SystemSurfacesSupport.tileActionLabel(normalized), Toast.LENGTH_SHORT).show();
+                + tileActionLabelNow(normalized), Toast.LENGTH_SHORT).show();
+    }
+
+    private String tileActionLabelNow(String action) {
+        SethuState.UiSnapshot snapshot = core == null ? null : core.getSnapshot();
+        SethuState.BridgeUi bridge = snapshot == null ? null : snapshot.bridge;
+        String type = bridge == null || bridge.peerType == null ? "" : bridge.peerType;
+        String name = bridge == null || bridge.peerName == null ? "" : bridge.peerName;
+        return SystemSurfacesSupport.tileActionLabel(action, type, name);
     }
 
     private void updateTileActionButtons() {
@@ -2830,6 +2848,7 @@ public final class MainActivity extends Activity {
             Object tag = button.getTag();
             String action = tag == null ? "" : tag.toString();
             boolean selected = action.equals(current);
+            button.setText(tileActionLabelNow(action));
             button.setBackground(smoothButtonBackground(selected, false));
             button.setTextColor(selected ? 0xFFFFFFFF : COLOR_BLUE);
             button.setTypeface(Typeface.DEFAULT, selected ? Typeface.BOLD : Typeface.NORMAL);
@@ -2986,6 +3005,26 @@ public final class MainActivity extends Activity {
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         subParams.topMargin = dp(4);
         headerCard.addView(remoteHeaderSubtitle, subParams);
+        LinearLayout remoteQuickRow = new LinearLayout(this);
+        remoteQuickRow.setOrientation(LinearLayout.HORIZONTAL);
+        remoteQuickRow.setGravity(Gravity.CENTER_VERTICAL);
+        remoteRingButton = button("Ring Mac", false, false);
+        remoteRingButton.setTextSize(11f);
+        remoteRingButton.setPadding(dp(12), dp(6), dp(12), dp(6));
+        remoteRingButton.setOnClickListener(v -> {
+            SethuState.UiSnapshot snap = core == null ? null : core.getSnapshot();
+            String pid = snap == null || snap.bridge == null ? "" : snap.bridge.peerId;
+            if (pid == null || pid.isEmpty()) {
+                Toast.makeText(this, "Connect and pair a device first", Toast.LENGTH_SHORT).show();
+            } else {
+                core.sendFindMyPhone(pid);
+            }
+        });
+        LinearLayout.LayoutParams remoteRingParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        remoteRingParams.topMargin = dp(10);
+        remoteQuickRow.addView(remoteRingButton, remoteRingParams);
+        headerCard.addView(remoteQuickRow);
 
         LinearLayout segments = new LinearLayout(this);
         segments.setOrientation(LinearLayout.HORIZONTAL);
@@ -3072,6 +3111,15 @@ public final class MainActivity extends Activity {
                     ? "connect a paired Mac"
                     : (relay ? "live over Relay" : "live over LAN/Tailscale");
             remoteHeaderSubtitle.setText(source + " · " + status + " · " + remoteModeDetail(effective, context));
+        }
+        if (remoteRingButton != null) {
+            String peerType = paired != null ? paired.deviceType : (connected != null ? connected.deviceType : "");
+            String peerName = paired != null ? paired.name : (connected != null ? connected.name : "");
+            String label = RingLabelSupport.label(peerType, peerName);
+            remoteRingButton.setText(label);
+            remoteRingButton.setContentDescription(label + " — remote quick action");
+            remoteRingButton.setEnabled(!peerId.isEmpty());
+            remoteRingButton.setAlpha(peerId.isEmpty() ? 0.45f : 1f);
         }
         updateRemoteSegmentStyles();
         boolean needRebuild = remoteContentHost.getChildCount() == 0
@@ -5064,6 +5112,8 @@ public final class MainActivity extends Activity {
                     if (item.error != null && !item.error.isEmpty()) {
                         builder.append(": ").append(item.error);
                     }
+                } else if ("outgoing".equals(item.direction)) {
+                    builder.append(" — ").append(item.deliveryConfirmed ? "Delivered" : "Sent · confirming…");
                 }
                 lines++;
                 if (lines >= 12) break;

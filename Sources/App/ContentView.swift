@@ -14,6 +14,12 @@ struct ContentView: View {
     var body: some View {
         NavigationSplitView {
             VStack(spacing: 0) {
+                // Keep the Devices header and top selected row safely below
+                // the transparent titlebar traffic lights and sidebar toggle.
+                Color.clear
+                    .frame(height: 42)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityHidden(true)
                 List(selection: $model.sidebarSelection) {
                     Section("Devices") {
                         if model.devices.isEmpty {
@@ -45,7 +51,7 @@ struct ContentView: View {
                                             model.sendPing(device.deviceId, message: "Ping from \(AppInfo.appName)")
                                         }
                                         .disabled(device.state != .connected)
-                                        Button("Find Phone") { model.ringPhone(device.deviceId) }
+                                        Button(RingActionLabel.title(for: device)) { model.ringPhone(device.deviceId) }
                                             .disabled(device.state != .connected)
                                     }
                             }
@@ -194,7 +200,19 @@ struct ContentView: View {
             applyRequestedSidebarRoute()
         }
         .onChange(of: model.devices) { _, newDevices in
-            if model.sidebarSelection == nil, let first = newDevices.first {
+            if case .device(let selectedId) = model.sidebarSelection,
+               !newDevices.contains(where: { $0.deviceId == selectedId }) {
+                // The selected row was a stale duplicate merged into its active
+                // session; follow the canonical row instead of showing "Device
+                // not found".
+                if let replacement = newDevices.first(where: { $0.state == .connected }) ?? newDevices.first {
+                    model.sidebarSelection = .device(replacement.deviceId)
+                    model.selectedDeviceId = replacement.deviceId
+                } else {
+                    model.sidebarSelection = nil
+                    model.selectedDeviceId = nil
+                }
+            } else if model.sidebarSelection == nil, let first = newDevices.first {
                 model.sidebarSelection = .device(first.deviceId)
                 model.selectedDeviceId = first.deviceId
             }
@@ -211,7 +229,10 @@ struct ContentView: View {
             MacWindowHeaderBackdrop(theme: model.preferences.appearance)
         }
         .overlay(alignment: .topTrailing) {
-            OTPGlassHUD(model: model)
+            VStack(alignment: .trailing, spacing: 10) {
+                OTPGlassHUD(model: model)
+                FileReceivedGlassHUD(model: model)
+            }
         }
     }
 
@@ -490,8 +511,8 @@ struct HelpView: View {
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(4)
                 }
             }
-            .padding(24)
-            .frame(maxWidth: 900, alignment: .leading)
+            .padding(.horizontal, 24)
+            .padding(.vertical, 20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }

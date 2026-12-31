@@ -2,6 +2,16 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.2.2] - 2026-12-31
+
+- **macOS full-width detail + sidebar dedupe:** removed `maxWidth` caps on detail surfaces (device detail/Spatial Bridge, Context Rules, Quick Actions, Transfers, Pasteboard Timeline, Focus Feed, Help) with 20–24 px padding; `DeviceListDeduplicator` collapses duplicate rows by canonical `deviceId` and normalized identity with connected sessions winning over stale offline/disconnected/failed duplicates; vanished selections follow the canonical row.
+- **macOS fallback-only Connection card + safe-area sidebar:** `ConnectionCardPolicy` hides the manual Connection card during normal discovery/connecting/connected states and shows it only after hard failures or reconnect timeout; Pair/Unpair/Refresh stay in the device header menu. Sidebar gets a 42 px top inset below the traffic lights/titlebar.
+- **Lock Device reliability (macOS + Android):** macOS sends sentinel lock first with `sethu.automation.event` (`rule: lock`) and legacy `kdeconnect.lock.request` fallbacks; Android handles sentinel/legacy/automation lock requests, never locks on a state-only query, and reports missing Device Admin via `lockResult: false`, log, and permission notification; macOS surfaces lock failure explicitly.
+- **File received confirmation + sender ack (macOS + Android):** verified incoming files show immediate `Received <filename> from <device>` (macOS HUD with Open/Reveal + optional notification; Android toast + notification with Open/Reveal + `Received · verified` transfer state); new capability-negotiated `sethu.vault.share.received` ack updates sender transfers from `Sent · confirming…` to `Delivered` and persists delivery confirmation.
+- **Peer-aware Ring labels (macOS + Android):** `Ring Phone` / `Ring Mac` / `Ring PC` (+ tablet/TV/device fallbacks) replace hardcoded Ring Phone labels across macOS detail/Bridge/menu bar/Drop/sidebar/menu, and Android Bridge, Remote quick actions, Quick Settings Tile and small/wide widgets (new ring tile widget action/icon).
+- **Tests:** macOS **256/256** XCTest; Android **107/107** JVM + `lintRelease` 0 errors. New tests cover dedupe (connected wins), fallback-only Connection card policy, peer-aware Ring formatting, file-received confirmation/delivery state, lock automation/legacy fallbacks and legacy packet validation.
+- **Version:** macOS 1.2.2 build 32 / Android 1.2.2 versionCode 32 / Windows 1.2.2.32; fingerprint `1e117a3a15bb7778323d`.
+
 ## [1.2.1] - 2026-12-30
 
 - **True in-app self-updates with automatic cleanup on all platforms:**

@@ -124,9 +124,14 @@ public final class SethuWidgetProvider extends AppWidgetProvider {
                 widgetPendingIntent(context, SystemSurfacesSupport.WIDGET_ACTION_FILE, 12));
         views.setOnClickPendingIntent(R.id.widget_action_stepaway,
                 widgetPendingIntent(context, SystemSurfacesSupport.WIDGET_ACTION_STEP_AWAY, 13));
+        views.setOnClickPendingIntent(R.id.widget_action_ring,
+                widgetPendingIntent(context, SystemSurfacesSupport.WIDGET_ACTION_RING, 15));
         if (wide) {
             views.setOnClickPendingIntent(R.id.widget_action_remote,
                     widgetPendingIntent(context, SystemSurfacesSupport.WIDGET_ACTION_REMOTE, 14));
+            views.setTextViewText(R.id.widget_action_ring, state.ringLabel);
+        } else {
+            views.setContentDescription(R.id.widget_action_ring, state.ringLabel);
         }
         try {
             manager.updateAppWidget(widgetId, views);
@@ -154,6 +159,19 @@ public final class SethuWidgetProvider extends AppWidgetProvider {
                 String peerId = snapshot.bridge == null ? "" : snapshot.bridge.peerId;
                 boolean sent = peerId != null && !peerId.isEmpty() && core.sendStepAway(peerId);
                 if (!sent) toast(context, "Enable Step Away Lock in Sethu Bridge first");
+                break;
+            }
+            case SystemSurfacesSupport.WIDGET_ACTION_RING: {
+                SethuState.UiSnapshot snapshot = core.getSnapshot();
+                String peerId = snapshot.bridge == null ? "" : snapshot.bridge.peerId;
+                if (peerId == null || peerId.isEmpty()) {
+                    toast(context, "Connect and pair a device first");
+                } else {
+                    SystemSurfacesSupport.WidgetState state = SystemSurfacesSupport.WidgetState.fromJson(
+                            storedStateJson(context));
+                    core.sendFindMyPhone(peerId);
+                    toast(context, state.ringLabel);
+                }
                 break;
             }
             case SystemSurfacesSupport.WIDGET_ACTION_REMOTE:

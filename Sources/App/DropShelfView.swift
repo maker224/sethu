@@ -169,7 +169,7 @@ struct SethuMenuBarContent: View {
                         model.sendPing(device.deviceId, message: "Ping from \(AppInfo.appName)")
                     }
                     .disabled(device.state != .connected)
-                    Button("Find Phone") {
+                    Button(RingActionLabel.title(for: device)) {
                         model.ringPhone(device.deviceId)
                     }
                     .disabled(device.state != .connected)

@@ -85,6 +85,16 @@ public final class SethuTileService extends TileService {
                 }
                 break;
             }
+            case SystemSurfacesSupport.ACTION_RING: {
+                SethuState.UiSnapshot snapshot = core.getSnapshot();
+                String peerId = snapshot.bridge == null ? "" : snapshot.bridge.peerId;
+                if (peerId == null || peerId.isEmpty()) {
+                    toast("Connect and pair a device first");
+                } else {
+                    core.sendFindMyPhone(peerId);
+                }
+                break;
+            }
             case SystemSurfacesSupport.ACTION_DROP:
                 openMainActivity(true, null);
                 break;
@@ -130,6 +140,7 @@ public final class SethuTileService extends TileService {
                     bridge != null && bridge.connected,
                     bridge != null && bridge.paired,
                     bridge == null ? "" : bridge.peerName,
+                    bridge == null ? "" : bridge.peerType,
                     tileAction());
             tile.setState(state.active ? Tile.STATE_ACTIVE : Tile.STATE_INACTIVE);
             if (Build.VERSION.SDK_INT >= 29) {

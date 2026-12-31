@@ -261,4 +261,49 @@ final class FindLockTests: XCTestCase {
         let result = await locker.lock()
         XCTAssertFalse(result)
     }
+
+    func testLockFallbackUsesAutomationAndLegacyChannels() async throws {
+        let recorder = FindLockRecorder()
+        let locker = MockScreenLocker()
+        let plugin = LockDevicePlugin(screenLocker: locker)
+        await plugin.activate(context: recorder.context)
+
+        let automationCaps = Capabilities(
+            incoming: [PacketTypes.sethuAutomationEvent],
+            outgoing: [PacketTypes.sethuAutomationEvent]
+        )
+        await plugin.deviceConnected(deviceId: deviceId, peerCapabilities: automationCaps)
+        recorder.clear()
+        try await plugin.lockPeer(deviceId: deviceId)
+        XCTAssertEqual(recorder.sent.last?.type, PacketTypes.sethuAutomationEvent)
+        XCTAssertEqual(recorder.sent.last?.body["rule"], .string("lock"))
+        XCTAssertEqual(recorder.sent.last?.body["active"], .bool(true))
+
+        let legacyCaps = Capabilities(
+            incoming: [PacketTypes.legacyLockRequest],
+            outgoing: [PacketTypes.legacyLock]
+        )
+        await plugin.deviceConnected(deviceId: deviceId, peerCapabilities: legacyCaps)
+        recorder.clear()
+        try await plugin.lockPeer(deviceId: deviceId)
+        XCTAssertEqual(recorder.sent.last?.type, PacketTypes.legacyLockRequest)
+
+        // Incoming legacy lock request locks and reports state.
+        recorder.clear()
+        locker.set(locked: false, lockResult: true)
+        await plugin.handlePacket(try NetworkPacket(type: PacketTypes.legacyLockRequest, body: [:]), from: deviceId)
+        XCTAssertEqual(locker.lockCallCount, 1)
+        XCTAssertEqual(recorder.sent.last?.type, PacketTypes.lock)
+        XCTAssertEqual(recorder.sent.last?.body["lockResult"], .bool(true))
+
+        // Incoming automation rule lock also locks.
+        recorder.clear()
+        locker.set(locked: false, lockResult: true)
+        await plugin.handlePacket(
+            try NetworkPacket(type: PacketTypes.sethuAutomationEvent, body: ["rule": .string("lock"), "active": .bool(true)]),
+            from: deviceId
+        )
+        XCTAssertEqual(locker.lockCallCount, 2)
+        XCTAssertTrue(recorder.published.contains(.lockResult(deviceId: deviceId, success: true)))
+    }
 }

@@ -101,6 +101,20 @@
             android:paddingBottom="2dp"
             android:textAllCaps="false" />
         <Button
+            android:id="@+id/widget_action_ring"
+            android:layout_width="0dp"
+            android:layout_height="52dp"
+            android:layout_weight="1"
+            android:layout_marginStart="8dp"
+            android:background="@drawable/widget_action_bg"
+            android:drawableTop="@drawable/ic_widget_ring"
+            android:text="@string/widget_action_ring"
+            android:textColor="#FFFFFFFF"
+            android:textSize="11sp"
+            android:paddingTop="4dp"
+            android:paddingBottom="2dp"
+            android:textAllCaps="false" />
+        <Button
             android:id="@+id/widget_action_remote"
             android:layout_width="0dp"
             android:layout_height="52dp"

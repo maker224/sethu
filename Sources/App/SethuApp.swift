@@ -94,7 +94,7 @@ struct SethuApp: App {
                 }
                 .keyboardShortcut("p", modifiers: [.command, .shift])
                 .disabled(appDelegate.model.selectedConnectedDevice == nil)
-                Button("Find Connected Phone") {
+                Button(appDelegate.model.devices.first(where: { $0.state == .connected }).map { RingActionLabel.title(for: $0) } ?? "Ring") {
                     if let device = appDelegate.model.devices.first(where: { $0.state == .connected }) {
                         appDelegate.model.ringPhone(device.deviceId)
                     }

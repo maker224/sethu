@@ -2,6 +2,34 @@ import Foundation
 
 // MARK: - macOS menu bar popover projection
 
+public struct FileReceivedConfirmation: Identifiable, Equatable, Sendable {
+    public let id: String
+    public let transferId: String
+    public let filename: String
+    public let deviceName: String
+    public let savedURL: URL?
+    public let receivedAt: Date
+
+    public init(
+        id: String = UUID().uuidString,
+        transferId: String,
+        filename: String,
+        deviceName: String,
+        savedURL: URL?,
+        receivedAt: Date = Date()
+    ) {
+        self.id = id
+        self.transferId = transferId
+        self.filename = filename
+        let cleanedName = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.deviceName = cleanedName.isEmpty ? "device" : cleanedName
+        self.savedURL = savedURL
+        self.receivedAt = receivedAt
+    }
+
+    public var message: String { "Received \(filename) from \(deviceName)" }
+}
+
 public struct MenuBarDeviceProjection: Equatable, Sendable {
     public var deviceId: String
     public var name: String
@@ -9,6 +37,7 @@ public struct MenuBarDeviceProjection: Equatable, Sendable {
     public var isPaired: Bool
     public var batteryPercent: Int?
     public var batteryCharging: Bool
+    public var deviceType: DeviceType?
 
     public init(
         deviceId: String,
@@ -16,7 +45,8 @@ public struct MenuBarDeviceProjection: Equatable, Sendable {
         isConnected: Bool,
         isPaired: Bool,
         batteryPercent: Int? = nil,
-        batteryCharging: Bool = false
+        batteryCharging: Bool = false,
+        deviceType: DeviceType? = nil
     ) {
         self.deviceId = deviceId
         self.name = name
@@ -24,6 +54,7 @@ public struct MenuBarDeviceProjection: Equatable, Sendable {
         self.isPaired = isPaired
         self.batteryPercent = batteryPercent
         self.batteryCharging = batteryCharging
+        self.deviceType = deviceType
     }
 }
 
@@ -191,6 +222,7 @@ public struct MenuBarHeaderProjection: Equatable, Sendable {
     public var unreadCount: Int
     public var activeTransferCount: Int
     public var focusQueuedCount: Int
+    public var deviceType: DeviceType?
 
     public init(
         deviceId: String?,
@@ -203,7 +235,8 @@ public struct MenuBarHeaderProjection: Equatable, Sendable {
         throughputText: String,
         unreadCount: Int,
         activeTransferCount: Int,
-        focusQueuedCount: Int
+        focusQueuedCount: Int,
+        deviceType: DeviceType? = nil
     ) {
         self.deviceId = deviceId
         self.deviceName = deviceName
@@ -216,6 +249,7 @@ public struct MenuBarHeaderProjection: Equatable, Sendable {
         self.unreadCount = unreadCount
         self.activeTransferCount = activeTransferCount
         self.focusQueuedCount = focusQueuedCount
+        self.deviceType = deviceType
     }
 }
 
@@ -283,7 +317,8 @@ public enum MenuBarPopoverProjector {
             throughputText: throughput,
             unreadCount: input.feedGroups.reduce(0) { $0 + $1.unreadCount },
             activeTransferCount: input.transfers.count,
-            focusQueuedCount: max(0, input.focusQueuedCount)
+            focusQueuedCount: max(0, input.focusQueuedCount),
+            deviceType: input.device?.deviceType
         )
 
         let priority: MenuBarPriorityStrip

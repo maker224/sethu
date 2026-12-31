@@ -63,6 +63,9 @@ final class ProtocolTests: XCTestCase {
         XCTAssertFalse(NetworkPacket.isValidType("sethu.link.Ping"))
         XCTAssertFalse(NetworkPacket.isValidType("sethu.link.ping.123"))
         XCTAssertFalse(NetworkPacket.isValidType("other.ping"))
+        XCTAssertTrue(NetworkPacket.isValidType("kdeconnect.lock"))
+        XCTAssertTrue(NetworkPacket.isValidType("kdeconnect.lock.request"))
+        XCTAssertFalse(NetworkPacket.isValidType("kdeconnect.other"))
         XCTAssertThrowsError(try NetworkPacket(type: "invalid"))
     }
 

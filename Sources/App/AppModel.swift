@@ -67,6 +67,7 @@ final class AppModel {
     var pasteboardHistory: [PasteboardHistoryItem] = []
     var handoffItems: [HandoffItem] = []
     var otpBanner: OTPBanner?
+    var fileReceivedConfirmation: FileReceivedConfirmation?
     var activeMacAppName: String = ""
     var activeMacContext: String = "desktop"
     var automationRules: AutomationRules = .allOff
@@ -100,6 +101,8 @@ final class AppModel {
     @ObservationIgnored private var wakeObserver: NSObjectProtocol?
     @ObservationIgnored private var contextObserver: NSObjectProtocol?
     @ObservationIgnored private var otpDismissTask: Task<Void, Never>?
+    @ObservationIgnored private var fileReceivedDismissTask: Task<Void, Never>?
+    @ObservationIgnored private var confirmedIncomingTransferIds: Set<String> = []
     @ObservationIgnored private var clipboardClearTask: Task<Void, Never>?
     @ObservationIgnored private let log = Logger(subsystem: AppInfo.bundleIdentifier, category: "app")
     @ObservationIgnored private let defaults = UserDefaults.standard
@@ -319,7 +322,7 @@ final class AppModel {
     func refresh() async {
         guard let manager else { return }
         let snapshot = await manager.snapshot()
-        devices = snapshot.devices
+        devices = DeviceListDeduplicator.dedupe(snapshot.devices)
         boundPort = snapshot.boundPort
         isRunning = snapshot.isRunning
         pluginDescriptors = await manager.pluginDescriptors()
@@ -334,7 +337,7 @@ final class AppModel {
     private func handle(_ event: DeviceManagerEvent) {
         switch event {
         case .snapshot(let snapshot):
-            devices = snapshot.devices
+            devices = DeviceListDeduplicator.dedupe(snapshot.devices)
             boundPort = snapshot.boundPort
             isRunning = snapshot.isRunning
             if let manager {
@@ -406,6 +409,18 @@ final class AppModel {
                 reloadHandoffItems()
                 if item.status == .delivered, item.sourceDeviceId != localIdentity?.deviceId {
                     manualMessage = "Handoff received: \(item.title)"
+                }
+            case .shareTransferUpdated(let deviceId, let transfer):
+                handleShareTransferEvent(deviceId: deviceId, transfer: transfer)
+            case .lockResult(let deviceId, let success):
+                if success {
+                    clearPluginError(for: deviceId)
+                    let name = devices.first(where: { $0.deviceId == deviceId })?.name ?? "device"
+                    manualMessage = "Locked \(name)"
+                } else {
+                    let message = "Lock failed — enable Sethu Sentinel Device Admin on the phone (or Accessibility permission for macOS lock) and try again."
+                    manualMessage = message
+                    setPluginError(message, for: deviceId)
                 }
             default:
                 break
@@ -708,9 +723,13 @@ final class AppModel {
             guard let plugin = await manager?.plugin(id: "findmyphone") as? FindMyPhonePlugin else { return }
             do {
                 try await plugin.ringPhone(deviceId: deviceId)
-                manualMessage = "Ringing phone…"
+                let device = devices.first(where: { $0.deviceId == deviceId })
+                let label = device.map { RingActionLabel.title(for: $0) } ?? "Ring"
+                manualMessage = "\(label) request sent" + (device.map { " to \($0.name)" } ?? "")
             } catch {
-                manualMessage = "Find My Phone failed: \(error)"
+                let device = devices.first(where: { $0.deviceId == deviceId })
+                let label = device.map { RingActionLabel.title(for: $0) } ?? "Ring"
+                manualMessage = "\(label) failed: \(error)"
             }
         }
     }
@@ -729,6 +748,85 @@ final class AppModel {
                 failPluginAction(pluginId: "lockdevice", deviceId: deviceId, fallback: "Lock failed: \(error)")
             }
         }
+    }
+
+    private func handleShareTransferEvent(deviceId: String, transfer: ShareTransfer) {
+        let deviceName = devices.first(where: { $0.deviceId == deviceId })?.name ?? "device"
+        switch transfer.direction {
+        case .incoming:
+            guard case .completed = transfer.state,
+                  let savedURL = transfer.savedURL,
+                  !confirmedIncomingTransferIds.contains(transfer.id) else { return }
+            confirmedIncomingTransferIds.insert(transfer.id)
+            presentFileReceivedConfirmation(
+                FileReceivedConfirmation(
+                    transferId: transfer.id,
+                    filename: transfer.filename,
+                    deviceName: deviceName,
+                    savedURL: savedURL
+                )
+            )
+        case .outgoing:
+            if transfer.deliveredAt != nil, case .completed = transfer.state {
+                manualMessage = "Delivered \(transfer.filename) to \(deviceName)"
+            }
+        }
+    }
+
+    /// Shows the immediate in-app receipt banner + posts an optional system
+    /// notification, and auto-dismisses the banner after a short interval.
+    func presentFileReceivedConfirmation(_ confirmation: FileReceivedConfirmation) {
+        fileReceivedConfirmation = confirmation
+        manualMessage = confirmation.message
+        fileReceivedDismissTask?.cancel()
+        let id = confirmation.id
+        fileReceivedDismissTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 9_000_000_000)
+            guard !Task.isCancelled else { return }
+            if self?.fileReceivedConfirmation?.id == id {
+                self?.fileReceivedConfirmation = nil
+            }
+        }
+        Task { [confirmation] in
+            let center = UNUserNotificationCenter.current()
+            let content = UNMutableNotificationContent()
+            content.title = "File received"
+            content.body = confirmation.message
+            content.sound = .default
+            content.userInfo = ["sethuFileReceived": confirmation.transferId]
+            let request = UNNotificationRequest(
+                identifier: "sethu-file-\(confirmation.id)",
+                content: content,
+                trigger: nil
+            )
+            try? await center.add(request)
+        }
+    }
+
+    func dismissFileReceivedConfirmation() {
+        fileReceivedDismissTask?.cancel()
+        fileReceivedDismissTask = nil
+        fileReceivedConfirmation = nil
+    }
+
+    func openFileReceivedConfirmation() {
+        guard let url = fileReceivedConfirmation?.savedURL,
+              FileManager.default.fileExists(atPath: url.path) else {
+            manualMessage = "Received file is no longer available."
+            return
+        }
+        NSWorkspace.shared.open(url)
+        dismissFileReceivedConfirmation()
+    }
+
+    func revealFileReceivedConfirmation() {
+        guard let url = fileReceivedConfirmation?.savedURL,
+              FileManager.default.fileExists(atPath: url.path) else {
+            manualMessage = "Received file is no longer available."
+            return
+        }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+        dismissFileReceivedConfirmation()
     }
 
     func requestPeerLockState(_ deviceId: String) {
@@ -1048,7 +1146,8 @@ final class AppModel {
                 isConnected: $0.state == .connected,
                 isPaired: $0.isPaired,
                 batteryPercent: battery?.currentCharge,
-                batteryCharging: battery?.isCharging ?? false
+                batteryCharging: battery?.isCharging ?? false,
+                deviceType: $0.deviceType
             )
         }
         let activeTransfers = allTransfers().map(\.transfer).filter { transfer in
