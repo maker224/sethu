@@ -19,8 +19,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
 
-PROJECT_VERSION="$(sed -n 's/^val sethuVersionName.*?: "\(.*\)"$/\1/p' Android/app/build.gradle.kts | head -1)"
-PROJECT_VERSION_CODE="$(sed -n 's/^val sethuVersionCode.*?: \([0-9][0-9]*\)$/\1/p' Android/app/build.gradle.kts | head -1)"
+python3 "$ROOT/scripts/sync_version.py" --check >/dev/null
+PROJECT_VERSION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$ROOT/version.json")"
+PROJECT_VERSION_CODE="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["androidVersionCode"])' "$ROOT/version.json")"
 if [ -z "$PROJECT_VERSION" ] || [ -z "$PROJECT_VERSION_CODE" ]; then
     echo "Could not determine version/versionCode from Android/app/build.gradle.kts" >&2
     exit 2
@@ -96,12 +97,12 @@ export SETHU_RELEASE_STORE_PASSWORD="$RELEASE_STORE_PASS"
 export SETHU_RELEASE_KEY_ALIAS="$RELEASE_KEY_ALIAS"
 export SETHU_RELEASE_KEY_PASSWORD="$RELEASE_KEY_PASS"
 
-echo "==> Building Sethu Android $VERSION (versionCode $PROJECT_VERSION_CODE, release-signed APK)"
+echo "==> Building Sethu Android $VERSION (versionCode $PROJECT_VERSION_CODE, release-signed R8 APK + AAB)"
 FINGERPRINT="$(python3 "$ROOT/scripts/release_metadata.py" fingerprint)"
 echo "    Source fingerprint $FINGERPRINT"
 (
     cd Android
-    ./gradlew --no-daemon :app:testReleaseUnitTest :app:assembleRelease \
+    ./gradlew --no-daemon :app:testReleaseUnitTest :app:assembleRelease :app:bundleRelease \
         -PsethuVersionName="$VERSION" -PsethuVersionCode="$PROJECT_VERSION_CODE" \
         -PsethuBuildFingerprint="$FINGERPRINT" \
         -PsethuReleaseStoreFile="$SETHU_RELEASE_STORE_FILE" \
@@ -111,8 +112,18 @@ echo "    Source fingerprint $FINGERPRINT"
 )
 
 APK_SOURCE="$ROOT/Android/app/build/outputs/apk/release/app-release.apk"
+AAB_SOURCE="$ROOT/Android/app/build/outputs/bundle/release/app-release.aab"
+MAPPING_SOURCE="$ROOT/Android/app/build/outputs/mapping/release/mapping.txt"
 if [ ! -f "$APK_SOURCE" ]; then
     echo "Release APK not found at $APK_SOURCE" >&2
+    exit 1
+fi
+if [ ! -f "$AAB_SOURCE" ]; then
+    echo "Release AAB not found at $AAB_SOURCE" >&2
+    exit 1
+fi
+if [ ! -s "$MAPPING_SOURCE" ]; then
+    echo "R8 mapping not found at $MAPPING_SOURCE — release build was not minified" >&2
     exit 1
 fi
 
@@ -140,16 +151,19 @@ fi
 
 ARTIFACT_NAME="Sethu-${VERSION}-android.apk"
 ARTIFACT_PATH="$DIST_DIR/$ARTIFACT_NAME"
+AAB_NAME="Sethu-${VERSION}-android.aab"
+AAB_PATH="$DIST_DIR/$AAB_NAME"
 cp "$APK_SOURCE" "$ARTIFACT_PATH"
+cp "$AAB_SOURCE" "$AAB_PATH"
 
-echo "==> Writing checksum"
+echo "==> Writing checksums"
 (
     cd "$DIST_DIR"
     TMP_SUMS="$(mktemp "${TMPDIR:-/tmp}/sethu-android-sums.XXXXXX")"
     if [ -f SHA256SUMS.txt ]; then
-        grep -E "  Sethu-${VERSION}-.*\\.dmg$" SHA256SUMS.txt > "$TMP_SUMS" || true
+        grep -v -E "  ${ARTIFACT_NAME}$|  ${AAB_NAME}$" SHA256SUMS.txt > "$TMP_SUMS" || true
     fi
-    shasum -a 256 "$ARTIFACT_NAME" >> "$TMP_SUMS"
+    shasum -a 256 "$ARTIFACT_NAME" "$AAB_NAME" >> "$TMP_SUMS"
     LC_ALL=C sort -k2 "$TMP_SUMS" -o "$TMP_SUMS"
     chmod 644 "$TMP_SUMS"
     mv "$TMP_SUMS" SHA256SUMS.txt
@@ -160,4 +174,4 @@ if [ "$DIST_DIR" = "$ROOT/dist" ]; then
     METADATA_ARGS+=(--notes "$ROOT/docs/release-notes.md")
 fi
 python3 "$ROOT/scripts/release_metadata.py" record "${METADATA_ARGS[@]}"
-echo "==> Android artifact ready: $ARTIFACT_PATH"
+echo "==> Android artifact ready: $ARTIFACT_PATH and $AAB_PATH"

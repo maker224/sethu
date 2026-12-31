@@ -16,15 +16,16 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 ROOT="$(pwd)"
 
-PROJECT_VERSION="$(sed -n 's/^[[:space:]]*MARKETING_VERSION:[[:space:]]*"\(.*\)"/\1/p' project.yml | head -1)"
-PROJECT_BUILD_NUMBER="$(sed -n 's/^[[:space:]]*CURRENT_PROJECT_VERSION:[[:space:]]*"\(.*\)"/\1/p' project.yml | head -1)"
+python3 "$ROOT/scripts/sync_version.py" --check >/dev/null
+PROJECT_VERSION="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["version"])' "$ROOT/version.json")"
+PROJECT_BUILD_NUMBER="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["buildNumber"])' "$ROOT/version.json")"
 if [ -z "$PROJECT_VERSION" ] || [ -z "$PROJECT_BUILD_NUMBER" ]; then
-    echo "Could not determine version/build from project.yml" >&2
+    echo "Could not determine version/build from version.json" >&2
     exit 2
 fi
 VERSION="${1:-$PROJECT_VERSION}"
 if [ "$VERSION" != "$PROJECT_VERSION" ]; then
-    echo "Version mismatch: requested $VERSION but project.yml is $PROJECT_VERSION." >&2
+    echo "Version mismatch: requested $VERSION but version.json is $PROJECT_VERSION." >&2
     echo "Run ./scripts/bump-version.sh $VERSION first so downloadables get a consistent new version/build." >&2
     exit 2
 fi
@@ -73,6 +74,8 @@ BUILD_ARGS=(
     MARKETING_VERSION="$VERSION"
     CURRENT_PROJECT_VERSION="$PROJECT_BUILD_NUMBER"
     SETHU_BUILD_FINGERPRINT="$FINGERPRINT"
+    ARCHS="arm64 x86_64"
+    ONLY_ACTIVE_ARCH=NO
 )
 if [ "$IS_SIGNED" -eq 1 ]; then
     xcodebuild "${BUILD_ARGS[@]}" \
@@ -108,9 +111,15 @@ if [ "$BUILT_FINGERPRINT" != "$FINGERPRINT" ]; then
     exit 1
 fi
 echo "    Built Sethu $BUILT_VERSION ($BUILT_BUILD), fingerprint $BUILT_FINGERPRINT"
+ARCHS_BUILT="$(/usr/bin/lipo -archs "$APP/Contents/MacOS/Sethu" 2>/dev/null || true)"
+if ! printf '%s\n' "$ARCHS_BUILT" | grep -qw arm64 || ! printf '%s\n' "$ARCHS_BUILT" | grep -qw x86_64; then
+    echo "Universal build check failed: expected arm64 + x86_64, got '$ARCHS_BUILT'" >&2
+    exit 1
+fi
+echo "    Universal binary architectures: $ARCHS_BUILT"
 
 if [ "$IS_SIGNED" -eq 1 ]; then
-    echo "==> Signing app with '$SIGN_IDENTITY'"
+    echo "==> Signing app with '$SIGN_IDENTITY' (hardened runtime + entitlements)"
     codesign --force --sign "$SIGN_IDENTITY" --timestamp --options runtime \
         --entitlements Resources/Sethu.entitlements "$APP"
     codesign --verify --deep --strict --verbose=2 "$APP"
@@ -119,12 +128,6 @@ else
     codesign --force --sign - --entitlements Resources/Sethu.entitlements "$APP"
     codesign --verify --deep --strict --verbose=2 "$APP"
 fi
-
-STAGING="$BUILD_DIR/dmg"
-rm -rf "$STAGING"
-mkdir -p "$STAGING"
-cp -R "$APP" "$STAGING/"
-ln -s /Applications "$STAGING/Applications"
 
 LABEL=""
 if [ "$IS_SIGNED" -eq 1 ] && [ -n "$NOTARY_PROFILE" ]; then
@@ -135,6 +138,33 @@ else
     LABEL="-unsigned"
 fi
 
+# Updater archive: zip containing Sethu.app. When notarizing, submit the zip,
+# staple the app, then rebuild the zip so it carries the stapled ticket.
+ZIP_NAME="Sethu-${VERSION}-universal${LABEL}.zip"
+ZIP_PATH="$DIST_DIR/$ZIP_NAME"
+PRE_ZIP="$BUILD_DIR/Sethu-pre-notary.zip"
+echo "==> Creating updater archive $ZIP_NAME"
+/usr/bin/ditto -c -k --sequesterRsrc --keepParent "$APP" "$PRE_ZIP"
+if [ "$IS_SIGNED" -eq 1 ] && [ -n "$NOTARY_PROFILE" ]; then
+    echo "==> Notarizing app archive (profile: $NOTARY_PROFILE)"
+    xcrun notarytool submit "$PRE_ZIP" --keychain-profile "$NOTARY_PROFILE" --wait
+    echo "==> Stapling notarization ticket to Sethu.app"
+    xcrun stapler staple "$APP"
+    xcrun stapler validate "$APP"
+    rm -f "$ZIP_PATH"
+    /usr/bin/ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP_PATH"
+elif [ "$IS_SIGNED" -eq 1 ]; then
+    echo "    Notarization skipped (NOTARY_PROFILE not set)." >&2
+    cp "$PRE_ZIP" "$ZIP_PATH"
+else
+    cp "$PRE_ZIP" "$ZIP_PATH"
+fi
+
+STAGING="$BUILD_DIR/dmg"
+rm -rf "$STAGING"
+mkdir -p "$STAGING"
+cp -R "$APP" "$STAGING/"
+ln -s /Applications "$STAGING/Applications"
 if [ -n "$LABEL" ]; then
     printf '%s\n' \
         "Sethu $VERSION — UNSIGNED BUILD" \
@@ -153,7 +183,7 @@ if [ -n "$LABEL" ]; then
         > "$STAGING/READ ME - UNSIGNED BUILD.txt"
 fi
 
-ARTIFACT_NAME="Sethu-${VERSION}${LABEL}.dmg"
+ARTIFACT_NAME="Sethu-${VERSION}-universal${LABEL}.dmg"
 ARTIFACT_PATH="$DIST_DIR/$ARTIFACT_NAME"
 echo "==> Creating DMG $ARTIFACT_NAME"
 hdiutil create \
@@ -170,7 +200,7 @@ if [ "$IS_SIGNED" -eq 1 ]; then
         xcrun stapler staple "$ARTIFACT_PATH"
         xcrun stapler validate "$ARTIFACT_PATH"
     else
-        echo "    Notarization skipped (NOTARY_PROFILE not set)." >&2
+        echo "    DMG notarization skipped (NOTARY_PROFILE not set)." >&2
     fi
 fi
 
@@ -179,9 +209,9 @@ echo "==> Writing checksums"
     cd "$DIST_DIR"
     TMP_SUMS="$(mktemp "${TMPDIR:-/tmp}/sethu-macos-sums.XXXXXX")"
     if [ -f SHA256SUMS.txt ]; then
-        grep -E "  Sethu-${VERSION}-.*\\.apk$" SHA256SUMS.txt > "$TMP_SUMS" || true
+        grep -v -E "  ${ARTIFACT_NAME}$|  ${ZIP_NAME}$" SHA256SUMS.txt > "$TMP_SUMS" || true
     fi
-    shasum -a 256 "$ARTIFACT_NAME" >> "$TMP_SUMS"
+    shasum -a 256 "$ARTIFACT_NAME" "$ZIP_NAME" >> "$TMP_SUMS"
     LC_ALL=C sort -k2 "$TMP_SUMS" -o "$TMP_SUMS"
     chmod 644 "$TMP_SUMS"
     mv "$TMP_SUMS" SHA256SUMS.txt

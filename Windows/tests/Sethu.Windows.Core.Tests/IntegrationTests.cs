@@ -185,3 +185,94 @@ public class IntegrationTests
         }
     }
 }
+
+public sealed class ReleaseManifestUpdaterTests
+{
+    private const string ValidSha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+
+    private static string ManifestJson(string sha) => """
+    {
+      "schemaVersion": 1,
+      "version": "9.9.9",
+      "build": 99,
+      "tag": "v9.9.9",
+      "changelog": ["Release highlights"],
+      "artifacts": {
+        "macos": {
+          "dmg": {"name":"Sethu-9.9.9-universal.dmg","url":"https://example.test/Sethu-9.9.9-universal.dmg","sha256":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","size":10},
+          "zip": {"name":"Sethu-9.9.9-universal.zip","url":"https://example.test/Sethu-9.9.9-universal.zip","sha256":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","size":8}
+        },
+        "windows": {
+          "msi": {"name":"Sethu-Setup-9.9.9-win-x64.msi","url":"https://example.test/Sethu-Setup-9.9.9-win-x64.msi","sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc","size":20},
+          "setupExe": {"name":"Sethu-Setup-9.9.9-win-x64.exe","url":"https://example.test/Sethu-Setup-9.9.9-win-x64.exe","sha256":"SHA_PLACEHOLDER","size":30},
+          "previewExe": {"name":"Sethu-9.9.9-win-x64-preview.exe","url":"https://example.test/Sethu-9.9.9-win-x64-preview.exe","sha256":"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd","size":25}
+        },
+        "android": {
+          "apk": {"name":"Sethu-9.9.9-android.apk","url":"https://example.test/Sethu-9.9.9-android.apk","sha256":"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee","size":12},
+          "aab": {"name":"Sethu-9.9.9-android.aab","url":"https://example.test/Sethu-9.9.9-android.aab","sha256":"ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff","size":11}
+        }
+      }
+    }
+    """.Replace("SHA_PLACEHOLDER", sha);
+
+    [Fact]
+    public void ReleaseManifestSelectsWindowsInstallerAndExposesVerifiedDigest()
+    {
+        var release = WindowsUpdateChecker.ParseManifest(ManifestJson(ValidSha));
+        Assert.NotNull(release);
+        Assert.Equal("9.9.9", release!.Version);
+        Assert.Equal("v9.9.9", release.TagName);
+        Assert.Equal("Sethu-Setup-9.9.9-win-x64.exe", release.SetupAssetName);
+        Assert.Equal("https://example.test/Sethu-Setup-9.9.9-win-x64.exe", release.SetupDownloadUrl);
+        Assert.Equal("sha256:" + ValidSha, release.SetupDigest);
+        Assert.Equal(30, release.SetupSize);
+        Assert.True(WindowsUpdateChecker.IsUpdateAvailable("1.3.3", release.Version));
+        Assert.False(WindowsUpdateChecker.IsUpdateAvailable("9.9.9", release.Version));
+    }
+
+    [Fact]
+    public void ManifestUpdaterRejectsTamperedChecksumAndAcceptsValidOne()
+    {
+        var release = WindowsUpdateChecker.ParseManifest(ManifestJson(ValidSha));
+        Assert.NotNull(release);
+        // Valid checksum accepted.
+        Assert.True(WindowsUpdateIntegrity.Sha256DigestEquals(release!.SetupDigest, ValidSha));
+        // Tampered checksum rejected.
+        var tampered = new string('0', 64);
+        Assert.False(WindowsUpdateIntegrity.Sha256DigestEquals(release.SetupDigest, tampered));
+        // Manifest with malformed digest is rejected before any download/prompt.
+        Assert.Null(WindowsUpdateChecker.ParseManifest(ManifestJson("not-a-sha256")));
+        // Missing digest also rejects the manifest (fail closed).
+        Assert.Null(WindowsUpdateChecker.ParseManifest(ManifestJson("")));
+    }
+
+    [Fact]
+    public async Task FetchLatestAsyncPrefersReleaseManifestOverGitHubApi()
+    {
+        var handler = new ManifestHttpHandler(ManifestJson(ValidSha));
+        using var client = new HttpClient(handler);
+        var release = await WindowsUpdateChecker.FetchLatestAsync(client);
+        Assert.NotNull(release);
+        Assert.Equal("9.9.9", release!.Version);
+        Assert.Equal("https://example.test/Sethu-Setup-9.9.9-win-x64.exe", release.SetupDownloadUrl);
+        Assert.Equal(WindowsUpdateChecker.LatestManifestUrl, handler.RequestedUris[0].ToString());
+        Assert.Single(handler.RequestedUris);
+    }
+
+    private sealed class ManifestHttpHandler : HttpMessageHandler
+    {
+        private readonly string _manifest;
+        public ManifestHttpHandler(string manifest) => _manifest = manifest;
+        public List<Uri> RequestedUris { get; } = new();
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            RequestedUris.Add(request.RequestUri!);
+            if (request.RequestUri!.ToString() == WindowsUpdateChecker.LatestManifestUrl)
+                return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+                {
+                    Content = new StringContent(_manifest, System.Text.Encoding.UTF8, "application/json")
+                });
+            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
+        }
+    }
+}

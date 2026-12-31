@@ -54,6 +54,12 @@ targets:
         NSAppleEventsUsageDescription: >-
           Sethu controls Music and Spotify playback on this Mac when
           requested from your paired devices.
+        NSCameraUsageDescription: >-
+          Sethu shows the Continuity Camera preview when you choose to inspect
+          frames streamed from your paired phone.
+        NSMicrophoneUsageDescription: >-
+          Sethu can request microphone access for Continuity Camera and the
+          wireless audio bridge when you start those features.
         NSDownloadsFolderUsageDescription: >-
           Sethu saves files received from your paired devices into
           your Downloads folder unless you choose another incoming folder.
@@ -66,6 +72,9 @@ targets:
         com.apple.security.app-sandbox: false
         com.apple.security.network.client: true
         com.apple.security.network.server: true
+        com.apple.security.device.camera: true
+        com.apple.security.device.audio-input: true
+        com.apple.security.automation.apple-events: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.maker224.sethu

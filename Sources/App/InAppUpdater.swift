@@ -121,7 +121,11 @@ struct MacUpdateInstaller: UpdateInstalling {
         try fileManager.createDirectory(at: workDirectory, withIntermediateDirectories: true)
         defer { try? fileManager.removeItem(at: workDirectory) }
 
-        let dmgURL = workDirectory.appendingPathComponent("Sethu-\(release.version).dmg")
+        // The manifest points at the universal ZIP (updater archive); older
+        // GitHub API releases still point at a DMG. Support both and verify
+        // the SHA-256 before opening/extracting anything.
+        let isZip = downloadURL.pathExtension.lowercased() == "zip"
+        let archiveURL = workDirectory.appendingPathComponent("Sethu-\(release.version).\(isZip ? "zip" : "dmg")")
         var request = URLRequest(url: downloadURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 180)
         request.setValue("Sethu/\(AppInfo.currentVersion)", forHTTPHeaderField: "User-Agent")
         let temporaryDownload: URL
@@ -138,29 +142,53 @@ struct MacUpdateInstaller: UpdateInstalling {
             throw InAppUpdateError.invalidDownloadResponse(http.statusCode)
         }
         do {
-            try fileManager.moveItem(at: temporaryDownload, to: dmgURL)
+            try fileManager.moveItem(at: temporaryDownload, to: archiveURL)
         } catch {
             throw InAppUpdateError.downloadFailed(error.localizedDescription)
         }
 
         if let digest = release.downloadDigest {
-            guard try Self.checksumValid(fileURL: dmgURL, expectedDigest: digest) else {
+            guard try Self.checksumValid(fileURL: archiveURL, expectedDigest: digest) else {
                 throw InAppUpdateError.checksumMismatch
             }
         }
 
-        let mountPoint = workDirectory.appendingPathComponent("mnt", isDirectory: true)
-        try fileManager.createDirectory(at: mountPoint, withIntermediateDirectories: true)
-        do {
-            _ = try Self.runProcess("/usr/bin/hdiutil", ["attach", "-nobrowse", "-readonly", "-mountpoint", mountPoint.path, dmgURL.path])
-        } catch {
-            throw InAppUpdateError.mountFailed(error.localizedDescription)
+        var mountedMountPoint: URL?
+        var sourceApp: URL
+        if isZip {
+            let extractDirectory = workDirectory.appendingPathComponent("extract", isDirectory: true)
+            try fileManager.createDirectory(at: extractDirectory, withIntermediateDirectories: true)
+            do {
+                _ = try Self.runProcess("/usr/bin/ditto", ["-x", "-k", archiveURL.path, extractDirectory.path])
+            } catch {
+                throw InAppUpdateError.mountFailed(error.localizedDescription)
+            }
+            let direct = extractDirectory.appendingPathComponent("Sethu.app", isDirectory: true)
+            if fileManager.fileExists(atPath: direct.path) {
+                sourceApp = direct
+            } else if let enumerator = fileManager.enumerator(at: extractDirectory, includingPropertiesForKeys: nil),
+                      let found = enumerator.compactMap({ $0 as? URL }).first(where: { $0.lastPathComponent == "Sethu.app" }) {
+                sourceApp = found
+            } else {
+                throw InAppUpdateError.appNotFoundInArchive
+            }
+        } else {
+            let mountPoint = workDirectory.appendingPathComponent("mnt", isDirectory: true)
+            try fileManager.createDirectory(at: mountPoint, withIntermediateDirectories: true)
+            do {
+                _ = try Self.runProcess("/usr/bin/hdiutil", ["attach", "-nobrowse", "-readonly", "-mountpoint", mountPoint.path, archiveURL.path])
+            } catch {
+                throw InAppUpdateError.mountFailed(error.localizedDescription)
+            }
+            mountedMountPoint = mountPoint
+            sourceApp = mountPoint.appendingPathComponent("Sethu.app", isDirectory: true)
         }
         defer {
-            _ = try? Self.runProcess("/usr/bin/hdiutil", ["detach", mountPoint.path, "-quiet", "-force"])
+            if let mountPoint = mountedMountPoint {
+                _ = try? Self.runProcess("/usr/bin/hdiutil", ["detach", mountPoint.path, "-quiet", "-force"])
+            }
         }
 
-        let sourceApp = mountPoint.appendingPathComponent("Sethu.app", isDirectory: true)
         let sourceInfoURL = sourceApp.appendingPathComponent("Contents/Info.plist")
         guard fileManager.fileExists(atPath: sourceInfoURL.path) else {
             throw InAppUpdateError.appNotFoundInArchive

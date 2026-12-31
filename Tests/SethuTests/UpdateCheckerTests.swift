@@ -292,7 +292,7 @@ final class UpdateCheckerTests: XCTestCase {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [StubUpdateURLProtocol.self]
         let session = URLSession(configuration: configuration)
-        return GitHubUpdateChecker(session: session)
+        return GitHubUpdateChecker(session: session, manifestURL: nil)
     }
 
     func testCheckerFetchesAndParsesReleaseWithExpectedHeaders() async throws {
@@ -554,5 +554,118 @@ final class InAppUpdaterCleanupTests: XCTestCase {
         MacUpdateInstaller.cleanupStaleArtifacts(targetAppURL: target)
         XCTAssertTrue(fm.fileExists(atPath: target.path))
         XCTAssertFalse(fm.fileExists(atPath: backup2.path))
+    }
+}
+
+final class ReleaseManifestUpdaterTests: XCTestCase {
+    private let manifestURL = URL(string: "https://github.com/maker224/sethu/releases/latest/download/release-manifest.json")!
+    private let shaABC = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+
+    private func manifestJSON(sha: String, includeZip: Bool = true) -> String {
+        let zip = includeZip ? """
+            "zip": {"name":"Sethu-9.9.9-universal.zip","url":"https://github.com/maker224/sethu/releases/download/v9.9.9/Sethu-9.9.9-universal.zip","sha256":"\(sha)","size":42},
+        """ : ""
+        return """
+        {
+          "schemaVersion": 1,
+          "version": "9.9.9",
+          "build": 99,
+          "tag": "v9.9.9",
+          "releaseDate": "2026-12-31",
+          "changelog": ["First highlight", "Second highlight"],
+          "sourceFingerprint": "abc123",
+          "artifacts": {
+            "macos": {
+              \(zip)
+              "dmg": {"name":"Sethu-9.9.9-universal.dmg","url":"https://github.com/maker224/sethu/releases/download/v9.9.9/Sethu-9.9.9-universal.dmg","sha256":"\(sha)","size":43}
+            },
+            "windows": {
+              "setupExe": {"name":"Sethu-Setup-9.9.9-win-x64.exe","url":"https://github.com/maker224/sethu/releases/download/v9.9.9/Sethu-Setup-9.9.9-win-x64.exe","sha256":"\(sha)","size":44}
+            },
+            "android": {
+              "apk": {"name":"Sethu-9.9.9-android.apk","url":"https://github.com/maker224/sethu/releases/download/v9.9.9/Sethu-9.9.9-android.apk","sha256":"\(sha)","size":45},
+              "aab": {"name":"Sethu-9.9.9-android.aab","url":"https://github.com/maker224/sethu/releases/download/v9.9.9/Sethu-9.9.9-android.aab","sha256":"\(sha)","size":46}
+            }
+          }
+        }
+        """
+    }
+
+    override func tearDown() {
+        StubUpdateURLProtocol.handler = nil
+        super.tearDown()
+    }
+
+    func testManifestParsesAndSelectsZipWithStrictDigest() throws {
+        let manifest = try ReleaseManifest.parse(data: Data(manifestJSON(sha: shaABC).utf8))
+        XCTAssertEqual(manifest.version, "9.9.9")
+        XCTAssertEqual(manifest.build, 99)
+        XCTAssertEqual(manifest.tagName, "v9.9.9")
+        XCTAssertEqual(manifest.changelog, ["First highlight", "Second highlight"])
+        let release = try XCTUnwrap(manifest.updateRelease())
+        XCTAssertEqual(release.version, "9.9.9")
+        XCTAssertEqual(release.downloadURL?.lastPathComponent, "Sethu-9.9.9-universal.zip")
+        XCTAssertEqual(release.downloadDigest, "sha256:\(shaABC)")
+        XCTAssertEqual(release.build, 99)
+        XCTAssertEqual(release.fingerprint, "abc123")
+        XCTAssertTrue(release.notes.contains("First highlight"))
+    }
+
+    func testUpdaterRejectsTamperedChecksumAndAcceptsValidOneFromManifest() throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("sethu-manifest-\(UUID().uuidString)")
+        try Data("abc".utf8).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+
+        let good = try ReleaseManifest.parse(data: Data(manifestJSON(sha: shaABC).utf8))
+        let goodRelease = try XCTUnwrap(good.updateRelease())
+        XCTAssertTrue(try MacUpdateInstaller.checksumValid(fileURL: file, expectedDigest: goodRelease.downloadDigest))
+
+        let tampered = try ReleaseManifest.parse(data: Data(manifestJSON(sha: String(repeating: "0", count: 64)).utf8))
+        let tamperedRelease = try XCTUnwrap(tampered.updateRelease())
+        XCTAssertFalse(try MacUpdateInstaller.checksumValid(fileURL: file, expectedDigest: tamperedRelease.downloadDigest))
+    }
+
+    func testManifestRejectsMalformedShaAndMissingArtifacts() {
+        XCTAssertThrowsError(try ReleaseManifest.parse(data: Data("{}".utf8)))
+        XCTAssertThrowsError(try ReleaseManifest.parse(data: Data(manifestJSON(sha: "abcd").utf8)))
+        XCTAssertThrowsError(try ReleaseManifest.parse(data: Data(manifestJSON(sha: "zzzz").utf8)))
+        let noMac = """
+        {"version":"9.9.9","artifacts":{"windows":{"setupExe":{"url":"https://example.test/setup.exe","sha256":"\(shaABC)"}}}}
+        """
+        XCTAssertThrowsError(try ReleaseManifest.parse(data: Data(noMac.utf8)))
+        let zipOnly = try? ReleaseManifest.parse(data: Data(manifestJSON(sha: shaABC, includeZip: true).utf8))
+        XCTAssertEqual(zipOnly?.updateRelease()?.downloadURL?.pathExtension, "zip")
+    }
+
+    func testCheckerPrefersManifestAndFallsBackToGithubApiWhenManifestMissing() async throws {
+        let sessionConfiguration = URLSessionConfiguration.ephemeral
+        sessionConfiguration.protocolClasses = [StubUpdateURLProtocol.self]
+        let session = URLSession(configuration: sessionConfiguration)
+
+        StubUpdateURLProtocol.handler = { [manifestURL = self.manifestURL] request in
+            XCTAssertEqual(request.url, manifestURL)
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, Data(self.manifestJSON(sha: self.shaABC).utf8))
+        }
+        let checker = GitHubUpdateChecker(session: session, manifestURL: manifestURL)
+        let fromManifest = try await checker.fetchLatestRelease()
+        XCTAssertEqual(fromManifest.version, "9.9.9")
+        XCTAssertEqual(fromManifest.downloadURL?.lastPathComponent, "Sethu-9.9.9-universal.zip")
+        XCTAssertEqual(fromManifest.downloadDigest, "sha256:\(shaABC)")
+
+        let apiJSON = """
+        {"tag_name":"v8.8.8","html_url":"https://github.com/maker224/sethu/releases/tag/v8.8.8",
+         "assets":[{"name":"Sethu-8.8.8.dmg","browser_download_url":"https://example.test/Sethu-8.8.8.dmg"}]}
+        """
+        StubUpdateURLProtocol.handler = { request in
+            if request.url == self.manifestURL {
+                return (HTTPURLResponse(url: request.url!, statusCode: 404, httpVersion: nil, headerFields: nil)!, Data())
+            }
+            XCTAssertEqual(request.url, GitHubUpdateChecker.defaultEndpoint)
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!, Data(apiJSON.utf8))
+        }
+        let fallback = try await checker.fetchLatestRelease()
+        XCTAssertEqual(fallback.version, "8.8.8")
+        XCTAssertEqual(fallback.downloadURL?.lastPathComponent, "Sethu-8.8.8.dmg")
     }
 }

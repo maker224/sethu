@@ -2965,7 +2965,11 @@ public partial class MainWindow : Window
         var script = $$"""
         $ErrorActionPreference = 'SilentlyContinue'
         Wait-Process -Id {{Environment.ProcessId}} -ErrorAction SilentlyContinue
-        Start-Process -FilePath '{{EscapePowerShell(installerPath)}}' -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/CLOSEAPPLICATIONS','/RESTARTAPPLICATIONS' -Wait
+        if ('{{EscapePowerShell(installerPath)}}' -like '*.msi') {
+            Start-Process -FilePath 'msiexec.exe' -ArgumentList '/i','{{EscapePowerShell(installerPath)}}','/qn','/norestart' -Wait
+        } else {
+            Start-Process -FilePath '{{EscapePowerShell(installerPath)}}' -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/SP-','/CLOSEAPPLICATIONS','/RESTARTAPPLICATIONS' -Wait
+        }
         Remove-Item -LiteralPath '{{EscapePowerShell(installerPath)}}' -Force
         $cleanupDirs = @(
             (Join-Path ([Environment]::GetFolderPath('UserProfile')) 'Downloads'),

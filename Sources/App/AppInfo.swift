@@ -12,6 +12,9 @@ public enum AppInfo {
     public static let bonjourServiceType = "_sethu._udp"
 
     /// Marketing version from the app bundle (e.g. "1.0.0").
+    static let fallbackVersion = "1.3.3"
+    static let fallbackBuild = "40"
+
     public static var currentVersion: String {
         (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.0.0"
     }

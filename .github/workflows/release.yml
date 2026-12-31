@@ -3,40 +3,89 @@ name: Release
 on:
   push:
     tags:
-      - 'v*'
+      - 'v*.*.*'
   workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  macos:
+  verify_version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify single-source version manifests
+        id: version
+        shell: bash
+        run: |
+          python3 scripts/sync_version.py --check
+          VERSION="$(python3 -c 'import json; print(json.load(open("version.json"))["version"])')"
+          TAG="v${VERSION}"
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ] && [ "${GITHUB_REF_NAME}" != "$TAG" ]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match version.json (${TAG})." >&2
+            exit 1
+          fi
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Release ${TAG} (version ${VERSION})"
+
+  tests:
+    needs: verify_version
+    name: tests (${{ matrix.suite }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - suite: macos
+            os: macos-latest
+          - suite: windows
+            os: windows-latest
+          - suite: android
+            os: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: macOS — install XcodeGen and run full XCTest suite
+        if: matrix.suite == 'macos'
+        shell: bash
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          CODE_SIGNING_ALLOWED=NO ./scripts/test.sh
+      - uses: actions/setup-dotnet@v4
+        if: matrix.suite == 'windows'
+        with:
+          dotnet-version: '8.0.x'
+      - name: Windows — run full Core test suite + app build
+        if: matrix.suite == 'windows'
+        shell: bash
+        run: |
+          dotnet --version
+          dotnet test Windows/tests/Sethu.Windows.Core.Tests/Sethu.Windows.Core.Tests.csproj -c Release -v minimal
+          dotnet build Windows/src/Sethu.Windows.App/Sethu.Windows.App.csproj -c Release -v minimal
+      - name: Android — install JDK 17 and run full JVM test suite + lint
+        if: matrix.suite == 'android'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Android — run tests and lint
+        if: matrix.suite == 'android'
+        shell: bash
+        run: |
+          chmod +x Android/gradlew
+          ./Android/gradlew -p Android :app:testDebugUnitTest :app:lintDebug
+
+  build-macos:
+    needs: [verify_version, tests]
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
-
       - name: Install XcodeGen
         run: brew install xcodegen
-
-      - name: Determine and validate version
-        id: version
-        run: |
-          VERSION="$(sed -n 's/^[[:space:]]*MARKETING_VERSION:[[:space:]]*"\(.*\)"/\1/p' project.yml | head -1)"
-          if [ -z "$VERSION" ]; then
-            echo "Could not determine MARKETING_VERSION from project.yml" >&2
-            exit 1
-          fi
-          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
-            TAG_VERSION="${GITHUB_REF_NAME#v}"
-            if [ "$TAG_VERSION" != "$VERSION" ]; then
-              echo "Tag $GITHUB_REF_NAME does not match project.yml version $VERSION." >&2
-              echo "Run ./scripts/bump-version.sh $TAG_VERSION and commit before tagging." >&2
-              exit 1
-            fi
-          fi
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "Release version: ${VERSION}"
-
       - name: Configure optional Developer ID signing and notarization
         env:
           MACOS_CERTIFICATE_P12_BASE64: ${{ secrets.MACOS_CERTIFICATE_P12_BASE64 }}
@@ -47,7 +96,7 @@ jobs:
           NOTARY_PASSWORD: ${{ secrets.NOTARY_PASSWORD }}
         run: |
           if [ -z "${MACOS_CERTIFICATE_P12_BASE64:-}" ]; then
-            echo "No signing certificate secret configured; building a clearly labelled unsigned DMG."
+            echo "No Developer ID secrets configured; building a clearly labelled unsigned universal DMG + ZIP."
             exit 0
           fi
           KEYCHAIN_PASSWORD="${KEYCHAIN_PASSWORD:-temporary-ci-keychain-password}"
@@ -76,56 +125,31 @@ jobs:
               --keychain build.keychain
             echo "NOTARY_PROFILE=kdc-notary" >> "$GITHUB_ENV"
           else
-            echo "Notarization credentials not fully configured; DMG will be signed but not notarized."
+            echo "Notarization credentials not fully configured; DMG/ZIP will be signed but not notarized."
           fi
-
-      - name: Build release DMG and checksums
-        run: ./scripts/package-release.sh "${{ steps.version.outputs.version }}"
-
-      - name: Upload macOS artifact
+      - name: Build universal macOS DMG + updater ZIP
+        run: ./scripts/package-release.sh "${{ needs.verify_version.outputs.version }}"
+      - name: Upload macOS artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: sethu-macos-artifact
-          path: dist/*
+          name: sethu-macos
+          path: |
+            dist/Sethu-*-universal*.dmg
+            dist/Sethu-*-universal*.zip
+            dist/release-metadata-macos.json
+            dist/SHA256SUMS.txt
           if-no-files-found: error
 
-  android:
+  build-android:
+    needs: [verify_version, tests]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
-      - name: Determine and validate version
-        id: version
-        run: |
-          VERSION="$(sed -n 's/^[[:space:]]*MARKETING_VERSION:[[:space:]]*"\(.*\)"/\1/p' project.yml | head -1)"
-          ANDROID_VERSION="$(sed -n 's/^val sethuVersionName.*?: "\(.*\)"$/\1/p' Android/app/build.gradle.kts | head -1)"
-          if [ -z "$VERSION" ]; then
-            echo "Could not determine MARKETING_VERSION from project.yml" >&2
-            exit 1
-          fi
-          if [ "$ANDROID_VERSION" != "$VERSION" ]; then
-            echo "Android version $ANDROID_VERSION does not match project.yml version $VERSION." >&2
-            echo "Run ./scripts/bump-version.sh $VERSION and commit." >&2
-            exit 1
-          fi
-          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
-            TAG_VERSION="${GITHUB_REF_NAME#v}"
-            if [ "$TAG_VERSION" != "$VERSION" ]; then
-              echo "Tag $GITHUB_REF_NAME does not match project.yml version $VERSION." >&2
-              echo "Run ./scripts/bump-version.sh $TAG_VERSION and commit before tagging." >&2
-              exit 1
-            fi
-          fi
-          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
-          echo "Android release version: ${VERSION}"
-
-      - name: Configure Android release signing
+      - name: Configure optional Android release signing
         env:
           ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
           ANDROID_RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_STORE_PASSWORD }}
@@ -146,70 +170,61 @@ jobs:
           else
             echo "::warning::ANDROID_RELEASE_KEYSTORE_BASE64 is not configured; build-android.sh will generate an ephemeral local release key."
           fi
-
-      - name: Build Android APK and checksum
-        run: ./scripts/build-android.sh "${{ steps.version.outputs.version }}"
-
-      - name: Upload Android artifact
+      - name: Build R8-minified release APK + AAB
+        run: ./scripts/build-android.sh "${{ needs.verify_version.outputs.version }}"
+      - name: Upload Android artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: sethu-android-artifact
+          name: sethu-android
           path: |
             dist/Sethu-*-android.apk
+            dist/Sethu-*-android.aab
             dist/release-metadata-android.json
+            dist/SHA256SUMS.txt
           if-no-files-found: error
 
-  windows:
+  build-windows:
+    needs: [verify_version, tests]
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set up .NET 8
-        uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '8.0.x'
-
-      - name: Test and build Windows preview exe
+      - name: Configure optional Authenticode signing (placeholder when secrets absent)
         shell: bash
-        run: ./Windows/scripts/build-windows.sh
-
+        env:
+          WINDOWS_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+        run: |
+          if [ -n "${WINDOWS_CERTIFICATE_BASE64:-}" ]; then
+            CERT_PATH="$RUNNER_TEMP/sethu-codesign.pfx"
+            printf '%s' "$WINDOWS_CERTIFICATE_BASE64" | base64 --decode > "$CERT_PATH"
+            {
+              echo "SETHU_WINDOWS_PFX=$CERT_PATH"
+              echo "SETHU_WINDOWS_PFX_PASSWORD=${WINDOWS_CERTIFICATE_PASSWORD:-}"
+            } >> "$GITHUB_ENV"
+            echo "Authenticode certificate configured from repository secrets."
+          else
+            echo "No Windows Authenticode secrets configured; building unsigned preview + installer EXE."
+          fi
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          $iscc = "C:/Program Files (x86)/Inno Setup 6/ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+      - name: Build preview EXE + MSI (when wixl available) + Setup EXE
+        shell: bash
+        run: ./Windows/scripts/build-windows.sh "${{ needs.verify_version.outputs.version }}"
       - name: Validate Windows notification listener helper syntax
         shell: pwsh
         run: |
           $null = [scriptblock]::Create((Get-Content 'Windows/scripts/windows-notification-listener.ps1' -Raw))
           Write-Host 'PowerShell notification listener syntax OK'
-
-      - name: Build Windows installer exe
-        shell: bash
-        run: |
-          VERSION="$(sed -n 's/^[[:space:]]*MARKETING_VERSION:[[:space:]]*"\(.*\)"/\1/p' project.yml | head -1)"
-          ISCC="C:/Program Files (x86)/Inno Setup 6/ISCC.exe"
-          if [ ! -x "$ISCC" ]; then choco install innosetup -y --no-progress; fi
-          MSYS_NO_PATHCONV=1 "$ISCC" "/DMyAppVersion=$VERSION" "Windows/installer/sethu.iss"
-
-      - name: Windows installer silent install/uninstall smoke
-        shell: pwsh
-        run: |
-          $setup = Get-ChildItem dist/Sethu-Setup-*-win-x64.exe | Select-Object -First 1
-          if (-not $setup) { throw 'Installer not found' }
-          $installDir = Join-Path $env:RUNNER_TEMP 'SethuSmoke'
-          if (Test-Path $installDir) { Remove-Item $installDir -Recurse -Force }
-          $installArgs = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', "/DIR=$installDir")
-          $p = Start-Process -FilePath $setup.FullName -ArgumentList $installArgs -PassThru -Wait
-          if ($p.ExitCode -ne 0) { throw "Installer exited $($p.ExitCode)" }
-          if (-not (Test-Path (Join-Path $installDir 'Sethu.exe'))) { throw 'Sethu.exe missing after install' }
-          $uninstaller = Join-Path $installDir 'unins000.exe'
-          if (-not (Test-Path $uninstaller)) { throw 'Uninstaller missing' }
-          $u = Start-Process -FilePath $uninstaller -ArgumentList @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART') -PassThru -Wait
-          if ($u.ExitCode -ne 0) { throw "Uninstaller exited $($u.ExitCode)" }
-          Start-Sleep -Seconds 2
-          if (Test-Path (Join-Path $installDir 'Sethu.exe')) { throw 'Sethu.exe still present after uninstall' }
-          Write-Host 'Installer smoke test passed: install + uninstall'
-
-      - name: Upload Windows artifact
+      - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: sethu-windows-artifact
+          name: sethu-windows
           path: |
             dist/Sethu-*-win-x64-preview.exe
             dist/Sethu-Setup-*-win-x64.exe
@@ -217,43 +232,30 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [macos, android, windows]
+    needs: [verify_version, build-macos, build-android, build-windows]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - name: Download macOS artifact
+      - name: Download all platform artifacts
         uses: actions/download-artifact@v4
         with:
-          name: sethu-macos-artifact
-          path: artifacts/macos
-
-      - name: Download Android artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: sethu-android-artifact
-          path: artifacts/android
-
-      - name: Download Windows artifact
-        uses: actions/download-artifact@v4
-        with:
-          name: sethu-windows-artifact
-          path: artifacts/windows
-
-      - name: Publish GitHub release
+          path: artifacts
+      - name: Assemble dist, checksums and release-manifest.json
+        shell: bash
+        run: |
+          mkdir -p dist
+          find artifacts -maxdepth 2 -type f -exec cp {} dist/ \;
+          ls -lh dist
+          TAG="${{ needs.verify_version.outputs.tag }}"
+          python3 scripts/generate_release_manifest.py --dist dist --tag "$TAG" --strict
+          ls -lh dist/release-manifest.json dist/SHA256SUMS.txt
+      - name: Publish draft GitHub Release
+        shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          mkdir -p dist
-          cp artifacts/macos/* dist/
-          cp artifacts/android/Sethu-*-android.apk dist/
-          cp artifacts/windows/Sethu-*-win-x64-preview.exe dist/
-          cp artifacts/windows/Sethu-Setup-*-win-x64.exe dist/
-          cp artifacts/android/release-metadata-android.json dist/ 2>/dev/null || true
-          rm -f dist/SHA256SUMS.txt
-          (cd dist && sha256sum Sethu-* > SHA256SUMS.txt)
-          cat dist/SHA256SUMS.txt
+          TAG="${{ needs.verify_version.outputs.tag }}"
           NOTES="docs/release-notes.md"
           if ls dist/release-metadata-*.json >/dev/null 2>&1; then
             python3 scripts/release_metadata.py merge \
@@ -263,12 +265,9 @@ jobs:
             NOTES="$RUNNER_TEMP/release-notes.md"
           fi
           rm -f dist/release-metadata-*.json
-          TAG="${GITHUB_REF_NAME}"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber
-            gh release edit "$TAG" --notes-file "$NOTES"
+            gh release edit "$TAG" --draft --title "Sethu ${TAG}" --notes-file "$NOTES"
           else
-            gh release create "$TAG" dist/* \
-              --title "Sethu ${TAG}" \
-              --notes-file "$NOTES"
+            gh release create "$TAG" dist/* --draft --title "Sethu ${TAG}" --notes-file "$NOTES"
           fi

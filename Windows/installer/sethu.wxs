@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Sethu" Language="1033" Version="$(var.Version)"
+           Manufacturer="Sethu" UpgradeCode="6C9A0E3B-5D2A-4E9B-9D8A-9C0C1F4D7B21">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Platform="x64"
+             Description="Sethu continuity bridge for Windows"
+             Comments="Installs Sethu per-user and preserves local settings on uninstall by default." />
+    <Media Id="1" Cabinet="Sethu.cab" EmbedCab="yes" />
+
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="ProgramsFolder" Name="Programs">
+          <Directory Id="INSTALLFOLDER" Name="Sethu">
+            <Component Id="SethuAppExe" Guid="*">
+              <File Id="SethuExe" Name="Sethu.exe" Source="$(var.SourceDir)/Sethu.exe" KeyPath="yes" />
+              <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+              <RegistryValue Root="HKCU" Key="Software\Sethu" Name="InstallDir" Type="string" Value="[INSTALLFOLDER]" />
+            </Component>
+          </Directory>
+        </Directory>
+      </Directory>
+      <Directory Id="ProgramMenuFolder">
+        <Directory Id="SethuMenuFolder" Name="Sethu">
+          <Component Id="StartMenuShortcut" Guid="*">
+            <Shortcut Id="SethuStartMenu" Name="Sethu" Description="Sethu continuity bridge for Windows"
+                      Target="[INSTALLFOLDER]Sethu.exe" WorkingDirectory="INSTALLFOLDER" />
+            <RemoveFolder Id="RemoveStartMenuFolder" On="uninstall" />
+            <RegistryValue Root="HKCU" Key="Software\Sethu" Name="StartMenuShortcut" Type="integer" Value="1" KeyPath="yes" />
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+
+    <Feature Id="MainFeature" Title="Sethu" Level="1" Absent="disallow">
+      <ComponentRef Id="SethuAppExe" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+    <!-- Optional start-with-Windows feature (installed by default; disable with ADDLOCAL=MainFeature). -->
+    <Feature Id="LaunchAtLoginFeature" Title="Start Sethu with Windows" Description="Run Sethu automatically when you sign in."
+             Level="1" Absent="allow">
+      <ComponentRef Id="LaunchAtLogin" />
+    </Feature>
+    <DirectoryRef Id="INSTALLFOLDER">
+      <Component Id="LaunchAtLogin" Guid="*">
+        <RegistryValue Root="HKCU" Key="Software\Microsoft\Windows\CurrentVersion\Run" Name="Sethu"
+                       Type="string" Value="&quot;[INSTALLFOLDER]Sethu.exe&quot;" KeyPath="yes" />
+      </Component>
+    </DirectoryRef>
+  </Product>
+</Wix>
