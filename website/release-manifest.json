@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "version": "1.3.3",
+  "build": 40,
+  "androidVersionCode": 40,
+  "tag": "v1.3.3",
+  "releaseDate": "2026-12-31",
+  "publishedAt": "2026-12-31T07:56:59Z",
+  "notesUrl": "https://github.com/maker224/sethu/releases/tag/v1.3.3",
+  "source": "github-release-checksums",
+  "changelog": [
+    "System Surfaces now uses a uniform 2×2 grid of 48 dp tall, equal-width rounded tiles (14 dp corners) with short labels: Push Clipboard, Step Away / Lock, Ring Mac, Open File Drop. Selected tile uses the accent gradient; unselected uses a bordered soft surface.",
+    "Global button consistency: default primary/secondary/danger buttons now share 48 dp minimum height, 14 dp corner radius and balanced horizontal padding. Drop’s actions are reorganized into a full-width Send text / link button plus an equal 2-button row for Choose file… and Send clipboard.",
+    "Relay row: URL input takes weight(1) at 48 dp height with an 8 dp gap; Save relay is wrap-content with minWidth 104 dp, so the URL field is no longer truncated.",
+    "System Surfaces subtitle is now exactly Single-tap Quick Settings tile action.",
+    "Remote Sync keeps one concise description: Sync messages & controls across networks via an encrypted Sethu Relay. File transfers require LAN or Tailscale. Self-hosting scripts/sethu-relay.py instructions moved to Help & About → Remote Sync Relay.",
+    "Drop cards: Handoff Inbox, Smart Pasteboard and Received from Mac descriptions are one short sentence each. Received from Mac shows the clean label Saved to Sethu Downloads instead of the raw internal path."
+  ],
+  "artifacts": {
+    "android": {
+      "apk": {
+        "name": "Sethu-1.3.3-android.apk",
+        "file": "Sethu-1.3.3-android.apk",
+        "url": "https://github.com/maker224/sethu/releases/download/v1.3.3/Sethu-1.3.3-android.apk",
+        "sha256": "80546eda9a1bf0f353b6f63ee3978eaac1ffc20aeef7ba7ad8eea355ba869438",
+        "size": 1095043
+      }
+    },
+    "macos": {
+      "dmg": {
+        "name": "Sethu-1.3.3-unsigned.dmg",
+        "file": "Sethu-1.3.3-unsigned.dmg",
+        "url": "https://github.com/maker224/sethu/releases/download/v1.3.3/Sethu-1.3.3-unsigned.dmg",
+        "sha256": "503aac7eca67f752742bb3d28b683d396fd8cc22ce2bc0e6f96159e20fe8f8b2",
+        "size": 3929396
+      }
+    },
+    "windows": {
+      "previewExe": {
+        "name": "Sethu-1.3.3-win-x64-preview.exe",
+        "file": "Sethu-1.3.3-win-x64-preview.exe",
+        "url": "https://github.com/maker224/sethu/releases/download/v1.3.3/Sethu-1.3.3-win-x64-preview.exe",
+        "sha256": "8b20e17313bec4a4ac04a1308a194b7d46afcbaa8247ef46989f8da7deb2ca3f",
+        "size": 45325659
+      },
+      "setupExe": {
+        "name": "Sethu-Setup-1.3.3-win-x64.exe",
+        "file": "Sethu-Setup-1.3.3-win-x64.exe",
+        "url": "https://github.com/maker224/sethu/releases/download/v1.3.3/Sethu-Setup-1.3.3-win-x64.exe",
+        "sha256": "a6f30751fdaff498c22dbfc8048edff06daaaf82b4edb02bba3465b60cc09c36",
+        "size": 40545844
+      }
+    }
+  }
+}

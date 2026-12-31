@@ -2,8 +2,8 @@
 
 **Package:** `com.maker224.sethu`  
 **Current public launch version:** `1.0.0` (versionCode `40`) — from `version.json`  
-**Privacy policy URL (enable GitHub Pages → `/docs`):** `https://maker224.github.io/sethu/privacy-policy.html`  
-**Privacy policy source:** [`PRIVACY_POLICY.md`](../PRIVACY_POLICY.md) · [`docs/privacy-policy.html`](privacy-policy.html)  
+**Privacy policy URL:** `https://maker224.github.io/sethu/privacy/` (deployed from `website/` by `.github/workflows/pages.yml`)  
+**Privacy policy source:** [`PRIVACY_POLICY.md`](../PRIVACY_POLICY.md) · [`website/` privacy route](../website/src/pages/PrivacyPage.tsx)  
 **Support / contact:** `https://github.com/maker224/sethu/issues`
 
 ---
@@ -47,11 +47,11 @@ PRIVACY BY DESIGN
 
 • Zero cloud / zero telemetry: no developer servers, no analytics, no ad SDKs, no data brokers.
 • Permissions are optional and explained in-app: Notification Access, SMS/Call Log/Contacts, Accessibility Service, Camera/Microphone and Files access are only used for the features you choose.
-• Local controls: stop any active stream instantly, use Forget Device to purge paired-device data, and review the full policy at https://maker224.github.io/sethu/privacy-policy.html
+• Local controls: stop any active stream instantly, use Forget Device to purge paired-device data, and review the full policy at https://maker224.github.io/sethu/privacy/
 
 Companion desktop apps for macOS and Windows are available from GitHub Releases. Requires Android 8.0+; some features depend on device permissions, Google Play services for document scanning, and the capabilities of the paired desktop version.
 ```
-**3,064 characters.**
+**3,053 characters.**
 
 ### Category / contact / listing fields
 | Field | Suggested value |
@@ -59,8 +59,8 @@ Companion desktop apps for macOS and Windows are available from GitHub Releases.
 | App category | Tools (or Productivity) |
 | Tags | Continuity, File transfer, Remote, Productivity, Privacy |
 | Contact email | Use the maintainer email on the Play Console account; public support via `https://github.com/maker224/sethu/issues` |
-| Privacy policy URL | `https://maker224.github.io/sethu/privacy-policy.html` |
-| Website | `https://github.com/maker224/sethu` |
+| Privacy policy URL | `https://maker224.github.io/sethu/privacy/` |
+| Website | `https://maker224.github.io/sethu/` |
 | Content rating questionnaire | No ads, no user-generated content, no violence/sexual content, no gambling, no location sharing, no data collection |
 | Ads declaration | **No ads** |
 | Target audience | 13+ / general productivity (not designed for children) |
@@ -68,7 +68,7 @@ Companion desktop apps for macOS and Windows are available from GitHub Releases.
 
 ### What's new (release notes for Play Console, max 500 chars)
 ```
-Sethu 1.0.0 public launch: local-first continuity with Spatial Bridge, Smart Pasteboard & OTP HUD, Adaptive Studio Remote, Live Drop & Vault, Grouped Focus Feed, Guest Drop, Localhost Tunnel, Browser Handoff, Document Scanner, Private Vault, Phone Biometric Approval and Continuity Studio. Zero cloud, zero telemetry, pinned TLS 1.2. Privacy policy: https://maker224.github.io/sethu/privacy-policy.html
+Sethu 1.0.0 public launch: local-first continuity with Spatial Bridge, Smart Pasteboard & OTP HUD, Adaptive Studio Remote, Live Drop & Vault, Grouped Focus Feed, Guest Drop, Localhost Tunnel, Browser Handoff, Document Scanner, Private Vault, Phone Biometric Approval and Continuity Studio. Zero cloud, zero telemetry, pinned TLS 1.2. Privacy policy: https://maker224.github.io/sethu/privacy/
 ```
 
 ### Graphic asset checklist
@@ -182,7 +182,7 @@ Record on an emulator/device + paired desktop (or two Android devices) with the 
 ---
 
 ## 5. Pre-submission checklist
-- [ ] Privacy policy URL returns HTTP 200 (enable GitHub Pages → `main` `/docs`).
+- [ ] Privacy policy URL returns HTTP 200 (`https://maker224.github.io/sethu/privacy/`, deployed by `.github/workflows/pages.yml`).
 - [ ] Upload signed `Sethu-1.0.0-android.aab` to Play Console (internal testing first).
 - [ ] Complete Data Safety form with the answers above.
 - [ ] Complete App Content → AccessibilityService API declaration, SMS/Call Log permissions declaration, All files access declaration.

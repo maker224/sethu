@@ -4,7 +4,7 @@
 **Version:** macOS 1.0.0 (build 40) · Windows 1.0.0 (build 40) · Android 1.0.0 (versionCode 40)  
 **Protocol:** `sethu.v1` · mutually authenticated TLS 1.2 with pinned certificates  
 **License / source:** [github.com/maker224/sethu](https://github.com/maker224/sethu)  
-**Privacy policy:** [`PRIVACY_POLICY.md`](../PRIVACY_POLICY.md) · [hosted web copy](https://maker224.github.io/sethu/privacy-policy.html)
+**Privacy policy:** [`PRIVACY_POLICY.md`](../PRIVACY_POLICY.md) · [hosted web copy](https://maker224.github.io/sethu/privacy/)
 
 Sethu connects your own devices directly — no cloud account, no telemetry, no ads, no third-party data sharing. This is the first public launch across all three platforms.
 
@@ -177,7 +177,7 @@ The macOS and Windows in-app updaters read `release-manifest.json`, compare semv
 
 ## Privacy & permissions in one paragraph
 
-Sethu has **no developer backend, no analytics, no ad SDKs and no third-party data sharing**. Pairing and device traffic use mutually authenticated TLS 1.2 with pinned certificates over your LAN (or an optional self-hosted relay/Tailscale). Sensitive permissions are opt-in and used only for the feature you enable. Local history uses `0600` permissions, OTP codes auto-clear after 60 seconds and are never saved to history, Private Vault files are AES-256-GCM encrypted at rest, and **Forget Device** purges paired-device data. Full details: [`PRIVACY_POLICY.md`](../PRIVACY_POLICY.md) · [hosted copy](https://maker224.github.io/sethu/privacy-policy.html).
+Sethu has **no developer backend, no analytics, no ad SDKs and no third-party data sharing**. Pairing and device traffic use mutually authenticated TLS 1.2 with pinned certificates over your LAN (or an optional self-hosted relay/Tailscale). Sensitive permissions are opt-in and used only for the feature you enable. Local history uses `0600` permissions, OTP codes auto-clear after 60 seconds and are never saved to history, Private Vault files are AES-256-GCM encrypted at rest, and **Forget Device** purges paired-device data. Full details: [`PRIVACY_POLICY.md`](../PRIVACY_POLICY.md) · [hosted copy](https://maker224.github.io/sethu/privacy/).
 
 ## Known notes
 - Hardware-dependent features (ML Kit Scanner/OCR, BiometricPrompt, Camera2 preview, Windows Hello/DPAPI, installer smoke) require verification on physical devices/Windows runners; see [`docs/release-pipeline.md`](release-pipeline.md) for build/signing steps.

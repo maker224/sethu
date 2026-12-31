@@ -9,8 +9,8 @@ third-party data sharing.
 
 **Release:** v1.0.0 (build 40 · Android versionCode 40) — see [`CHANGELOG.md`](CHANGELOG.md)
 and [`docs/RELEASE_NOTES.md`](docs/RELEASE_NOTES.md).  
-**Downloads:** [Latest GitHub Release](https://github.com/maker224/sethu/releases/latest)  
-**Privacy:** [`PRIVACY_POLICY.md`](PRIVACY_POLICY.md) · [hosted web copy](https://maker224.github.io/sethu/privacy-policy.html)  
+**Website:** [maker224.github.io/sethu](https://maker224.github.io/sethu/) · **Downloads:** [Latest GitHub Release](https://github.com/maker224/sethu/releases/latest)  
+**Privacy:** [`PRIVACY_POLICY.md`](PRIVACY_POLICY.md) · [hosted policy](https://maker224.github.io/sethu/privacy/) · **Docs:** [Quick start & self-hosting](https://maker224.github.io/sethu/docs/)  
 **Store kit:** [`docs/PLAY_STORE_LISTING.md`](docs/PLAY_STORE_LISTING.md) · **Release pipeline:** [`docs/release-pipeline.md`](docs/release-pipeline.md)
 
 ---
@@ -181,6 +181,9 @@ for signing secrets and CI steps.
 - `version.json`, `scripts/sync_version.py`, `scripts/release_metadata.py`,
   `scripts/generate_release_manifest.py`, `scripts/package-release.sh`,
   `scripts/build-android.sh` — release tooling.
+- `website/` — Vite + React + TypeScript landing page, download hub, docs and hosted
+  privacy policy, deployed by `.github/workflows/pages.yml` to GitHub Pages (also
+  Cloudflare Pages compatible).
 - `PRIVACY_POLICY.md`, `docs/privacy-policy.html`, `docs/PLAY_STORE_LISTING.md`,
   `docs/RELEASE_NOTES.md`, `docs/release-pipeline.md`, `docs/sethu-protocol.md`,
   `docs/sethu-continuity-architecture.md`.
