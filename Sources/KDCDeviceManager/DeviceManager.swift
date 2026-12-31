@@ -473,6 +473,8 @@ public actor DeviceManager {
                 device.pluginState.peerLocked = isLocked
             case .lockResult(_, let success):
                 device.pluginState.lastLockResult = success
+            case .lockPermissionRequired:
+                device.pluginState.lastLockResult = false
             case .runCommandListUpdated(_, let commands):
                 device.pluginState.remoteCommands = commands
             case .runCommandOutput(_, let output):

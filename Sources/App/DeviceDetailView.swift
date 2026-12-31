@@ -20,6 +20,15 @@ struct DeviceDetailView: View {
                         connectionSection(device)
                     }
                     quickActions(device)
+                    if let error = model.pluginError(for: device.deviceId) {
+                        GroupBox {
+                            Label(error, systemImage: "exclamationmark.triangle")
+                                .foregroundStyle(.orange)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityLabel("Action needed: \(error)")
+                    }
                     SethuServicesView(model: model, device: device)
                     if device.state == .connected {
                         VStack(alignment: .leading, spacing: 14) {
@@ -55,19 +64,13 @@ struct DeviceDetailView: View {
                     } else {
                         offlineNotice(device)
                     }
-                    if let error = model.pluginError(for: device.deviceId) {
-                        GroupBox {
-                            Label(error, systemImage: "exclamationmark.triangle")
-                                .foregroundStyle(.orange)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    }
                 }
                 .padding(.horizontal, 24)
                 .padding(.vertical, 20)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .clipped()
         } else {
             VStack(spacing: 12) {
                 Image(systemName: "iphone.slash")
@@ -251,7 +254,7 @@ struct DeviceDetailView: View {
                         Label("Lock Device", systemImage: "lock")
                     }
                     .disabled(device.state != .connected || !model.isPluginSupported(pluginId: "lockdevice", device: device))
-                    .help(model.isPluginSupported(pluginId: "lockdevice", device: device) ? "Lock \(device.name) now (requires Sethu Sentinel lock / Device Admin)" : "Not available yet (Sethu Sentinel lock or Device admin missing)")
+                    .help(model.isPluginSupported(pluginId: "lockdevice", device: device) ? "Lock \(device.name) now (requires Sethu Sentinel Lock Screen accessibility or Device Admin)" : "Not available yet (Sethu Sentinel lock or Lock permission missing)")
                     Button {
                         model.muteRinger(device.deviceId)
                     } label: {

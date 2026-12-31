@@ -265,6 +265,7 @@ public final class MainActivity extends Activity {
     private Button callSyncButton;
     private Button smsButton;
     private Button lockDeviceButton;
+    private Button lockAccessibilityButton;
     private Button stopRingingButton;
     private Button fullStorageButton;
     private TextView sftpRootText;
@@ -2665,7 +2666,32 @@ public final class MainActivity extends Activity {
         });
         permissionsCard.addView(contactsPermissionButton, contactsParams);
 
-        lockDeviceButton = button("Sethu Sentinel · enable device admin for Lock", false, false);
+        lockAccessibilityButton = button("Sethu Sentinel · enable Lock Screen accessibility (Android 9+)", false, false);
+        LinearLayout.LayoutParams lockAccessParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lockAccessParams.topMargin = dp(8);
+        lockAccessibilityButton.setOnClickListener(v -> {
+            if (Build.VERSION.SDK_INT < 28) {
+                Toast.makeText(this, "Lock Screen accessibility needs Android 9+; use Device Admin below",
+                        Toast.LENGTH_LONG).show();
+                return;
+            }
+            if (!core.hasLockAccessibility()) {
+                try {
+                    startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                    Toast.makeText(this, "Accessibility › Installed services › Sethu Lock Screen › On",
+                            Toast.LENGTH_LONG).show();
+                } catch (Exception e) {
+                    Toast.makeText(this, "Open Settings › Accessibility › Sethu Lock Screen to enable",
+                            Toast.LENGTH_LONG).show();
+                }
+            } else {
+                Toast.makeText(this, "Sethu Lock Screen accessibility enabled", Toast.LENGTH_SHORT).show();
+            }
+        });
+        permissionsCard.addView(lockAccessibilityButton, lockAccessParams);
+
+        lockDeviceButton = button("Sethu Sentinel · enable Device Admin for Lock (fallback)", false, false);
         LinearLayout.LayoutParams lockParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lockParams.topMargin = dp(8);
@@ -4012,10 +4038,15 @@ public final class MainActivity extends Activity {
         } else {
             callSyncButton.setText("Sethu People · call sync & caller ID enabled ✓");
         }
+        if (lockAccessibilityButton != null) {
+            lockAccessibilityButton.setText(snapshot.lockAccessibilityEnabled
+                    ? "Sethu Sentinel · Lock Screen accessibility enabled ✓"
+                    : "Sethu Sentinel · enable Lock Screen accessibility (Android 9+)");
+        }
         if (!snapshot.lockDeviceEnabled) {
-            lockDeviceButton.setText("Sethu Sentinel · enable device admin for Lock");
+            lockDeviceButton.setText("Sethu Sentinel · enable Device Admin for Lock (fallback)");
         } else {
-            lockDeviceButton.setText("Sethu Sentinel · device admin enabled ✓");
+            lockDeviceButton.setText("Sethu Sentinel · Device Admin enabled ✓");
         }
         if (snapshot.smsPermission) {
             smsButton.setText("Sethu Feed · SMS sync enabled ✓ (read & send)");

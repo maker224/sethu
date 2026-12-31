@@ -111,4 +111,57 @@ final class PeerAwareRingAndFileConfirmationTests: XCTestCase {
             "Received a.txt from device"
         )
     }
+
+    @MainActor
+    func testSidebarProjectionIgnoresLockPluginStateChanges() {
+        var device = ManagedDevice(
+            deviceId: "phone-1",
+            name: "CPH1933",
+            deviceType: .phone,
+            isPaired: true,
+            state: .connected,
+            lastSeen: Date()
+        )
+        let before = SidebarDeviceItem(device: device)
+        device.pluginState.peerLocked = true
+        device.pluginState.lastLockResult = true
+        let after = SidebarDeviceItem(device: device)
+        XCTAssertEqual(before, after)
+        XCTAssertEqual(after.id, "phone-1")
+    }
+
+    func testSidebarSelectionPolicyPreservesValidSelectionAndNeverReselectsAfterInitial() {
+        let now = Date()
+        let phoneA = ManagedDevice(deviceId: "a", name: "Phone A", deviceType: .phone, isPaired: true, state: .connected, lastSeen: now)
+        let phoneB = ManagedDevice(deviceId: "b", name: "Phone B", deviceType: .phone, isPaired: true, state: .connected, lastSeen: now)
+        let stale = ManagedDevice(deviceId: "old", name: "Phone A", deviceType: .phone, isPaired: true, state: .connected, lastSeen: now)
+
+        // A valid selection is never changed just because device state/snapshot changed.
+        XCTAssertEqual(
+            SidebarSelectionPolicy.reconciledSelection(current: .device("a"), devices: [phoneA, phoneB], canSelectInitial: false),
+            .device("a")
+        )
+        // Non-device pages stay put too.
+        XCTAssertEqual(
+            SidebarSelectionPolicy.reconciledSelection(current: .feed, devices: [phoneA], canSelectInitial: false),
+            .feed
+        )
+        // A selection merged away follows the canonical connected row.
+        XCTAssertEqual(
+            SidebarSelectionPolicy.reconciledSelection(current: .device("old"), devices: [phoneA, phoneB], canSelectInitial: false),
+            .device("a")
+        )
+        // After initial selection, a transient nil is not overwritten by device updates.
+        XCTAssertNil(
+            SidebarSelectionPolicy.reconciledSelection(current: nil, devices: [stale], canSelectInitial: false)
+        )
+        XCTAssertEqual(
+            SidebarSelectionPolicy.reconciledSelection(current: nil, devices: [phoneA], canSelectInitial: true),
+            .device("a")
+        )
+    }
+
+    func testWindowTitlebarInsetReservesNativeToolbarBand() {
+        XCTAssertEqual(WindowChromeMetrics.titlebarHeight, 52)
+    }
 }

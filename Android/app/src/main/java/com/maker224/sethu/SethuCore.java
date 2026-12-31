@@ -2827,15 +2827,7 @@ public final class SethuCore {
             case "lock":
             case "lockdevice": {
                 if (active) {
-                    boolean success = lockDeviceNow();
-                    sendLockState(connection, success);
-                    if (success) {
-                        log("Automation: Remote lock command locked this phone");
-                    } else {
-                        log("Automation: Remote lock failed — enable Sethu Sentinel Device Admin");
-                        postAlertNotification(CHANNEL_PERMISSION, 2402, "Remote lock failed",
-                                "Enable Sethu Sentinel Device Admin in Permissions & Onboarding to allow remote lock.");
-                    }
+                    executeRemoteLock(connection, "Automation");
                 }
                 notifyChanged();
                 break;
@@ -3774,7 +3766,7 @@ public final class SethuCore {
         NotificationChannel alarm = new NotificationChannel(CHANNEL_ALARM, "Find this device", NotificationManager.IMPORTANCE_HIGH);
         NotificationChannel permission = new NotificationChannel(CHANNEL_PERMISSION, "Permission requests", NotificationManager.IMPORTANCE_HIGH);
         NotificationChannel files = new NotificationChannel(CHANNEL_FILES, "File received", NotificationManager.IMPORTANCE_HIGH);
-        permission.setDescription("Prompts to allow contacts sync with your Mac");
+        permission.setDescription("Prompts to allow contacts sync, remote lock setup and other permissions with your Mac");
         files.setDescription("Confirmation when a file from your Mac is received and verified");
         manager.createNotificationChannel(ping);
         manager.createNotificationChannel(mac);
@@ -4817,7 +4809,30 @@ public final class SethuCore {
         }
     }
 
+    /** True when Sethu's Android 9+ lock-screen accessibility service is enabled/connected. */
+    public boolean hasLockAccessibility() {
+        if (Build.VERSION.SDK_INT < 28) return false;
+        if (SethuLockAccessibilityService.isConnected()) return true;
+        try {
+            String enabled = Settings.Secure.getString(app.getContentResolver(),
+                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES);
+            if (enabled == null || enabled.isEmpty()) return false;
+            ComponentName expected = new ComponentName(app, SethuLockAccessibilityService.class);
+            String full = expected.flattenToString();
+            String shortName = expected.flattenToShortString();
+            for (String part : enabled.split(":")) {
+                if (part.equalsIgnoreCase(full) || part.equalsIgnoreCase(shortName)) return true;
+            }
+        } catch (Exception ignored) {
+        }
+        return false;
+    }
+
     public void notifyLockAdminChanged() {
+        notifyChanged();
+    }
+
+    public void notifyLockAccessChanged() {
         notifyChanged();
     }
 
@@ -4830,16 +4845,80 @@ public final class SethuCore {
         }
     }
 
-    private boolean lockDeviceNow() {
-        try {
-            DevicePolicyManager dpm = (DevicePolicyManager) app.getSystemService(Context.DEVICE_POLICY_SERVICE);
-            if (dpm == null) return false;
-            ComponentName admin = new ComponentName(app, SethuDeviceAdminReceiver.class);
-            if (!dpm.isAdminActive(admin)) return false;
-            dpm.lockNow();
-            return true;
-        } catch (Exception e) {
-            return false;
+    private boolean waitForDeviceLocked(long timeoutMs) {
+        long deadline = System.currentTimeMillis() + Math.max(0L, timeoutMs);
+        do {
+            if (isDeviceLocked()) return true;
+            try {
+                Thread.sleep(25L);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                return isDeviceLocked();
+            }
+        } while (System.currentTimeMillis() < deadline);
+        return isDeviceLocked();
+    }
+
+    private static final class LockActionOutcome {
+        final boolean success;
+        final String channel;
+        final String error;
+
+        LockActionOutcome(boolean success, String channel, String error) {
+            this.success = success;
+            this.channel = channel;
+            this.error = error;
+        }
+    }
+
+    /**
+     * Performs a lock request using the preferred available permission:
+     * Android 9+ AccessibilityService GLOBAL_ACTION_LOCK_SCREEN, otherwise
+     * DevicePolicyManager.lockNow() when Device Admin is granted.
+     */
+    private LockActionOutcome performLockNow() {
+        boolean admin = hasDeviceAdmin();
+        String preferred = LockSupport.chooseChannel(
+                Build.VERSION.SDK_INT, SethuLockAccessibilityService.isConnected(), admin);
+        if (LockSupport.CHANNEL_ACCESSIBILITY.equals(preferred)) {
+            if (SethuLockAccessibilityService.lockScreenNow()) {
+                waitForDeviceLocked(700L);
+                return new LockActionOutcome(true, LockSupport.CHANNEL_ACCESSIBILITY, null);
+            }
+            // Accessibility action failed; Device Admin is still a valid fallback.
+            if (!admin) {
+                return new LockActionOutcome(false, LockSupport.CHANNEL_NONE,
+                        LockSupport.ERROR_PERMISSION_REQUIRED);
+            }
+        }
+        if (admin) {
+            try {
+                DevicePolicyManager dpm = (DevicePolicyManager) app.getSystemService(Context.DEVICE_POLICY_SERVICE);
+                ComponentName adminName = new ComponentName(app, SethuDeviceAdminReceiver.class);
+                if (dpm != null && dpm.isAdminActive(adminName)) {
+                    dpm.lockNow();
+                    waitForDeviceLocked(700L);
+                    return new LockActionOutcome(true, LockSupport.CHANNEL_DEVICE_ADMIN, null);
+                }
+            } catch (Exception e) {
+                log("Device Admin lock failed: " + friendlyMessage(e));
+            }
+        }
+        return new LockActionOutcome(false, LockSupport.CHANNEL_NONE,
+                LockSupport.ERROR_PERMISSION_REQUIRED);
+    }
+
+    private void executeRemoteLock(Connection connection, String source) {
+        LockActionOutcome outcome = performLockNow();
+        if (outcome.success) {
+            // Report locked immediately after the accepted lock action so the
+            // Mac flips "Peer unlocked" -> "Peer locked".
+            sendLockState(connection, true, null, true);
+            log(source + ": " + LockSupport.phoneLockSuccessMessage(outcome.channel));
+        } else {
+            sendLockState(connection, false, outcome.error, isDeviceLocked());
+            log("Lock request failed: enable Sethu Lock Screen accessibility or Device Admin on this phone");
+            postLockPermissionPrompt();
         }
     }
 
@@ -4852,27 +4931,67 @@ public final class SethuCore {
         boolean setLocked = legacy || (body != null && body.has("setLocked")
                 && body.optBoolean("setLocked", false));
         if (setLocked) {
-            boolean success = lockDeviceNow();
-            sendLockState(connection, success);
-            if (success) {
-                log("Device locked by remote request");
-            } else {
-                log("Lock request failed: enable Sethu Sentinel Device Admin on this phone");
-                postAlertNotification(CHANNEL_PERMISSION, 2402, "Remote lock failed",
-                        "Enable Sethu Sentinel Device Admin in Permissions & Onboarding to allow remote lock.");
-            }
+            executeRemoteLock(connection, "Remote lock request");
         } else if (requestLocked) {
             sendLockState(connection, null);
         }
     }
 
     private void sendLockState(Connection connection, Boolean lockResult) {
+        sendLockState(connection, lockResult, null, isDeviceLocked());
+    }
+
+    private void sendLockState(Connection connection, Boolean lockResult, String lockError, boolean locked) {
         if (connection == null || connection.closed || !connection.isPaired) return;
         try {
             JSONObject body = new JSONObject();
-            body.put("isLocked", isDeviceLocked());
+            body.put("isLocked", locked);
             if (lockResult != null) body.put("lockResult", lockResult);
-            sendToPaired(connection, packet(NetworkPacket.TYPE_LOCK, body), true);
+            if (lockError != null && !lockError.isEmpty()) body.put("lockError", lockError);
+            // Responses carry solicited lock state; do not drop them based on
+            // a stale capability snapshot.
+            if (!sendToPaired(connection, packet(NetworkPacket.TYPE_LOCK, body), false)) {
+                log("Lock state send failed: connection unavailable");
+            }
+        } catch (Exception e) {
+            log("Lock state send failed: " + friendlyMessage(e));
+        }
+    }
+
+    private void postLockPermissionPrompt() {
+        final String prompt = LockSupport.phonePermissionPrompt();
+        mainHandler.post(() -> {
+            try {
+                Toast.makeText(app, prompt, Toast.LENGTH_LONG).show();
+            } catch (Exception ignored) {}
+        });
+        try {
+            NotificationManager manager = (NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (manager == null) return;
+            Intent settings = new Intent(app, MainActivity.class)
+                    .putExtra(SystemSurfacesSupport.EXTRA_OPEN_TAB, "settings")
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            PendingIntent openSettings = PendingIntent.getActivity(app, 4305, settings,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            Intent accessibility = new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            PendingIntent openAccessibility = PendingIntent.getActivity(app, 4306, accessibility,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+            Notification.Builder builder = Build.VERSION.SDK_INT >= 26
+                    ? new Notification.Builder(app, CHANNEL_PERMISSION) : new Notification.Builder(app);
+            builder.setSmallIcon(R.drawable.ic_stat_sethu)
+                    .setContentTitle("Enable Lock Screen permission")
+                    .setContentText(prompt)
+                    .setStyle(new Notification.BigTextStyle().bigText(prompt))
+                    .setAutoCancel(true)
+                    .setContentIntent(openSettings)
+                    .addAction(new Notification.Action.Builder(
+                            android.graphics.drawable.Icon.createWithResource(app, R.drawable.ic_stat_sethu),
+                            "Open Sethu", openSettings).build())
+                    .addAction(new Notification.Action.Builder(
+                            android.graphics.drawable.Icon.createWithResource(app, R.drawable.ic_stat_sethu),
+                            "Accessibility", openAccessibility).build());
+            manager.notify(2402, builder.build());
         } catch (Exception ignored) {
         }
     }
@@ -7240,6 +7359,7 @@ public final class SethuCore {
             snapshot.contactsPermission = hasContactsPermission();
             snapshot.smsPermission = hasSmsPermissions();
             snapshot.lockDeviceEnabled = hasDeviceAdmin();
+            snapshot.lockAccessibilityEnabled = hasLockAccessibility();
             snapshot.fullStorageAccess = hasFullStorageAccess();
             snapshot.contactsPermissionRequested = contactsPermissionRequested;
             snapshot.localClipboard = lastLocalClipboard;

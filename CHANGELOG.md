@@ -2,6 +2,16 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.2.3] - 2026-12-31
+
+- **macOS titlebar-safe layout:** removed the `MacWindowHeaderBackdrop` overlay with `.ignoresSafeArea(edges: .top)` above the split view (only static window/theme backgrounds ignore safe area now); reserved the 52 pt native toolbar band in sidebar and detail columns and applied `.clipped()` to the sidebar `List` and all detail `ScrollView`s so scrolled rows never appear behind traffic lights or the top-right Refresh button.
+- **Sidebar stability on quick actions:** added lightweight `SidebarDeviceItem` projection (ignores lock `pluginState` churn), `SidebarSelectionPolicy` (preserve valid selection; one-time initial auto-select only), and a fixed-height sidebar status slot so Lock Device and other quick actions never change selection or reset list scroll offset.
+- **Lock Device sender (macOS):** sends exact legacy `kdeconnect.lock.request` `{"setLocked": true}` over active TLS first, falls back to sentinel/automation on send failure, logs every attempt/failure via `os.Logger`, surfaces failures inline, and waits for the peer's `lockResult`/`isLocked` instead of reporting success on send.
+- **Lock Device receiver (Android):** `NetworkPacket.parse` accepts explicit `kdeconnect.lock[.request]` fallback; new `SethuLockAccessibilityService` locks via `GLOBAL_ACTION_LOCK_SCREEN` (Android 9+) with `DevicePolicyManager.lockNow()` fallback; missing permissions reply `lockResult:false` + `lockError:"permission_required"`, log, toast and post an actionable permission notification/settings buttons; successful lock emits `isLocked:true` so macOS shows `Peer locked`.
+- **Permission inline message (macOS):** Android permission failures surface via new `.lockPermissionRequired` event as `Enable Lock Screen permission on CPH1933` inline in Device Detail and the sidebar status.
+- **Tests:** macOS **263/263** XCTest; Android **110/110** JVM tests + `lintRelease` 0 errors; macOS Debug screenshot/click verification. New tests cover exact legacy packet/body, send-failure surfacing, permission-required events/messages, sidebar projection neutrality, selection policy and legacy lock parsing.
+- **Version:** macOS 1.2.3 build 33 / Android 1.2.3 versionCode 33 / Windows 1.2.3.33; fingerprint `a7fbce94f6f3492a2281`.
+
 ## [1.2.2] - 2026-12-31
 
 - **macOS full-width detail + sidebar dedupe:** removed `maxWidth` caps on detail surfaces (device detail/Spatial Bridge, Context Rules, Quick Actions, Transfers, Pasteboard Timeline, Focus Feed, Help) with 20–24 px padding; `DeviceListDeduplicator` collapses duplicate rows by canonical `deviceId` and normalized identity with connected sessions winning over stale offline/disconnected/failed duplicates; vanished selections follow the canonical row.

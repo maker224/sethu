@@ -1,6 +1,7 @@
 import ApplicationServices
 import CoreGraphics
 import Foundation
+import os
 
 public protocol ScreenLocking: Sendable {
     func isLocked() -> Bool
@@ -66,6 +67,7 @@ public final class LockDevicePlugin: PacketPlugin, @unchecked Sendable {
         ]
     )
 
+    private let log = Logger(subsystem: AppInfo.bundleIdentifier, category: "lockdevice")
     private let screenLocker: any ScreenLocking
     private let lock = NSLock()
     private var context: PluginContext?
@@ -118,13 +120,17 @@ public final class LockDevicePlugin: PacketPlugin, @unchecked Sendable {
 
     public func handlePacket(_ packet: NetworkPacket, from deviceId: String) async {
         switch packet.type {
-        case PacketTypes.lock:
+        case PacketTypes.lock, PacketTypes.legacyLock:
             let currentContext = lock.withLock { context }
             if let isLocked = packet.body["isLocked"]?.boolValue {
                 await currentContext?.publish(.lockStateUpdated(deviceId: deviceId, isLocked: isLocked))
             }
             if let result = packet.body["lockResult"]?.boolValue {
                 await currentContext?.publish(.lockResult(deviceId: deviceId, success: result))
+            }
+            if let error = packet.body["lockError"]?.stringValue?.lowercased(),
+               error.contains("permission") {
+                await currentContext?.publish(.lockPermissionRequired(deviceId: deviceId))
             }
         case PacketTypes.lockRequest:
             if packet.body["requestLocked"]?.boolValue == true {
@@ -176,63 +182,75 @@ public final class LockDevicePlugin: PacketPlugin, @unchecked Sendable {
     }
 
     /// Sends the lock command using the best capability the peer advertises:
-    /// `sethu.sentinel.lock.request` first, then `sethu.automation.event`
-    /// (rule `lock`), then the legacy `kdeconnect.lock.request` fallback.
+    /// legacy `kdeconnect.lock.request` (`{"setLocked": true}`) first, then
+    /// `sethu.sentinel.lock.request`, then `sethu.automation.event`
+    /// (`rule: "lock"`). Send attempts and failures are logged with `os.Logger`
+    /// and thrown with enough detail for the UI to surface an inline error.
     public func lockPeer(deviceId: String) async throws {
         guard let currentContext = lock.withLock({ context }) else {
             throw PluginError.notActivated
         }
         let caps = lock.withLock { peerCapabilitiesByDevice[deviceId] }
-        let supportsSentinel = caps?.incoming.contains(PacketTypes.lockRequest) ?? true
-        let supportsAutomation = caps?.incoming.contains(PacketTypes.sethuAutomationEvent) ?? false
-        let supportsLegacy = caps?.incoming.contains(PacketTypes.legacyLockRequest)
-            ?? caps?.outgoing.contains(PacketTypes.legacyLock) ?? false
-        var sent = false
+        let peerIncoming = caps?.incoming
+        let supportsLegacy = caps == nil
+            || peerIncoming?.contains(PacketTypes.legacyLockRequest) == true
+            || caps?.outgoing.contains(PacketTypes.legacyLock) == true
+        let supportsSentinel = caps == nil
+            || peerIncoming?.contains(PacketTypes.lockRequest) == true
+            || caps?.outgoing.contains(PacketTypes.lock) == true
+        let supportsAutomation = caps == nil
+            || peerIncoming?.contains(PacketTypes.sethuAutomationEvent) == true
+
+        enum Channel: String {
+            case legacy = "kdeconnect.lock.request"
+            case sentinel = "sethu.sentinel.lock.request"
+            case automation = "sethu.automation.event"
+        }
+
+        var channels: [Channel] = []
+        if supportsLegacy { channels.append(.legacy) }
+        if supportsSentinel { channels.append(.sentinel) }
+        if supportsAutomation { channels.append(.automation) }
+
         var errors: [String] = []
-        if supportsSentinel {
+        for channel in channels {
             do {
-                let packet = try NetworkPacket(
-                    type: PacketTypes.lockRequest,
-                    body: ["setLocked": .bool(true), "lock": .bool(true)]
-                )
+                let packet: NetworkPacket
+                switch channel {
+                case .legacy:
+                    packet = try NetworkPacket(
+                        type: PacketTypes.legacyLockRequest,
+                        body: ["setLocked": .bool(true)]
+                    )
+                case .sentinel:
+                    packet = try NetworkPacket(
+                        type: PacketTypes.lockRequest,
+                        body: ["setLocked": .bool(true)]
+                    )
+                case .automation:
+                    packet = try NetworkPacket(
+                        type: PacketTypes.sethuAutomationEvent,
+                        body: [
+                            "rule": .string("lock"),
+                            "active": .bool(true),
+                            "timestampMs": .number(Double(Int64(Date().timeIntervalSince1970 * 1000)))
+                        ]
+                    )
+                }
+                log.info("Sending \(channel.rawValue, privacy: .public) lock request to \(deviceId, privacy: .public)")
                 try await currentContext.sendPacket(packet, deviceId)
-                sent = true
+                log.info("Sent \(channel.rawValue, privacy: .public) lock request to \(deviceId, privacy: .public)")
+                return
             } catch {
-                errors.append("sentinel: \(error)")
+                log.error("Lock send via \(channel.rawValue, privacy: .public) failed: \(String(describing: error), privacy: .public)")
+                errors.append("\(channel.rawValue): \(error)")
             }
         }
-        if !sent, supportsAutomation || caps == nil {
-            do {
-                let fallback = try NetworkPacket(
-                    type: PacketTypes.sethuAutomationEvent,
-                    body: [
-                        "rule": .string("lock"),
-                        "active": .bool(true),
-                        "timestampMs": .number(Double(Int64(Date().timeIntervalSince1970 * 1000)))
-                    ]
-                )
-                try await currentContext.sendPacket(fallback, deviceId)
-                sent = true
-            } catch {
-                errors.append("automation: \(error)")
-            }
-        }
-        if !sent, supportsLegacy || caps == nil {
-            do {
-                let legacy = try NetworkPacket(
-                    type: PacketTypes.legacyLockRequest,
-                    body: ["setLocked": .bool(true)]
-                )
-                try await currentContext.sendPacket(legacy, deviceId)
-                sent = true
-            } catch {
-                errors.append("legacy: \(error)")
-            }
-        }
-        guard sent else {
-            throw PluginError.invalidPacket("Lock failed: peer does not advertise a supported lock channel" + (errors.isEmpty ? "" : " (\(errors.joined(separator: "; ")))"))
-        }
-        await currentContext.publish(.lockResult(deviceId: deviceId, success: true))
+        let detail = errors.isEmpty
+            ? "peer does not advertise a supported lock channel"
+            : errors.joined(separator: "; ")
+        log.error("Lock request failed for \(deviceId, privacy: .public): \(detail, privacy: .public)")
+        throw PluginError.invalidPacket("Lock failed: \(detail)")
     }
 
     /// Requests the peer's current lock state.

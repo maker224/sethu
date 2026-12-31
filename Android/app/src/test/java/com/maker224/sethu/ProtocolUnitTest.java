@@ -95,7 +95,8 @@ public final class ProtocolUnitTest {
                 "{\"id\":1}",
                 "{\"id\":1,\"type\":\"evil.packet\",\"body\":{}}",
                 "{\"id\":1,\"type\":\"sethu.pair.PAIR\",\"body\":{}}",
-                "{\"id\":1,\"type\":\"sethu..pair\",\"body\":{}}"
+                "{\"id\":1,\"type\":\"sethu..pair\",\"body\":{}}",
+                "{\"id\":1,\"type\":\"kdeconnect.other\",\"body\":{}}"
         }) {
             try {
                 NetworkPacket.parse(bad);
@@ -104,6 +105,18 @@ public final class ProtocolUnitTest {
                 // expected
             }
         }
+    }
+
+    @Test
+    public void networkPacketAcceptsLegacyLockRequestFallback() throws Exception {
+        JSONObject body = new JSONObject();
+        body.put("setLocked", true);
+        NetworkPacket packet = new NetworkPacket(7L, NetworkPacket.TYPE_LEGACY_LOCK_REQUEST, body);
+        NetworkPacket decoded = NetworkPacket.parse(packet.encodeLine().trim());
+        assertEquals(NetworkPacket.TYPE_LEGACY_LOCK_REQUEST, decoded.type);
+        assertTrue(decoded.body.getBoolean("setLocked"));
+        NetworkPacket state = NetworkPacket.parse("{\"id\":8,\"type\":\"kdeconnect.lock\",\"body\":{}}");
+        assertEquals(NetworkPacket.TYPE_LEGACY_LOCK, state.type);
     }
 
     @Test

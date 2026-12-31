@@ -418,10 +418,17 @@ final class AppModel {
                     let name = devices.first(where: { $0.deviceId == deviceId })?.name ?? "device"
                     manualMessage = "Locked \(name)"
                 } else {
-                    let message = "Lock failed — enable Sethu Sentinel Device Admin on the phone (or Accessibility permission for macOS lock) and try again."
+                    let message = "Lock failed — enable Sethu Sentinel Device Admin or Lock Screen permission on the phone (or Accessibility permission for macOS lock) and try again."
                     manualMessage = message
                     setPluginError(message, for: deviceId)
+                    log.error("Lock failed for \(deviceId, privacy: .public): \(message, privacy: .public)")
                 }
+            case .lockPermissionRequired(let deviceId):
+                let name = devices.first(where: { $0.deviceId == deviceId })?.name
+                let message = LockActionFeedback.permissionRequiredMessage(deviceName: name)
+                manualMessage = message
+                setPluginError(message, for: deviceId)
+                log.error("Lock permission required for \(deviceId, privacy: .public): \(message, privacy: .public)")
             default:
                 break
             }
@@ -743,9 +750,13 @@ final class AppModel {
             do {
                 try await plugin.lockPeer(deviceId: deviceId)
                 clearPluginError(for: deviceId)
-                manualMessage = "Lock requested — enable Device admin on the phone if it does not lock"
+                let name = devices.first(where: { $0.deviceId == deviceId })?.name ?? "device"
+                manualMessage = "Lock request sent to \(name)"
             } catch {
-                failPluginAction(pluginId: "lockdevice", deviceId: deviceId, fallback: "Lock failed: \(error)")
+                let fallback = LockActionFeedback.sendFailureMessage(error)
+                failPluginAction(pluginId: "lockdevice", deviceId: deviceId, fallback: fallback)
+                manualMessage = pluginError(for: deviceId) ?? fallback
+                log.error("Lock send failed for \(deviceId, privacy: .public): \(String(describing: error), privacy: .public)")
             }
         }
     }

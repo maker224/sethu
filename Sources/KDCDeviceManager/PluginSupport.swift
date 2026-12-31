@@ -45,6 +45,7 @@ public enum PluginEvent: Sendable, Equatable {
     case findThisDeviceStopped(deviceId: String)
     case lockStateUpdated(deviceId: String, isLocked: Bool)
     case lockResult(deviceId: String, success: Bool)
+    case lockPermissionRequired(deviceId: String)
     case runCommandListUpdated(deviceId: String, commands: [RunCommand])
     case runCommandOutput(deviceId: String, output: RunCommandOutput)
     case runCommandRejected(deviceId: String, key: String)
@@ -98,6 +99,7 @@ public enum PluginEvent: Sendable, Equatable {
              .findThisDeviceStopped(let deviceId),
              .lockStateUpdated(let deviceId, _),
              .lockResult(let deviceId, _),
+             .lockPermissionRequired(let deviceId),
              .runCommandListUpdated(let deviceId, _),
              .runCommandOutput(let deviceId, _),
              .runCommandRejected(let deviceId, _),

@@ -5,6 +5,7 @@ private final class FindLockRecorder: @unchecked Sendable {
     private let lock = NSLock()
     private var sentPackets: [(NetworkPacket, String)] = []
     private var events: [PluginEvent] = []
+    private var sendFailure: Error?
 
     var context: PluginContext {
         PluginContext(
@@ -12,6 +13,8 @@ private final class FindLockRecorder: @unchecked Sendable {
             localDeviceName: "Local Mac",
             localDeviceType: .desktop,
             sendPacket: { [weak self] packet, deviceId in
+                let failure = self?.lock.withLock { self?.sendFailure }
+                if let failure { throw failure }
                 self?.lock.withLock { self?.sentPackets.append((packet, deviceId)) }
             },
             publish: { [weak self] event in
@@ -27,7 +30,12 @@ private final class FindLockRecorder: @unchecked Sendable {
         lock.withLock {
             sentPackets.removeAll()
             events.removeAll()
+            sendFailure = nil
         }
+    }
+
+    func failSends(with error: Error) {
+        lock.withLock { sendFailure = error }
     }
 }
 
@@ -305,5 +313,99 @@ final class FindLockTests: XCTestCase {
         )
         XCTAssertEqual(locker.lockCallCount, 2)
         XCTAssertTrue(recorder.published.contains(.lockResult(deviceId: deviceId, success: true)))
+    }
+
+    func testLockPeerPrefersLegacyKDEConnectRequestWithSetLockedTrue() async throws {
+        let recorder = FindLockRecorder()
+        let locker = MockScreenLocker()
+        let plugin = LockDevicePlugin(screenLocker: locker)
+        await plugin.activate(context: recorder.context)
+        await plugin.deviceConnected(
+            deviceId: deviceId,
+            peerCapabilities: Capabilities(
+                incoming: [PacketTypes.lock, PacketTypes.lockRequest, PacketTypes.legacyLockRequest],
+                outgoing: [PacketTypes.lock, PacketTypes.lockRequest, PacketTypes.legacyLockRequest, PacketTypes.sethuAutomationEvent]
+            )
+        )
+        recorder.clear()
+
+        try await plugin.lockPeer(deviceId: deviceId)
+        XCTAssertEqual(recorder.sent.count, 1)
+        XCTAssertEqual(recorder.sent[0].type, PacketTypes.legacyLockRequest)
+        XCTAssertEqual(recorder.sent[0].body, ["setLocked": .bool(true)])
+        // Success is confirmed by the peer's lock/lockResult packet, not by merely sending.
+        XCTAssertFalse(recorder.published.contains(.lockResult(deviceId: deviceId, success: true)))
+    }
+
+    func testLockPeerFallsBackWhenPrimarySendFailsAndSurfacesAllErrors() async throws {
+        let recorder = FindLockRecorder()
+        let locker = MockScreenLocker()
+        let plugin = LockDevicePlugin(screenLocker: locker)
+        await plugin.activate(context: recorder.context)
+        await plugin.deviceConnected(
+            deviceId: deviceId,
+            peerCapabilities: Capabilities(
+                incoming: [PacketTypes.legacyLockRequest, PacketTypes.lockRequest],
+                outgoing: [PacketTypes.lock, PacketTypes.lockRequest, PacketTypes.legacyLockRequest]
+            )
+        )
+        recorder.clear()
+        recorder.failSends(with: PluginError.invalidPacket("tls write failed"))
+
+        do {
+            try await plugin.lockPeer(deviceId: deviceId)
+            XCTFail("send failure should surface")
+        } catch {
+            let text = "\(error)"
+            XCTAssertTrue(text.contains("kdeconnect.lock.request"), text)
+            XCTAssertTrue(text.contains("sethu.sentinel.lock.request"), text)
+            XCTAssertTrue(text.contains("tls write failed"), text)
+        }
+        XCTAssertTrue(recorder.sent.isEmpty)
+    }
+
+    func testPermissionRequiredResponseFromAndroidIsPublished() async throws {
+        let recorder = FindLockRecorder()
+        let locker = MockScreenLocker()
+        let plugin = LockDevicePlugin(screenLocker: locker)
+        await plugin.activate(context: recorder.context)
+
+        await plugin.handlePacket(
+            try NetworkPacket(
+                type: PacketTypes.lock,
+                body: [
+                    "isLocked": .bool(false),
+                    "lockResult": .bool(false),
+                    "lockError": .string("permission_required")
+                ]
+            ),
+            from: deviceId
+        )
+        XCTAssertTrue(recorder.published.contains(.lockResult(deviceId: deviceId, success: false)))
+        XCTAssertTrue(recorder.published.contains(.lockPermissionRequired(deviceId: deviceId)))
+        XCTAssertTrue(recorder.published.contains(.lockStateUpdated(deviceId: deviceId, isLocked: false)))
+
+        recorder.clear()
+        await plugin.handlePacket(
+            try NetworkPacket(
+                type: PacketTypes.lock,
+                body: ["isLocked": .bool(true), "lockResult": .bool(true)]
+            ),
+            from: deviceId
+        )
+        XCTAssertTrue(recorder.published.contains(.lockStateUpdated(deviceId: deviceId, isLocked: true)))
+        XCTAssertTrue(recorder.published.contains(.lockResult(deviceId: deviceId, success: true)))
+        XCTAssertFalse(recorder.published.contains(.lockPermissionRequired(deviceId: deviceId)))
+    }
+
+    func testPermissionMessageNamesPeerDevice() {
+        XCTAssertEqual(
+            LockActionFeedback.permissionRequiredMessage(deviceName: "CPH1933"),
+            "Enable Lock Screen permission on CPH1933"
+        )
+        XCTAssertEqual(
+            LockActionFeedback.permissionRequiredMessage(deviceName: " "),
+            "Enable Lock Screen permission on the phone"
+        )
     }
 }

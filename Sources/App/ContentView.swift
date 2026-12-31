@@ -10,19 +10,26 @@ enum SidebarSelection: Hashable {
 
 struct ContentView: View {
     @Bindable var model: AppModel
+    @State private var didInitialSidebarSelection = false
+
+    private var sidebarDevices: [SidebarDeviceItem] {
+        model.devices.map { SidebarDeviceItem(device: $0) }
+    }
 
     var body: some View {
         NavigationSplitView {
             VStack(spacing: 0) {
-                // Keep the Devices header and top selected row safely below
-                // the transparent titlebar traffic lights and sidebar toggle.
+                // Native unified toolbar band: only the static column
+                // background extends behind the traffic lights. Every scroll
+                // row below is clipped out of this reserved titlebar region.
                 Color.clear
-                    .frame(height: 42)
+                    .frame(height: WindowChromeMetrics.titlebarHeight)
                     .frame(maxWidth: .infinity)
+                    .allowsHitTesting(false)
                     .accessibilityHidden(true)
                 List(selection: $model.sidebarSelection) {
                     Section("Devices") {
-                        if model.devices.isEmpty {
+                        if sidebarDevices.isEmpty {
                             VStack(alignment: .leading, spacing: 4) {
                                 Label("No devices yet", systemImage: "iphone")
                                     .foregroundStyle(.secondary)
@@ -33,26 +40,29 @@ struct ContentView: View {
                             }
                             .padding(.vertical, 4)
                         } else {
-                            ForEach(model.devices) { device in
-                                DeviceRow(device: device, isSelected: model.sidebarSelection == .device(device.deviceId))
-                                    .tag(SidebarSelection.device(device.deviceId))
+                            ForEach(sidebarDevices) { device in
+                                DeviceRow(device: device, isSelected: model.sidebarSelection == .device(device.id))
+                                    .tag(SidebarSelection.device(device.id))
                                     .contextMenu {
-                                        if device.state != .connected, device.state != .connecting,
-                                           device.address != nil, device.tcpPort != nil {
-                                            Button("Connect") { model.connect(device.deviceId) }
+                                        if let managed = model.devices.first(where: { $0.deviceId == device.id }),
+                                           managed.state != .connected, managed.state != .connecting,
+                                           managed.address != nil, managed.tcpPort != nil {
+                                            Button("Connect") { model.connect(device.id) }
                                         }
                                         if device.isPaired {
-                                            Button("Unpair", role: .destructive) { model.unpair(device.deviceId) }
+                                            Button("Unpair", role: .destructive) { model.unpair(device.id) }
                                         } else if device.state == .connected {
-                                            Button("Pair") { model.requestPairing(device.deviceId) }
+                                            Button("Pair") { model.requestPairing(device.id) }
                                         }
                                         Divider()
                                         Button("Ping") {
-                                            model.sendPing(device.deviceId, message: "Ping from \(AppInfo.appName)")
+                                            model.sendPing(device.id, message: "Ping from \(AppInfo.appName)")
                                         }
                                         .disabled(device.state != .connected)
-                                        Button(RingActionLabel.title(for: device)) { model.ringPhone(device.deviceId) }
-                                            .disabled(device.state != .connected)
+                                        Button(RingActionLabel.title(deviceType: device.deviceType, deviceName: device.name, fromMac: true)) {
+                                            model.ringPhone(device.id)
+                                        }
+                                        .disabled(device.state != .connected)
                                     }
                             }
                         }
@@ -78,6 +88,7 @@ struct ContentView: View {
                     }
                 }
                 .scrollContentBackground(.hidden)
+                .clipped()
                 Divider()
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Add device by IP")
@@ -118,12 +129,15 @@ struct ContentView: View {
                         }
                         .padding(.top, 2)
                     }
-                    if let message = model.manualMessage {
-                        Text(message)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                    // Fixed-height status slot: lock/quick-action feedback
+                    // updates never resize the sidebar list or reset its scroll.
+                    Text(model.manualMessage ?? " ")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .frame(height: 30, alignment: .topLeading)
+                        .opacity(model.manualMessage == nil ? 0 : 1)
+                        .accessibilityHidden(model.manualMessage == nil)
                     if let error = model.discoveryError {
                         Text(error)
                             .font(.caption)
@@ -152,19 +166,30 @@ struct ContentView: View {
             }
             .navigationSplitViewColumnWidth(min: 280, ideal: 310)
         } detail: {
-            detailView
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background {
-                    if model.preferences.appearance.isLiquidGlass {
-                        ZStack {
-                            Rectangle().fill(.ultraThinMaterial)
-                            ThemeBackground(theme: model.preferences.appearance)
-                        }
-                    } else {
+            VStack(spacing: 0) {
+                // Reserve the native transparent toolbar band so scrolled
+                // detail content stops below the traffic lights and refresh.
+                Color.clear
+                    .frame(height: WindowChromeMetrics.titlebarHeight)
+                    .frame(maxWidth: .infinity)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+                detailView
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .clipped()
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                if model.preferences.appearance.isLiquidGlass {
+                    ZStack {
+                        Rectangle().fill(.ultraThinMaterial)
                         ThemeBackground(theme: model.preferences.appearance)
                     }
+                } else {
+                    ThemeBackground(theme: model.preferences.appearance)
                 }
-                .toolbar { refreshToolbarItem }
+            }
+            .toolbar { refreshToolbarItem }
         }
         .sheet(item: $model.pendingPairing) { pending in
             PairingSheet(model: model, pending: pending)
@@ -188,8 +213,11 @@ struct ContentView: View {
                 .glassCompatibleDefaultButtons(for: model.preferences.appearance)
         }
         .onAppear {
-            if model.sidebarSelection == nil, let first = model.devices.first {
+            if model.sidebarSelection != nil {
+                didInitialSidebarSelection = true
+            } else if !didInitialSidebarSelection, let first = model.devices.first {
                 model.sidebarSelection = .device(first.deviceId)
+                didInitialSidebarSelection = true
             }
             applyRequestedSidebarRoute()
             if case .device(let id) = model.sidebarSelection {
@@ -200,33 +228,34 @@ struct ContentView: View {
             applyRequestedSidebarRoute()
         }
         .onChange(of: model.devices) { _, newDevices in
-            if case .device(let selectedId) = model.sidebarSelection,
-               !newDevices.contains(where: { $0.deviceId == selectedId }) {
-                // The selected row was a stale duplicate merged into its active
-                // session; follow the canonical row instead of showing "Device
-                // not found".
-                if let replacement = newDevices.first(where: { $0.state == .connected }) ?? newDevices.first {
-                    model.sidebarSelection = .device(replacement.deviceId)
-                    model.selectedDeviceId = replacement.deviceId
+            // Existing valid selections are never touched. This keeps quick
+            // action snapshot updates (Lock Device etc.) from changing the
+            // sidebar cursor or forcing a fresh list scroll after first load.
+            let reconciled = SidebarSelectionPolicy.reconciledSelection(
+                current: model.sidebarSelection,
+                devices: newDevices,
+                canSelectInitial: !didInitialSidebarSelection
+            )
+            if reconciled != model.sidebarSelection {
+                model.sidebarSelection = reconciled
+                if case .device(let id)? = reconciled {
+                    didInitialSidebarSelection = true
+                    model.selectedDeviceId = id
                 } else {
-                    model.sidebarSelection = nil
                     model.selectedDeviceId = nil
                 }
-            } else if model.sidebarSelection == nil, let first = newDevices.first {
-                model.sidebarSelection = .device(first.deviceId)
-                model.selectedDeviceId = first.deviceId
             }
         }
         .onChange(of: model.sidebarSelection) { _, newSelection in
+            if newSelection != nil {
+                didInitialSidebarSelection = true
+            }
             model.clearPluginError()
             if case .device(let id) = newSelection {
                 model.selectedDeviceId = id
             } else {
                 model.selectedDeviceId = nil
             }
-        }
-        .overlay(alignment: .top) {
-            MacWindowHeaderBackdrop(theme: model.preferences.appearance)
         }
         .overlay(alignment: .topTrailing) {
             VStack(alignment: .trailing, spacing: 10) {
@@ -319,61 +348,8 @@ struct ContentView: View {
     }
 }
 
-/// Frosted glass scrim behind the transparent macOS titlebar/toolbar. It keeps
-/// the fixed window title and toolbar readable while content scrolls beneath.
-struct MacWindowHeaderBackdrop: View {
-    let theme: AppearanceMode
-
-    var body: some View {
-        ZStack(alignment: .bottom) {
-            Rectangle()
-                .fill(.ultraThinMaterial)
-            if theme.isLiquidGlass {
-                LinearGradient(
-                    colors: [
-                        Color(red: 0.039, green: 0.059, blue: 0.102).opacity(0.55),
-                        Color(red: 0.039, green: 0.059, blue: 0.102).opacity(0.72)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                LinearGradient(
-                    colors: [Color.white.opacity(0.08), Color.white.opacity(0.015)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                Rectangle()
-                    .fill(
-                        LinearGradient(
-                            colors: [Color(red: 0.22, green: 0.74, blue: 0.97).opacity(0.35), Color.white.opacity(0.05)],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                    )
-                    .frame(height: 1)
-            } else {
-                LinearGradient(
-                    colors: [
-                        Color.white.opacity(theme.isDarkLike ? 0.10 : 0.24),
-                        Color.white.opacity(theme.isDarkLike ? 0.02 : 0.06)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                Rectangle()
-                    .fill(Color.black.opacity(theme.isDarkLike ? 0.20 : 0.02))
-                Divider()
-                    .opacity(0.45)
-            }
-        }
-        .frame(height: 54)
-        .ignoresSafeArea(edges: .top)
-        .allowsHitTesting(false)
-    }
-}
-
 struct DeviceRow: View {
-    let device: ManagedDevice
+    let device: SidebarDeviceItem
     var isSelected: Bool = false
 
     var body: some View {
@@ -397,7 +373,7 @@ struct DeviceRow: View {
                 Text(stateLabel)
                     .font(.caption)
                     .foregroundStyle(stateColor)
-                if let battery = device.pluginState.battery {
+                if let battery = device.battery {
                     Label("\(battery.currentCharge)%\(battery.isCharging ? " ⚡" : "")", systemImage: "battery.75")
                         .font(.caption2)
                         .foregroundStyle(isSelected ? Color.white.opacity(0.9) : Color.secondary)
@@ -515,6 +491,7 @@ struct HelpView: View {
             .padding(.vertical, 20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        .clipped()
     }
 }
 

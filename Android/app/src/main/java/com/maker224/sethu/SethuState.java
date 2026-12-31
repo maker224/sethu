@@ -190,6 +190,7 @@ public final class SethuState {
         public boolean contactsPermission = false;
         public boolean smsPermission = false;
         public boolean lockDeviceEnabled = false;
+        public boolean lockAccessibilityEnabled = false;
         public boolean fullStorageAccess = false;
         public boolean contactsPermissionRequested = false;
         public String localClipboard = "";

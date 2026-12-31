@@ -90,7 +90,8 @@ public final class NetworkPacket {
     public static NetworkPacket parse(String line) throws JSONException {
         JSONObject root = new JSONObject(line);
         String type = root.getString("type");
-        if (!type.matches("sethu(\\.[a-z][A-Za-z0-9_]*)+")) {
+        boolean legacyLock = TYPE_LEGACY_LOCK.equals(type) || TYPE_LEGACY_LOCK_REQUEST.equals(type);
+        if (!legacyLock && !type.matches("sethu(\\.[a-z][A-Za-z0-9_]*)+")) {
             throw new JSONException("invalid packet type: " + type);
         }
         long id = root.optLong("id", 0L);
