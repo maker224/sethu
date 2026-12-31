@@ -1562,4 +1562,6 @@ error response (no bundled SFTP server).
 - **Android:** keeps 1.3.1 Light theme; 110/110 JVM tests pass.
 - **macOS tests:** 267/267 XCTest PASS including PersistenceTests Light assertions and normalization; Android lint 0 errors.
 - **Version:** 1.3.2 build 39 / versionCode 39 / Windows 1.3.2.39; fingerprint `db1d213cb412dda84f1a`.
-- **CI/assets:** pending publish.
+- **macOS live UI check:** temporarily selected Light in preferences on installed 1.3.2, captured `/tmp/sethu-mac-light.png` — white cards, ink text, `#2563EB` accents, daylight backdrop and readable switches verified; preferences restored afterward.
+- **Windows tests:** local `dotnet test Sethu.Windows.Core.Tests` 40/40 PASS; App project built cleanly.
+- **Release workflow run `52923143574`:** macOS, Android, Windows and publish all SUCCESS; published `v1.3.2`. Assets: DMG 3,928,531 B `1b00cf89fa1659ebccb4fd69325cb1ca4f01f538136b048b785439c38104f52e`; APK 1,092,863 B `acdc24cba47e0b32fccf3a98db50dea7032d0c14b6c4d3989b7429ddb3c5100e`; preview 45,325,662 B `3a56257d116826c2c74c899cc6216781bd8f14e215ac1ab84e00020de50210d8`; setup 40,545,299 B `a6ef8715213244664869876c08d852ebf27eda6d986503c153e2e1f54a50496a`. Local builds: DMG 3,883,634 B `1658e0075f7af3fa825f3204e6d9a3eb3bc06287c48adc61c65f4004459c880e`; APK 1,092,863 B `32e4246b67c72e7928e94d52cc76058dd7afddd41791c179fbae99ea836d5f14`; fingerprint `db1d213cb412dda84f1a`; local app 1.3.2 (39).
