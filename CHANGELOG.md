@@ -2,6 +2,13 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.2.5] - 2026-12-31
+
+- **macOS sidebar spacing:** removed the manual 52 pt top spacer above `Devices` so native `NavigationSplitView` titlebar safe area provides exact clearance below traffic lights/sidebar toggle.
+- **Sidebar bottom flow:** moved `Add device by IP`, `Manual endpoints`, status and discovery errors into the scrollable sidebar `List` after `Shortcuts` as a compact `SidebarAddDeviceSection`; removed fixed footer/Divider and blank status reservation so manual endpoints are fully visible/scrollable with no bottom void or clipping.
+- **Tests:** macOS **267/267** XCTest; Android **110/110** JVM + lint 0 errors; Debug screenshot verified native top clearance and compact flow.
+- **Version:** macOS 1.2.5 build 35 / Android 1.2.5 versionCode 35 / Windows 1.2.5.35; fingerprint `d699c679b5a4ab2936ac`.
+
 ## [1.2.4] - 2026-12-31
 
 - **Lock Device follow-up fix (macOS sender):** `LockDevicePlugin.lockPeer` now waits for a real peer `lockResult`/`isLocked` response instead of returning after TLS write; silent legacy peers fall through after 1.5 s to `sethu.sentinel.lock.request`, then `sethu.automation.event` (`rule: lock`), with timeout/fallback logging. Old Android generic `lockResult:false` replies and all-channel timeouts now surface the exact inline `Enable Lock Screen permission on <device>` message instead of generic/indefinite status. Works with both older Android builds and the 1.2.3+ Accessibility/Admin receiver.

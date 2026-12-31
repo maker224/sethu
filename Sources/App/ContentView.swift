@@ -15,14 +15,8 @@ struct ContentView: View {
     var body: some View {
         NavigationSplitView {
             VStack(spacing: 0) {
-                // Native unified toolbar band: only the static column
-                // background extends behind the traffic lights. Every scroll
-                // row below is clipped out of this reserved titlebar region.
-                Color.clear
-                    .frame(height: WindowChromeMetrics.titlebarHeight)
-                    .frame(maxWidth: .infinity)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
+                // Native NavigationSplitView titlebar safe area clears the
+                // traffic lights and sidebar toggle; no manual top spacer.
                 List(selection: $model.sidebarSelection) {
                     Section("Devices") {
                         if model.sidebarDevices.isEmpty {
@@ -81,11 +75,13 @@ struct ContentView: View {
                         shortcutRow("Refresh Devices", keys: "⇧⌘R")
                         shortcutRow("Ping Selected Device", keys: "⇧⌘P")
                     }
+                    Section {
+                        SidebarAddDeviceSection(model: model)
+                            .selectionDisabled(true)
+                    }
                 }
                 .scrollContentBackground(.hidden)
                 .clipped()
-                Divider()
-                SidebarFooter(model: model)
             }
             .background {
                 if model.preferences.appearance.isLiquidGlass {
@@ -268,17 +264,17 @@ struct ContentView: View {
 }
 
 
-/// Sidebar footer lives in its own view so status text/manual endpoint
-/// updates never invalidate the `NavigationSplitView` body or its `List`.
-private struct SidebarFooter: View {
+/// Compact add-by-IP / manual-endpoint block placed at the end of the
+/// scrollable sidebar flow (no fixed footer, no clipping, no empty void).
+private struct SidebarAddDeviceSection: View {
     @Bindable var model: AppModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 5) {
             Text("Add device by IP")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
-            HStack {
+            HStack(spacing: 6) {
                 TextField("192.168.1.20", text: $model.manualAddress)
                     .textFieldStyle(.roundedBorder)
                     .onSubmit { model.addManualDevice() }
@@ -311,17 +307,14 @@ private struct SidebarFooter: View {
                         }
                     }
                 }
-                .padding(.top, 2)
             }
-            // Fixed-height status slot: lock/quick-action feedback updates
-            // never resize the sidebar list or reset its scroll offset.
-            Text(model.manualMessage ?? " ")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(2)
-                .frame(height: 30, alignment: .topLeading)
-                .opacity(model.manualMessage == nil ? 0 : 1)
-                .accessibilityHidden(model.manualMessage == nil)
+            if let message = model.manualMessage {
+                Text(message)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let error = model.discoveryError {
                 Text(error)
                     .font(.caption)
@@ -329,7 +322,8 @@ private struct SidebarFooter: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(10)
+        .padding(.vertical, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
