@@ -3,7 +3,7 @@ name: Windows Release
 on:
   push:
     tags:
-      - 'v*'
+      - 'vv*'
 
 permissions:
   contents: write
@@ -28,7 +28,7 @@ jobs:
             echo "Could not determine Windows app version from csproj" >&2
             exit 1
           fi
-          TAG_VERSION="${GITHUB_REF_NAME#v}"
+          TAG_VERSION="${GITHUB_REF_NAME#vv}"
           if [ "$TAG_VERSION" != "$VERSION" ]; then
             echo "Tag ${GITHUB_REF_NAME} does not match Windows version ${VERSION}." >&2
             exit 1
