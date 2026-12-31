@@ -217,16 +217,7 @@ struct SpatialBridgeView: View {
             LocalhostTunnelSection(model: model, device: device)
             ContinuityStudioCard(model: model, device: device)
         }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(.ultraThinMaterial)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(.white.opacity(0.16), lineWidth: 1)
-        )
-        .glassCardOverlay(theme, cornerRadius: 22)
+        .sethuCardStyle(theme, cornerRadius: 22, padding: 16)
     }
 
     private func deviceBadge(icon: String, title: String, subtitle: String, tint: Color) -> some View {
@@ -373,16 +364,7 @@ struct ContextRulesCard: View {
                 }
             }
         }
-        .padding(16)
-        .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(.ultraThinMaterial)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(.white.opacity(0.16), lineWidth: 1)
-        )
-        .glassCardOverlay(theme, cornerRadius: 22)
+        .sethuCardStyle(theme, cornerRadius: 22, padding: 16)
     }
 
     private func ruleRow(title: String, detail: String, isOn: Binding<Bool>) -> some View {

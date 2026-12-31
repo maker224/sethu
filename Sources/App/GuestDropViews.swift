@@ -209,16 +209,7 @@ struct LocalhostTunnelSection: View {
                 }
             }
         }
-        .padding(13)
-        .background(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(.ultraThinMaterial)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(.white.opacity(0.14), lineWidth: 1)
-        )
-        .glassCardOverlay(theme, cornerRadius: 16)
+        .sethuCardStyle(theme, cornerRadius: 16, padding: 13)
     }
 
     private func nonEmpty(_ value: String) -> String? {

@@ -282,6 +282,48 @@ struct ThemeBackground: View {
 // MARK: - Glass surface helpers
 
 extension View {
+    /// Canonical Sethu section-card surface. Every card in the app applies this
+    /// modifier so it expands to the full available width, leads its content,
+    /// and shares the same theme-aware frosted/glass background, rim and shadow.
+    func sethuCardStyle(
+        _ theme: AppearanceMode,
+        cornerRadius: CGFloat = 18,
+        padding: CGFloat = 14,
+        fillOpacity: Double = 0.07
+    ) -> some View {
+        self
+            .padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                if theme.isLiquidGlass {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                            .fill(.ultraThinMaterial)
+                        RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                            .fill(Color.white.opacity(fillOpacity))
+                    }
+                } else {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .fill(theme.cardSurface)
+                }
+            }
+            .overlay {
+                if theme.isLiquidGlass {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .strokeBorder(theme.glassRimGradient, lineWidth: 1)
+                } else {
+                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                        .strokeBorder(theme.cardBorder, lineWidth: 1)
+                }
+            }
+            .shadow(
+                color: Color.black.opacity(theme.isLight ? 0.08 : (theme.isLiquidGlass ? 0.28 : 0.24)),
+                radius: theme.isLight ? 5 : 8,
+                x: 0,
+                y: theme.isLight ? 1 : 3
+            )
+    }
+
     /// Adds the Liquid Glass treatment (translucent ultraThinMaterial + 7%
     /// white fill + directional 1px specular rim) to an existing card/panel.
     @ViewBuilder
@@ -346,30 +388,7 @@ struct ThemedGroupBoxStyle: GroupBoxStyle {
                 .foregroundStyle(theme.isLiquidGlass ? theme.liquidGlassPrimaryText : (theme.isLight ? Color(red: 0.063, green: 0.094, blue: 0.157) : Color.white.opacity(0.94)))
             configuration.content
         }
-        .padding(14)
-        .background {
-            if theme.isLiquidGlass {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(.ultraThinMaterial)
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(Color.white.opacity(0.07))
-                }
-            } else {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(theme.cardSurface)
-            }
-        }
-        .overlay {
-            if theme.isLiquidGlass {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(theme.glassRimGradient, lineWidth: 1)
-            } else {
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .strokeBorder(theme.cardBorder, lineWidth: 1)
-            }
-        }
-        .shadow(color: Color.black.opacity(theme.isLight ? 0.08 : (theme.isLiquidGlass ? 0.28 : 0.24)), radius: theme.isLight ? 5 : 8, x: 0, y: theme.isLight ? 1 : 3)
+        .sethuCardStyle(theme, cornerRadius: 14, padding: 14)
     }
 }
 

@@ -61,6 +61,7 @@ struct FocusFeedView: View {
                                 .foregroundStyle(.secondary)
                         }
                         .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .glassCardOverlay(theme, cornerRadius: 16)
                     }
@@ -124,6 +125,7 @@ struct FocusFeedView: View {
             Spacer(minLength: 0)
         }
         .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -147,6 +149,7 @@ struct FocusFeedView: View {
                 .controlSize(.small)
         }
         .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.indigo.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -220,7 +223,7 @@ struct FocusFeedView: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 360)
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 44)
         .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .glassCardOverlay(theme, cornerRadius: 18)
@@ -261,13 +264,7 @@ struct FocusFeedGroupCard: View {
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .padding(14)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(.white.opacity(0.16), lineWidth: 1)
-        )
-        .glassCardOverlay(theme, cornerRadius: 18)
+        .sethuCardStyle(theme, cornerRadius: 18, padding: 14)
         .animation(.spring(response: 0.36, dampingFraction: 0.78), value: expanded)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(group.appName) group, \(group.unreadCount) notification\(group.unreadCount == 1 ? "" : "s")")

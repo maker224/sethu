@@ -63,14 +63,7 @@ struct SethuServicesView: View {
                 }
             }
         }
-        .padding(16)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(theme.isLight ? Color.black.opacity(0.08) : Color.white.opacity(0.16), lineWidth: 1)
-        )
-        .glassCardOverlay(theme, cornerRadius: 22)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .sethuCardStyle(theme, cornerRadius: 22, padding: 16)
     }
 }
 
@@ -179,6 +172,7 @@ private struct SethuServiceCard: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .strokeBorder(tint.opacity(status.mode == .unavailable ? 0.12 : 0.24), lineWidth: 1)
         )
+        .frame(maxWidth: .infinity, alignment: .leading)
         .opacity(status.mode == .unavailable || status.mode == .disabled ? 0.78 : 1)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(status.service.name), \(status.mode.title) for \(device.name)")

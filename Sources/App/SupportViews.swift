@@ -33,8 +33,7 @@ struct TransfersView: View {
                 } else {
                     ForEach(transfers, id: \.transfer.id) { item in
                         TransferRow(model: model, transfer: item.transfer, deviceName: item.deviceName)
-                            .padding(8)
-                            .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+                            .sethuCardStyle(model.preferences.appearance, cornerRadius: 14, padding: 10)
                     }
                 }
             }
@@ -506,8 +505,9 @@ struct SettingsView: View {
                     .padding(4)
                 }
             }
-            .padding(24)
-            .frame(maxWidth: 780, alignment: .leading)
+            .padding(DetailPaneMetrics.horizontalPadding)
+            .padding(.top, DetailPaneMetrics.topPadding)
+            .padding(.bottom, DetailPaneMetrics.bottomPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .onAppear { loadIdentity() }
@@ -652,8 +652,9 @@ struct OnboardingView: View {
                     .padding(.top, 4)
                 }
             }
-            .padding(24)
-            .frame(maxWidth: 760, alignment: .leading)
+            .padding(DetailPaneMetrics.horizontalPadding)
+            .padding(.top, DetailPaneMetrics.topPadding)
+            .padding(.bottom, DetailPaneMetrics.bottomPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .onAppear {

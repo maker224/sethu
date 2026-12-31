@@ -41,6 +41,7 @@ struct PasteboardTimelineView: View {
                     }
                 }
                 .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(.white.opacity(0.16), lineWidth: 1))
                 .glassCardOverlay(theme, cornerRadius: 14)
@@ -68,6 +69,7 @@ struct PasteboardTimelineView: View {
                             }
                         }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
 
                 HStack(spacing: 14) {
@@ -147,13 +149,13 @@ private struct PasteboardTimelineRow: View {
                 .controlSize(.small)
                 .accessibilityLabel("Copy \(item.kind.rawValue) item")
         }
-        .padding(12)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .strokeBorder(item.kind == .otp ? accent.opacity(0.45) : Color.white.opacity(0.12), lineWidth: 1)
-        )
-        .glassCardOverlay(theme, cornerRadius: 14)
+        .sethuCardStyle(theme, cornerRadius: 14, padding: 12)
+        .overlay {
+            if item.kind == .otp {
+                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                    .strokeBorder(accent.opacity(0.45), lineWidth: 1)
+            }
+        }
     }
 }
 

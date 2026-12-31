@@ -49,16 +49,7 @@ struct ContinuityStudioCard: View {
             Divider().opacity(0.5)
             audioSection
         }
-        .padding(14)
-        .background(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(.ultraThinMaterial)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(.white.opacity(0.14), lineWidth: 1)
-        )
-        .glassCardOverlay(theme, cornerRadius: 18)
+        .sethuCardStyle(theme, cornerRadius: 18, padding: 14)
     }
 
     // MARK: Continuity Camera
