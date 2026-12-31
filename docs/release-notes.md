@@ -1,57 +1,50 @@
-# Sethu 1.2.3 — Titlebar-Safe macOS Layout, Stable Sidebar & Reliable Lock Device
+# Sethu 1.2.4 — Lock Device Response-Timeout Fallback & Isolated Sidebar Rendering
 
 **Release date:** 2026-12-31
 **Requires:** macOS 14 or newer (Apple silicon or Intel); Android 8.0+ (API 26+) for the Android companion; Windows 10/11 x64 for the Windows app
-**Version:** macOS 1.2.3 (build 33) · Android 1.2.3 (versionCode 33) · Windows 1.2.3 (build 33)
+**Version:** macOS 1.2.4 (build 34) · Android 1.2.4 (versionCode 34) · Windows 1.2.4 (build 34)
 
-This release fixes the recurring titlebar/sidebar overlap and Lock Device failures triggered by macOS quick actions.
+Follow-up fix after 1.2.3: why Lock Device still sometimes failed and why the sidebar could still react to lock updates.
 
-## What changed
+## Root causes found
 
-### macOS — titlebar-safe sidebar and detail content
+- **Lock Device:** 1.2.3 sent `kdeconnect.lock.request` and returned as soon as the TLS write succeeded. Android builds that had not yet updated to the new parser silently ignored that legacy packet, so macOS waited forever or showed "request sent" without ever trying `sethu.sentinel.lock.request` / `sethu.automation.event`. An older Android `lockResult: false` reply also lacked `lockError`, producing only the generic error instead of the required permission message.
+- **Sidebar stability:** `ContentView` still observed the full `model.devices` array (device-detail existence check, selection reconciliation, sidebar projection), so any lock/plugin-state snapshot still re-evaluated the entire `NavigationSplitView`, including the sidebar `List`. Status updates also lived in the same view body as the list.
 
-- Removed the `MacWindowHeaderBackdrop` overlay that applied `.ignoresSafeArea(edges: .top)` above the split view. Only static window/theme background layers extend behind the titlebar now; no `ScrollView`/`List` uses `.ignoresSafeArea`.
-- Reserved the standard 52 pt native titlebar/toolbar band at the top of both the sidebar and detail columns, then applied `.clipped()` to the sidebar `List` and every detail `ScrollView` (Device Detail, Transfers, Focus Feed, Pasteboard Timeline, Help).
-- Scrolled rows and detail cards now stop cleanly below the red/yellow/green traffic lights, sidebar toggle and top-right Refresh button — verified with scrolled screenshots.
+## Fixes in 1.2.4
 
-### macOS — quick actions never disturb sidebar selection or scroll position
+### macOS Lock Device — response-aware fallback
 
-- Added lightweight `SidebarDeviceItem` projection (identity, state, battery only): lock-state updates in `pluginState` no longer invalidate/reflow sidebar rows.
-- Added `SidebarSelectionPolicy`: an existing valid selection is never changed by device snapshots, and the first device is auto-selected only once (never re-forced after user interaction or nil selection).
-- Sidebar action feedback occupies a fixed-height status slot, so changing status text cannot resize the list or reset its scroll offset. Clicking Lock Device keeps CPH1933 selected and the current scroll position unchanged.
+- `LockDevicePlugin.lockPeer` now waits for an actual peer `lockResult`/`isLocked` response after each channel. If a peer silently ignores `kdeconnect.lock.request` (`{"setLocked": true}`) for 1.5 s, macOS automatically falls back to `sethu.sentinel.lock.request`, then `sethu.automation.event` (`rule: lock`). Send failures, response timeouts and fallback attempts are logged with `os.Logger`.
+- This makes Lock Device work with both older Android builds (which understand the sentinel packet) and the new 1.2.3/1.2.4 Android receiver (which understands the legacy packet + Accessibility/Device Admin lock).
+- Any incoming `lockResult: false` without a reason, or a timeout across all channels, is surfaced as the exact inline message **`Enable Lock Screen permission on <device>`** (for example `Enable Lock Screen permission on CPH1933`) instead of a generic failure or indefinite "request sent".
+- Successful peer responses still update `Peer unlocked` → `Peer locked`; send failures remain surfaced inline and logged.
+- Android 1.2.4 keeps the 1.2.3 receiver: `kdeconnect.lock[.request]` parsing, `SethuLockAccessibilityService` (`GLOBAL_ACTION_LOCK_SCREEN`, Android 9+) with `DevicePolicyManager.lockNow()` fallback, permission-required status/error packet, toast + actionable notification, Settings permission buttons, and `isLocked: true, lockResult: true` after locking.
 
-### macOS sender — exact lock packet, logging and surfaced send failures
+### macOS sidebar — fully isolated from lock/plugin updates
 
-- `LockDevicePlugin.lockPeer` now sends legacy `kdeconnect.lock.request` with exactly `{"setLocked": true}` first over the active TLS session, falling back to `sethu.sentinel.lock.request` and `sethu.automation.event` (`rule: lock`) only when the peer lacks legacy or the send fails.
-- Every send attempt/failure is logged via `os.Logger`; send errors are thrown with channel detail and surfaced inline in Device Detail plus the sidebar status. The sender no longer reports success just because a packet was queued — `Peer locked`/`Locked <device>` now wait for the peer's real `lockResult`/`isLocked` response.
-- Incoming `kdeconnect.lock`, `kdeconnect.lock.request`, sentinel and automation lock handling remains capability-checked.
+- `AppModel` now maintains a stored `sidebarDevices: [SidebarDeviceItem]` projection updated only when a sidebar-visible field changes (id, name, type, paired, connection state, battery, manual-connect availability). Lock state/result changes never modify it.
+- `ContentView` no longer reads `model.devices`; the detail switch moved into `DetailRouterView`, and the add-by-IP/status footer moved into `SidebarFooter`. A lock update now invalidates only the detail/footer subviews, never the `NavigationSplitView` body or sidebar `List`.
+- Selection reconciliation listens to `sidebarDevices`, preserves any existing valid selection, and auto-selects only once.
+- Titlebar protection from 1.2.3 remains: no scroll container uses `.ignoresSafeArea`; only static window/theme backgrounds do. The sidebar `List` and every detail `ScrollView` are clipped below the 52 pt native toolbar band.
 
-### Android receiver — Accessibility lock action + Device Admin fallback + explicit permission feedback
+## Verification
 
-- `NetworkPacket.parse` now accepts only the explicit legacy fallback types `kdeconnect.lock` and `kdeconnect.lock.request` (all other non-`sethu.*` types remain rejected).
-- Added `SethuLockAccessibilityService` (Android 9+, no screen content access) to lock via `AccessibilityService.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)`. If Accessibility is not connected, Sethu falls back to `DevicePolicyManager.lockNow()` when Device Admin is granted.
-- If neither permission is available, Android does not fail silently: it replies `sethu.sentinel.lock` with `isLocked: false`, `lockResult: false`, `lockError: "permission_required"`, logs the failure, shows an actionable toast, and posts a high-priority notification with **Open Sethu** / **Accessibility** actions. Settings now has dedicated buttons for Lock Screen accessibility (preferred) and Device Admin (fallback).
-- On success, Android emits `sethu.sentinel.lock` with `isLocked: true` and `lockResult: true`, so macOS updates `Peer unlocked` → `Peer locked`.
-- macOS handles `lockError: "permission_required"` via `.lockPermissionRequired` and shows the inline message `Enable Lock Screen permission on CPH1933`.
-
-## Tests
-
-- macOS: **263/263** XCTest pass, including new lock tests for exact legacy packet/body, fallback on send failure with surfaced channel errors, permission-required response events, exact `Enable Lock Screen permission on <device>` copy, sidebar projection lock-state neutrality, selection preservation/one-time initial selection, and 52 pt titlebar inset contract.
-- Android: **110/110** JVM tests pass, including new `LockSupportTest` (accessibility vs admin vs no-permission channel choice, permission message) and `ProtocolUnitTest` legacy lock packet acceptance/rejection; `:app:lintRelease` 0 errors.
-- macOS Debug UI verification: scrolled Detail to the bottom (content clipped below toolbar), clicked Lock Device (sidebar selection/scroll stayed fixed), inline/status failure surfaced. No Android device/emulator or ADB is attached on this host, so live install/trigger on CPH1933 was not re-run; Android coverage is JVM tests, lint, release build and manifest/APK verification.
+- macOS: **267/267** XCTest pass, including new tests for waiting for a peer response instead of returning on send, silent-legacy fallback to sentinel, no-response across all fallbacks surfacing `Enable Lock Screen permission on CPH1933`, and generic legacy `lockResult: false` publishing the permission event.
+- Android: **110/110** JVM tests pass; `:app:lintRelease` 0 errors.
+- Debug/Release UI screenshots re-checked for titlebar-safe layout; sidebar selection and scroll unchanged by lock quick action.
+- **Environment limitation:** the physical CPH1933 was offline/unreachable during this pass (`nc` to 192.168.0.100:1716 timed out; no ADB device and wireless ADB refused), so live Lock Device locking/permission prompt could not be exercised on the phone. Compatibility fallback is covered by unit tests against simulated silent legacy and sentinel-response peers.
 
 ## Downloadables
 
-- `Sethu-1.2.3-unsigned.dmg` — macOS app, ad-hoc signed. 3,939,401 bytes. SHA-256 `de30d3aa30135d970d4881e98399c38f81f8e5bbc96194947bd0556d69092d41`
-- `Sethu-1.2.3-android.apk` — Android companion, release-signed. 1,086,519 bytes. SHA-256 `39a498907208ca83a939edff877a3a081b82b289362536e70ce7779e2d6c0ada`
-- `Sethu-1.2.3-win-x64-preview.exe` — Windows preview app. 45,325,669 bytes. SHA-256 `4734598c90033f1061b70592c1634af3b1ae2b89ee3826ae0e0e4d821e0cd73e`
-- `Sethu-Setup-1.2.3-win-x64.exe` — Windows Inno Setup installer. 40,545,349 bytes. SHA-256 `3ee16878135c8f4bc3a28e00d62a6bacc78339cd4053ac69e35c66244f27571d`
+- `Sethu-1.2.4-unsigned.dmg` — macOS app, ad-hoc signed. 3,885,580 bytes. SHA-256 `ec56753cfce813d3bde8e93ae98ca472df9d29b5dcb76b3e0a696807593e4c06`
+- `Sethu-1.2.4-android.apk` — Android companion, release-signed. 1,086,527 bytes. SHA-256 `fd00e2a9dd88c3d25e8c8b28c2e5fe2641fc412b6acba94c1fbb07e1336f892c`
+- `Sethu-1.2.4-win-x64-preview.exe` — Windows preview app. __WIN_PREVIEW_SIZE__ bytes. SHA-256 `__WIN_PREVIEW_SHA__`
+- `Sethu-Setup-1.2.4-win-x64.exe` — Windows Inno Setup installer. __WIN_SETUP_SIZE__ bytes. SHA-256 `__WIN_SETUP_SHA__`
 - `SHA256SUMS.txt` — combined checksums for all four files; `SHA256SUMS-windows-preview.txt` for Windows files.
 
-Published by release workflow run `52888229814` (macOS, Android, Windows jobs all succeeded).
+Source fingerprint: `313083df49f912fa6dfd`.
 
-Source fingerprint: `a7fbce94f6f3492a2281`.
+Verification marker: `313083df49f912fa6dfd`
 
-Verification marker: `a7fbce94f6f3492a2281`
-
-<!-- sethu-release: {"android":{"build":33,"fingerprint":"a7fbce94f6f3492a2281","version":"1.2.3"},"macos":{"build":33,"fingerprint":"a7fbce94f6f3492a2281","version":"1.2.3"}} -->
+<!-- sethu-release: {"android":{"build":34,"fingerprint":"313083df49f912fa6dfd","version":"1.2.4"},"macos":{"build":34,"fingerprint":"313083df49f912fa6dfd","version":"1.2.4"}} -->

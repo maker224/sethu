@@ -33,6 +33,10 @@ final class AppModel {
 
     var localIdentity: LocalIdentity?
     var devices: [ManagedDevice] = []
+    /// Sidebar-only projection, updated only when a sidebar-visible field
+    /// changes. Lock/plugin state updates therefore never invalidate or scroll
+    /// the sidebar list.
+    var sidebarDevices: [SidebarDeviceItem] = []
     var boundPort: UInt16?
     var discoveryError: String?
     var manualAddress: String = ""
@@ -322,7 +326,7 @@ final class AppModel {
     func refresh() async {
         guard let manager else { return }
         let snapshot = await manager.snapshot()
-        devices = DeviceListDeduplicator.dedupe(snapshot.devices)
+        applyDevices(snapshot.devices)
         boundPort = snapshot.boundPort
         isRunning = snapshot.isRunning
         pluginDescriptors = await manager.pluginDescriptors()
@@ -334,10 +338,21 @@ final class AppModel {
         refreshPermissions()
     }
 
+    private func applyDevices(_ rawDevices: [ManagedDevice]) {
+        let deduped = DeviceListDeduplicator.dedupe(rawDevices)
+        if devices != deduped {
+            devices = deduped
+        }
+        let projected = deduped.map { SidebarDeviceItem(device: $0) }
+        if sidebarDevices != projected {
+            sidebarDevices = projected
+        }
+    }
+
     private func handle(_ event: DeviceManagerEvent) {
         switch event {
         case .snapshot(let snapshot):
-            devices = DeviceListDeduplicator.dedupe(snapshot.devices)
+            applyDevices(snapshot.devices)
             boundPort = snapshot.boundPort
             isRunning = snapshot.isRunning
             if let manager {
@@ -747,13 +762,15 @@ final class AppModel {
                 failPluginAction(pluginId: "lockdevice", deviceId: deviceId, fallback: "Lock Device plugin unavailable")
                 return
             }
+            let name = devices.first(where: { $0.deviceId == deviceId })?.name ?? "device"
             do {
-                try await plugin.lockPeer(deviceId: deviceId)
                 clearPluginError(for: deviceId)
-                let name = devices.first(where: { $0.deviceId == deviceId })?.name ?? "device"
-                manualMessage = "Lock request sent to \(name)"
+                manualMessage = "Lock request sent to \(name)…"
+                try await plugin.lockPeer(deviceId: deviceId)
+                // Peer lockResult/lockState events update the status. Do not
+                // overwrite a response that arrived while lockPeer awaited it.
             } catch {
-                let fallback = LockActionFeedback.sendFailureMessage(error)
+                let fallback = LockActionFeedback.failureMessage(error, deviceName: name)
                 failPluginAction(pluginId: "lockdevice", deviceId: deviceId, fallback: fallback)
                 manualMessage = pluginError(for: deviceId) ?? fallback
                 log.error("Lock send failed for \(deviceId, privacy: .public): \(String(describing: error), privacy: .public)")

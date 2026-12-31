@@ -12,10 +12,6 @@ struct ContentView: View {
     @Bindable var model: AppModel
     @State private var didInitialSidebarSelection = false
 
-    private var sidebarDevices: [SidebarDeviceItem] {
-        model.devices.map { SidebarDeviceItem(device: $0) }
-    }
-
     var body: some View {
         NavigationSplitView {
             VStack(spacing: 0) {
@@ -29,7 +25,7 @@ struct ContentView: View {
                     .accessibilityHidden(true)
                 List(selection: $model.sidebarSelection) {
                     Section("Devices") {
-                        if sidebarDevices.isEmpty {
+                        if model.sidebarDevices.isEmpty {
                             VStack(alignment: .leading, spacing: 4) {
                                 Label("No devices yet", systemImage: "iphone")
                                     .foregroundStyle(.secondary)
@@ -40,13 +36,12 @@ struct ContentView: View {
                             }
                             .padding(.vertical, 4)
                         } else {
-                            ForEach(sidebarDevices) { device in
+                            ForEach(model.sidebarDevices) { device in
                                 DeviceRow(device: device, isSelected: model.sidebarSelection == .device(device.id))
                                     .tag(SidebarSelection.device(device.id))
                                     .contextMenu {
-                                        if let managed = model.devices.first(where: { $0.deviceId == device.id }),
-                                           managed.state != .connected, managed.state != .connecting,
-                                           managed.address != nil, managed.tcpPort != nil {
+                                        if device.state != .connected, device.state != .connecting,
+                                           device.hasConnectAddress {
                                             Button("Connect") { model.connect(device.id) }
                                         }
                                         if device.isPaired {
@@ -90,62 +85,7 @@ struct ContentView: View {
                 .scrollContentBackground(.hidden)
                 .clipped()
                 Divider()
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Add device by IP")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                    HStack {
-                        TextField("192.168.1.20", text: $model.manualAddress)
-                            .textFieldStyle(.roundedBorder)
-                            .onSubmit { model.addManualDevice() }
-                            .accessibilityLabel("Device IP address or host")
-                        Button("Add") { model.addManualDevice() }
-                            .disabled(model.manualAddress.trimmingCharacters(in: .whitespaces).isEmpty)
-                    }
-                    if !model.manualEndpoints.isEmpty {
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text("Manual endpoints")
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.secondary)
-                            ForEach(model.manualEndpoints, id: \.self) { endpoint in
-                                HStack(spacing: 6) {
-                                    Image(systemName: "network")
-                                        .font(.caption)
-                                    Text("\(endpoint.host):\(endpoint.port)")
-                                        .font(.caption.monospaced())
-                                        .lineLimit(1)
-                                        .truncationMode(.middle)
-                                    Spacer(minLength: 4)
-                                    Button {
-                                        model.removeManualEndpoint(endpoint)
-                                    } label: {
-                                        Image(systemName: "xmark.circle.fill")
-                                    }
-                                    .buttonStyle(.plain)
-                                    .help("Remove manual endpoint")
-                                    .accessibilityLabel("Remove manual endpoint \(endpoint.host):\(endpoint.port)")
-                                }
-                            }
-                        }
-                        .padding(.top, 2)
-                    }
-                    // Fixed-height status slot: lock/quick-action feedback
-                    // updates never resize the sidebar list or reset its scroll.
-                    Text(model.manualMessage ?? " ")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                        .frame(height: 30, alignment: .topLeading)
-                        .opacity(model.manualMessage == nil ? 0 : 1)
-                        .accessibilityHidden(model.manualMessage == nil)
-                    if let error = model.discoveryError {
-                        Text(error)
-                            .font(.caption)
-                            .foregroundStyle(.red)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                .padding(10)
+                SidebarFooter(model: model)
             }
             .background {
                 if model.preferences.appearance.isLiquidGlass {
@@ -174,7 +114,7 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
-                detailView
+                DetailRouterView(model: model)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .clipped()
             }
@@ -215,8 +155,8 @@ struct ContentView: View {
         .onAppear {
             if model.sidebarSelection != nil {
                 didInitialSidebarSelection = true
-            } else if !didInitialSidebarSelection, let first = model.devices.first {
-                model.sidebarSelection = .device(first.deviceId)
+            } else if !didInitialSidebarSelection, let first = model.sidebarDevices.first {
+                model.sidebarSelection = .device(first.id)
                 didInitialSidebarSelection = true
             }
             applyRequestedSidebarRoute()
@@ -227,13 +167,12 @@ struct ContentView: View {
         .onChange(of: model.sidebarRouteRequestRevision) { _, _ in
             applyRequestedSidebarRoute()
         }
-        .onChange(of: model.devices) { _, newDevices in
-            // Existing valid selections are never touched. This keeps quick
-            // action snapshot updates (Lock Device etc.) from changing the
-            // sidebar cursor or forcing a fresh list scroll after first load.
+        .onChange(of: model.sidebarDevices) { _, newDevices in
+            // Only sidebar-visible changes reach here; lock/plugin-state
+            // snapshots do not invalidate this view or disturb the list.
             let reconciled = SidebarSelectionPolicy.reconciledSelection(
                 current: model.sidebarSelection,
-                devices: newDevices,
+                sidebarDevices: newDevices,
                 canSelectInitial: !didInitialSidebarSelection
             )
             if reconciled != model.sidebarSelection {
@@ -291,7 +230,7 @@ struct ContentView: View {
         case "pasteboard": model.sidebarSelection = .pasteboard
         case "transfers": model.sidebarSelection = .transfers
         case "bridge":
-            if let first = model.devices.first { model.sidebarSelection = .device(first.deviceId) }
+            if let first = model.sidebarDevices.first { model.sidebarSelection = .device(first.id) }
         default:
             break
         }
@@ -325,8 +264,82 @@ struct ContentView: View {
         .help("Refresh")
     }
 
-    @ViewBuilder
-    private var detailView: some View {
+
+}
+
+
+/// Sidebar footer lives in its own view so status text/manual endpoint
+/// updates never invalidate the `NavigationSplitView` body or its `List`.
+private struct SidebarFooter: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Add device by IP")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            HStack {
+                TextField("192.168.1.20", text: $model.manualAddress)
+                    .textFieldStyle(.roundedBorder)
+                    .onSubmit { model.addManualDevice() }
+                    .accessibilityLabel("Device IP address or host")
+                Button("Add") { model.addManualDevice() }
+                    .disabled(model.manualAddress.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            if !model.manualEndpoints.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Manual endpoints")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    ForEach(model.manualEndpoints, id: \.self) { endpoint in
+                        HStack(spacing: 6) {
+                            Image(systemName: "network")
+                                .font(.caption)
+                            Text("\(endpoint.host):\(endpoint.port)")
+                                .font(.caption.monospaced())
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            Spacer(minLength: 4)
+                            Button {
+                                model.removeManualEndpoint(endpoint)
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                            }
+                            .buttonStyle(.plain)
+                            .help("Remove manual endpoint")
+                            .accessibilityLabel("Remove manual endpoint \(endpoint.host):\(endpoint.port)")
+                        }
+                    }
+                }
+                .padding(.top, 2)
+            }
+            // Fixed-height status slot: lock/quick-action feedback updates
+            // never resize the sidebar list or reset its scroll offset.
+            Text(model.manualMessage ?? " ")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+                .frame(height: 30, alignment: .topLeading)
+                .opacity(model.manualMessage == nil ? 0 : 1)
+                .accessibilityHidden(model.manualMessage == nil)
+            if let error = model.discoveryError {
+                Text(error)
+                    .font(.caption)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(10)
+    }
+}
+
+/// Detail surface observes the full device list independently from the sidebar,
+/// so plugin-state updates (lock results, battery, feed) never re-evaluate or
+/// scroll the sidebar column.
+private struct DetailRouterView: View {
+    @Bindable var model: AppModel
+
+    var body: some View {
         switch model.sidebarSelection {
         case .device(let deviceId):
             if model.devices.contains(where: { $0.deviceId == deviceId }) {
@@ -580,6 +593,7 @@ struct PairingSheet: View {
             state: .disconnected(reason: "Offline")
         )
     ]
+    model.sidebarDevices = model.devices.map { SidebarDeviceItem(device: $0) }
     return ContentView(model: model)
         .frame(width: 1000, height: 660)
 }

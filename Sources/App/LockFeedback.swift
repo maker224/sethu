@@ -18,4 +18,16 @@ enum LockActionFeedback {
     static func sendFailureMessage(_ error: Error) -> String {
         "Lock request could not be sent: \(error)"
     }
+
+    /// A peer that silently ignores the lock packet (for example an older
+    /// Android build rejecting a legacy packet) is treated like missing lock
+    /// permission so the user gets the actionable inline guidance instead of
+    /// an indefinite "request sent" state.
+    static func failureMessage(_ error: Error, deviceName: String?) -> String {
+        let text = String(describing: error).lowercased()
+        if text.contains("no response") || text.contains("timed out") || text.contains("timeout") {
+            return permissionRequiredMessage(deviceName: deviceName)
+        }
+        return sendFailureMessage(error)
+    }
 }

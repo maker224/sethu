@@ -69,12 +69,18 @@ public final class LockDevicePlugin: PacketPlugin, @unchecked Sendable {
 
     private let log = Logger(subsystem: AppInfo.bundleIdentifier, category: "lockdevice")
     private let screenLocker: any ScreenLocking
+    private let lockResponseTimeout: TimeInterval
     private let lock = NSLock()
     private var context: PluginContext?
     private var peerCapabilitiesByDevice: [String: Capabilities] = [:]
+    private var lockResponseCounters: [String: Int] = [:]
 
-    public init(screenLocker: any ScreenLocking = SystemScreenLocker()) {
+    public init(
+        screenLocker: any ScreenLocking = SystemScreenLocker(),
+        lockResponseTimeout: TimeInterval = 1.5
+    ) {
         self.screenLocker = screenLocker
+        self.lockResponseTimeout = max(0, lockResponseTimeout)
     }
 
     public func activate(context: PluginContext) async {
@@ -111,7 +117,10 @@ public final class LockDevicePlugin: PacketPlugin, @unchecked Sendable {
     }
 
     public func deviceDisconnected(deviceId: String) async {
-        lock.withLock { peerCapabilitiesByDevice.removeValue(forKey: deviceId) }
+        lock.withLock {
+            peerCapabilitiesByDevice.removeValue(forKey: deviceId)
+            lockResponseCounters.removeValue(forKey: deviceId)
+        }
     }
 
     public func devicePaired(deviceId: String, peerCapabilities: Capabilities) async {
@@ -122,14 +131,22 @@ public final class LockDevicePlugin: PacketPlugin, @unchecked Sendable {
         switch packet.type {
         case PacketTypes.lock, PacketTypes.legacyLock:
             let currentContext = lock.withLock { context }
+            let hasState = packet.body["isLocked"]?.boolValue != nil
+            let result = packet.body["lockResult"]?.boolValue
+            let lockError = packet.body["lockError"]?.stringValue?.lowercased()
+            if hasState || result != nil {
+                lock.withLock { lockResponseCounters[deviceId, default: 0] += 1 }
+            }
             if let isLocked = packet.body["isLocked"]?.boolValue {
                 await currentContext?.publish(.lockStateUpdated(deviceId: deviceId, isLocked: isLocked))
             }
-            if let result = packet.body["lockResult"]?.boolValue {
+            if let result {
                 await currentContext?.publish(.lockResult(deviceId: deviceId, success: result))
             }
-            if let error = packet.body["lockError"]?.stringValue?.lowercased(),
-               error.contains("permission") {
+            let permissionError = lockError?.contains("permission") == true
+            // Older Android builds replied `lockResult: false` without a
+            // reason; surface the same actionable permission guidance.
+            if permissionError || (result == false && lockError == nil) {
                 await currentContext?.publish(.lockPermissionRequired(deviceId: deviceId))
             }
         case PacketTypes.lockRequest:
@@ -184,8 +201,10 @@ public final class LockDevicePlugin: PacketPlugin, @unchecked Sendable {
     /// Sends the lock command using the best capability the peer advertises:
     /// legacy `kdeconnect.lock.request` (`{"setLocked": true}`) first, then
     /// `sethu.sentinel.lock.request`, then `sethu.automation.event`
-    /// (`rule: "lock"`). Send attempts and failures are logged with `os.Logger`
-    /// and thrown with enough detail for the UI to surface an inline error.
+    /// (`rule: "lock"`). If a peer silently ignores a channel (for example an
+    /// older Android build rejecting a legacy packet), fall through to the next
+    /// channel after `lockResponseTimeout`. Send attempts, timeouts and failures
+    /// are logged and surfaced with enough detail for the UI inline error.
     public func lockPeer(deviceId: String) async throws {
         guard let currentContext = lock.withLock({ context }) else {
             throw PluginError.notActivated
@@ -213,7 +232,10 @@ public final class LockDevicePlugin: PacketPlugin, @unchecked Sendable {
         if supportsAutomation { channels.append(.automation) }
 
         var errors: [String] = []
-        for channel in channels {
+        var sentAny = false
+        var timedOut = false
+        for (index, channel) in channels.enumerated() {
+            let baseline = lock.withLock { lockResponseCounters[deviceId, default: 0] }
             do {
                 let packet: NetworkPacket
                 switch channel {
@@ -239,18 +261,44 @@ public final class LockDevicePlugin: PacketPlugin, @unchecked Sendable {
                 }
                 log.info("Sending \(channel.rawValue, privacy: .public) lock request to \(deviceId, privacy: .public)")
                 try await currentContext.sendPacket(packet, deviceId)
+                sentAny = true
                 log.info("Sent \(channel.rawValue, privacy: .public) lock request to \(deviceId, privacy: .public)")
-                return
             } catch {
                 log.error("Lock send via \(channel.rawValue, privacy: .public) failed: \(String(describing: error), privacy: .public)")
                 errors.append("\(channel.rawValue): \(error)")
+                continue
             }
+
+            let timeout = lock.withLock { lockResponseTimeout }
+            if timeout <= 0 { return }
+            let responded = await waitForLockResponse(deviceId: deviceId, baseline: baseline, timeout: timeout)
+            if responded { return }
+            timedOut = true
+            let hasMore = index < channels.count - 1
+            log.error("No lock response to \(channel.rawValue, privacy: .public) from \(deviceId, privacy: .public) within \(timeout, privacy: .public)s\(hasMore ? ", trying fallback" : "", privacy: .public)")
+            errors.append("\(channel.rawValue): no response within \(timeout)s")
         }
         let detail = errors.isEmpty
             ? "peer does not advertise a supported lock channel"
             : errors.joined(separator: "; ")
+        if sentAny && timedOut {
+            log.error("Lock request got no peer response from \(deviceId, privacy: .public): \(detail, privacy: .public)")
+            throw PluginError.invalidPacket("Lock failed: no response from peer (\(detail))")
+        }
         log.error("Lock request failed for \(deviceId, privacy: .public): \(detail, privacy: .public)")
         throw PluginError.invalidPacket("Lock failed: \(detail)")
+    }
+
+    private func waitForLockResponse(deviceId: String, baseline: Int, timeout: TimeInterval) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if Task.isCancelled { return false }
+            let current = lock.withLock { lockResponseCounters[deviceId, default: 0] }
+            if current > baseline { return true }
+            try? await Task.sleep(nanoseconds: 35_000_000)
+        }
+        let current = lock.withLock { lockResponseCounters[deviceId, default: 0] }
+        return current > baseline
     }
 
     /// Requests the peer's current lock state.

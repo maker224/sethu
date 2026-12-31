@@ -2,6 +2,13 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.2.4] - 2026-12-31
+
+- **Lock Device follow-up fix (macOS sender):** `LockDevicePlugin.lockPeer` now waits for a real peer `lockResult`/`isLocked` response instead of returning after TLS write; silent legacy peers fall through after 1.5 s to `sethu.sentinel.lock.request`, then `sethu.automation.event` (`rule: lock`), with timeout/fallback logging. Old Android generic `lockResult:false` replies and all-channel timeouts now surface the exact inline `Enable Lock Screen permission on <device>` message instead of generic/indefinite status. Works with both older Android builds and the 1.2.3+ Accessibility/Admin receiver.
+- **Sidebar fully isolated from plugin/lock updates (macOS):** stored `sidebarDevices` projection updates only when sidebar-visible fields change; `ContentView` no longer observes `model.devices`; `DetailRouterView` and `SidebarFooter` are separate subviews so lock/plugin snapshots never re-evaluate `NavigationSplitView` or the sidebar `List`. Selection/scroll/focus remain untouched; titlebar 52 pt clipped layout retained.
+- **Tests:** macOS **267/267** XCTest (new peer-response wait, silent-legacy sentinel fallback, no-response permission message, generic legacy failure permission event); Android **110/110** JVM + `lintRelease` 0 errors.
+- **Version:** macOS 1.2.4 build 34 / Android 1.2.4 versionCode 34 / Windows 1.2.4.34; fingerprint `2a43da235ab9623f5fa2`.
+
 ## [1.2.3] - 2026-12-31
 
 - **macOS titlebar-safe layout:** removed the `MacWindowHeaderBackdrop` overlay with `.ignoresSafeArea(edges: .top)` above the split view (only static window/theme backgrounds ignore safe area now); reserved the 52 pt native toolbar band in sidebar and detail columns and applied `.clipped()` to the sidebar `List` and all detail `ScrollView`s so scrolled rows never appear behind traffic lights or the top-right Refresh button.

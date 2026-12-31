@@ -22,6 +22,7 @@ struct SidebarDeviceItem: Identifiable, Equatable, Sendable {
     let isPaired: Bool
     let state: DeviceConnectionState
     let battery: BatteryState?
+    let hasConnectAddress: Bool
 
     init(device: ManagedDevice) {
         self.id = device.deviceId
@@ -30,6 +31,7 @@ struct SidebarDeviceItem: Identifiable, Equatable, Sendable {
         self.isPaired = device.isPaired
         self.state = device.state
         self.battery = device.pluginState.battery
+        self.hasConnectAddress = device.address != nil && device.tcpPort != nil
     }
 }
 
@@ -43,17 +45,29 @@ enum SidebarSelectionPolicy {
         devices: [ManagedDevice],
         canSelectInitial: Bool
     ) -> SidebarSelection? {
+        reconciledSelection(
+            current: current,
+            sidebarDevices: devices.map { SidebarDeviceItem(device: $0) },
+            canSelectInitial: canSelectInitial
+        )
+    }
+
+    static func reconciledSelection(
+        current: SidebarSelection?,
+        sidebarDevices: [SidebarDeviceItem],
+        canSelectInitial: Bool
+    ) -> SidebarSelection? {
         if case .device(let selectedId)? = current {
-            if devices.contains(where: { $0.deviceId == selectedId }) {
+            if sidebarDevices.contains(where: { $0.id == selectedId }) {
                 return current
             }
-            if let replacement = devices.first(where: { $0.state == .connected }) ?? devices.first {
-                return .device(replacement.deviceId)
+            if let replacement = sidebarDevices.first(where: { $0.state == .connected }) ?? sidebarDevices.first {
+                return .device(replacement.id)
             }
             return nil
         }
-        if current == nil, canSelectInitial, let first = devices.first {
-            return .device(first.deviceId)
+        if current == nil, canSelectInitial, let first = sidebarDevices.first {
+            return .device(first.id)
         }
         return current
     }
