@@ -2945,25 +2945,11 @@ public partial class MainWindow : Window
         }
     }
 
-    private static async Task<string> ComputeSha256HexAsync(string path)
-    {
-        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true);
-        var hash = await SHA256.HashDataAsync(stream);
-        return Convert.ToHexString(hash).ToLowerInvariant();
-    }
+    private static Task<string> ComputeSha256HexAsync(string path) =>
+        WindowsUpdateIntegrity.ComputeSha256HexAsync(path);
 
-    private static bool DigestEquals(string? expected, string actual)
-    {
-        if (string.IsNullOrWhiteSpace(expected)) return false;
-        var value = expected.Trim();
-        if (value.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)) value = value[7..];
-        value = value.Trim().ToLowerInvariant();
-        if (value.Length != 64 || !value.All(Uri.IsHexDigit)) return false;
-        var expectedBytes = Encoding.ASCII.GetBytes(value);
-        var actualBytes = Encoding.ASCII.GetBytes(actual.Trim().ToLowerInvariant());
-        return expectedBytes.Length == actualBytes.Length
-            && CryptographicOperations.FixedTimeEquals(expectedBytes, actualBytes);
-    }
+    private static bool DigestEquals(string? expected, string actual) =>
+        WindowsUpdateIntegrity.Sha256DigestEquals(expected, actual);
 
     private static string EscapePowerShell(string value) => value.Replace("'", "''", StringComparison.Ordinal);
 

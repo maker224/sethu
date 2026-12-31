@@ -2097,11 +2097,12 @@ final class AppModel {
     }
 
     private func showOTPBanner(code: String, sourceApp: String) {
-        let banner = OTPBanner(code: code, sourceApp: sourceApp, expiresAt: Date().addingTimeInterval(60))
+        let clearAt = OTPAutoClearPolicy.expirationDate()
+        let banner = OTPBanner(code: code, sourceApp: sourceApp, expiresAt: clearAt)
         otpBanner = banner
         otpDismissTask?.cancel()
         otpDismissTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 60_000_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(OTPAutoClearPolicy.lifetime * 1_000_000_000))
             guard !Task.isCancelled else { return }
             if self?.otpBanner?.id == banner.id { self?.otpBanner = nil }
         }
@@ -2130,11 +2131,16 @@ final class AppModel {
 
     private func scheduleClipboardAutoClear(ifMatching expected: String) {
         clipboardClearTask?.cancel()
+        let clearAt = OTPAutoClearPolicy.expirationDate()
         clipboardClearTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 60_000_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(OTPAutoClearPolicy.lifetime * 1_000_000_000))
             guard !Task.isCancelled else { return }
             let pasteboard = NSPasteboard.general
-            if pasteboard.string(forType: .string) == expected {
+            if OTPAutoClearPolicy.shouldClear(
+                pasteboardText: pasteboard.string(forType: .string),
+                expectedCode: expected,
+                clearAt: clearAt
+            ) {
                 pasteboard.clearContents()
             }
             _ = self

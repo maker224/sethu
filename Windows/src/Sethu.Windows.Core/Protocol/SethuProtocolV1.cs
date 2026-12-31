@@ -142,3 +142,29 @@ public sealed record TunnelAnnouncement(string TunnelId, string Label, int Port,
         return incoming;
     }
 }
+
+
+/// <summary>Release updater SHA-256 verification helpers (fail closed on malformed digests).</summary>
+public static class WindowsUpdateIntegrity
+{
+    public static async Task<string> ComputeSha256HexAsync(string path, CancellationToken ct = default)
+    {
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true);
+        var hash = await System.Security.Cryptography.SHA256.HashDataAsync(stream, ct).ConfigureAwait(false);
+        return Convert.ToHexString(hash).ToLowerInvariant();
+    }
+
+    public static bool Sha256DigestEquals(string? expected, string? actualHex)
+    {
+        if (string.IsNullOrWhiteSpace(expected) || string.IsNullOrWhiteSpace(actualHex)) return false;
+        var value = expected.Trim();
+        if (value.StartsWith("sha256:", StringComparison.OrdinalIgnoreCase)) value = value[7..];
+        value = value.Trim().ToLowerInvariant();
+        var actual = actualHex.Trim().ToLowerInvariant();
+        if (value.Length != 64 || actual.Length != 64) return false;
+        if (!value.All(Uri.IsHexDigit) || !actual.All(Uri.IsHexDigit)) return false;
+        var expectedBytes = System.Text.Encoding.ASCII.GetBytes(value);
+        var actualBytes = System.Text.Encoding.ASCII.GetBytes(actual);
+        return System.Security.Cryptography.CryptographicOperations.FixedTimeEquals(expectedBytes, actualBytes);
+    }
+}

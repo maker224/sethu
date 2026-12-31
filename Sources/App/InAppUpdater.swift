@@ -143,10 +143,8 @@ struct MacUpdateInstaller: UpdateInstalling {
             throw InAppUpdateError.downloadFailed(error.localizedDescription)
         }
 
-        if let digest = release.downloadDigest?.lowercased(), digest.hasPrefix("sha256:") {
-            let expected = String(digest.dropFirst("sha256:".count))
-            let actual = try Self.sha256Hex(of: dmgURL)
-            guard !expected.isEmpty, actual == expected else {
+        if let digest = release.downloadDigest {
+            guard try Self.checksumValid(fileURL: dmgURL, expectedDigest: digest) else {
                 throw InAppUpdateError.checksumMismatch
             }
         }
@@ -281,7 +279,23 @@ struct MacUpdateInstaller: UpdateInstalling {
         return plist
     }
 
-    private static func sha256Hex(of url: URL) throws -> String {
+    /// Verifies a release asset's `sha256:<hex>` digest. When a digest is
+    /// supplied it must be well-formed and match; a nil digest keeps the
+    /// existing code-signature/bundle-metadata fallback path.
+    static func checksumValid(fileURL: URL, expectedDigest: String?) throws -> Bool {
+        guard let raw = expectedDigest?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
+            return true
+        }
+        let lower = raw.lowercased()
+        guard lower.hasPrefix("sha256:") else { return false }
+        let expected = String(lower.dropFirst("sha256:".count))
+        guard expected.count == 64, expected.unicodeScalars.allSatisfy({ $0.value >= 48 && $0.value <= 57 || $0.value >= 97 && $0.value <= 102 }) else {
+            return false
+        }
+        return try sha256Hex(of: fileURL) == expected
+    }
+
+    static func sha256Hex(of url: URL) throws -> String {
         let handle = try FileHandle(forReadingFrom: url)
         defer { try? handle.close() }
         var hasher = SHA256()

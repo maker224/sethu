@@ -246,3 +246,28 @@ public sealed class Phase3ContinuityTests
         Assert.Equal(SethuProtocolV1.AllCapabilities.Count, SethuProtocolV1.AllCapabilities.Distinct().Count());
     }
 }
+
+public sealed class AuditCriticalPathTests
+{
+    [Fact]
+    public async Task WindowsUpdaterSha256DigestVerificationFailsClosed()
+    {
+        var path = Path.Combine(Path.GetTempPath(), "sethu-audit-" + Guid.NewGuid().ToString("N"));
+        await File.WriteAllTextAsync(path, "abc");
+        try
+        {
+            const string shaABC = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+            Assert.Equal(shaABC, await WindowsUpdateIntegrity.ComputeSha256HexAsync(path));
+            Assert.True(WindowsUpdateIntegrity.Sha256DigestEquals("sha256:" + shaABC, shaABC));
+            Assert.True(WindowsUpdateIntegrity.Sha256DigestEquals("SHA256:" + shaABC.ToUpperInvariant(), shaABC.ToUpperInvariant()));
+            Assert.False(WindowsUpdateIntegrity.Sha256DigestEquals("sha256:" + new string('0', 64), shaABC));
+            Assert.False(WindowsUpdateIntegrity.Sha256DigestEquals("sha256:abcd", shaABC));
+            Assert.False(WindowsUpdateIntegrity.Sha256DigestEquals("md5:" + shaABC, shaABC));
+            Assert.False(WindowsUpdateIntegrity.Sha256DigestEquals("sha256:" + new string('z', 64), shaABC));
+            Assert.False(WindowsUpdateIntegrity.Sha256DigestEquals(null, shaABC));
+            Assert.False(WindowsUpdateIntegrity.Sha256DigestEquals("", shaABC));
+            Assert.False(WindowsUpdateIntegrity.Sha256DigestEquals("sha256:" + shaABC, null));
+        }
+        finally { try { File.Delete(path); } catch { } }
+    }
+}
