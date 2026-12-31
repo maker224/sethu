@@ -1533,3 +1533,10 @@ error response (no bundled SFTP server).
 - **Version:** macOS 1.2.5 build 35 / Android 1.2.5 versionCode 35 / Windows 1.2.5.35; fingerprint `d699c679b5a4ab2936ac`.
 - **Release workflow run `52912331001`:** macOS, Android, Windows, publish jobs all SUCCESS; Windows Core 40/40 + silent installer smoke; published `v1.2.5`. Published assets: DMG 3,934,583 B SHA-256 `cd32a33ff3875a31bef24055a3ab6420bddc61ad1e0cbe7b96fbbc6056062c1b`; APK 1,086,507 B SHA-256 `8f3bf0767ec636818de832011134993307e46ab7877555293d0df44e48860980`; preview 45,325,661 B SHA-256 `225a42005aef7686bb6fc2cc379fa59303c0486871468dde5bb33c7e284577ce`; setup 40,546,465 B SHA-256 `6a92bab9857d3420c6c097f9ba58b21ca02e80d4f80e09bdf8724df8e9a61c15`.
 - **Local builds:** DMG 3,884,662 B SHA-256 `462e06a80b7b0837c4fda6784e4ab77455d1d90cce7a0282392075346e31c648`; APK 1,086,507 B SHA-256 `ea919cc3ab7dff171fdeb3f8623103c931df81e5be4455df9c38771715f5d625`; fingerprint `d699c679b5a4ab2936ac`; local `/Applications/Sethu.app` 1.2.5 (35); APK copied/served.
+
+## v1.2.6 — shortcuts moved to Help, sidebar flow tightened (2026-12-31)
+
+- **macOS:** removed sidebar `Shortcuts` section and unused `shortcutRow` helper; Help → Shortcuts now owns Settings (⌘,), Refresh devices (⇧⌘R), Ping selected device (⇧⌘P), Ring/Lock quick-action and Send file/text shortcut guidance with icons. Sidebar goes Devices → Library → compact Add device by IP/Manual endpoints flow; native titlebar safe area retained.
+- **Tests/build:** macOS **267/267** XCTest PASS; Android **110/110** JVM tests PASS (no Android source change), lintRelease 0 errors.
+- **Version:** macOS 1.2.6 build 36 / Android 1.2.6 versionCode 36 / Windows 1.2.6.36; fingerprint `a7a165d52d38079ffb98`.
+- **CI/assets:** pending publish.

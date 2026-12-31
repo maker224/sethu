@@ -48,7 +48,7 @@ public static class WindowsUpdateChecker
         }
         var version = assembly.GetName().Version;
         if (version is not null) return $"{version.Major}.{version.Minor}.{Math.Max(0, version.Build)}";
-        return "1.2.5";
+        return "1.2.6";
     }
 
     /// <summary>Backwards-compatible alias (prefer CurrentVersion).</summary>

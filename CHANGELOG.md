@@ -2,6 +2,13 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.2.6] - 2026-12-31
+
+- **Shortcuts live in Help:** removed the duplicate `Shortcuts` section and `shortcutRow` helper from the macOS sidebar; Help → Shortcuts is now the single home for Settings (⌘,), Refresh devices (⇧⌘R), Ping selected device (⇧⌘P), Ring/Lock quick actions and Send file/text guidance.
+- **Sidebar flow:** sidebar now shows `Devices`, `Library`, then the compact scrollable `Add device by IP` / `Manual endpoints` section directly below; native titlebar safe area and no-clipping flow retained.
+- **Tests:** macOS **267/267** XCTest; Android **110/110** JVM + lint 0 errors.
+- **Version:** macOS 1.2.6 build 36 / Android 1.2.6 versionCode 36 / Windows 1.2.6.36; fingerprint `a7a165d52d38079ffb98`.
+
 ## [1.2.5] - 2026-12-31
 
 - **macOS sidebar spacing:** removed the manual 52 pt top spacer above `Devices` so native `NavigationSplitView` titlebar safe area provides exact clearance below traffic lights/sidebar toggle.

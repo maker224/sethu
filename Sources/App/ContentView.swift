@@ -70,11 +70,6 @@ struct ContentView: View {
                         Label("Help", systemImage: "questionmark.circle")
                             .tag(SidebarSelection.help)
                     }
-                    Section("Shortcuts") {
-                        shortcutRow("Settings", keys: "⌘,")
-                        shortcutRow("Refresh Devices", keys: "⇧⌘R")
-                        shortcutRow("Ping Selected Device", keys: "⇧⌘P")
-                    }
                     Section {
                         SidebarAddDeviceSection(model: model)
                             .selectionDisabled(true)
@@ -198,25 +193,6 @@ struct ContentView: View {
                 FileReceivedGlassHUD(model: model)
             }
         }
-    }
-
-    private func shortcutRow(_ title: String, keys: String) -> some View {
-        HStack(spacing: 8) {
-            Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            Spacer(minLength: 6)
-            Text(keys)
-                .font(.system(.caption2, design: .rounded).weight(.semibold))
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(Color.primary.opacity(0.08), in: RoundedRectangle(cornerRadius: 5, style: .continuous))
-        }
-        .selectionDisabled(true)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(title), shortcut \(keys)")
     }
 
     private func applyRequestedSidebarRoute() {
@@ -487,10 +463,11 @@ struct HelpView: View {
                 }
                 GroupBox("Shortcuts") {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Settings: ⌘,")
-                        Text("Refresh devices: ⇧⌘R")
-                        Text("Ping selected device: ⇧⌘P (when a connected device is selected)")
-                        Text("Send file/text: use the Share panel in the device detail.")
+                        Label("Settings: ⌘,", systemImage: "gearshape")
+                        Label("Refresh devices: ⇧⌘R", systemImage: "arrow.clockwise")
+                        Label("Ping selected device: ⇧⌘P (when a connected device is selected)", systemImage: "bell")
+                        Label("Ring or lock a device: use Sethu Quick Actions in the device detail.", systemImage: "lock")
+                        Label("Send file/text: use the Share panel in the device detail.", systemImage: "paperplane")
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(4)
                 }
             }
