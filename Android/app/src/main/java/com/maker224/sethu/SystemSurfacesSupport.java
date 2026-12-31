@@ -50,6 +50,20 @@ final class SystemSurfacesSupport {
         }
     }
 
+    /** Short, uniform labels for the Quick Settings 2x2 tile-action grid. */
+    static String tileActionGridLabel(String action, String deviceType, String peerName) {
+        switch (normalizeTileAction(action)) {
+            case ACTION_STEP_AWAY: return "Step Away / Lock";
+            case ACTION_DROP: return "Open File Drop";
+            case ACTION_RING: return RingLabelSupport.label(deviceType, peerName);
+            default: return "Push Clipboard";
+        }
+    }
+
+    static String tileActionGridLabel(String action) {
+        return tileActionGridLabel(action, "", "");
+    }
+
     static final class TileState {
         boolean active = false;
         boolean paired = false;

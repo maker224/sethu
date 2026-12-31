@@ -2,6 +2,15 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.3.3] - 2026-12-31
+
+- **Android UI polish:** System Surfaces 2x2 uniform 48dp/14dp tile grid with short labels; all primary/secondary buttons standardized to 48dp min height + 14dp corners + balanced padding; Drop actions reorganized (full-width Send text / link + equal Choose file/Send clipboard row); relay URL input weight(1) with compact 104dp min-width Save relay button.
+- **Permission toggles:** replaced 8 stacked permission buttons with hairline-separated Switch rows (Notification Access, Background Sync, Call Sync & Caller ID, SMS Sync, Contacts Sync, Lock Screen Accessibility, Device Admin Lock, Full Storage SFTP) with live granted state and permission/settings intents; refresh on ON_RESUME.
+- **Copy cleanup:** System Surfaces subtitle shortened; Remote Sync single concise description + self-hosting moved to Help; Drop Handoff/Pasteboard/Received descriptions trimmed and Received uses "Saved to Sethu Downloads".
+- **Bottom nav:** 72dp bar with 8dp vertical padding, navigation-bar inset clearance, persisted Show Bottom Bar Labels toggle (default ON) under Settings → Navigation with icon-only centered mode when OFF.
+- **Tests:** Android **111/111** JVM (new grid label test) + lint 0 errors; macOS 267/267, Windows 40/40 retained.
+- **Version:** macOS 1.3.3 build 40 / Android 1.3.3 versionCode 40 / Windows 1.3.3.40; fingerprint `5b2e30f56cc352760069`.
+
 ## [1.3.2] - 2026-12-31
 
 - **Light theme across all formats:** extended the Android Light theme to macOS (`Preferences → Appearance → Light`, Aqua appearance, daylight backdrop, white cards/ink text/blue default accent, light shadows/borders) and Windows (`Settings → Theme → Light`, Avalonia light theme variant, daylight gradient resources, light Fluent controls/brand accents). Legacy `light`/`daylight` prefs map to Light on all platforms.

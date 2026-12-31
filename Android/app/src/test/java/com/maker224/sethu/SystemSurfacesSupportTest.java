@@ -61,6 +61,14 @@ public final class SystemSurfacesSupportTest {
     }
 
     @Test
+    public void quickSettingsGridLabelsAreUniformAndShort() {
+        assertEquals("Push Clipboard", SystemSurfacesSupport.tileActionGridLabel("clipboard"));
+        assertEquals("Step Away / Lock", SystemSurfacesSupport.tileActionGridLabel("stepAway"));
+        assertEquals("Ring Mac", SystemSurfacesSupport.tileActionGridLabel("ring", "desktop", "MacBook Pro"));
+        assertEquals("Open File Drop", SystemSurfacesSupport.tileActionGridLabel("drop"));
+    }
+
+    @Test
     public void widgetStateSerializesAndDeserializesLosslessly() throws Exception {
         long now = 1_700_000_000_000L;
         SystemSurfacesSupport.WidgetState state = SystemSurfacesSupport.createWidgetState(

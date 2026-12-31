@@ -1,35 +1,63 @@
-# Sethu 1.3.2 — Light Theme Across macOS, Android and Windows
+# Sethu 1.3.3 — Android UI Polish: Uniform Buttons, Permission Toggles & Bottom Bar Controls
 
 **Release date:** 2026-12-31
 **Requires:** macOS 14 or newer (Apple silicon or Intel); Android 8.0+ (API 26+) for the Android companion; Windows 10/11 x64 for the Windows app
-**Version:** macOS 1.3.2 (build 39) · Android 1.3.2 (versionCode 39) · Windows 1.3.2 (build 39)
+**Version:** macOS 1.3.3 (build 40) · Android 1.3.3 (versionCode 40) · Windows 1.3.3 (build 40)
 
-## Light theme in every app format
+## Android UI polish
 
-- **macOS:** added `AppearanceMode.light` (“Light” / “Clean daylight clarity”) to Preferences → Appearance. Uses the `#F4F6FB` / white / `#2563EB` daylight palette, opt-in light gradient backdrop, white cards with soft `#D8E0EE` borders, ink text, automatic Aqua/light system appearance, light-tinted shadows and controls, and blue default accent when White would vanish on light surfaces. Legacy `light`/`daylight` preferences normalize to Light.
-- **Android:** retained the 1.3.1 Light theme (`Settings → Appearance → Light`) with daylight palette, dark system-bar icons, light-aware backdrop glows and bordered swatch.
-- **Windows:** added `Light` (“Clean daylight clarity”) to Settings → Theme. ThemeManager switches Avalonia `ThemeVariant.Light`, a `#F4F6FB` daylight backdrop gradient, white/translucent surfaces, ink/muted text, `#D8E0EE` borders, blue brand accents, light Fluent control resources, and keeps the bridge diagram/status accents readable. `light`/`daylight` preferences normalize to Light.
-- Light theme now works across **macOS, Android and Windows**; no platform is left with a dark-only palette.
+### 1. Uniform button shapes, sizes & relay row
+
+- **System Surfaces** now uses a uniform **2×2 grid** of `48 dp` tall, equal-width rounded tiles (`14 dp` corners) with short labels: **Push Clipboard**, **Step Away / Lock**, **Ring Mac**, **Open File Drop**. Selected tile uses the accent gradient; unselected uses a bordered soft surface.
+- **Global button consistency:** default primary/secondary/danger buttons now share `48 dp` minimum height, `14 dp` corner radius and balanced horizontal padding. Drop’s actions are reorganized into a full-width **Send text / link** button plus an equal 2-button row for **Choose file…** and **Send clipboard**.
+- **Relay row:** URL input takes `weight(1)` at `48 dp` height with an `8 dp` gap; **Save relay** is wrap-content with `minWidth 104 dp`, so the URL field is no longer truncated.
+
+### 2. Permission buttons → live Switch rows
+
+`SETHU SERVICE PERMISSIONS` now has eight native-feeling **Switch rows** separated by subtle hairline dividers:
+
+| Toggle | Subtitle |
+|---|---|
+| Notification Access | Mirror phone notifications to Mac |
+| Background Sync | Disable battery optimization |
+| Call Sync & Caller ID | Mirror incoming calls and status |
+| SMS Sync | Read and send text messages |
+| Contacts Sync | Show contact names on Mac |
+| Lock Screen (Accessibility) | Allow Mac to lock this phone (Android 9+) |
+| Device Admin Lock | Fallback screen lock permission |
+| Full Storage (SFTP) | Share full storage with Sethu Vault |
+
+Switches reflect live OS permission state on every `refresh()` / `ON_RESUME`. Tapping launches the matching runtime permission request or system Settings intent (notification listener, battery optimization, app details, accessibility, device admin, full storage); returning from Settings refreshes all states.
+
+### 3. Trimmed copy & de-duplicated cards
+
+- **System Surfaces** subtitle is now exactly `Single-tap Quick Settings tile action.`
+- **Remote Sync** keeps one concise description: `Sync messages & controls across networks via an encrypted Sethu Relay. File transfers require LAN or Tailscale.` Self-hosting `scripts/sethu-relay.py` instructions moved to **Help & About → Remote Sync Relay**.
+- **Drop cards:** Handoff Inbox, Smart Pasteboard and Received from Mac descriptions are one short sentence each. Received from Mac shows the clean label **Saved to Sethu Downloads** instead of the raw internal path.
+
+### 4. Bottom navigation bar
+
+- Bar height increased to **72 dp** with **8 dp** vertical inner padding; active tab capsule sits inside with breathing room.
+- Bottom margin applies live navigation-bar window insets so the bar clears gesture/3-button navigation.
+- New persisted setting **Settings → Navigation → Show Bottom Bar Labels** (`show_bottom_bar_labels`, default `true`). ON shows icons + labels; OFF hides labels and vertically centers icons inside the active pill.
 
 ## Verification
 
-- macOS: **267/267** XCTest pass including expanded `PersistenceTests` for 8 themes, Light display name/subtitle, `.light` colorScheme and `light`/`daylight` migration.
-- Android: **110/110** JVM tests pass; lint 0 errors.
-- Windows: App project builds cleanly (`dotnet build Sethu.Windows.App.csproj -c Release` succeeded); Core tests run in release CI.
-- Release workflow/build assets updated below.
+- Android JVM tests: **111/111** pass (new `SystemSurfacesSupportTest.quickSettingsGridLabelsAreUniformAndShort`); `lintDebug`/`lintRelease` **0 errors**.
+- Debug + release APK compile; `versionName 1.3.3`, `versionCode 40`.
+- macOS **267/267** XCTest and Windows Core **40/40** retained; release workflow/build updated below.
+- No Android emulator/ADB is available on this host, so standard/compact width and live permission round-trip checks are verified by layout math, lint, JVM tests and APK build rather than on-device screenshots.
 
 ## Downloadables
 
-- `Sethu-1.3.2-unsigned.dmg` — macOS app, ad-hoc signed. 3,928,531 bytes. SHA-256 `1b00cf89fa1659ebccb4fd69325cb1ca4f01f538136b048b785439c38104f52e`
-- `Sethu-1.3.2-android.apk` — Android companion, release-signed. 1,092,863 bytes. SHA-256 `acdc24cba47e0b32fccf3a98db50dea7032d0c14b6c4d3989b7429ddb3c5100e`
-- `Sethu-1.3.2-win-x64-preview.exe` — Windows preview app. 45,325,662 bytes. SHA-256 `3a56257d116826c2c74c899cc6216781bd8f14e215ac1ab84e00020de50210d8`
-- `Sethu-Setup-1.3.2-win-x64.exe` — Windows Inno Setup installer. 40,545,299 bytes. SHA-256 `a6ef8715213244664869876c08d852ebf27eda6d986503c153e2e1f54a50496a`
+- `Sethu-1.3.3-unsigned.dmg` — macOS app, ad-hoc signed. 3,883,605 bytes. SHA-256 `e2c193a0d4082315646680bc4f1d3afb6a16ac28ab5f1bb16c0a31647293ca20`
+- `Sethu-1.3.3-android.apk` — Android companion, release-signed. 1,095,043 bytes. SHA-256 `0aff805aee07bd3ce896de33c5616b71ddd57078e3d75c974c9950472ef13635`
+- `Sethu-1.3.3-win-x64-preview.exe` — Windows preview app. __WIN_PREVIEW_SIZE__ bytes. SHA-256 `__WIN_PREVIEW_SHA__`
+- `Sethu-Setup-1.3.3-win-x64.exe` — Windows Inno Setup installer. __WIN_SETUP_SIZE__ bytes. SHA-256 `__WIN_SETUP_SHA__`
 - `SHA256SUMS.txt` — combined checksums for all four files; `SHA256SUMS-windows-preview.txt` for Windows files.
 
-Published by release workflow run `52923143574` (macOS, Android, Windows and publish jobs all succeeded).
+Source fingerprint: `5b2e30f56cc352760069`.
 
-Source fingerprint: `db1d213cb412dda84f1a`.
+Verification marker: `5b2e30f56cc352760069`
 
-Verification marker: `db1d213cb412dda84f1a`
-
-<!-- sethu-release: {"android":{"build":39,"fingerprint":"db1d213cb412dda84f1a","version":"1.3.2"},"macos":{"build":39,"fingerprint":"db1d213cb412dda84f1a","version":"1.3.2"}} -->
+<!-- sethu-release: {"android":{"build":40,"fingerprint":"5b2e30f56cc352760069","version":"1.3.3"},"macos":{"build":40,"fingerprint":"5b2e30f56cc352760069","version":"1.3.3"}} -->
