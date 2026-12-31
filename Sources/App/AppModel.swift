@@ -87,6 +87,12 @@ final class AppModel {
     var updateIsCurrent: Bool = false
     var availableUpdate: UpdateRelease?
     var showOnboardingGuide: Bool = false
+    // Local-only diagnostics, crash recovery & Safe Mode.
+    var safeModeActive: Bool = false
+    var recentStartupCrashCount: Int = 0
+    var isExportingDiagnostics: Bool = false
+    var diagnosticsStatusMessage: String?
+    var diagnosticsExportPath: String?
     var pasteboardHistory: [PasteboardHistoryItem] = []
     var handoffItems: [HandoffItem] = []
     var otpBanner: OTPBanner?
@@ -181,6 +187,9 @@ final class AppModel {
     @ObservationIgnored private var confirmedIncomingTransferIds: Set<String> = []
     @ObservationIgnored private var clipboardClearTask: Task<Void, Never>?
     @ObservationIgnored private let log = Logger(subsystem: AppInfo.bundleIdentifier, category: "app")
+    @ObservationIgnored private var diagnosticsRuntimeStorage: DiagnosticsRuntime?
+    @ObservationIgnored private var loggedCapabilitySignatures: [String: String] = [:]
+    @ObservationIgnored private var transferLogSignatures: [String: String] = [:]
     @ObservationIgnored private let defaults = UserDefaults.standard
     @ObservationIgnored private let preferencesStore = PreferencesStore.defaultStore()
     @ObservationIgnored private let launchManager = LaunchAtLoginManager()
@@ -202,13 +211,35 @@ final class AppModel {
     }
 
     func start() {
-        KeychainPromptGuard.disableForProcess()
-        MacUpdateInstaller.cleanupStaleArtifacts()
         // start() can be called from applicationDidFinishLaunching and from
         // SwiftUI .task modifiers. Window creation may re-enter start() on the
         // main thread before manager is assigned, which previously created two
         // DeviceManager/DiscoveryService stacks that fought over connections.
         guard manager == nil, !isStarting else { return }
+        let runtime = ensureDiagnosticsRuntime()
+        runtime.installCrashHandler()
+        let startupDecision = runtime.safetyMonitor.beginStartup()
+        safeModeActive = startupDecision.safeMode
+        recentStartupCrashCount = startupDecision.recordedCrashCount
+        if startupDecision.safeMode {
+            runtime.warn(
+                category: "safe_mode",
+                event: "safe_mode.enabled",
+                message: "Safe Mode active after repeated startup crashes",
+                fields: ["startupCrashes": String(startupDecision.recordedCrashCount)]
+            )
+            runtime.recordErrorCode("safe_mode.active")
+            runtime.info(
+                category: "safe_mode",
+                event: "safe_mode.policy",
+                message: "Optional Phase 1-3 modules paused",
+                fields: ["pausedPlugins": SafeModePolicy.pausedPluginIDs.sorted().joined(separator: ",")]
+            )
+        } else {
+            runtime.info(category: "app", event: "app.start", message: "Application startup")
+        }
+        KeychainPromptGuard.disableForProcess()
+        MacUpdateInstaller.cleanupStaleArtifacts()
         isStarting = true
         defer { isStarting = false }
         startPrivateVaultMonitoring()
@@ -298,12 +329,9 @@ final class AppModel {
                 self.handoffPlugin = handoff
                 self.handoffItems = handoff.visibleItems
                 await manager.registerPlugin(handoff)
-                await manager.registerPlugin(BrowserHandoffPlugin())
-                await manager.registerPlugin(DevTunnelPlugin())
-                await manager.registerPlugin(DocumentScannerPlugin())
-                await manager.registerPlugin(AuthApprovalPlugin())
-                await manager.registerPlugin(PrivateVaultPlugin())
-                await manager.registerPlugin(Phase3ContinuityPlugin())
+                if !self.safeModeActive {
+                    await self.registerAdvancedPlugins(on: manager)
+                }
                 let historyStore = FocusFeedStore()
                 self.feedStore = historyStore
                 self.reloadFeedFromStore()
@@ -346,8 +374,24 @@ final class AppModel {
                     try await manager.start()
                     await self.refresh()
                     self.publishActiveMacApp()
+                    runtime.safetyMonitor.markStartupHealthy()
+                    runtime.info(
+                        category: "app",
+                        event: "app.start.completed",
+                        message: "Startup completed",
+                        fields: [
+                            "safeMode": self.safeModeActive ? "true" : "false",
+                            "connectedPeers": String(self.devices.filter { $0.state == .connected }.count)
+                        ]
+                    )
                 } catch {
                     self.setError("Device manager failed to start: \(error)")
+                    runtime.error(
+                        category: "app",
+                        event: "startup.failed",
+                        message: "Device manager failed to start",
+                        fields: ["error": String(describing: error)]
+                    )
                 }
                 self.configureHandoffScreenshotWatcher()
             }
@@ -368,6 +412,12 @@ final class AppModel {
         } catch {
             discoveryError = "Startup failed: \(error)"
             log.error("Startup failed: \(String(describing: error), privacy: .public)")
+            runtime.error(
+                category: "app",
+                event: "startup.failed",
+                message: "Startup failed",
+                fields: ["error": String(describing: error)]
+            )
         }
     }
 
@@ -399,8 +449,219 @@ final class AppModel {
         notificationPlugin = nil
         automationPlugin = nil
         feedStore = nil
+        diagnosticsRuntimeStorage?.info(category: "app", event: "app.stop", message: "Application stop requested")
         Task {
             await currentManager?.stop()
+        }
+    }
+
+    // MARK: - Diagnostics, export & Safe Mode
+
+    private func ensureDiagnosticsRuntime() -> DiagnosticsRuntime {
+        if let diagnosticsRuntimeStorage { return diagnosticsRuntimeStorage }
+        let runtime = DiagnosticsRuntime()
+        diagnosticsRuntimeStorage = runtime
+        return runtime
+    }
+
+    /// Registers the optional Phase 1–3 plugins. Skipped in Safe Mode and
+    /// re-used by Reset Optional Modules to restore normal mode in place.
+    private func registerAdvancedPlugins(on manager: DeviceManager) async {
+        await manager.registerPlugin(BrowserHandoffPlugin())
+        await manager.registerPlugin(DevTunnelPlugin())
+        await manager.registerPlugin(DocumentScannerPlugin())
+        await manager.registerPlugin(AuthApprovalPlugin())
+        await manager.registerPlugin(PrivateVaultPlugin())
+        await manager.registerPlugin(Phase3ContinuityPlugin())
+        diagnosticsRuntimeStorage?.info(
+            category: "safe_mode",
+            event: "modules.registered",
+            message: "Optional Phase 1-3 modules registered"
+        )
+    }
+
+    /// Snapshot used for the local diagnostics bundle. Contains no account
+    /// identifiers, device names, peer addresses or message content.
+    func makeDiagnosticsSummary() -> DiagnosticsSystemSummary {
+        let runtime = ensureDiagnosticsRuntime()
+        let connected = devices.filter { $0.state == .connected }
+        let capabilityNames = Array(Set(
+            connected.flatMap { device in
+                let caps = device.capabilities
+                return (caps?.incoming ?? []) + (caps?.outgoing ?? [])
+            }.filter { $0.hasPrefix("sethu.") }
+        )).sorted()
+        let tlsPinning: String
+        if connected.isEmpty {
+            tlsPinning = "no_active_link"
+        } else if connected.contains(where: { $0.isPaired }) {
+            tlsPinning = "pinned"
+        } else {
+            tlsPinning = "unpaired"
+        }
+        let transport = DiagnosticsTransportClassifier.classify(
+            relayEndpoint: preferences.relayEndpoint,
+            peerAddresses: connected.compactMap(\.address)
+        )
+        let mdnsStatus = discovery?.mdnsStatus ?? (isRunning ? "active" : (discoveryError == nil ? "starting" : "degraded"))
+        let health = DiagnosticsProtocolHealth(
+            mdnsDiscovery: mdnsStatus,
+            tlsPinning: tlsPinning,
+            activeTransport: transport,
+            connectedPeers: connected.count,
+            negotiatedCapabilities: capabilityNames,
+            boundPort: boundPort.map(Int.init),
+            listening: isRunning
+        )
+        let permissions: [String: String] = [
+            "localNetwork": isRunning ? "listening" : "unknown",
+            "accessibility": accessibilityTrusted ? "granted" : "denied",
+            "notifications": notificationAuthorizationStatus,
+            "camera": "prompted_on_use",
+            "microphone": "prompted_on_use"
+        ]
+        return DiagnosticsSystemSummary(
+            generatedAt: DiagnosticsFormat.iso8601(Date()),
+            appVersion: AppInfo.currentVersion,
+            build: AppInfo.currentBuild,
+            platform: "macOS",
+            osVersion: ProcessInfo.processInfo.operatingSystemVersionString,
+            architecture: DiagnosticsFormat.currentArchitecture(),
+            safeMode: safeModeActive,
+            capabilities: capabilityNames,
+            permissions: permissions,
+            lastErrorCodes: runtime.recentErrorCodes(),
+            protocolHealth: health
+        )
+    }
+
+    /// Builds the redacted local ZIP and reveals it in Finder. Nothing is
+    /// uploaded or shared automatically; the user decides whether to attach it.
+    func exportDiagnostics() {
+        guard !isExportingDiagnostics else { return }
+        isExportingDiagnostics = true
+        diagnosticsStatusMessage = "Preparing redacted diagnostics bundle…"
+        let runtime = ensureDiagnosticsRuntime()
+        let summary = makeDiagnosticsSummary()
+        runtime.info(category: "diagnostics", event: "diagnostics.export.requested", message: "Export requested from Help & About")
+        Task { [weak self] in
+            let result = await Task.detached(priority: .utility) {
+                Result { try runtime.buildBundle(summary: summary) }
+            }.value
+            guard let self else { return }
+            self.isExportingDiagnostics = false
+            switch result {
+            case .success(let url):
+                self.diagnosticsExportPath = url.path
+                self.diagnosticsStatusMessage = "Saved \(url.lastPathComponent) in the Diagnostics folder. Choose whether to attach it to a GitHub issue."
+                let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.intValue ?? 0
+                runtime.info(
+                    category: "diagnostics",
+                    event: "diagnostics.export.completed",
+                    message: "Diagnostics bundle written",
+                    fields: ["bytes": String(size)]
+                )
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            case .failure(let error):
+                self.diagnosticsStatusMessage = "Diagnostics export failed: \(error.localizedDescription)"
+                runtime.error(
+                    category: "diagnostics",
+                    event: "diagnostics.export.failed",
+                    message: "Diagnostics bundle export failed",
+                    fields: ["error": String(describing: error)]
+                )
+            }
+        }
+    }
+
+    /// One-click recovery from the Safe Mode banner: clears crash history,
+    /// disables Safe Mode, resets optional Phase 1–3 preferences and registers
+    /// the paused modules again without restarting the app.
+    func resetOptionalModules() {
+        let runtime = ensureDiagnosticsRuntime()
+        runtime.safetyMonitor.resetOptionalModules()
+        safeModeActive = false
+        recentStartupCrashCount = 0
+
+        if cameraStreamActive { stopCameraStream() }
+        stopSeamlessInput()
+        setProximityAutoWake(false)
+        if audioBridgePhase != "idle" { stopAudioBridge() }
+        stopLocalTunnel(notifyPeer: false)
+        stopGuestDrop()
+        seamlessEdgeSetting = "off"
+        proximityAutoWakeEnabled = false
+        preferences.seamlessScreenEdge = "off"
+        preferences.proximityAutoWake = false
+        try? preferencesStore.save(preferences)
+        diagnosticsStatusMessage = "Optional modules reset. Pairing, Bridge and advanced modules are active again."
+        runtime.info(category: "safe_mode", event: "safe_mode.reset", message: "User reset optional modules and exited Safe Mode")
+
+        guard let manager else { return }
+        Task { [weak self] in
+            guard let self else { return }
+            await self.registerAdvancedPlugins(on: manager)
+            await self.refresh()
+        }
+    }
+
+    private func recordCapabilityNegotiation(in snapshot: DeviceManagerSnapshot) {
+        guard let runtime = diagnosticsRuntimeStorage else { return }
+        var activeIDs = Set<String>()
+        for device in snapshot.devices where device.state == .connected {
+            activeIDs.insert(device.deviceId)
+            guard let caps = device.capabilities else { continue }
+            let names = Array(Set((caps.incoming + caps.outgoing).filter { $0.hasPrefix("sethu.") })).sorted()
+            guard !names.isEmpty else { continue }
+            let signature = names.joined(separator: ",")
+            if loggedCapabilitySignatures[device.deviceId] != signature {
+                loggedCapabilitySignatures[device.deviceId] = signature
+                runtime.info(
+                    category: "capabilities",
+                    event: "capabilities.negotiated",
+                    message: "sethu.v1 capabilities negotiated",
+                    fields: [
+                        "peer": runtime.redactor.peerAlias(for: device.deviceId),
+                        "count": String(names.count),
+                        "capabilities": signature
+                    ]
+                )
+            }
+        }
+        for deviceID in loggedCapabilitySignatures.keys where !activeIDs.contains(deviceID) {
+            loggedCapabilitySignatures.removeValue(forKey: deviceID)
+        }
+    }
+
+    private func recordTransferDiagnostics(deviceId: String, transfer: ShareTransfer) {
+        guard let runtime = diagnosticsRuntimeStorage else { return }
+        let state: String
+        var isFailure = false
+        switch transfer.state {
+        case .inProgress: state = "in_progress"
+        case .completed: state = "completed"
+        case .failed: state = "failed"; isFailure = true
+        case .cancelled: state = "cancelled"
+        }
+        let total = max(Int64(1), transfer.totalBytes)
+        let bucket = Int((Double(transfer.bytesTransferred) / Double(total)) * 10.0)
+        let signature = "\(state)|\(bucket)"
+        guard transferLogSignatures[transfer.id] != signature else { return }
+        transferLogSignatures[transfer.id] = signature
+        if transferLogSignatures.count > 200 { transferLogSignatures.removeAll() }
+        let fields = [
+            "peer": runtime.redactor.peerAlias(for: deviceId),
+            "direction": transfer.direction.rawValue,
+            "state": state,
+            "bytesTransferred": String(transfer.bytesTransferred),
+            "totalBytes": String(transfer.totalBytes),
+            "paused": transfer.isPaused == true ? "true" : "false"
+        ]
+        if isFailure {
+            runtime.error(category: "transfer", event: "transfer.state", message: "Transfer failed", fields: fields)
+            runtime.recordErrorCode("transfer.failed")
+        } else {
+            runtime.info(category: "transfer", event: "transfer.state", message: "Transfer state changed", fields: fields)
         }
     }
 
@@ -433,6 +694,7 @@ final class AppModel {
     }
 
     private func handle(_ event: DeviceManagerEvent) {
+        let diagnostics = diagnosticsRuntimeStorage
         switch event {
         case .snapshot(let snapshot):
             applyDevices(snapshot.devices)
@@ -441,9 +703,23 @@ final class AppModel {
             if let manager {
                 pluginSettingsMap = (try? manager.pluginSettings.allSettings()) ?? [:]
             }
+            recordCapabilityNegotiation(in: snapshot)
         case .deviceConnected(let deviceId, let identity, let isPaired):
             clearPluginError(for: deviceId)
             log.info("Connected to \(deviceId, privacy: .public) (\(identity.deviceName, privacy: .public), paired: \(isPaired, privacy: .public))")
+            let alias = diagnostics?.redactor.peerAlias(for: deviceId) ?? "<lan-peer>"
+            diagnostics?.info(
+                category: "transport",
+                event: "transport.handshake.completed",
+                message: "Mutual TLS handshake completed",
+                fields: ["peer": alias, "tls": "mutual-1.2", "pinned": isPaired ? "true" : "false", "paired": isPaired ? "true" : "false"]
+            )
+            diagnostics?.info(
+                category: "transport",
+                event: "transport.connected",
+                message: "Device link connected",
+                fields: ["peer": alias]
+            )
             // Re-read the manager snapshot so the Connection panel never stays
             // on a stale "waiting" state after the link is live.
             Task { [weak self] in await self?.refresh() }
@@ -453,31 +729,78 @@ final class AppModel {
                 stopLocalTunnel()
             }
             handlePhase3Disconnect(deviceId: deviceId)
+            loggedCapabilitySignatures.removeValue(forKey: deviceId)
+            diagnostics?.warn(
+                category: "transport",
+                event: "transport.disconnected",
+                message: reason ?? "Connection closed",
+                fields: ["peer": diagnostics?.redactor.peerAlias(for: deviceId) ?? "<lan-peer>"]
+            )
             log.info("Disconnected from \(deviceId, privacy: .public): \(reason ?? "unknown", privacy: .public)")
             Task { [weak self] in await self?.refresh() }
+        case .reconnectScheduled(let deviceId, let attempt, let delay):
+            diagnostics?.debug(
+                category: "transport",
+                event: "transport.reconnect.scheduled",
+                fields: [
+                    "peer": diagnostics?.redactor.peerAlias(for: deviceId) ?? "<lan-peer>",
+                    "attempt": String(attempt),
+                    "delaySeconds": String(format: "%.1f", delay)
+                ]
+            )
         case .pairingRequest(let deviceId, let code, let deadline, let incoming):
             pendingPairing = PendingPairing(deviceId: deviceId, code: code, deadline: deadline, incoming: incoming)
+            diagnostics?.info(
+                category: "pairing",
+                event: "pairing.requested",
+                message: "Pairing request received",
+                fields: ["peer": diagnostics?.redactor.peerAlias(for: deviceId) ?? "<lan-peer>", "incoming": incoming ? "true" : "false"]
+            )
         case .pairingCompleted(let device):
             if pendingPairing?.deviceId == device.deviceId { pendingPairing = nil }
             clearPluginError(for: device.deviceId)
             manualMessage = "Paired with \(device.name)"
+            diagnostics?.info(
+                category: "pairing",
+                event: "pairing.completed",
+                message: "Pairing completed with pinned certificate",
+                fields: ["peer": diagnostics?.redactor.peerAlias(for: device.deviceId) ?? "<lan-peer>"]
+            )
         case .pairingRejected(let deviceId):
             if pendingPairing?.deviceId == deviceId { pendingPairing = nil }
             manualMessage = "Pairing rejected by \(deviceId.prefix(8))…"
+            diagnostics?.warn(category: "pairing", event: "pairing.rejected", message: "Pairing rejected", fields: ["peer": diagnostics?.redactor.peerAlias(for: deviceId) ?? "<lan-peer>"])
+            diagnostics?.recordErrorCode("pairing.rejected")
         case .pairingTimedOut(let deviceId):
             if pendingPairing?.deviceId == deviceId { pendingPairing = nil }
             manualMessage = "Pairing with \(deviceId.prefix(8))… timed out"
+            diagnostics?.warn(category: "pairing", event: "pairing.timeout", message: "Pairing timed out", fields: ["peer": diagnostics?.redactor.peerAlias(for: deviceId) ?? "<lan-peer>"])
+            diagnostics?.recordErrorCode("pairing.timeout")
         case .unpaired(let deviceId):
             if pendingPairing?.deviceId == deviceId { pendingPairing = nil }
             clearPluginError(for: deviceId)
+            loggedCapabilitySignatures.removeValue(forKey: deviceId)
             purgePeerData(deviceId: deviceId)
             manualMessage = "Unpaired \(deviceId.prefix(8))…"
+            diagnostics?.info(category: "pairing", event: "pairing.unpaired", fields: ["peer": diagnostics?.redactor.peerAlias(for: deviceId) ?? "<lan-peer>"])
         case .pluginEvent(let pluginEvent):
             switch pluginEvent {
             case .pluginError(let deviceId, let pluginId, let message):
                 setPluginError("\(pluginId): \(message)", for: deviceId)
+                diagnostics?.error(
+                    category: "plugin",
+                    event: "plugin.error",
+                    message: message,
+                    fields: ["plugin": pluginId, "peer": diagnostics?.redactor.peerAlias(for: deviceId) ?? "<lan-peer>"]
+                )
+                diagnostics?.recordErrorCode("\(pluginId).error")
             case .pasteboardItemAdded(_, let item):
                 mergePasteboardItem(item)
+                if item.kind == .otp {
+                    diagnostics?.info(category: "clipboard", event: "clipboard.otp.detected", message: "OTP detected for HUD; value not logged", fields: ["autoClearSeconds": "60"])
+                } else {
+                    diagnostics?.info(category: "clipboard", event: "clipboard.item.added", message: "Clipboard timeline item added; content not logged", fields: ["kind": item.kind.rawValue, "characters": String(item.text.count)])
+                }
             case .otpDetected(_, let code, let sourceApp):
                 showOTPBanner(code: code, sourceApp: sourceApp)
             case .automationLog(_, let entry):
@@ -501,6 +824,7 @@ final class AppModel {
                     await self?.notificationPlugin?.withdrawSuppressedPresented()
                 }
             case .notificationReceived(_, let notification):
+                diagnostics?.debug(category: "notification", event: "notification.received", message: "Notification mirrored; content not logged", fields: ["hasActions": notification.actions.isEmpty ? "false" : "true"])
                 feedStore?.saveNotification(notification)
                 reloadFeedFromStore()
                 if automationPlugin?.shouldSuppressNotifications(deviceId: notification.deviceId) == true {
@@ -526,6 +850,7 @@ final class AppModel {
                 )
                 manualMessage = "Continue on Mac: \(title ?? url.host ?? url.absoluteString)"
                 log.info("Browser handoff from \(name, privacy: .public): \(url.absoluteString, privacy: .public)")
+                diagnostics?.info(category: "handoff", event: "browser.handoff.received", message: "Browser tab URL received; value not logged", fields: ["peer": diagnostics?.redactor.peerAlias(for: deviceId) ?? "<lan-peer>"])
             case .scanStatusReceived(_, let status):
                 handleScanStatus(status)
             case .scanResultReceived(_, let scanId, let filename, let ocrText, _, _):
@@ -534,6 +859,7 @@ final class AppModel {
                 handleAuthApprovalResponse(deviceId: deviceId, response: response)
             case .privateVaultSyncReceived(_, let entries):
                 log.info("Private Vault sync manifest validated: \(entries.count) entries")
+                diagnostics?.info(category: "vault", event: "vault.private.sync", message: "Private Vault sync manifest validated", fields: ["entries": String(entries.count)])
             case .cameraStreamStatusReceived(_, let state, let message):
                 handleCameraStreamStatus(state: state, message: message)
             case .cameraFrameReceived(_, let jpeg, _, _):
@@ -579,7 +905,8 @@ final class AppModel {
             }
         case .error(let message):
             discoveryError = message
-        case .reconnectScheduled, .packetRouted:
+            diagnostics?.error(category: "transport", event: "transport.error", message: message)
+        case .packetRouted:
             break
         }
     }
@@ -909,6 +1236,7 @@ final class AppModel {
     }
 
     private func handleShareTransferEvent(deviceId: String, transfer: ShareTransfer) {
+        recordTransferDiagnostics(deviceId: deviceId, transfer: transfer)
         let deviceName = devices.first(where: { $0.deviceId == deviceId })?.name ?? "device"
         switch transfer.direction {
         case .incoming:
@@ -1031,6 +1359,10 @@ final class AppModel {
     }
 
     func startGuestDrop() {
+        if safeModeActive {
+            manualMessage = "Safe Mode: Guest Drop is paused. Tap Reset Optional Modules in Help & About."
+            return
+        }
         if guestDropActive, guestDropPortal?.isActive == true {
             guestDropURL = guestDropPortal?.url ?? guestDropURL
             showGuestDropSheet = true
@@ -1084,6 +1416,10 @@ final class AppModel {
     }
 
     func startLocalTunnel(portText: String, label: String, deviceId: String) {
+        if safeModeActive {
+            manualMessage = "Safe Mode: Localhost Tunnel is paused. Tap Reset Optional Modules in Help & About."
+            return
+        }
         guard let device = devices.first(where: { $0.deviceId == deviceId }) else { return }
         let trimmedPort = portText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let port = Int(trimmedPort), (1...65535).contains(port) else {
@@ -1511,6 +1847,10 @@ final class AppModel {
     // Continuity Camera
 
     func startCameraStream(deviceId: String) {
+        if safeModeActive {
+            manualMessage = "Safe Mode: Continuity Camera is paused. Tap Reset Optional Modules in Help & About."
+            return
+        }
         guard peerSupports(PacketTypes.mediaCameraStart, deviceId: deviceId) else {
             manualMessage = "Continuity Camera is unavailable for this device — update Sethu on both devices."
             return
@@ -1605,6 +1945,10 @@ final class AppModel {
 
     func setSeamlessEdge(_ setting: String) {
         guard let edge = SeamlessInputSupport.Edge(setting: setting) else { return }
+        if safeModeActive, edge != .off {
+            resetSeamlessEdgeWithMessage("Safe Mode: Universal Cursor is paused. Tap Reset Optional Modules in Help & About.")
+            return
+        }
         if edge != .off {
             guard let device = devices.first(where: {
                 $0.state == .connected && $0.isPaired && peerSupports(PacketTypes.inputControl, deviceId: $0.deviceId)
@@ -1705,6 +2049,10 @@ final class AppModel {
     // Proximity Auto-Wake
 
     func setProximityAutoWake(_ enabled: Bool) {
+        if safeModeActive, enabled {
+            manualMessage = "Safe Mode: Proximity Auto-Wake is paused. Tap Reset Optional Modules in Help & About."
+            return
+        }
         if !enabled {
             proximityAutoWakeEnabled = false
             preferences.proximityAutoWake = false
@@ -1770,6 +2118,10 @@ final class AppModel {
     // Wireless Audio Bridge
 
     func startAudioBridge(mode: AudioBridgeSupport.Mode) {
+        if safeModeActive {
+            manualMessage = "Safe Mode: Wireless Audio Bridge is paused. Tap Reset Optional Modules in Help & About."
+            return
+        }
         guard let device = devices.first(where: {
             $0.state == .connected && $0.isPaired && peerSupports(PacketTypes.audioBridgeControl, deviceId: $0.deviceId)
         }) else {
@@ -2097,6 +2449,7 @@ final class AppModel {
     }
 
     private func showOTPBanner(code: String, sourceApp: String) {
+        diagnosticsRuntimeStorage?.info(category: "clipboard", event: "clipboard.otp.hud", message: "OTP HUD shown; value not logged", fields: ["autoClearSeconds": "60"])
         let clearAt = OTPAutoClearPolicy.expirationDate()
         let banner = OTPBanner(code: code, sourceApp: sourceApp, expiresAt: clearAt)
         otpBanner = banner
@@ -2109,6 +2462,7 @@ final class AppModel {
     }
 
     func acceptOTP(_ banner: OTPBanner) {
+        diagnosticsRuntimeStorage?.info(category: "clipboard", event: "clipboard.otp.copied", message: "OTP copied with 60s auto-clear; value not logged")
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(banner.code, forType: .string)
@@ -2609,6 +2963,7 @@ final class AppModel {
     private func configureHandoffScreenshotWatcher() {
         handoffScreenshotWatcher?.stop()
         handoffScreenshotWatcher = nil
+        guard !safeModeActive else { return }
         guard preferences.handoffAutoScreenshots, handoffPlugin != nil else { return }
         let watcher = HandoffScreenshotWatcher { [weak self] url in
             Task { @MainActor [weak self] in

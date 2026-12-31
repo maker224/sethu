@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Sethu documentation & quick start
+    url: https://maker224.github.io/sethu/docs/
+    about: Pairing in 60 seconds, permissions, Tailscale / self-hosted relay and troubleshooting.
+  - name: Privacy policy
+    url: https://maker224.github.io/sethu/privacy/
+    about: Local-first privacy policy, permissions and data deletion details.
+  - name: Diagnostics & support bundles
+    url: https://maker224.github.io/sethu/docs/#troubleshooting
+    about: How to export a redacted sethu-diagnostics.zip and share it safely.

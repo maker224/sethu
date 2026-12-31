@@ -33,6 +33,7 @@ public sealed class SethuNode : IAsyncDisposable
     public string DataDirectory { get; }
     public int UdpPort { get; }
     public int BoundTcpPort { get; private set; }
+    public string MdnsStatus => Volatile.Read(ref _mdns) is not null ? "active" : "unavailable";
     public TimeSpan BroadcastInterval { get; }
     public TransportLink? Link { get; private set; }
     public PairingSession? Pairing { get; private set; }

@@ -105,6 +105,11 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
+                if model.safeModeActive {
+                    SafeModeBanner(model: model)
+                        .padding(.horizontal, 24)
+                        .padding(.bottom, 10)
+                }
                 DetailRouterView(model: model)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .clipped()
@@ -472,6 +477,7 @@ struct HelpView: View {
                         Label("Send file/text: use the Share panel in the device detail.", systemImage: "paperplane")
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(4)
                 }
+                DiagnosticsHelpSection(model: model)
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 20)

@@ -330,6 +330,15 @@ public final class MainActivity extends Activity implements SethuCore.Continuity
     // Process-wide handler so OTP clipboard auto-clear still fires after this
     // Activity is destroyed (e.g. the user leaves the app within 60 seconds).
     private static final Handler CLIPBOARD_CLEAR_HANDLER = new Handler(Looper.getMainLooper());
+    private DiagnosticsRuntime diagnosticsRuntime;
+    private boolean exportingDiagnostics = false;
+    private LinearLayout safeModeBanner;
+    private TextView diagnosticsStatusText;
+    private final ExecutorService diagnosticsExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "sethu-diagnostics");
+        t.setDaemon(true);
+        return t;
+    });
     private final ExecutorService updateExecutor = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "sethu-update-check");
         thread.setDaemon(true);
@@ -426,6 +435,7 @@ public final class MainActivity extends Activity implements SethuCore.Continuity
         showBottomBarLabels = uiPrefs.getBoolean("show_bottom_bar_labels", true);
         applySystemBarStyle();
         core = SethuCore.get(this);
+        diagnosticsRuntime = DiagnosticsRuntime.get(this);
         core.setContinuityHost(this);
         currentVersionName = resolveVersionName();
         currentVersionCode = resolveVersionCode();
@@ -545,6 +555,7 @@ public final class MainActivity extends Activity implements SethuCore.Continuity
         if (core != null) core.setContinuityHost(null);
         scanExecutor.shutdownNow();
         vaultExecutor.shutdownNow();
+        diagnosticsExecutor.shutdownNow();
         activityResumed = false;
         core.removeListener(coreListener);
         handler.removeCallbacksAndMessages(null);
@@ -689,6 +700,13 @@ public final class MainActivity extends Activity implements SethuCore.Continuity
     public void onScanRequested(String peerId, String peerName, ScannerSupport.Request request) {
         runOnUiThread(() -> {
             if (isFinishing() || isDestroyed()) return;
+            if (DiagnosticsSafeMode.isActive()) {
+                if (core != null) {
+                    core.sendScannerStatus(peerId, request.scanId, ScannerSupport.STATUS_FAILED,
+                            "Safe Mode: Document Scanner is paused");
+                }
+                return;
+            }
             if (!activityResumed) {
                 core.sendScannerStatus(peerId, request.scanId, ScannerSupport.STATUS_FAILED,
                         "Open Sethu on the phone to scan");
@@ -752,6 +770,10 @@ public final class MainActivity extends Activity implements SethuCore.Continuity
     @Override
     public void onAuthApprovalRequested(String peerId, String peerName, AuthApprovalSupport.Request request) {
         runOnUiThread(() -> {
+            if (DiagnosticsSafeMode.isActive()) {
+                if (core != null) core.respondAuthApproval(peerId, request, false, "Safe Mode: Phone Biometric Approval is paused");
+                return;
+            }
             if (!activityResumed || isFinishing() || isDestroyed()) {
                 core.respondAuthApproval(peerId, request, false, "Sethu is not in the foreground");
                 return;
@@ -834,6 +856,10 @@ public final class MainActivity extends Activity implements SethuCore.Continuity
     public void onCameraStreamStart(String peerId, String peerName, CameraStreamSupport.StreamConfig config) {
         runOnUiThread(() -> {
             if (core == null || config == null) return;
+            if (DiagnosticsSafeMode.isActive()) {
+                core.reportCameraStopped("Safe Mode: Continuity Camera is paused");
+                return;
+            }
             if (!activityResumed || isFinishing() || isDestroyed()) {
                 core.reportCameraStopped("Open Sethu on phone to start the camera");
                 return;
@@ -934,6 +960,13 @@ public final class MainActivity extends Activity implements SethuCore.Continuity
         continuityProximitySwitch = new Switch(this);
         continuityProximitySwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
             if (updatingContinuityUi || core == null) return;
+            if (DiagnosticsSafeMode.isActive()) {
+                updatingContinuityUi = true;
+                continuityProximitySwitch.setChecked(false);
+                updatingContinuityUi = false;
+                Toast.makeText(this, "Safe Mode: Proximity Auto-Wake is paused", Toast.LENGTH_SHORT).show();
+                return;
+            }
             core.setProximityEnabled(isChecked);
         });
         proximityRow.addView(continuityProximitySwitch);
@@ -980,7 +1013,8 @@ public final class MainActivity extends Activity implements SethuCore.Continuity
                 ? "Universal Cursor: ACTIVE · move cursor on Mac or press Esc ×3 to release"
                 : "Universal Cursor: idle");
         continuitySeamlessStopButton.setVisibility(snapshot.seamlessInputActive ? View.VISIBLE : View.GONE);
-        continuityProximitySwitch.setChecked(snapshot.proximityEnabled);
+        continuityProximitySwitch.setEnabled(!DiagnosticsSafeMode.isActive());
+        continuityProximitySwitch.setChecked(!DiagnosticsSafeMode.isActive() && snapshot.proximityEnabled);
         continuityProximityStatus.setText((snapshot.proximityEnabled ? "On" : "Off")
                 + " · state " + snapshot.proximityState + " · 8s hysteresis window");
         String latency = snapshot.audioBridgeLatencyMs >= 0
@@ -1976,6 +2010,10 @@ public final class MainActivity extends Activity implements SethuCore.Continuity
     }
 
     private void startGuestDrop() {
+        if (DiagnosticsSafeMode.isActive()) {
+            Toast.makeText(this, "Safe Mode: Guest Drop is paused. Tap Reset Optional Modules in Help & About.", Toast.LENGTH_LONG).show();
+            return;
+        }
         if (guestDropPortal != null && guestDropPortal.isActive()) {
             showGuestDropDialog();
             return;
@@ -2113,6 +2151,14 @@ public final class MainActivity extends Activity implements SethuCore.Continuity
         LinearLayout.LayoutParams headerParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, frostedHeaderHeight());
         shell.addView(buildFrostedHeader(), headerParams);
+
+        if (DiagnosticsSafeMode.isActive()) {
+            safeModeBanner = buildSafeModeBanner();
+            LinearLayout.LayoutParams bannerParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            bannerParams.setMargins(dp(14), dp(4), dp(14), dp(4));
+            shell.addView(safeModeBanner, bannerParams);
+        }
 
         pageHost = new LinearLayout(this);
         pageHost.setOrientation(LinearLayout.VERTICAL);
@@ -4933,6 +4979,157 @@ public final class MainActivity extends Activity implements SethuCore.Continuity
         return String.format(Locale.US, "%.1fs", Math.max(0L, ms) / 1000.0);
     }
 
+    private LinearLayout buildSafeModeBanner() {
+        LinearLayout banner = new LinearLayout(this);
+        banner.setOrientation(LinearLayout.VERTICAL);
+        banner.setPadding(dp(14), dp(11), dp(14), dp(11));
+        banner.setBackground(rounded(blendColor(0xFFF59E0B, COLOR_BG, 0.78f), alphaColor(0xFFF59E0B, 0.55f), 16));
+        banner.addView(textView("SAFE MODE", 10.5f, 0xFFFCD34D, true));
+        TextView message = textView("Optional Continuity modules are paused after repeated startup crashes. Pairing, Bridge and Diagnostics remain available.", 12f, COLOR_TEXT, false);
+        LinearLayout.LayoutParams msgParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        msgParams.topMargin = dp(3);
+        banner.addView(message, msgParams);
+        Button reset = button("Reset Optional Modules", true, false);
+        reset.setOnClickListener(v -> resetOptionalModulesFromSafeMode());
+        LinearLayout.LayoutParams resetParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(42));
+        resetParams.topMargin = dp(8);
+        banner.addView(reset, resetParams);
+        return banner;
+    }
+
+    private void resetOptionalModulesFromSafeMode() {
+        if (diagnosticsRuntime != null) diagnosticsRuntime.resetOptionalModules();
+        DiagnosticsSafeMode.setActive(false);
+        if (core != null) {
+            core.setProximityEnabled(false);
+            core.stopSeamlessInputFromPhone();
+            core.stopAudioBridge();
+            core.refreshNow();
+        }
+        stopGuestDrop();
+        if (CameraStreamActivity.isStreaming()) CameraStreamActivity.stopIfActive();
+        if (safeModeBanner != null) {
+            ViewGroup parent = (ViewGroup) safeModeBanner.getParent();
+            if (parent != null) parent.removeView(safeModeBanner);
+            safeModeBanner = null;
+        }
+        Toast.makeText(this, "Optional modules reset — normal mode restored", Toast.LENGTH_LONG).show();
+        refresh();
+    }
+
+    private DiagnosticsSummary buildDiagnosticsSummary() {
+        SethuState.UiSnapshot snapshot = core == null ? new SethuState.UiSnapshot() : core.getSnapshot();
+        DiagnosticsSummary summary = new DiagnosticsSummary();
+        long now = System.currentTimeMillis();
+        summary.generatedAt = DiagnosticsFormat.iso8601(now);
+        summary.appVersion = currentVersionName == null ? "" : currentVersionName;
+        summary.build = currentVersionCode > 0 ? String.valueOf(currentVersionCode) : "";
+        summary.platform = "Android";
+        summary.osVersion = "Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")";
+        summary.architecture = Build.SUPPORTED_ABIS != null && Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : DiagnosticsFormat.currentArchitecture();
+        summary.safeMode = DiagnosticsSafeMode.isActive();
+
+        java.util.TreeSet<String> caps = new java.util.TreeSet<>();
+        for (String cap : DiagnosticsSafeMode.filterCapabilities(DeviceIdentity.OUTGOING_CAPABILITIES)) {
+            if (cap != null && cap.startsWith("sethu.")) caps.add(cap);
+        }
+        int connectedPeers = 0;
+        java.util.List<String> addresses = new java.util.ArrayList<>();
+        boolean anyPinned = false;
+        boolean anyConnected = false;
+        if (snapshot.devices != null) {
+            for (SethuState.DeviceUi device : snapshot.devices) {
+                if (device == null) continue;
+                if (device.peerCapabilities != null) {
+                    for (String cap : device.peerCapabilities) {
+                        if (cap != null && cap.startsWith("sethu.") && !DiagnosticsSafeMode.isPausedCapability(cap)) caps.add(cap);
+                    }
+                }
+                if (!device.connected) continue;
+                connectedPeers++;
+                anyConnected = true;
+                if (device.connectedPaired || device.paired) anyPinned = true;
+                if (device.address != null && !device.address.isEmpty()) addresses.add(device.address);
+            }
+        }
+        summary.capabilities = new ArrayList<>(caps);
+
+        java.util.Map<String, String> perms = new java.util.LinkedHashMap<>();
+        perms.put("notificationAccess", snapshot.notificationAccess ? "granted" : "denied");
+        perms.put("notificationListenerConnected", snapshot.notificationListenerConnected ? "connected" : "disconnected");
+        perms.put("batteryOptimizationIgnored", snapshot.batteryOptimizationIgnored ? "granted" : "denied");
+        perms.put("callLog", snapshot.callLogPermission ? "granted" : "denied");
+        perms.put("contacts", snapshot.contactsPermission ? "granted" : "denied");
+        perms.put("sms", snapshot.smsPermission ? "granted" : "denied");
+        perms.put("lockDeviceAdmin", snapshot.lockDeviceEnabled ? "granted" : "denied");
+        perms.put("accessibility", snapshot.lockAccessibilityEnabled ? "granted" : "denied");
+        perms.put("allFilesAccess", snapshot.fullStorageAccess ? "granted" : "denied");
+        perms.put("camera", checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED ? "granted" : "denied");
+        perms.put("microphone", checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED ? "granted" : "denied");
+        summary.permissions = perms;
+        summary.lastErrorCodes = diagnosticsRuntime == null ? new ArrayList<>() : diagnosticsRuntime.recentErrorCodes();
+
+        DiagnosticsSummary.ProtocolHealth health = new DiagnosticsSummary.ProtocolHealth();
+        health.generatedAt = summary.generatedAt;
+        health.mdnsDiscovery = "not_used_udp_broadcast";
+        health.tlsPinning = !anyConnected ? "no_active_link" : anyPinned ? "pinned" : "unpaired";
+        health.connectedPeers = connectedPeers;
+        health.negotiatedCapabilities = new ArrayList<>(caps);
+        health.boundPort = snapshot.listenPort;
+        health.listening = snapshot.initialized && (snapshot.initError == null || snapshot.initError.isEmpty());
+        String relay = core == null ? "" : core.getRelayEndpoint();
+        health.activeTransport = DiagnosticsSummary.classifyTransport(relay, addresses);
+        summary.protocolHealth = health;
+        return summary;
+    }
+
+    private void exportDiagnosticsBundle() {
+        if (exportingDiagnostics || diagnosticsRuntime == null) return;
+        exportingDiagnostics = true;
+        if (diagnosticsStatusText != null) diagnosticsStatusText.setText("Preparing redacted diagnostics bundle…");
+        final DiagnosticsSummary summary = buildDiagnosticsSummary();
+        final DiagnosticsRuntime runtime = diagnosticsRuntime;
+        diagnosticsExecutor.execute(() -> {
+            try {
+                File bundle = runtime.buildBundle(summary, System.currentTimeMillis());
+                runOnUiThread(() -> {
+                    exportingDiagnostics = false;
+                    if (diagnosticsStatusText != null) {
+                        diagnosticsStatusText.setText("Saved " + bundle.getName() + ". Choose GitHub issue or another app in the share sheet.");
+                    }
+                    shareDiagnosticsBundle(bundle);
+                });
+            } catch (Throwable error) {
+                runtime.error("diagnostics", "diagnostics.export.failed", "Diagnostics bundle export failed", null);
+                runOnUiThread(() -> {
+                    exportingDiagnostics = false;
+                    if (diagnosticsStatusText != null) {
+                        diagnosticsStatusText.setText("Diagnostics export failed: " + error.getMessage());
+                    }
+                    Toast.makeText(MainActivity.this, "Diagnostics export failed", Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private void shareDiagnosticsBundle(File bundle) {
+        try {
+            Uri uri = SethuFileProvider.uriForDiagnostics(this, bundle);
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("application/zip");
+            send.putExtra(Intent.EXTRA_STREAM, uri);
+            send.setClipData(ClipData.newRawUri("Sethu diagnostics", uri));
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            Intent chooser = Intent.createChooser(send, "Share Sethu diagnostics");
+            chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(chooser);
+        } catch (Throwable error) {
+            Toast.makeText(this, "Could not open share sheet: " + error.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
     private ScrollView buildHelpPage() {
         LinearLayout content = pageContent();
         Button backToSettings = button("‹ Back to Settings", false, false);
@@ -4974,6 +5171,34 @@ public final class MainActivity extends Activity implements SethuCore.Continuity
         lookCard.addView(helpText("• Open Settings → Appearance to choose Catppuccin, Nord, Gruvbox, Everforest, Tokyo Night, Rose Pine, Liquid Glass or Light."));
         lookCard.addView(helpText("• The whole app updates immediately with smooth glass headers and buttons."));
         content.addView(lookCard);
+
+        LinearLayout diagnosticsCard = cardContainer();
+        diagnosticsCard.addView(textView("DIAGNOSTICS & SUPPORT", 11f, COLOR_MUTED, true));
+        diagnosticsCard.addView(helpText("Export a local, redacted diagnostics bundle to attach to a GitHub issue. Logs are redacted before they reach disk — clipboard text, OTPs, SMS/notification content, Private Vault paths, tokens, relay endpoints and raw IP addresses are never included."));
+        Button exportDiagnostics = button("Export Diagnostics", true, false);
+        exportDiagnostics.setContentDescription("Export Diagnostics bundle and open Android share sheet");
+        exportDiagnostics.setOnClickListener(v -> exportDiagnosticsBundle());
+        LinearLayout.LayoutParams exportParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48));
+        exportParams.topMargin = dp(10);
+        diagnosticsCard.addView(exportDiagnostics, exportParams);
+        diagnosticsStatusText = textView("No diagnostics bundle exported yet.", 12f, COLOR_MUTED, false);
+        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        statusParams.topMargin = dp(8);
+        diagnosticsCard.addView(diagnosticsStatusText, statusParams);
+        Button diagnosticsIssue = button("Open GitHub issue", false, false);
+        diagnosticsIssue.setOnClickListener(v -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/maker224/sethu/issues/new/choose")));
+            } catch (Exception ignored) {}
+        });
+        LinearLayout.LayoutParams issueParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(44));
+        issueParams.topMargin = dp(8);
+        diagnosticsCard.addView(diagnosticsIssue, issueParams);
+        diagnosticsCard.addView(helpText("The ZIP contains redacted rotating logs, system-summary.json, protocol-health.json and a short README. Nothing is uploaded automatically; Android's share sheet opens so you explicitly choose whether to attach it."));
+        content.addView(diagnosticsCard);
 
         LinearLayout aboutCard = cardContainer();
         aboutCard.addView(textView("ABOUT SETHU", 11f, COLOR_MUTED, true));

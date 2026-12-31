@@ -1,0 +1,58 @@
+name: Feature request
+description: Suggest a local-first improvement for Sethu on macOS, Windows or Android.
+title: "[Feature]: "
+labels:
+  - enhancement
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the idea! Sethu is built around a **local-first, zero-cloud, zero-telemetry** promise. Feature requests that keep data on the user's devices and network are the best fit.
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem or use case
+      description: What are you trying to do, and what gets in the way today?
+      placeholder: When I ... I want to ... so that ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed solution
+      description: Describe the behavior or UX you would like.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      placeholder: Other apps, workarounds, or simpler designs you tried.
+
+  - type: checkboxes
+    id: platforms
+    attributes:
+      label: Target platform(s)
+      options:
+        - label: macOS
+        - label: Windows
+        - label: Android
+
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy & zero-cloud check
+      description: Sethu does not add developer servers, analytics, telemetry, ads or third-party data sharing.
+      options:
+        - label: This request works locally (LAN / Tailscale / self-hosted relay) and does not require a Sethu cloud service or telemetry
+          required: true
+        - label: I am willing to help test or contribute this feature
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Additional context
+      description: Mockups, related issues, protocol/capability notes (for example a `sethu.*` packet type).

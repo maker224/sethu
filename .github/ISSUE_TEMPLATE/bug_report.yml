@@ -1,0 +1,107 @@
+name: Bug report
+description: Report a problem with Sethu on macOS, Windows or Android. Attach a redacted diagnostics bundle if you can.
+title: "[Bug]: "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for helping make Sethu better. Sethu has **zero telemetry** — we only see what you choose to share here.
+
+        **Before you file:**
+        1. Open **Settings → Help & About → Export Diagnostics** on macOS, Windows or Android.
+        2. Review the local, redacted `sethu-diagnostics-<timestamp>.zip` (it never uploads automatically).
+        3. Create this issue, then drag the ZIP into the issue comment to attach it. It contains redacted logs, `system-summary.json`, `protocol-health.json` and a README.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: A clear and concise description of the bug.
+      placeholder: Tell us what you saw and what you expected instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: How can we reproduce the problem?
+      placeholder: |
+        1. Open Sethu on ...
+        2. Pair with ...
+        3. See error ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected-actual
+    attributes:
+      label: Expected vs actual behavior
+      placeholder: |
+        Expected: ...
+        Actual: ...
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: platforms
+    attributes:
+      label: Affected platform(s)
+      description: Select every platform where you see the problem.
+      options:
+        - label: macOS
+        - label: Windows
+        - label: Android
+
+  - type: input
+    id: sethu-version
+    attributes:
+      label: Sethu version
+      description: Shown under Settings → Help & About in every app.
+      placeholder: "1.0.0"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: release-channel
+    attributes:
+      label: Build channel
+      options:
+        - label: Latest GitHub Release / Google Play build
+        - label: Local or self-built development build
+
+  - type: checkboxes
+    id: transport
+    attributes:
+      label: Transport mode
+      description: How are the devices connected when the problem happens?
+      options:
+        - label: LAN / Wi-Fi (same network)
+        - label: Tailscale
+        - label: Self-hosted sethu-relay.py relay
+        - label: Not sure / not connected
+
+  - type: checkboxes
+    id: diagnostics
+    attributes:
+      label: Diagnostics bundle (sethu-diagnostics.zip)
+      description: A bundle is optional, but redacted logs make triage much faster.
+      options:
+        - label: I attached `sethu-diagnostics-<timestamp>.zip` exported from Settings → Help & About (drag it into a comment after creating this issue)
+        - label: I reviewed the bundle before sharing — it is local-only, redacted, and Sethu never uploads it automatically
+          required: true
+
+  - type: checkboxes
+    id: safe-mode
+    attributes:
+      label: Safe Mode
+      options:
+        - label: The app is currently showing the Safe Mode banner (repeated startup crashes)
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: Additional context
+      description: Anything else that might help (permissions enabled, when it started, related GitHub issue links). Do not paste OTPs, clipboard contents, message bodies or private file names.

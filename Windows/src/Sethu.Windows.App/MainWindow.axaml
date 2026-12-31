@@ -190,7 +190,7 @@
       </Border>
 
       <!-- MAIN CONTENT -->
-      <Grid Grid.Column="1" RowDefinitions="Auto,*">
+      <Grid Grid.Column="1" RowDefinitions="Auto,Auto,*">
         <Border Grid.Row="0" Padding="28,20,28,14" Background="{DynamicResource HeaderBg}">
           <Grid ColumnDefinitions="*,Auto" VerticalAlignment="Center">
             <StackPanel Spacing="3" VerticalAlignment="Center">
@@ -228,7 +228,21 @@
           </Grid>
         </Border>
 
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <!-- Safe Mode banner (shown after two startup crashes within 30s) -->
+        <Border x:Name="SafeModeBanner" Grid.Row="1" IsVisible="False" Margin="28,0,28,12" Padding="14,11"
+                CornerRadius="14" Background="#24F59E0B" BorderBrush="#66F59E0B" BorderThickness="1">
+          <Grid ColumnDefinitions="*,Auto">
+            <StackPanel Spacing="2" Margin="0,0,12,0">
+              <TextBlock Text="SAFE MODE" FontSize="11" FontWeight="Bold" Foreground="#FCD34D"/>
+              <TextBlock x:Name="SafeModeBannerText" FontSize="12.5" Foreground="{DynamicResource TextPrimary}" TextWrapping="Wrap"
+                         Text="Optional Continuity modules are paused after repeated startup crashes. Pairing, Bridge and Diagnostics remain available."/>
+            </StackPanel>
+            <Button x:Name="ResetOptionalModulesButton" Grid.Column="1" Classes="actionSecondary" Content="Reset optional modules"
+                    Click="OnResetOptionalModulesClick" VerticalAlignment="Center" MinWidth="150"/>
+          </Grid>
+        </Border>
+
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
           <Grid Margin="28,0,28,28">
             <!-- ============ SPATIAL BRIDGE ============ -->
             <StackPanel x:Name="BridgePanel" Spacing="16">
@@ -941,6 +955,20 @@
                   <TextBlock Classes="caption" TextWrapping="Wrap" Text="• Native Windows tray, toast, media, input and lock APIs are used in place of AppKit or Android surfaces."/>
                   <TextBlock Classes="caption" TextWrapping="Wrap" Text="• All packet identifiers use sethu.* and interoperate with current macOS and Android builds."/>
                   <TextBlock Classes="caption" TextWrapping="Wrap" Text="• Sharing input devices and Virtual Monitor are not supported features."/>
+                </StackPanel>
+              </Border>
+              <Border Classes="card">
+                <StackPanel Spacing="9">
+                  <TextBlock Text="DIAGNOSTICS &amp; SUPPORT" Classes="eyebrow"/>
+                  <TextBlock Classes="caption" TextWrapping="Wrap"
+                             Text="Export a local, redacted diagnostics bundle to attach to a GitHub issue. Logs are redacted before they reach disk — clipboard text, OTPs, SMS/notification content, Private Vault paths, tokens, relay endpoints and raw IP addresses are never included."/>
+                  <StackPanel Orientation="Horizontal" Spacing="10">
+                    <Button x:Name="ExportDiagnosticsButton" Classes="primaryAction" Content="Export Diagnostics" Click="OnExportDiagnosticsClick" MinWidth="150"/>
+                    <Button Classes="actionSecondary" Content="Open GitHub issue" Click="OnOpenDiagnosticsIssueClick" MinWidth="140"/>
+                  </StackPanel>
+                  <TextBlock x:Name="DiagnosticsStatusText" Classes="caption" TextWrapping="Wrap" Text="No diagnostics bundle exported yet."/>
+                  <TextBlock Classes="caption" TextWrapping="Wrap"
+                             Text="The ZIP contains redacted rotating logs, system-summary.json, protocol-health.json and a short README. Sethu never uploads it; Explorer opens with the file selected so you choose whether to attach it."/>
                 </StackPanel>
               </Border>
             </StackPanel>

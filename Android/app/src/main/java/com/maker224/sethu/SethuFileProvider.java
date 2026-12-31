@@ -30,11 +30,24 @@ public final class SethuFileProvider extends ContentProvider {
                 .build();
     }
 
+    /** Content URI for a locally exported sethu-diagnostics ZIP (share sheet). */
+    static Uri uriForDiagnostics(Context context, File file) {
+        return new Uri.Builder()
+                .scheme("content")
+                .authority(context.getPackageName() + AUTHORITY_SUFFIX)
+                .appendPath("diagnostics")
+                .appendQueryParameter("path", file.getAbsolutePath())
+                .build();
+    }
+
     private File resolve(Uri uri) throws FileNotFoundException {
         Context context = getContext();
         if (context == null) throw new FileNotFoundException("No context");
-        if (uri == null || uri.getPathSegments() == null || uri.getPathSegments().size() != 1
-                || !"download".equals(uri.getPathSegments().get(0))) {
+        if (uri == null || uri.getPathSegments() == null || uri.getPathSegments().size() != 1) {
+            throw new FileNotFoundException("Unsupported file URI");
+        }
+        String mode = uri.getPathSegments().get(0);
+        if (!"download".equals(mode) && !"diagnostics".equals(mode)) {
             throw new FileNotFoundException("Unsupported file URI");
         }
         String rawPath = uri.getQueryParameter("path");
@@ -42,7 +55,15 @@ public final class SethuFileProvider extends ContentProvider {
         try {
             File requested = new File(rawPath).getCanonicalFile();
             File parent = requested.getParentFile();
-            if (parent == null || !requested.isFile()) throw new FileNotFoundException("Received file not found");
+            if (parent == null || !requested.isFile()) throw new FileNotFoundException("File not found");
+            if ("diagnostics".equals(mode)) {
+                try {
+                    File exports = new File(new File(context.getFilesDir(), "diagnostics"), "exports").getCanonicalFile();
+                    if (exports.equals(parent)) return requested;
+                } catch (Exception ignored) {
+                }
+                throw new FileNotFoundException("Diagnostics bundle not found");
+            }
             for (File candidateDir : SethuStorage.receiveDirectories(context)) {
                 try {
                     File directory = candidateDir.getCanonicalFile();

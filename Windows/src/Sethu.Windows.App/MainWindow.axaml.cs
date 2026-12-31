@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -20,6 +21,7 @@ using Avalonia.Threading;
 using AvaloniaPath = Avalonia.Controls.Shapes.Path;
 using QRCoder;
 using Sethu.Windows.Core;
+using Sethu.Windows.Core.Diagnostics;
 using Sethu.Windows.Core.Integrations;
 using Sethu.Windows.Core.Protocol;
 using Sethu.Windows.Core.Transport;
@@ -90,9 +92,18 @@ public partial class MainWindow : Window
     private string _audioPeerId = "";
     private bool _updatingStudioUi = false;
     private int _cameraPreviewFrames = 0;
+    // Local-only diagnostics, crash recovery & Safe Mode.
+    private readonly DiagnosticsRuntime _diagnostics = DiagnosticsRuntime.Shared;
+    private bool _safeModeActive;
+    private bool _exportingDiagnostics;
+    private string _lastDiagnosticsLinkKey = "";
+    private string _lastDiagnosticsCapabilitySignature = "";
 
     public MainWindow()
     {
+        _diagnostics.InstallCrashHandler();
+        var startupDecision = _diagnostics.SafetyMonitor.BeginStartup();
+        _safeModeActive = startupDecision.SafeMode;
         InitializeComponent();
         CleanupStaleWindowsUpdateFiles();
         _dataDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Sethu-Windows");
@@ -140,7 +151,7 @@ public partial class MainWindow : Window
         AutoCopyScanToggle.IsChecked = _prefs.AutoCopyScannerText;
         PhoneApprovalToggle.IsChecked = _prefs.PhoneApprovalForHighRisk;
         _audioSession.SetVolume(_prefs.AudioBridgeVolume);
-        _seamlessState = new SeamlessHandoffState(_prefs.SeamlessScreenEdge switch
+        _seamlessState = new SeamlessHandoffState(_safeModeActive ? SeamlessEdge.Off : _prefs.SeamlessScreenEdge switch
         {
             "left" => SeamlessEdge.Left,
             "right" => SeamlessEdge.Right,
@@ -159,7 +170,7 @@ public partial class MainWindow : Window
         RefreshPrivateVaultUi();
         _updatingStudioUi = true;
         AudioVolumeSlider.Value = _prefs.AudioBridgeVolume;
-        ProximityToggle.IsChecked = _prefs.ProximityAutoWake;
+        ProximityToggle.IsChecked = !_safeModeActive && _prefs.ProximityAutoWake;
         _updatingStudioUi = false;
         UpdateStudioUi();
         _integrationTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
@@ -171,6 +182,20 @@ public partial class MainWindow : Window
         RefreshBridgePeers(Array.Empty<SethuDeviceInfo>(), null);
         UpdateServiceTiles(null, null);
         UpdateSyncCaption();
+        SafeModeBanner.IsVisible = _safeModeActive;
+        if (_safeModeActive)
+        {
+            _diagnostics.Warn("safe_mode", "safe_mode.enabled", "Safe Mode active after repeated startup crashes", new Dictionary<string, string>
+            {
+                ["startupCrashes"] = startupDecision.RecordedCrashCount.ToString()
+            });
+            _diagnostics.RecordErrorCode("safe_mode.active");
+            LogActivity("Safe Mode active — optional modules paused");
+        }
+        else
+        {
+            _diagnostics.Info("app", "app.start", "Application startup");
+        }
 
         Opened += async (_, _) =>
         {
@@ -191,6 +216,7 @@ public partial class MainWindow : Window
             _tunnelProxy?.Stop();
             _tunnelProxy = null;
             _notificationBridge?.Dispose();
+            _diagnostics.Info("app", "app.stop", "Application stop requested");
             if (_node is not null) await _node.DisposeAsync();
         };
     }
@@ -206,15 +232,27 @@ public partial class MainWindow : Window
             {
                 _lastPairingCode = code;
                 LogActivity($"{name} wants to pair — code {FormatCode(code)}");
+                _diagnostics.Info("pairing", "pairing.requested", "Pairing request received", new Dictionary<string, string> { ["incoming"] = "true" });
             });
             node.Paired += identity => Dispatcher.UIThread.Post(() =>
             {
                 LogActivity($"Paired with {identity.DeviceName}.");
+                _diagnostics.Info("pairing", "pairing.completed", "Pairing completed with pinned certificate", new Dictionary<string, string>
+                {
+                    ["peer"] = _diagnostics.Redactor.PeerAlias(identity.DeviceId)
+                });
+                _lastDiagnosticsLinkKey = "";
                 ToastNotifier.Show("Sethu", $"Paired with {identity.DeviceName}");
                 _ = SendBatteryAsync();
                 RefreshNodeUi();
             });
-            node.Unpaired += () => Dispatcher.UIThread.Post(() => LogActivity("Device unpaired."));
+            node.Unpaired += () => Dispatcher.UIThread.Post(() =>
+            {
+                LogActivity("Device unpaired.");
+                _diagnostics.Info("pairing", "pairing.unpaired", "Device unpaired");
+                _lastDiagnosticsLinkKey = "";
+                _lastDiagnosticsCapabilitySignature = "";
+            });
             node.PacketReceived += packet => Dispatcher.UIThread.Post(() => HandlePacket(packet));
             await node.StartAsync();
             if (OperatingSystem.IsWindows())
@@ -225,6 +263,12 @@ public partial class MainWindow : Window
                 _notificationBridge.Start();
             }
             RefreshNodeUi();
+            _diagnostics.SafetyMonitor.MarkStartupHealthy();
+            _diagnostics.Info("app", "app.start.completed", "Startup completed", new Dictionary<string, string>
+            {
+                ["safeMode"] = _safeModeActive ? "true" : "false",
+                ["mdns"] = node.MdnsStatus
+            });
         }
         catch (Exception ex)
         {
@@ -233,7 +277,203 @@ public partial class MainWindow : Window
             LocalStatusDot.Fill = ColorBrush("#F87171");
             DevicesStatusText.Text = "Transport could not start. Check UDP/TCP port availability.";
             LogActivity("Transport error: " + ex.Message);
+            _diagnostics.Error("transport", "startup.failed", "Transport could not start", new Dictionary<string, string> { ["error"] = ex.Message });
+            _diagnostics.RecordErrorCode("transport.error");
         }
+    }
+
+    private bool BlockedBySafeMode(string feature)
+    {
+        if (!_safeModeActive) return false;
+        LogActivity($"Safe Mode: {feature} is paused. Tap Reset optional modules in Help & About.");
+        return true;
+    }
+
+    private void LogTransfer(string direction, string state, long bytes)
+    {
+        var fields = new Dictionary<string, string>
+        {
+            ["direction"] = direction,
+            ["state"] = state,
+            ["bytesTransferred"] = bytes.ToString()
+        };
+        if (state == "failed")
+        {
+            _diagnostics.Error("transfer", "transfer.state", "Transfer failed", fields);
+            _diagnostics.RecordErrorCode("transfer.failed");
+        }
+        else
+        {
+            _diagnostics.Info("transfer", "transfer.state", "Transfer state changed", fields);
+        }
+    }
+
+    private void LogNodeTransition(SethuNode node)
+    {
+        var link = node.Link;
+        var linkKey = link is null ? "none" : $"{link.PeerIdentity.DeviceId}|{(link.IsPaired ? "paired" : "unpaired")}";
+        if (linkKey != _lastDiagnosticsLinkKey)
+        {
+            var previous = _lastDiagnosticsLinkKey;
+            _lastDiagnosticsLinkKey = linkKey;
+            if (link is null)
+            {
+                if (!string.IsNullOrEmpty(previous) && previous != "none")
+                    _diagnostics.Warn("transport", "transport.disconnected", "Connection closed");
+                _lastDiagnosticsCapabilitySignature = "";
+            }
+            else
+            {
+                var peer = _diagnostics.Redactor.PeerAlias(link.PeerIdentity.DeviceId);
+                var samePeer = previous.Length > 0 && previous.StartsWith(link.PeerIdentity.DeviceId + "|", StringComparison.Ordinal);
+                if (!samePeer)
+                {
+                    _diagnostics.Info("transport", "transport.handshake.completed", "Mutual TLS handshake completed", new Dictionary<string, string>
+                    {
+                        ["peer"] = peer, ["tls"] = "mutual-1.2", ["pinned"] = link.IsPaired ? "true" : "false", ["paired"] = link.IsPaired ? "true" : "false"
+                    });
+                    _diagnostics.Info("transport", "transport.connected", "Device link connected", new Dictionary<string, string> { ["peer"] = peer });
+                    _lastDiagnosticsCapabilitySignature = "";
+                }
+            }
+        }
+        if (link is null) return;
+        var modes = node.PeerServiceModes;
+        var modeSignature = string.Join(",", modes.OrderBy(kv => kv.Key, StringComparer.Ordinal).Select(kv => $"{kv.Key}:{kv.Value}"));
+        if (modeSignature.Length == 0 || modeSignature == _lastDiagnosticsCapabilitySignature) return;
+        _lastDiagnosticsCapabilitySignature = modeSignature;
+        var capabilities = modes.Where(kv => kv.Value is "native" or "compatible").Select(kv => "sethu." + kv.Key).OrderBy(x => x, StringComparer.Ordinal).ToList();
+        if (capabilities.Count == 0) return;
+        _diagnostics.Info("capabilities", "capabilities.negotiated", "sethu.v1 capabilities negotiated", new Dictionary<string, string>
+        {
+            ["peer"] = _diagnostics.Redactor.PeerAlias(link.PeerIdentity.DeviceId),
+            ["count"] = capabilities.Count.ToString(),
+            ["capabilities"] = string.Join(",", capabilities)
+        });
+    }
+
+    private DiagnosticsSystemSummary BuildDiagnosticsSummary()
+    {
+        var node = _node;
+        var link = node?.Link;
+        var modes = node?.PeerServiceModes ?? new Dictionary<string, string>();
+        var capabilities = modes.Where(kv => kv.Value is "native" or "compatible")
+            .Select(kv => "sethu." + kv.Key).Distinct().OrderBy(x => x, StringComparer.Ordinal).ToList();
+        var addresses = link is null ? Array.Empty<string>() : new[] { link.RemoteAddress };
+        var health = new DiagnosticsProtocolHealth
+        {
+            GeneratedAt = DiagnosticsFormat.Iso8601(),
+            MdnsDiscovery = node?.MdnsStatus ?? "starting",
+            TlsPinning = link is null ? "no_active_link" : link.IsPaired ? "pinned" : "unpaired",
+            ActiveTransport = DiagnosticsTransportClassifier.Classify(null, addresses),
+            ConnectedPeers = link is null ? 0 : 1,
+            NegotiatedCapabilities = capabilities,
+            BoundPort = node?.BoundTcpPort,
+            Listening = node is not null
+        };
+        var permissions = new Dictionary<string, string>
+        {
+            ["localNetwork"] = node is not null ? $"udp{_udpPort}/tcp{node.BoundTcpPort}" : "unknown",
+            ["firewallPrivate"] = "required_for_lan",
+            ["notifications"] = _notificationBridge is not null ? "available" : "unavailable",
+            ["camera"] = "prompted_on_use",
+            ["microphone"] = "prompted_on_use",
+            ["privateVault"] = "local_dpapi"
+        };
+        return new DiagnosticsSystemSummary
+        {
+            GeneratedAt = DiagnosticsFormat.Iso8601(),
+            AppVersion = WindowsUpdateChecker.CurrentVersion,
+            Build = typeof(MainWindow).Assembly.GetName().Version?.ToString() ?? "",
+            Platform = "Windows",
+            OsVersion = RuntimeInformation.OSDescription,
+            Architecture = RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant(),
+            SafeMode = _safeModeActive,
+            Capabilities = capabilities,
+            Permissions = permissions,
+            LastErrorCodes = _diagnostics.RecentErrorCodes().ToList(),
+            ProtocolHealth = health
+        };
+    }
+
+    private void RevealDiagnosticsFile(string path)
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows())
+                Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{path}\"") { UseShellExecute = true });
+            else
+                Process.Start(new ProcessStartInfo(Path.GetDirectoryName(path) ?? ".") { UseShellExecute = true });
+        }
+        catch { }
+    }
+
+    private async void OnExportDiagnosticsClick(object? sender, RoutedEventArgs e)
+    {
+        if (_exportingDiagnostics) return;
+        _exportingDiagnostics = true;
+        ExportDiagnosticsButton.IsEnabled = false;
+        DiagnosticsStatusText.Text = "Preparing redacted diagnostics bundle…";
+        try
+        {
+            var summary = BuildDiagnosticsSummary();
+            var path = await Task.Run(() => _diagnostics.BuildBundle(summary));
+            var size = new FileInfo(path).Length;
+            DiagnosticsStatusText.Text = $"Saved {Path.GetFileName(path)} in the Diagnostics folder. Choose whether to attach it to a GitHub issue.";
+            _diagnostics.Info("diagnostics", "diagnostics.export.completed", "Diagnostics bundle written", new Dictionary<string, string>
+            {
+                ["bytes"] = size.ToString()
+            });
+            RevealDiagnosticsFile(path);
+        }
+        catch (Exception ex)
+        {
+            DiagnosticsStatusText.Text = "Diagnostics export failed: " + ex.Message;
+            _diagnostics.Error("diagnostics", "diagnostics.export.failed", "Diagnostics bundle export failed", new Dictionary<string, string>
+            {
+                ["error"] = ex.Message
+            });
+        }
+        finally
+        {
+            _exportingDiagnostics = false;
+            ExportDiagnosticsButton.IsEnabled = true;
+        }
+    }
+
+    private void OnOpenDiagnosticsIssueClick(object? sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("https://github.com/maker224/sethu/issues/new/choose") { UseShellExecute = true });
+        }
+        catch { }
+    }
+
+    private void OnResetOptionalModulesClick(object? sender, RoutedEventArgs e)
+    {
+        _diagnostics.SafetyMonitor.ResetOptionalModules();
+        _safeModeActive = false;
+        SafeModeBanner.IsVisible = false;
+        if (_cameraSession.IsActive) StopCamera(notifyPeer: false);
+        if (_seamlessState.Edge != SeamlessEdge.Off || _seamlessState.Captured) SetSeamlessEdge(SeamlessEdge.Off, notifyPeer: false);
+        _seamlessState = new SeamlessHandoffState(SeamlessEdge.Off);
+        _prefs.SeamlessScreenEdge = "off";
+        _prefs.ProximityAutoWake = false;
+        _prefs.Save(_preferencesPath);
+        _proximityMonitor.Reset();
+        if (_audioSession.Phase is AudioBridgePhase.Offering or AudioBridgePhase.Streaming or AudioBridgePhase.Paused) StopAudio(notifyPeer: false);
+        _guestDropPortal?.Stop();
+        _guestDropPortal = null;
+        _tunnelProxy?.Stop();
+        _tunnelProxy = null;
+        _updatingStudioUi = true;
+        ProximityToggle.IsChecked = false;
+        _updatingStudioUi = false;
+        UpdateStudioUi();
+        RefreshStudioCapabilities(_node?.Link);
+        LogActivity("Optional modules reset — normal mode restored");
+        _diagnostics.Info("safe_mode", "safe_mode.reset", "User reset optional modules and exited Safe Mode");
     }
 
     private void LogActivity(string message)
@@ -249,6 +489,7 @@ public partial class MainWindow : Window
         if (node is null) return;
         var devices = node.Devices;
         var link = node.Link;
+        LogNodeTransition(node);
         if (_selectedDeviceId is null && devices.FirstOrDefault(d => d.State == "connected") is { } connected)
             _selectedDeviceId = connected.DeviceId;
 
@@ -779,6 +1020,10 @@ public partial class MainWindow : Window
     private void ShowBrowserHandoff(BrowserHandoffPayload payload, string peer)
     {
         LogActivity($"Browser handoff from {peer}: {payload.Url}");
+        _diagnostics.Info("handoff", "browser.handoff.received", "Browser tab URL received; value not logged", new Dictionary<string, string>
+        {
+            ["peer"] = _diagnostics.Redactor.PeerAlias(peer)
+        });
         ToastNotifier.Show("Continue on Windows", payload.Title ?? payload.Url.ToString());
         try
         {
@@ -813,6 +1058,7 @@ public partial class MainWindow : Window
 
     private async void OnBrowserHandoffClick(object? sender, RoutedEventArgs e)
     {
+        if (BlockedBySafeMode("Browser Tab Handoff")) return;
         if (_node?.Link is not { IsPaired: true } link) { LogActivity("Pair and connect first"); return; }
         if (!LinkSupports(link, SethuConstants.BrowserHandoff))
         {
@@ -837,6 +1083,10 @@ public partial class MainWindow : Window
                 ["timestamp"] = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
             }));
             LogActivity($"Browser tab sent to {link.PeerIdentity.DeviceName}");
+            _diagnostics.Info("handoff", "browser.handoff.sent", "Browser tab URL sent; value not logged", new Dictionary<string, string>
+            {
+                ["peer"] = _diagnostics.Redactor.PeerAlias(link.PeerIdentity.DeviceId)
+            });
         }
         catch (Exception ex) { LogActivity("Browser handoff failed: " + ex.Message); }
     }
@@ -922,6 +1172,7 @@ public partial class MainWindow : Window
 
     private async void OnShareTunnelClick(object? sender, RoutedEventArgs e)
     {
+        if (BlockedBySafeMode("Localhost Tunnel")) return;
         if (_node?.Link is not { IsPaired: true } link)
         {
             LogActivity("Pair and connect first");
@@ -995,6 +1246,7 @@ public partial class MainWindow : Window
 
     private void OnGuestDropClick(object? sender, RoutedEventArgs e)
     {
+        if (BlockedBySafeMode("Guest Drop")) return;
         if (_guestDropPortal is { IsActive: true })
         {
             ShowGuestDropWindow();
@@ -1212,12 +1464,14 @@ public partial class MainWindow : Window
             DropStatusText.Text = $"Received {name} from {link.PeerIdentity.DeviceName}";
             ToastNotifier.Show("Sethu file received", name);
             LogActivity($"Received file {name} from {link.PeerIdentity.DeviceName}");
+            LogTransfer("incoming", "completed", File.Exists(saved) ? new FileInfo(saved).Length : 0);
             ShowFileReceivedActions(saved, name, _scannerOCRByFilename.GetValueOrDefault(name) ?? _scannerOCRByFilename.GetValueOrDefault(originalName));
         }
         catch (Exception ex)
         {
             DropStatusText.Text = "File receive failed: " + ex.Message;
             LogActivity("File receive failed: " + ex.Message);
+            LogTransfer("incoming", "failed", 0);
         }
     }
 
@@ -1244,15 +1498,18 @@ public partial class MainWindow : Window
             }
             var name = Path.GetFileName(path);
             DropStatusText.Text = $"Sending {name}…";
+            var size = new FileInfo(path).Length;
             await link.SendFileAsync(SethuConstants.ShareRequest,
-                new JsonObject { ["filename"] = name, ["size"] = new FileInfo(path).Length }, path);
+                new JsonObject { ["filename"] = name, ["size"] = size }, path);
             DropStatusText.Text = $"Sent {name} to {link.PeerIdentity.DeviceName}";
             LogActivity($"Sent file {name} to {link.PeerIdentity.DeviceName}");
+            LogTransfer("outgoing", "completed", size);
         }
         catch (Exception ex)
         {
             DropStatusText.Text = "File send failed: " + ex.Message;
             LogActivity("File send failed: " + ex.Message);
+            LogTransfer("outgoing", "failed", 0);
         }
     }
 
@@ -1287,11 +1544,13 @@ public partial class MainWindow : Window
                         new JsonObject { ["filename"] = name, ["size"] = new FileInfo(path).Length }, path);
                     DropStatusText.Text = $"Sent {name} to {link.PeerIdentity.DeviceName}";
                     LogActivity($"Dropped file sent: {name}");
+                    LogTransfer("outgoing", "completed", File.Exists(path) ? new FileInfo(path).Length : 0);
                 }
                 catch (Exception ex)
                 {
                     DropStatusText.Text = $"File drop failed: {ex.Message}";
                     LogActivity("File drop failed: " + ex.Message);
+                    LogTransfer("outgoing", "failed", 0);
                 }
             }
             return;
@@ -1364,12 +1623,17 @@ public partial class MainWindow : Window
         OtpSourceText.Text = $"{source} · clears from clipboard in 60s";
         OtpCard.IsVisible = true;
         LogActivity($"Verification code detected from {source}");
+        _diagnostics.Info("clipboard", "clipboard.otp.detected", "OTP detected for HUD; value not logged", new Dictionary<string, string>
+        {
+            ["autoClearSeconds"] = "60"
+        });
         ToastNotifier.Show("Sethu verification code", code);
     }
 
     private async void OnCopyOtpClick(object? sender, RoutedEventArgs e)
     {
         if (_otpCode.Length == 0) return;
+        _diagnostics.Info("clipboard", "clipboard.otp.copied", "OTP copied with 60s auto-clear; value not logged");
         await SetClipboardAsync(_otpCode);
         _otpClearAt = DateTimeOffset.UtcNow.AddSeconds(60);
         OtpSourceText.Text = "Copied · clipboard auto-clears in 60s";
@@ -1801,6 +2065,7 @@ public partial class MainWindow : Window
 
     private void OnScanDocumentClick(object? sender, RoutedEventArgs e)
     {
+        if (BlockedBySafeMode("Document Scanner")) return;
         if (_node?.Link is not { IsPaired: true } link)
         {
             LogActivity("Pair and connect first");
@@ -1979,17 +2244,17 @@ public partial class MainWindow : Window
 
     private void RefreshStudioCapabilities(TransportLink? link)
     {
-        var cameraSupported = LinkSupports(link, SethuConstants.MediaCameraStart);
+        var cameraSupported = !_safeModeActive && LinkSupports(link, SethuConstants.MediaCameraStart);
         CameraStartButton.IsEnabled = cameraSupported && !_cameraSession.IsActive;
-        var audioSupported = LinkSupports(link, SethuConstants.AudioBridgeControl);
+        var audioSupported = !_safeModeActive && LinkSupports(link, SethuConstants.AudioBridgeControl);
         var audioActive = _audioSession.Phase is AudioBridgePhase.Offering or AudioBridgePhase.Streaming or AudioBridgePhase.Paused;
         AudioPhoneToDesktopButton.IsEnabled = audioSupported && !audioActive;
         AudioDesktopToPhoneButton.IsEnabled = audioSupported && !audioActive;
-        var edgeSupported = LinkSupports(link, SethuConstants.InputControl);
+        var edgeSupported = !_safeModeActive && LinkSupports(link, SethuConstants.InputControl);
         SeamlessOffButton.IsEnabled = true;
         SeamlessLeftButton.IsEnabled = edgeSupported;
         SeamlessRightButton.IsEnabled = edgeSupported;
-        ProximityToggle.IsEnabled = LinkSupports(link, SethuConstants.ProximityEnable);
+        ProximityToggle.IsEnabled = !_safeModeActive && LinkSupports(link, SethuConstants.ProximityEnable);
         if (link is null || !link.IsPaired)
         {
             if (_cameraSession.IsActive) StopCamera(notifyPeer: false);
@@ -2045,6 +2310,7 @@ public partial class MainWindow : Window
 
     private async void OnCameraStartClick(object? sender, RoutedEventArgs e)
     {
+        if (BlockedBySafeMode("Continuity Camera")) return;
         if (_node?.Link is not { IsPaired: true } link) { LogActivity("Pair and connect first"); return; }
         if (!LinkSupports(link, SethuConstants.MediaCameraStart))
         {
@@ -2150,6 +2416,11 @@ public partial class MainWindow : Window
     private void OnSeamlessEdgeClick(object? sender, RoutedEventArgs e)
     {
         if (sender is not Button { Tag: string tag }) return;
+        if (_safeModeActive && tag != "off")
+        {
+            BlockedBySafeMode("Universal Cursor");
+            return;
+        }
         var edge = tag switch { "left" => SeamlessEdge.Left, "right" => SeamlessEdge.Right, _ => SeamlessEdge.Off };
         SetSeamlessEdge(edge, notifyPeer: true);
     }
@@ -2292,6 +2563,12 @@ public partial class MainWindow : Window
 
     private void OnProximityToggle(object? sender, RoutedEventArgs e)
     {
+        if (_safeModeActive && ProximityToggle.IsChecked == true)
+        {
+            ProximityToggle.IsChecked = false;
+            BlockedBySafeMode("Proximity Auto-Wake");
+            return;
+        }
         if (_updatingStudioUi || _prefs is null) return;
         var enabled = ProximityToggle.IsChecked == true;
         if (enabled && (_node?.Link is not { IsPaired: true } link || !LinkSupports(link, SethuConstants.ProximityEnable)))
@@ -2360,6 +2637,7 @@ public partial class MainWindow : Window
 
     private void StartAudio(AudioBridgeMode mode)
     {
+        if (BlockedBySafeMode("Wireless Audio Bridge")) return;
         if (_node?.Link is not { IsPaired: true } link)
         {
             LogActivity("Pair and connect first");

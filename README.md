@@ -185,8 +185,9 @@ for signing secrets and CI steps.
   privacy policy, deployed by `.github/workflows/pages.yml` to GitHub Pages (also
   Cloudflare Pages compatible).
 - `PRIVACY_POLICY.md`, `docs/privacy-policy.html`, `docs/PLAY_STORE_LISTING.md`,
-  `docs/RELEASE_NOTES.md`, `docs/release-pipeline.md`, `docs/sethu-protocol.md`,
-  `docs/sethu-continuity-architecture.md`.
+  `docs/RELEASE_NOTES.md`, `docs/release-pipeline.md`, `docs/diagnostics.md`,
+  `docs/sethu-protocol.md`, `docs/sethu-continuity-architecture.md`.
+- `.github/ISSUE_TEMPLATE/` — structured bug report / feature request forms and support links.
 
 ---
 
@@ -200,5 +201,10 @@ for signing secrets and CI steps.
   (never persisted to history), AES-256-GCM Private Vault with platform
   keystore/biometrics and auto-lock, bounded LRU caches, and **Forget Device**
   purge of paired-device data.
+- **Local-only diagnostics:** Settings → Help & About → **Export Diagnostics** creates a
+  redacted local `sethu-diagnostics-<timestamp>.zip` and reveals it in Finder/Explorer or
+  opens Android's share sheet — nothing is uploaded automatically. Two consecutive startup
+  crashes within 30 seconds boot a Safe Mode banner with one-click **Reset Optional Modules**.
+  Details: [`docs/diagnostics.md`](docs/diagnostics.md).
 - **Responsible disclosure / questions:** open an issue at
   [github.com/maker224/sethu/issues](https://github.com/maker224/sethu/issues).

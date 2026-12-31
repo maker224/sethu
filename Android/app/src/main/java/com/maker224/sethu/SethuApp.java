@@ -9,8 +9,14 @@ public final class SethuApp extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+        final DiagnosticsRuntime diagnostics = DiagnosticsRuntime.get(this);
+        diagnostics.beginStartup(System.currentTimeMillis());
         final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread, throwable) -> {
+            try {
+                diagnostics.recordUncaughtException(thread, throwable);
+            } catch (Throwable ignored) {
+            }
             try {
                 StringWriter trace = new StringWriter();
                 throwable.printStackTrace(new PrintWriter(trace));

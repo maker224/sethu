@@ -88,6 +88,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
@@ -273,6 +274,7 @@ public final class SethuCore {
     private final Map<String, OutgoingNotificationRecord> outgoingNotifications = new HashMap<>();
     private final Map<String, MacNotifRecord> macNotifications = new HashMap<>();
     private final Object sftpLock = new Object();
+    private final DiagnosticsRuntime diagnostics;
     private final SecureRandom secureRandom = new SecureRandom();
     private SftpServer sftpServer;
     private String sftpOwnerPeerId = "";
@@ -334,6 +336,7 @@ public final class SethuCore {
 
     private SethuCore(Context app) {
         this.app = app;
+        this.diagnostics = DiagnosticsRuntime.get(app);
         this.callStateTracker = new CallStateTracker(this::onCallEvent);
         this.systemVolume = new SystemVolumeSupport(app);
         this.contacts = new ContactsSupport(app);
@@ -613,9 +616,16 @@ public final class SethuCore {
             refreshNotificationAccessState();
             promptForNotificationAccessIfNeeded();
             log("Ready as " + deviceName + " (port " + tcpPort + ")");
+            Map<String, String> diagFields = new LinkedHashMap<>();
+            diagFields.put("port", String.valueOf(tcpPort));
+            diagFields.put("discovery", "udp_broadcast");
+            diagFields.put("safeMode", DiagnosticsSafeMode.isActive() ? "true" : "false");
+            diagnostics.info("app", "transport.listening", "Android transport started", diagFields);
+            diagnostics.markStartupHealthy();
         } catch (Exception e) {
             initError = friendlyMessage(e);
             log("Startup failed: " + initError);
+            diagnostics.error("app", "startup.failed", "Android transport startup failed", null);
         }
         notifyChanged();
     }
@@ -805,6 +815,17 @@ public final class SethuCore {
             transfers.add(0, item);
             while (transfers.size() > 100) transfers.remove(transfers.size() - 1);
             saveTransfersLocked();
+            Map<String, String> diagFields = new LinkedHashMap<>();
+            diagFields.put("peer", diagnostics.redactor.peerAlias(item.peerName.isEmpty() ? "peer" : item.peerName));
+            diagFields.put("direction", item.direction);
+            diagFields.put("state", item.state);
+            diagFields.put("bytesTransferred", String.valueOf(item.bytes));
+            if ("failed".equals(item.state)) {
+                diagnostics.error("transfer", "transfer.state", "Transfer failed", diagFields);
+                diagnostics.recordErrorCode("transfer.failed");
+            } else {
+                diagnostics.info("transfer", "transfer.state", "Transfer state changed", diagFields);
+            }
         }
     }
 
@@ -981,8 +1002,8 @@ public final class SethuCore {
         body.put("deviceName", deviceName);
         body.put("deviceType", "phone");
         body.put("protocolVersion", DeviceIdentity.PROTOCOL_VERSION);
-        body.put("incomingCapabilities", DeviceIdentity.jsonArray(DeviceIdentity.INCOMING_CAPABILITIES));
-        body.put("outgoingCapabilities", DeviceIdentity.jsonArray(DeviceIdentity.OUTGOING_CAPABILITIES));
+        body.put("incomingCapabilities", DeviceIdentity.jsonArray(DiagnosticsSafeMode.filterCapabilities(DeviceIdentity.INCOMING_CAPABILITIES)));
+        body.put("outgoingCapabilities", DeviceIdentity.jsonArray(DiagnosticsSafeMode.filterCapabilities(DeviceIdentity.OUTGOING_CAPABILITIES)));
         body.put("tcpPort", tcpPort);
         if (discoveryReply) body.put("discoveryReply", true);
         return NetworkPacket.create(NetworkPacket.TYPE_IDENTITY, body);
@@ -1436,8 +1457,8 @@ public final class SethuCore {
         body.put("deviceName", deviceName);
         body.put("deviceType", "phone");
         body.put("protocolVersion", DeviceIdentity.PROTOCOL_VERSION);
-        body.put("incomingCapabilities", DeviceIdentity.jsonArray(DeviceIdentity.INCOMING_CAPABILITIES));
-        body.put("outgoingCapabilities", DeviceIdentity.jsonArray(DeviceIdentity.OUTGOING_CAPABILITIES));
+        body.put("incomingCapabilities", DeviceIdentity.jsonArray(DiagnosticsSafeMode.filterCapabilities(DeviceIdentity.INCOMING_CAPABILITIES)));
+        body.put("outgoingCapabilities", DeviceIdentity.jsonArray(DiagnosticsSafeMode.filterCapabilities(DeviceIdentity.OUTGOING_CAPABILITIES)));
         return NetworkPacket.create(NetworkPacket.TYPE_IDENTITY, body);
     }
 
@@ -1449,8 +1470,8 @@ public final class SethuCore {
         body.put("protocolVersion", DeviceIdentity.PROTOCOL_VERSION);
         body.put("targetDeviceId", targetId);
         body.put("targetProtocolVersion", targetVersion);
-        body.put("incomingCapabilities", DeviceIdentity.jsonArray(DeviceIdentity.INCOMING_CAPABILITIES));
-        body.put("outgoingCapabilities", DeviceIdentity.jsonArray(DeviceIdentity.OUTGOING_CAPABILITIES));
+        body.put("incomingCapabilities", DeviceIdentity.jsonArray(DiagnosticsSafeMode.filterCapabilities(DeviceIdentity.INCOMING_CAPABILITIES)));
+        body.put("outgoingCapabilities", DeviceIdentity.jsonArray(DiagnosticsSafeMode.filterCapabilities(DeviceIdentity.OUTGOING_CAPABILITIES)));
         return NetworkPacket.create(NetworkPacket.TYPE_IDENTITY, body);
     }
 
@@ -1609,6 +1630,27 @@ public final class SethuCore {
         }
         log((connection.initiator ? "Connected to " : "Accepted connection from ")
                 + connection.name + (connection.isPaired ? " (paired)" : " (unpaired)"));
+        String peerAlias = diagnostics.redactor.peerAlias(connection.deviceId);
+        Map<String, String> handshakeFields = new LinkedHashMap<>();
+        handshakeFields.put("peer", peerAlias);
+        handshakeFields.put("tls", "mutual-1.2");
+        handshakeFields.put("pinned", connection.isPaired ? "true" : "false");
+        handshakeFields.put("paired", connection.isPaired ? "true" : "false");
+        handshakeFields.put("relay", connection.relay ? "true" : "false");
+        diagnostics.info("transport", "transport.handshake.completed", "Mutual TLS handshake completed", handshakeFields);
+        Map<String, String> connectedFields = new LinkedHashMap<>();
+        connectedFields.put("peer", peerAlias);
+        diagnostics.info("transport", "transport.connected", "Device link connected", connectedFields);
+        TreeSet<String> negotiated = new TreeSet<>();
+        for (String cap : connection.peerIncoming) if (cap != null && cap.startsWith("sethu.")) negotiated.add(cap);
+        for (String cap : connection.peerOutgoing) if (cap != null && cap.startsWith("sethu.")) negotiated.add(cap);
+        if (!negotiated.isEmpty()) {
+            Map<String, String> capFields = new LinkedHashMap<>();
+            capFields.put("peer", peerAlias);
+            capFields.put("count", String.valueOf(negotiated.size()));
+            capFields.put("capabilities", android.text.TextUtils.join(",", negotiated));
+            diagnostics.info("capabilities", "capabilities.negotiated", "sethu.v1 capabilities negotiated", capFields);
+        }
         workers.execute(() -> readLoop(connection));
         notifyChanged();
         if (connection.isPaired) {
@@ -1698,6 +1740,9 @@ public final class SethuCore {
             if (audioStopped) notifyChanged();
         }
         if (wasActive) {
+            Map<String, String> disconnectedFields = new LinkedHashMap<>();
+            disconnectedFields.put("peer", diagnostics.redactor.peerAlias(connection.deviceId));
+            diagnostics.warn("transport", "transport.disconnected", "Connection closes", disconnectedFields);
             List<HandoffSupport.Item> requeued = handoffStore.markPeerDisconnected(connection.deviceId);
             boolean clearedStepAway = false;
             if (stepAwayRequested || macStepAwayActive) {
@@ -3626,7 +3671,12 @@ public final class SethuCore {
                 ? kindHint : ContinuitySupport.classifyPasteboard(text);
         // OTPs stay transient: never store them in persistent clipboard
         // history or return an item that callers could broadcast as history.
-        if ("otp".equals(kind) || ContinuitySupport.detectOtp(text) != null) return null;
+        if ("otp".equals(kind) || ContinuitySupport.detectOtp(text) != null) {
+            Map<String, String> otpFields = new LinkedHashMap<>();
+            otpFields.put("autoClearSeconds", "60");
+            diagnostics.info("clipboard", "clipboard.otp.detected", "OTP detected; not saved to history or logged", otpFields);
+            return null;
+        }
         String storedText = capText(text, 16_000);
         synchronized (lock) {
             for (int i = pasteboardHistory.size() - 1; i >= 0; i--) {
@@ -3641,6 +3691,9 @@ public final class SethuCore {
             pasteboardHistory.add(0, item);
             while (pasteboardHistory.size() > 20) pasteboardHistory.remove(pasteboardHistory.size() - 1);
             savePasteboardHistoryLocked();
+            Map<String, String> clipFields = new LinkedHashMap<>();
+            clipFields.put("kind", item.kind == null ? "text" : item.kind);
+            diagnostics.info("clipboard", "clipboard.item.added", "Clipboard timeline item added; content not logged", clipFields);
             return item;
         }
     }
@@ -3677,6 +3730,9 @@ public final class SethuCore {
 
     private void showOtpHud(String code, String source, boolean broadcast) {
         if (code == null || code.trim().isEmpty()) return;
+        Map<String, String> otpFields = new LinkedHashMap<>();
+        otpFields.put("autoClearSeconds", "60");
+        diagnostics.info("clipboard", "clipboard.otp.hud", "OTP HUD shown; value not logged", otpFields);
         otpCode = code.trim();
         otpSource = source == null ? "" : source;
         otpTimestampMs = System.currentTimeMillis();
@@ -6937,6 +6993,7 @@ public final class SethuCore {
     }
 
     private void handleTunnelAnnouncement(Connection connection, JSONObject body) {
+        if (DiagnosticsSafeMode.isActive()) return;
         synchronized (lock) {
             tunnelState = TunnelSupport.applyAnnouncement(tunnelState, body);
         }
@@ -6950,6 +7007,7 @@ public final class SethuCore {
     }
 
     private void handleBrowserHandoff(Connection connection, JSONObject body) {
+        if (DiagnosticsSafeMode.isActive()) return;
         double scroll = body == null ? 0.0 : body.optDouble("scroll", 0.0);
         BrowserHandoffSupport payload = BrowserHandoffSupport.parse(
                 body == null ? null : body.optString("url", ""),
@@ -6965,6 +7023,9 @@ public final class SethuCore {
             browserHandoffDevice = connection == null || connection.name == null ? "Mac" : connection.name;
         }
         log("Browser handoff from " + browserHandoffDevice + ": " + payload.url);
+        Map<String, String> diagFields = new LinkedHashMap<>();
+        diagFields.put("peer", diagnostics.redactor.peerAlias(connection == null ? "peer" : connection.deviceId));
+        diagnostics.info("handoff", "browser.handoff.received", "Browser tab URL received; value not logged", diagFields);
         notifyChanged();
     }
 
@@ -6979,6 +7040,10 @@ public final class SethuCore {
 
     /** Sends the active browser URL/title to the paired desktop over sethu.browser.handoff. */
     public boolean sendBrowserHandoff(String url, String title, double scroll) {
+        if (DiagnosticsSafeMode.isActive()) {
+            log("Safe Mode: Browser Tab Handoff is paused");
+            return false;
+        }
         BrowserHandoffSupport payload = BrowserHandoffSupport.parse(url, title, scroll);
         if (payload == null) {
             log("Browser handoff failed: enter an http(s) link");
@@ -7010,6 +7075,9 @@ public final class SethuCore {
             body.put("timestamp", System.currentTimeMillis());
             sendToPaired(target, packet(NetworkPacket.TYPE_BROWSER_HANDOFF, body), true);
             log("Browser tab sent to " + target.name + ": " + payload.url);
+            Map<String, String> diagFields = new LinkedHashMap<>();
+            diagFields.put("peer", diagnostics.redactor.peerAlias(target.deviceId));
+            diagnostics.info("handoff", "browser.handoff.sent", "Browser tab URL sent; value not logged", diagFields);
             return true;
         } catch (Exception e) {
             log("Browser handoff failed: " + friendlyMessage(e));
@@ -7533,6 +7601,10 @@ public final class SethuCore {
     }
 
     private void handleCameraStart(Connection connection, JSONObject body) {
+        if (DiagnosticsSafeMode.isActive()) {
+            reportCameraStopped("Safe Mode: Continuity Camera is paused");
+            return;
+        }
         CameraStreamSupport.StreamConfig config = CameraStreamSupport.StreamConfig.parse(body);
         if (config == null) {
             log("Camera start ignored: invalid stream config");
@@ -7748,6 +7820,10 @@ public final class SethuCore {
     }
 
     public void setProximityEnabled(boolean enabled) {
+        if (DiagnosticsSafeMode.isActive() && enabled) {
+            log("Safe Mode: Proximity Auto-Wake is paused");
+            return;
+        }
         synchronized (lock) {
             proximityEnabled = enabled;
             proximityMonitor.reset();
@@ -7762,6 +7838,10 @@ public final class SethuCore {
     }
 
     private void handleAudioBridgeControl(Connection connection, JSONObject body) {
+        if (DiagnosticsSafeMode.isActive()) {
+            log("Safe Mode: Wireless Audio Bridge is paused");
+            return;
+        }
         AudioBridgeSupport.Control control = AudioBridgeSupport.Control.parse(body);
         if (control == null) {
             log("Audio Bridge control ignored: invalid payload");

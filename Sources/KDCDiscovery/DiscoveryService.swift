@@ -58,6 +58,15 @@ public final class DiscoveryService: @unchecked Sendable {
     private var started = false
     public private(set) var boundTCPPort: UInt16 = AppInfo.defaultTCPPort
 
+    /// Safe snapshot for local diagnostics: never exposes peer addresses.
+    public var mdnsStatus: String {
+        lock.lock()
+        defer { lock.unlock() }
+        guard started else { return "inactive" }
+        guard configuration.enableMDNS else { return "disabled" }
+        return mdnsAdvertiser != nil && mdnsBrowser != nil ? "active" : "unavailable"
+    }
+
     public init(
         localIdentity: LocalIdentity,
         configuration: Configuration = Configuration(),

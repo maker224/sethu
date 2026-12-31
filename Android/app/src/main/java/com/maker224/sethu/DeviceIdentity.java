@@ -227,8 +227,8 @@ public final class DeviceIdentity {
         body.put("deviceName", deviceName);
         body.put("deviceType", deviceType);
         body.put("protocolVersion", protocolVersion);
-        body.put("incomingCapabilities", jsonArray(INCOMING_CAPABILITIES));
-        body.put("outgoingCapabilities", jsonArray(OUTGOING_CAPABILITIES));
+        body.put("incomingCapabilities", jsonArray(DiagnosticsSafeMode.filterCapabilities(INCOMING_CAPABILITIES)));
+        body.put("outgoingCapabilities", jsonArray(DiagnosticsSafeMode.filterCapabilities(OUTGOING_CAPABILITIES)));
         if (includePort) body.put("tcpPort", tcpPort);
     }
 
