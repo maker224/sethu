@@ -37,11 +37,13 @@ Follow-up fix after 1.2.3: why Lock Device still sometimes failed and why the si
 
 ## Downloadables
 
-- `Sethu-1.2.4-unsigned.dmg` — macOS app, ad-hoc signed. 3,885,580 bytes. SHA-256 `ec56753cfce813d3bde8e93ae98ca472df9d29b5dcb76b3e0a696807593e4c06`
-- `Sethu-1.2.4-android.apk` — Android companion, release-signed. 1,086,527 bytes. SHA-256 `fd00e2a9dd88c3d25e8c8b28c2e5fe2641fc412b6acba94c1fbb07e1336f892c`
-- `Sethu-1.2.4-win-x64-preview.exe` — Windows preview app. __WIN_PREVIEW_SIZE__ bytes. SHA-256 `__WIN_PREVIEW_SHA__`
-- `Sethu-Setup-1.2.4-win-x64.exe` — Windows Inno Setup installer. __WIN_SETUP_SIZE__ bytes. SHA-256 `__WIN_SETUP_SHA__`
+- `Sethu-1.2.4-unsigned.dmg` — macOS app, ad-hoc signed. 3,936,375 bytes. SHA-256 `1cbf913d183572e99bba6353c6a5ae3ed817d51d010b14d20a3b40210bff5e51`
+- `Sethu-1.2.4-android.apk` — Android companion, release-signed. 1,086,527 bytes. SHA-256 `aea28eae54286dbbd492b96952f235e6157a80665fd405e7e993e792dc38990f`
+- `Sethu-1.2.4-win-x64-preview.exe` — Windows preview app. 45,325,659 bytes. SHA-256 `c55e9d93ae597c045168129f2361fdec4be5568cb9eeecf8242bec20431af3fe`
+- `Sethu-Setup-1.2.4-win-x64.exe` — Windows Inno Setup installer. 40,545,508 bytes. SHA-256 `acc575e9802ea63afccd3faa287cf94b3bcfcfbb2ee1ac09082e8ab3682b2f0a`
 - `SHA256SUMS.txt` — combined checksums for all four files; `SHA256SUMS-windows-preview.txt` for Windows files.
+
+Published by release workflow run `52907418178` (macOS, Android, Windows and publish jobs all succeeded).
 
 Source fingerprint: `313083df49f912fa6dfd`.
 
