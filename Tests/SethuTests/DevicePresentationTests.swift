@@ -164,4 +164,13 @@ final class PeerAwareRingAndFileConfirmationTests: XCTestCase {
     func testWindowTitlebarInsetReservesNativeToolbarBand() {
         XCTAssertEqual(WindowChromeMetrics.titlebarHeight, 52)
     }
+
+    func testDetailPaneTopPaddingIsBalancedBelowNativeSafeArea() {
+        // NavigationSplitView supplies the titlebar/toolbar safe area. Detail
+        // pages add only a small balanced inset (no manual 52pt spacer).
+        XCTAssertGreaterThanOrEqual(DetailPaneMetrics.topPadding, 8)
+        XCTAssertLessThanOrEqual(DetailPaneMetrics.topPadding, 12)
+        XCTAssertEqual(DetailPaneMetrics.horizontalPadding, 24)
+        XCTAssertEqual(DetailPaneMetrics.bottomPadding, 20)
+    }
 }

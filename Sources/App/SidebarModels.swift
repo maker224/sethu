@@ -1,12 +1,22 @@
 import CoreGraphics
 import Foundation
 
-/// Native macOS titlebar/toolbar geometry shared by the main-window layout.
-/// The main window uses a transparent unified toolbar with full-size content,
-/// so scroll containers start below this standard 52 pt toolbar band and are
-/// clipped there; only the static window background extends behind it.
+/// Native macOS titlebar/toolbar geometry reference for the main window.
+/// NavigationSplitView applies the native safe area to both the sidebar and
+/// detail columns; do not stack a manual spacer of this height above detail
+/// content or it will double the toolbar inset. Kept for geometry consumers
+/// and regression tests.
 enum WindowChromeMetrics {
     static let titlebarHeight: CGFloat = 52
+}
+
+/// Shared spacing for sidebar detail pages. NavigationSplitView already applies
+/// the native titlebar/toolbar safe area, so detail content only needs a small
+/// balanced top inset (no extra hardcoded titlebar spacer).
+enum DetailPaneMetrics {
+    static let horizontalPadding: CGFloat = 24
+    static let topPadding: CGFloat = 10
+    static let bottomPadding: CGFloat = 20
 }
 
 /// Lightweight sidebar projection of a managed device.

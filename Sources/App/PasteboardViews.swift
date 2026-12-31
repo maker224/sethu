@@ -81,8 +81,9 @@ struct PasteboardTimelineView: View {
                 }
                 .padding(.top, 4)
             }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 20)
+            .padding(.horizontal, DetailPaneMetrics.horizontalPadding)
+            .padding(.top, DetailPaneMetrics.topPadding)
+            .padding(.bottom, DetailPaneMetrics.bottomPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

@@ -98,17 +98,14 @@ struct ContentView: View {
             .navigationSplitViewColumnWidth(min: 280, ideal: 310)
         } detail: {
             VStack(spacing: 0) {
-                // Reserve the native transparent toolbar band so scrolled
-                // detail content stops below the traffic lights and refresh.
-                Color.clear
-                    .frame(height: WindowChromeMetrics.titlebarHeight)
-                    .frame(maxWidth: .infinity)
-                    .allowsHitTesting(false)
-                    .accessibilityHidden(true)
+                // NavigationSplitView already reserves the native titlebar/toolbar
+                // safe area for the detail column. Do not stack a manual top
+                // spacer here — detail pages use DetailPaneMetrics.topPadding (10pt).
                 if model.safeModeActive {
                     SafeModeBanner(model: model)
-                        .padding(.horizontal, 24)
-                        .padding(.bottom, 10)
+                        .padding(.horizontal, DetailPaneMetrics.horizontalPadding)
+                        .padding(.top, DetailPaneMetrics.topPadding)
+                        .padding(.bottom, 8)
                 }
                 DetailRouterView(model: model)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -479,8 +476,9 @@ struct HelpView: View {
                 }
                 DiagnosticsHelpSection(model: model)
             }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 20)
+            .padding(.horizontal, DetailPaneMetrics.horizontalPadding)
+            .padding(.top, DetailPaneMetrics.topPadding)
+            .padding(.bottom, DetailPaneMetrics.bottomPadding)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .clipped()
