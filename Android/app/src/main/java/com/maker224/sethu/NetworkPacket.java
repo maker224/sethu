@@ -71,6 +71,12 @@ public final class NetworkPacket {
     public static final String TYPE_HANDOFF_ACK = "sethu.handoff.ack";
     public static final String TYPE_HANDOFF_SYNC = "sethu.handoff.sync";
     public static final String TYPE_BROWSER_HANDOFF = SethuProtocolV1.BROWSER_HANDOFF;
+    public static final String TYPE_SCANNER_REQUEST = SethuProtocolV1.SCANNER_REQUEST;
+    public static final String TYPE_SCANNER_STATUS = SethuProtocolV1.SCANNER_STATUS;
+    public static final String TYPE_SCANNER_RESULT = SethuProtocolV1.SCANNER_RESULT;
+    public static final String TYPE_PRIVATE_VAULT_SYNC = SethuProtocolV1.PRIVATE_VAULT_SYNC;
+    public static final String TYPE_AUTH_REQUEST = SethuProtocolV1.AUTH_REQUEST;
+    public static final String TYPE_AUTH_RESPONSE = SethuProtocolV1.AUTH_RESPONSE;
     public static final String TYPE_SETHU_DEV_TUNNEL_ANNOUNCE = SethuProtocolV1.TUNNEL_ANNOUNCE;
 
     public long id;

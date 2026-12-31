@@ -9,6 +9,8 @@ public struct FileReceivedConfirmation: Identifiable, Equatable, Sendable {
     public let deviceName: String
     public let savedURL: URL?
     public let receivedAt: Date
+    /// Extracted OCR text for scanner PDFs (enables Copy Text in the receipt HUD).
+    public let ocrText: String?
 
     public init(
         id: String = UUID().uuidString,
@@ -16,7 +18,8 @@ public struct FileReceivedConfirmation: Identifiable, Equatable, Sendable {
         filename: String,
         deviceName: String,
         savedURL: URL?,
-        receivedAt: Date = Date()
+        receivedAt: Date = Date(),
+        ocrText: String? = nil
     ) {
         self.id = id
         self.transferId = transferId
@@ -25,6 +28,7 @@ public struct FileReceivedConfirmation: Identifiable, Equatable, Sendable {
         self.deviceName = cleanedName.isEmpty ? "device" : cleanedName
         self.savedURL = savedURL
         self.receivedAt = receivedAt
+        self.ocrText = ocrText
     }
 
     public var message: String { "Received \(filename) from \(deviceName)" }

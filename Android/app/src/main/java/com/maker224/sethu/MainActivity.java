@@ -4,6 +4,10 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
+import android.app.KeyguardManager;
+import android.content.DialogInterface;
+import android.hardware.biometrics.BiometricPrompt;
+import android.os.CancellationSignal;
 import android.app.admin.DevicePolicyManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -92,13 +96,19 @@ import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import javax.crypto.SecretKey;
+
 import com.google.zxing.BarcodeFormat;
 import com.google.zxing.common.BitMatrix;
 import com.google.zxing.qrcode.QRCodeWriter;
 
 /** Sethu Android UI: four Continuity Surfaces plus Sethu-owned service controls. */
-public final class MainActivity extends Activity {
+public final class MainActivity extends Activity implements SethuCore.ContinuityHost {
     private static final int REQUEST_SHARE_FILE = 201;
+    private static final int REQUEST_SCAN_DOCUMENT = 202;
+    private static final int REQUEST_VAULT_FILE = 203;
+    private static final int REQUEST_VAULT_BIOMETRIC = 204;
+    private static final int REQUEST_AUTH_BIOMETRIC = 205;
     private static final int REQUEST_FULL_STORAGE = 103;
     private static final int REQUEST_INSTALL_UNKNOWN_SOURCES = 104;
     private static final int REQUEST_CONTACTS_SYNC = 105;
@@ -198,6 +208,30 @@ public final class MainActivity extends Activity {
     private TextView tunnelLabelText;
     private Button tunnelOpenButton;
     private String tunnelOpenUrl = "";
+    // Phase 2 continuity: Private Vault + scanner / approval flows.
+    private LinearLayout privateVaultCard;
+    private LinearLayout privateVaultEntriesContainer;
+    private LinearLayout privateVaultActionsRow;
+    private TextView privateVaultStatusText;
+    private TextView privateVaultBadge;
+    private Button privateVaultUnlockButton;
+    private boolean privateVaultUnlockInFlight = false;
+    private boolean vaultPickerActive = false;
+    private String pendingScanPeerId = "";
+    private ScannerSupport.Request pendingScanRequest;
+    private AuthApprovalSupport.Request pendingAuthRequest;
+    private String pendingAuthPeerId = "";
+    private String pendingAuthPeerName = "";
+    private final ExecutorService scanExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "sethu-scan");
+        t.setDaemon(true);
+        return t;
+    });
+    private final ExecutorService vaultExecutor = Executors.newSingleThreadExecutor(r -> {
+        Thread t = new Thread(r, "sethu-vault");
+        t.setDaemon(true);
+        return t;
+    });
     private TextView transferTargetText;
     private TextView transferHistoryText;
     private TextView transferReceivedText;
@@ -377,6 +411,7 @@ public final class MainActivity extends Activity {
         showBottomBarLabels = uiPrefs.getBoolean("show_bottom_bar_labels", true);
         applySystemBarStyle();
         core = SethuCore.get(this);
+        core.setContinuityHost(this);
         currentVersionName = resolveVersionName();
         currentVersionCode = resolveVersionCode();
         currentBuildFingerprint = BuildConfig.SETHU_BUILD_FINGERPRINT == null
@@ -484,8 +519,17 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    protected void onStop() {
+        super.onStop();
+        if (!vaultPickerActive && core != null) core.onAppBackgrounded();
+    }
+
+    @Override
     protected void onDestroy() {
         stopGuestDrop();
+        if (core != null) core.setContinuityHost(null);
+        scanExecutor.shutdownNow();
+        vaultExecutor.shutdownNow();
         activityResumed = false;
         core.removeListener(coreListener);
         handler.removeCallbacksAndMessages(null);
@@ -578,6 +622,28 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQUEST_SCAN_DOCUMENT) {
+            handleScanActivityResult(resultCode, data);
+            return;
+        }
+        if (requestCode == REQUEST_VAULT_FILE) {
+            vaultPickerActive = false;
+            if (resultCode == RESULT_OK && data != null && data.getData() != null && core != null) {
+                core.addPrivateVaultFile(data.getData());
+                Toast.makeText(this, "Encrypting in Private Vault…", Toast.LENGTH_SHORT).show();
+            }
+            return;
+        }
+        if (requestCode == REQUEST_VAULT_BIOMETRIC) {
+            privateVaultUnlockInFlight = false;
+            if (resultCode == RESULT_OK) unlockVaultWithKeyStore();
+            else refresh();
+            return;
+        }
+        if (requestCode == REQUEST_AUTH_BIOMETRIC) {
+            finishAuthApproval(resultCode == RESULT_OK, resultCode == RESULT_OK ? "" : "Authentication cancelled");
+            return;
+        }
         if (requestCode != REQUEST_SHARE_FILE) return;
         String peerId = pendingSharePeerId;
         pendingSharePeerId = "";
@@ -592,6 +658,346 @@ public final class MainActivity extends Activity {
         } catch (Exception ignored) {}
         core.sendShareFile(peerId, uri);
         Toast.makeText(this, "Sharing file…", Toast.LENGTH_SHORT).show();
+    }
+
+    // MARK: - Phase 2 continuity flows (Scanner, Private Vault, Phone Approval)
+
+    @Override
+    public void onScanRequested(String peerId, String peerName, ScannerSupport.Request request) {
+        runOnUiThread(() -> {
+            if (isFinishing() || isDestroyed()) return;
+            if (!activityResumed) {
+                core.sendScannerStatus(peerId, request.scanId, ScannerSupport.STATUS_FAILED,
+                        "Open Sethu on the phone to scan");
+                return;
+            }
+            if (pendingScanRequest != null) {
+                core.sendScannerStatus(peerId, request.scanId, ScannerSupport.STATUS_FAILED,
+                        "Another scan is already in progress");
+                return;
+            }
+            pendingScanPeerId = peerId;
+            pendingScanRequest = request;
+            core.sendScannerStatus(peerId, request.scanId, ScannerSupport.STATUS_SCANNING,
+                    "Scanner opened on phone");
+            AndroidDocumentScanner.startScan(this, REQUEST_SCAN_DOCUMENT, () -> {
+                if (pendingScanRequest == request) {
+                    pendingScanRequest = null;
+                    pendingScanPeerId = "";
+                }
+                if (core != null) {
+                    core.sendScannerStatus(peerId, request.scanId, ScannerSupport.STATUS_FAILED,
+                            "ML Kit Document Scanner is unavailable on this phone");
+                }
+                Toast.makeText(this, "Document Scanner needs Google Play services on this phone",
+                        Toast.LENGTH_LONG).show();
+            });
+        });
+    }
+
+    private void handleScanActivityResult(int resultCode, Intent data) {
+        String peerId = pendingScanPeerId;
+        ScannerSupport.Request request = pendingScanRequest;
+        pendingScanPeerId = "";
+        pendingScanRequest = null;
+        if (request == null || peerId.isEmpty() || core == null) return;
+        if (resultCode != RESULT_OK || data == null) {
+            core.cancelScannerRequest(peerId, request.scanId, "Cancelled on phone");
+            return;
+        }
+        core.sendScannerStatus(peerId, request.scanId, ScannerSupport.STATUS_PROCESSING,
+                request.enableOcr ? "Running on-device OCR and building PDF" : "Building document");
+        AndroidDocumentScanner.processResult(this, data, request, scanExecutor, handler,
+                new AndroidDocumentScanner.ResultCallback() {
+                    @Override public void onSuccess(File file, String mimeType, String ocrText) {
+                        if (core != null) core.sendScannerResult(peerId, request.scanId, file, mimeType, ocrText);
+                        Toast.makeText(MainActivity.this, "Scan sent to Mac", Toast.LENGTH_SHORT).show();
+                    }
+                    @Override public void onCancelled() {
+                        if (core != null) core.cancelScannerRequest(peerId, request.scanId, "Cancelled on phone");
+                    }
+                    @Override public void onFailed(String message) {
+                        if (core != null) core.sendScannerStatus(peerId, request.scanId,
+                                ScannerSupport.STATUS_FAILED, message);
+                        Toast.makeText(MainActivity.this,
+                                "Scan failed: " + (message == null ? "unknown error" : message),
+                                Toast.LENGTH_LONG).show();
+                    }
+                });
+    }
+
+    @Override
+    public void onAuthApprovalRequested(String peerId, String peerName, AuthApprovalSupport.Request request) {
+        runOnUiThread(() -> {
+            if (!activityResumed || isFinishing() || isDestroyed()) {
+                core.respondAuthApproval(peerId, request, false, "Sethu is not in the foreground");
+                return;
+            }
+            if (pendingAuthRequest != null) {
+                core.respondAuthApproval(peerId, request, false, "Another approval is already in progress");
+                return;
+            }
+            if (AuthApprovalSupport.isExpired(request.expiresAtMs, System.currentTimeMillis())) {
+                core.respondAuthApproval(peerId, request, false, "expired");
+                return;
+            }
+            pendingAuthRequest = request;
+            pendingAuthPeerId = peerId;
+            pendingAuthPeerName = peerName;
+            showAuthApprovalPrompt();
+        });
+    }
+
+    private void showAuthApprovalPrompt() {
+        AuthApprovalSupport.Request request = pendingAuthRequest;
+        if (request == null) return;
+        KeyguardManager keyguard = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+        if (Build.VERSION.SDK_INT >= 28) {
+            if (keyguard == null || !keyguard.isDeviceSecure()) {
+                finishAuthApproval(false, "Biometric authentication is not set up");
+                return;
+            }
+            try {
+                BiometricPrompt prompt = new BiometricPrompt.Builder(this)
+                        .setTitle(AuthApprovalSupport.normalizeTitle(request.actionTitle))
+                        .setSubtitle(AuthApprovalSupport.normalizeDetail(request.actionDetail))
+                        .setNegativeButton("Deny", getMainExecutor(), (dialog, which) ->
+                                finishAuthApproval(false, "Denied on phone"))
+                        .build();
+                prompt.authenticate(new CancellationSignal(), getMainExecutor(),
+                        new BiometricPrompt.AuthenticationCallback() {
+                            @Override
+                            public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+                                finishAuthApproval(true, "");
+                            }
+
+                            @Override
+                            public void onAuthenticationError(int errorCode, CharSequence errString) {
+                                finishAuthApproval(false, errString == null ? "Authentication error" : errString.toString());
+                            }
+                        });
+            } catch (Exception e) {
+                finishAuthApproval(false, "Biometric prompt unavailable");
+            }
+            return;
+        }
+        Intent intent = keyguard == null ? null
+                : keyguard.createConfirmDeviceCredentialIntent(
+                        AuthApprovalSupport.normalizeTitle(request.actionTitle),
+                        AuthApprovalSupport.normalizeDetail(request.actionDetail));
+        if (intent == null) {
+            finishAuthApproval(false, "Biometric authentication unavailable");
+            return;
+        }
+        try {
+            startActivityForResult(intent, REQUEST_AUTH_BIOMETRIC);
+        } catch (Exception e) {
+            finishAuthApproval(false, "Biometric prompt unavailable");
+        }
+    }
+
+    private void finishAuthApproval(boolean approved, String reason) {
+        AuthApprovalSupport.Request request = pendingAuthRequest;
+        String peerId = pendingAuthPeerId;
+        pendingAuthRequest = null;
+        pendingAuthPeerId = "";
+        pendingAuthPeerName = "";
+        if (request != null && core != null && !peerId.isEmpty()) {
+            core.respondAuthApproval(peerId, request, approved, reason == null ? "" : reason);
+        }
+    }
+
+    private LinearLayout buildPrivateVaultCard() {
+        LinearLayout card = cardContainer();
+        privateVaultCard = card;
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        privateVaultBadge = textView("LOCKED", 10f, COLOR_MUTED, true);
+        TextView title = textView("PRIVATE VAULT", 11f, COLOR_TEXT, true);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        header.addView(title, titleParams);
+        header.addView(privateVaultBadge);
+        card.addView(header);
+        privateVaultStatusText = textView(
+                "Locked · unlock with Biometrics to decrypt sensitive files",
+                12f, COLOR_MUTED, false);
+        LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        statusParams.topMargin = dp(4);
+        card.addView(privateVaultStatusText, statusParams);
+        privateVaultUnlockButton = button("Unlock with Biometrics", true, false);
+        privateVaultUnlockButton.setContentDescription("Unlock Private Vault with biometrics");
+        privateVaultUnlockButton.setOnClickListener(v -> unlockVaultWithBiometrics());
+        LinearLayout.LayoutParams unlockParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48));
+        unlockParams.topMargin = dp(10);
+        card.addView(privateVaultUnlockButton, unlockParams);
+        privateVaultEntriesContainer = new LinearLayout(this);
+        privateVaultEntriesContainer.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams entriesParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        entriesParams.topMargin = dp(8);
+        card.addView(privateVaultEntriesContainer, entriesParams);
+        privateVaultActionsRow = new LinearLayout(this);
+        privateVaultActionsRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button addButton = button("Add File…", false, false);
+        addButton.setOnClickListener(v -> pickVaultFile());
+        Button lockButton = button("Lock Now", false, false);
+        lockButton.setOnClickListener(v -> {
+            if (core != null) core.lockPrivateVault("Locked");
+        });
+        LinearLayout.LayoutParams addParams = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        addParams.rightMargin = dp(4);
+        LinearLayout.LayoutParams lockParams = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        lockParams.leftMargin = dp(4);
+        privateVaultActionsRow.addView(addButton, addParams);
+        privateVaultActionsRow.addView(lockButton, lockParams);
+        LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        rowParams.topMargin = dp(8);
+        privateVaultActionsRow.setVisibility(View.GONE);
+        card.addView(privateVaultActionsRow, rowParams);
+        return card;
+    }
+
+    private void pickVaultFile() {
+        if (core == null || !core.isPrivateVaultUnlocked()) return;
+        core.touchPrivateVault();
+        vaultPickerActive = true;
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("*/*");
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(intent, REQUEST_VAULT_FILE);
+        } catch (Exception e) {
+            vaultPickerActive = false;
+            Toast.makeText(this, "No file picker available", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void unlockVaultWithBiometrics() {
+        if (core == null) return;
+        if (core.isPrivateVaultUnlocked()) {
+            core.touchPrivateVault();
+            return;
+        }
+        if (privateVaultUnlockInFlight) return;
+        KeyguardManager keyguard = (KeyguardManager) getSystemService(KEYGUARD_SERVICE);
+        if (Build.VERSION.SDK_INT >= 28 && keyguard != null && keyguard.isDeviceSecure()) {
+            try {
+                privateVaultUnlockInFlight = true;
+                BiometricPrompt prompt = new BiometricPrompt.Builder(this)
+                        .setTitle("Unlock Private Vault")
+                        .setSubtitle("Confirm your identity to decrypt sensitive files")
+                        .setNegativeButton("Cancel", getMainExecutor(), (dialog, which) -> {
+                            privateVaultUnlockInFlight = false;
+                            refresh();
+                        })
+                        .build();
+                prompt.authenticate(new CancellationSignal(), getMainExecutor(),
+                        new BiometricPrompt.AuthenticationCallback() {
+                            @Override
+                            public void onAuthenticationSucceeded(BiometricPrompt.AuthenticationResult result) {
+                                unlockVaultWithKeyStore();
+                            }
+
+                            @Override
+                            public void onAuthenticationError(int errorCode, CharSequence errString) {
+                                privateVaultUnlockInFlight = false;
+                                refresh();
+                            }
+                        });
+                return;
+            } catch (Exception e) {
+                privateVaultUnlockInFlight = false;
+            }
+        }
+        if (keyguard != null && keyguard.isDeviceSecure()) {
+            Intent intent = keyguard.createConfirmDeviceCredentialIntent(
+                    "Unlock Private Vault", "Confirm your identity to decrypt sensitive files");
+            if (intent != null) {
+                privateVaultUnlockInFlight = true;
+                try {
+                    startActivityForResult(intent, REQUEST_VAULT_BIOMETRIC);
+                    return;
+                } catch (Exception ignored) {
+                    privateVaultUnlockInFlight = false;
+                }
+            }
+        }
+        Toast.makeText(this, "Set up a screen lock or biometrics to unlock Private Vault",
+                Toast.LENGTH_LONG).show();
+    }
+
+    private void unlockVaultWithKeyStore() {
+        vaultExecutor.execute(() -> {
+            try {
+                SecretKey key = AndroidPrivateVaultKeyStore.loadOrCreate();
+                if (core != null) core.unlockPrivateVault(key);
+            } catch (Exception e) {
+                handler.post(() -> Toast.makeText(this,
+                        "Private Vault unlock failed", Toast.LENGTH_LONG).show());
+            } finally {
+                privateVaultUnlockInFlight = false;
+                handler.post(this::refresh);
+            }
+        });
+    }
+
+    private void updatePrivateVaultCard(SethuState.UiSnapshot snapshot) {
+        if (privateVaultCard == null || snapshot == null) return;
+        boolean unlocked = snapshot.privateVaultUnlocked;
+        privateVaultBadge.setText(unlocked ? "UNLOCKED" : "LOCKED");
+        privateVaultBadge.setTextColor(unlocked ? COLOR_GREEN : COLOR_MUTED);
+        privateVaultUnlockButton.setVisibility(unlocked ? View.GONE : View.VISIBLE);
+        privateVaultUnlockButton.setEnabled(!privateVaultUnlockInFlight);
+        privateVaultActionsRow.setVisibility(unlocked ? View.VISIBLE : View.GONE);
+        if (!unlocked) {
+            privateVaultStatusText.setText("Locked · unlock with Biometrics to decrypt sensitive files");
+            privateVaultEntriesContainer.removeAllViews();
+            return;
+        }
+        privateVaultStatusText.setText("Unlocked · AES-256-GCM at rest · auto-locks after 2 minutes idle");
+        privateVaultEntriesContainer.removeAllViews();
+        List<PrivateVaultStore.Entry> entries = core == null
+                ? Collections.<PrivateVaultStore.Entry>emptyList() : core.getPrivateVaultEntries();
+        if (entries.isEmpty()) {
+            TextView empty = textView(
+                    "No private files yet. Files added here are encrypted before touching disk and are never exposed to Guest Drop or SFTP.",
+                    12f, COLOR_MUTED, false);
+            privateVaultEntriesContainer.addView(empty);
+            return;
+        }
+        for (PrivateVaultStore.Entry entry : entries) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(6), 0, dp(6));
+            LinearLayout textColumn = new LinearLayout(this);
+            textColumn.setOrientation(LinearLayout.VERTICAL);
+            textColumn.addView(textView(entry.name, 13f, COLOR_TEXT, true));
+            String meta = vaultSizeText(entry.size) + " · SHA-256 " + entry.sha256.substring(0, Math.min(12, entry.sha256.length())) + "…";
+            textColumn.addView(textView(meta, 11f, COLOR_MUTED, false));
+            row.addView(textColumn, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            Button remove = button("Remove", false, false);
+            remove.setTextSize(11f);
+            remove.setOnClickListener(v -> {
+                if (core != null) {
+                    core.touchPrivateVault();
+                    core.removePrivateVaultEntry(entry.id);
+                }
+            });
+            row.addView(remove, new LinearLayout.LayoutParams(dp(84), dp(38)));
+            privateVaultEntriesContainer.addView(row);
+        }
+    }
+
+    private static String vaultSizeText(long bytes) {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024) return String.format(Locale.US, "%.1f KB", bytes / 1024.0);
+        return String.format(Locale.US, "%.1f MB", bytes / (1024.0 * 1024.0));
     }
 
     private void pickShareFile(String peerId) {
@@ -2855,6 +3261,8 @@ public final class MainActivity extends Activity {
         guestCard.addView(guestButton, guestButtonParams);
         content.addView(guestCard);
 
+        content.addView(buildPrivateVaultCard());
+
         LinearLayout transferCard = heroCardContainer();
         transferCard.addView(textView("SEND TO MAC", 10f, COLOR_BLUE, true));
         transferTargetText = textView("No paired Mac connected", 16f, COLOR_TEXT, true);
@@ -4664,6 +5072,7 @@ public final class MainActivity extends Activity {
 
     private void refresh() {
         if (isFinishing() || isDestroyed()) return;
+        core.checkPrivateVaultAutoLock();
         SethuState.UiSnapshot snapshot = core.getSnapshot();
 
         if (!snapshot.initialized) {
@@ -4713,6 +5122,7 @@ public final class MainActivity extends Activity {
         updateHeaderAndTransfer(snapshot);
         updateBrowserHandoffPill(snapshot);
         updateTunnelCard(snapshot);
+        updatePrivateVaultCard(snapshot);
         if (snapshot.contactsPermissionRequested && !snapshot.contactsPermission
                 && !contactsPermissionPromptPending && hasWindowFocus()) {
             if (core.consumeContactsPermissionRequest()) {

@@ -91,6 +91,9 @@ dependencies {
     implementation("org.slf4j:slf4j-nop:1.7.36")
     // Pure-Java QR encoder for the local Guest Drop web portal sheet.
     implementation("com.google.zxing:core:3.5.3")
+    // Phase 2 continuity: document scanner UI (Play Services) and on-device OCR.
+    implementation("com.google.android.gms:play-services-mlkit-document-scanner:16.0.0-beta1")
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

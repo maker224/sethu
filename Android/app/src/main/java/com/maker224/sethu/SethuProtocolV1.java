@@ -19,13 +19,20 @@ public final class SethuProtocolV1 {
     public static final String TUNNEL_RESPONSE = "sethu.dev.tunnel.response";
     public static final String TUNNEL_OFFER = "sethu.dev.tunnel.offer";
     public static final String TUNNEL_ANNOUNCE = "sethu.dev.tunnel.announce";
+    public static final String SCANNER = "sethu.scanner";
     public static final String SCANNER_REQUEST = "sethu.scanner.request";
+    public static final String SCANNER_STATUS = "sethu.scanner.status";
     public static final String SCANNER_RESULT = "sethu.scanner.result";
     public static final String SCANNER_PAGE = "sethu.scanner.page";
+    public static final String PRIVATE_VAULT = "sethu.vault.private";
     public static final String PRIVATE_VAULT_REQUEST = "sethu.vault.private.request";
     public static final String PRIVATE_VAULT_CHUNK = "sethu.vault.private.chunk";
+    public static final String PRIVATE_VAULT_SYNC = "sethu.vault.private.sync";
+    public static final String AUTH_APPROVE = "sethu.auth.approve";
     public static final String AUTH_APPROVE_REQUEST = "sethu.auth.approve.request";
     public static final String AUTH_APPROVE_RESULT = "sethu.auth.approve.result";
+    public static final String AUTH_REQUEST = "sethu.auth.request";
+    public static final String AUTH_RESPONSE = "sethu.auth.response";
     public static final String MEDIA_CAMERA_OFFER = "sethu.media.camera.offer";
     public static final String MEDIA_CAMERA_CONTROL = "sethu.media.camera.control";
     public static final String MEDIA_CAMERA_FRAME = "sethu.media.camera.frame";
@@ -37,9 +44,9 @@ public final class SethuProtocolV1 {
     public static final List<String> ALL_CAPABILITIES = Collections.unmodifiableList(Arrays.asList(
             BROWSER_HANDOFF, GUEST_DROP_OFFER, GUEST_DROP_REVOKE,
             TUNNEL_REQUEST, TUNNEL_RESPONSE, TUNNEL_OFFER, TUNNEL_ANNOUNCE,
-            SCANNER_REQUEST, SCANNER_RESULT, SCANNER_PAGE,
-            PRIVATE_VAULT_REQUEST, PRIVATE_VAULT_CHUNK,
-            AUTH_APPROVE_REQUEST, AUTH_APPROVE_RESULT,
+            SCANNER, SCANNER_REQUEST, SCANNER_STATUS, SCANNER_RESULT, SCANNER_PAGE,
+            PRIVATE_VAULT, PRIVATE_VAULT_REQUEST, PRIVATE_VAULT_CHUNK, PRIVATE_VAULT_SYNC,
+            AUTH_APPROVE, AUTH_APPROVE_REQUEST, AUTH_APPROVE_RESULT, AUTH_REQUEST, AUTH_RESPONSE,
             MEDIA_CAMERA_OFFER, MEDIA_CAMERA_CONTROL, MEDIA_CAMERA_FRAME,
             INPUT_SEAMLESS_POINTER, INPUT_SEAMLESS_KEY,
             PROXIMITY_SIGNAL, AUDIO_BRIDGE_OFFER));

@@ -35,6 +35,7 @@ struct DeviceDetailView: View {
                             pluginPanel(device, pluginIds: ["share"], name: "Sethu Vault · Live Drop") {
                                 SharePanel(model: model, device: device)
                             }
+                            PrivateVaultCard(model: model)
                             pluginPanel(device, pluginIds: ["notifications"], name: "Sethu Feed") {
                                 NotificationsPanel(model: model, device: device)
                             }

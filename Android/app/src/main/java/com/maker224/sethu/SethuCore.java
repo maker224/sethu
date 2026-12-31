@@ -96,6 +96,8 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
+
+import javax.crypto.SecretKey;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
@@ -170,6 +172,12 @@ public final class SethuCore {
 
     public interface Listener {
         void onSethuStateChanged();
+    }
+
+    /** Host UI callbacks for Phase 2 continuity flows that need an Activity. */
+    public interface ContinuityHost {
+        void onScanRequested(String peerId, String peerName, ScannerSupport.Request request);
+        void onAuthApprovalRequested(String peerId, String peerName, AuthApprovalSupport.Request request);
     }
 
     private final Context app;
@@ -285,6 +293,10 @@ public final class SethuCore {
     private volatile String browserHandoffTitle = "";
     private volatile String browserHandoffDevice = "";
     private TunnelSupport.State tunnelState = new TunnelSupport.State();
+    private volatile ContinuityHost continuityHost;
+    private final Map<String, ScannerSupport.Progress> activeScans = new HashMap<>();
+    private PrivateVaultStore privateVaultStore;
+    private long privateVaultLastActivityMs = 0L;
     private volatile String lastAnnouncedAccess = "";
     private volatile String lastConnectionEvent = "";
     private long lastNotificationPromptMs = 0L;
@@ -2359,6 +2371,16 @@ public final class SethuCore {
             case NetworkPacket.TYPE_BROWSER_HANDOFF:
                 handleBrowserHandoff(connection, packet.body);
                 break;
+            case NetworkPacket.TYPE_SCANNER_REQUEST:
+                handleScannerRequest(connection, packet.body);
+                break;
+            case NetworkPacket.TYPE_AUTH_REQUEST:
+            case "sethu.auth.approve.request":
+                handleAuthApprovalRequest(connection, packet.body);
+                break;
+            case NetworkPacket.TYPE_PRIVATE_VAULT_SYNC:
+                handlePrivateVaultSync(packet.body);
+                break;
             case NetworkPacket.TYPE_SETHU_DEV_TUNNEL_ANNOUNCE:
                 handleTunnelAnnouncement(connection, packet.body);
                 break;
@@ -2827,6 +2849,7 @@ public final class SethuCore {
                 if (active) {
                     if (!macStepAwayActive) {
                         macStepAwayActive = true;
+                        lockPrivateVault("Locked by Step Away");
                         log("Automation: Step Away active — Mac locking, pausing media and mirrored notifications");
                     }
                 } else {
@@ -2931,6 +2954,7 @@ public final class SethuCore {
             boolean sent = sendAutomationEventTo(connection, "stepAway", true, null, null);
             if (sent) {
                 stepAwayRequested = true;
+                lockPrivateVault("Locked by Step Away");
                 log("Automation: Step Away sent — locking Mac, pausing media and mirrored notifications");
                 notifyChanged();
             } else {
@@ -7436,6 +7460,310 @@ public final class SethuCore {
         }
     }
 
+    // MARK: - Phase 2 continuity (Scanner, Private Vault, Phone Approval)
+
+    public void setContinuityHost(ContinuityHost host) {
+        continuityHost = host;
+    }
+
+    private void handleScannerRequest(Connection connection, JSONObject body) {
+        ScannerSupport.Request request = ScannerSupport.Request.parse(body);
+        if (request == null) {
+            log("Scanner request ignored: invalid payload");
+            return;
+        }
+        ContinuityHost host = continuityHost;
+        if (host == null) {
+            sendScannerStatusTo(connection, request.scanId, ScannerSupport.STATUS_FAILED, "Scanner unavailable");
+            return;
+        }
+        synchronized (lock) { activeScans.put(request.scanId, new ScannerSupport.Progress(request.scanId)); }
+        log("Scanner request " + request.scanId + " (" + request.targetFormat + ") from " + safePeerName(connection));
+        host.onScanRequested(connection.deviceId, safePeerName(connection), request);
+    }
+
+    private static String safePeerName(Connection connection) {
+        return connection == null || connection.name == null || connection.name.isEmpty() ? "Mac" : connection.name;
+    }
+
+    private void sendScannerStatusTo(Connection connection, String scanId, String status, String message) {
+        if (connection == null || connection.closed) return;
+        ScannerSupport.Progress progress;
+        synchronized (lock) { progress = activeScans.get(scanId); }
+        if (progress != null) progress.transition(status, message);
+        if (ScannerSupport.STATUS_CANCELLED.equals(status) || ScannerSupport.STATUS_FAILED.equals(status)) {
+            synchronized (lock) { activeScans.remove(scanId); }
+        }
+        try {
+            JSONObject body = new JSONObject().put("scanId", scanId).put("status", status);
+            if (message != null && !message.trim().isEmpty()) {
+                String clean = message.trim();
+                body.put("message", clean.length() > 200 ? clean.substring(0, 200) : clean);
+            }
+            sendToPaired(connection, packet(NetworkPacket.TYPE_SCANNER_STATUS, body), false);
+        } catch (Exception e) {
+            log("Scanner status send failed: " + friendlyMessage(e));
+        }
+    }
+
+    public void sendScannerStatus(String peerId, String scanId, String status, String message) {
+        if (peerId == null || scanId == null) return;
+        workers.execute(() -> sendScannerStatusTo(activeConnection(peerId), scanId, status, message));
+    }
+
+    /** Sends the scanned PDF/PNG over the encrypted payload pipeline tagged with scanId. */
+    public void sendScannerResult(String peerId, String scanId, File file, String mimeType, String ocrText) {
+        if (peerId == null || scanId == null || file == null) return;
+        workers.execute(() -> {
+            Connection connection = activeConnection(peerId);
+            if (connection == null || connection.closed || !connection.isPaired) {
+                log("Scan result failed: pair and connect first");
+                try { file.delete(); } catch (Exception ignored) {}
+                return;
+            }
+            boolean sent = false;
+            try {
+                sendScannerStatusTo(connection, scanId, ScannerSupport.STATUS_PROCESSING, "Preparing document");
+                long size = file.length();
+                JSONObject body = ShareSupport.buildFileShareBody(file.getName(), size,
+                        file.lastModified(), file.lastModified());
+                body.put("sethuTransferId", "scan-" + scanId);
+                body.put("scanId", scanId);
+                String error = sendFilePayloadResult(connection, NetworkPacket.TYPE_SHARE_REQUEST, body, file, size,
+                        "Scan sent to ");
+                if (error != null) {
+                    sendScannerStatusTo(connection, scanId, ScannerSupport.STATUS_FAILED, error);
+                    return;
+                }
+                String text = ocrText == null ? "" : ocrText;
+                if (text.length() > 30000) text = text.substring(0, 30000);
+                JSONObject result = new JSONObject()
+                        .put("scanId", scanId)
+                        .put("filename", file.getName())
+                        .put("mime", mimeType == null || mimeType.isEmpty() ? "application/pdf" : mimeType)
+                        .put("size", size)
+                        .put("text", text);
+                sendToPaired(connection, packet(NetworkPacket.TYPE_SCANNER_RESULT, result), false);
+                sent = true;
+                log("Scan sent to " + safePeerName(connection) + " (" + size + " bytes)");
+            } catch (Exception e) {
+                sendScannerStatusTo(connection, scanId, ScannerSupport.STATUS_FAILED, friendlyMessage(e));
+                log("Scan result failed: " + friendlyMessage(e));
+            } finally {
+                if (sent) synchronized (lock) { activeScans.remove(scanId); }
+                try { file.delete(); } catch (Exception ignored) {}
+            }
+        });
+    }
+
+    public void cancelScannerRequest(String peerId, String scanId, String reason) {
+        sendScannerStatus(peerId, scanId, ScannerSupport.STATUS_CANCELLED, reason);
+    }
+
+    private void handlePrivateVaultSync(JSONObject body) {
+        PrivateVaultSupport.SyncManifest manifest = PrivateVaultSupport.SyncManifest.parse(body);
+        if (manifest == null) {
+            log("Private Vault sync manifest ignored: invalid or unsafe entries");
+            return;
+        }
+        log("Private Vault sync manifest validated: " + manifest.entries.size() + " encrypted entries");
+    }
+
+    // Phone Biometric Approval
+
+    private void handleAuthApprovalRequest(Connection connection, JSONObject body) {
+        AuthApprovalSupport.Request request = AuthApprovalSupport.Request.parse(body);
+        if (request == null) {
+            log("Phone approval ignored: invalid request payload");
+            return;
+        }
+        if (AuthApprovalSupport.isExpired(request.expiresAtMs, System.currentTimeMillis())) {
+            sendAuthResponse(connection, request, false, "", "expired");
+            return;
+        }
+        ContinuityHost host = continuityHost;
+        if (host == null) {
+            sendAuthResponse(connection, request, false, "", "unavailable");
+            return;
+        }
+        host.onAuthApprovalRequested(connection.deviceId, safePeerName(connection), request);
+    }
+
+    private void sendAuthResponse(Connection connection, AuthApprovalSupport.Request request,
+                                  boolean approved, String signature, String reason) {
+        if (connection == null || connection.closed) return;
+        try {
+            JSONObject body = AuthApprovalSupport.responseBody(request.requestId, request.nonce, approved, signature, reason);
+            sendToPaired(connection, packet(NetworkPacket.TYPE_AUTH_RESPONSE, body), false);
+            log("Phone approval " + (approved ? "approved" : "denied") + " for " + safePeerName(connection));
+        } catch (Exception e) {
+            log("Phone approval response failed: " + friendlyMessage(e));
+        }
+    }
+
+    /** Called by the UI after BiometricPrompt / device credential completes. */
+    public void respondAuthApproval(String peerId, AuthApprovalSupport.Request request, boolean approved, String reason) {
+        if (peerId == null || request == null) return;
+        workers.execute(() -> {
+            Connection connection = activeConnection(peerId);
+            if (connection == null || connection.closed || !connection.isPaired) return;
+            if (!approved) {
+                sendAuthResponse(connection, request, false, "", reason == null ? "Denied on phone" : reason);
+                return;
+            }
+            if (AuthApprovalSupport.isExpired(request.expiresAtMs, System.currentTimeMillis())) {
+                sendAuthResponse(connection, request, false, "", "expired");
+                return;
+            }
+            try {
+                SethuCrypto.Material material = crypto;
+                if (material == null || material.privateKey == null) {
+                    sendAuthResponse(connection, request, false, "", "identity unavailable");
+                    return;
+                }
+                String signature = AuthApprovalSupport.signProof(material.privateKey, request.requestId, request.nonce);
+                sendAuthResponse(connection, request, true, signature, "");
+            } catch (Exception e) {
+                log("Phone approval signing failed: " + friendlyMessage(e));
+                sendAuthResponse(connection, request, false, "", "signing failed");
+            }
+        });
+    }
+
+    // Private Vault
+
+    public boolean isPrivateVaultUnlocked() {
+        synchronized (lock) { return privateVaultStore != null; }
+    }
+
+    public List<PrivateVaultStore.Entry> getPrivateVaultEntries() {
+        synchronized (lock) {
+            return privateVaultStore == null ? Collections.<PrivateVaultStore.Entry>emptyList() : privateVaultStore.entries();
+        }
+    }
+
+    public void unlockPrivateVault(SecretKey key) {
+        try {
+            File dir = new File(app.getFilesDir(), "private_vault");
+            PrivateVaultStore store = new PrivateVaultStore(dir, key);
+            synchronized (lock) {
+                privateVaultStore = store;
+                privateVaultLastActivityMs = System.currentTimeMillis();
+            }
+            log("Private Vault unlocked · auto-locks after 2 minutes idle");
+            notifyChanged();
+        } catch (Exception e) {
+            log("Private Vault unlock failed: " + friendlyMessage(e));
+        }
+    }
+
+    public void lockPrivateVault(String reason) {
+        boolean had;
+        synchronized (lock) {
+            had = privateVaultStore != null;
+            privateVaultStore = null;
+            privateVaultLastActivityMs = 0L;
+        }
+        if (had) {
+            log("Private Vault locked" + (reason == null || reason.isEmpty() ? "" : " — " + reason));
+            notifyChanged();
+        }
+    }
+
+    public void touchPrivateVault() {
+        synchronized (lock) {
+            if (privateVaultStore != null) privateVaultLastActivityMs = System.currentTimeMillis();
+        }
+    }
+
+    public void checkPrivateVaultAutoLock() {
+        long last;
+        boolean unlocked;
+        synchronized (lock) {
+            unlocked = privateVaultStore != null;
+            last = privateVaultLastActivityMs;
+        }
+        if (unlocked && PrivateVaultSupport.isExpired(last, System.currentTimeMillis())) {
+            lockPrivateVault("Locked after 2 minutes of inactivity");
+        }
+    }
+
+    public void onAppBackgrounded() {
+        lockPrivateVault("Locked when app entered background");
+    }
+
+    public void addPrivateVaultFile(Uri uri) {
+        if (uri == null || !isPrivateVaultUnlocked()) return;
+        workers.execute(() -> {
+            String name = resolveDisplayName(uri);
+            try {
+                byte[] data = readUriBytes(uri, PrivateVaultSupport.MAX_ENTRY_BYTES);
+                synchronized (lock) {
+                    if (privateVaultStore == null) return;
+                    privateVaultStore.addEntry(name, data);
+                    privateVaultLastActivityMs = System.currentTimeMillis();
+                }
+                log("Private Vault: encrypted " + name);
+            } catch (Exception e) {
+                log("Private Vault add failed: " + friendlyMessage(e));
+            } finally {
+                notifyChanged();
+            }
+        });
+    }
+
+    public void removePrivateVaultEntry(String entryId) {
+        if (entryId == null) return;
+        workers.execute(() -> {
+            try {
+                synchronized (lock) {
+                    if (privateVaultStore == null) return;
+                    privateVaultStore.removeEntry(entryId);
+                    privateVaultLastActivityMs = System.currentTimeMillis();
+                }
+                log("Private Vault: removed entry");
+            } catch (Exception e) {
+                log("Private Vault remove failed: " + friendlyMessage(e));
+            } finally {
+                notifyChanged();
+            }
+        });
+    }
+
+    private String resolveDisplayName(Uri uri) {
+        String name = null;
+        Cursor cursor = null;
+        try {
+            cursor = app.getContentResolver().query(uri, new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null);
+            if (cursor != null && cursor.moveToFirst()) {
+                int index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (index >= 0) name = cursor.getString(index);
+            }
+        } catch (Exception ignored) {
+        } finally {
+            try { if (cursor != null) cursor.close(); } catch (Exception ignored) {}
+        }
+        if (name == null || name.trim().isEmpty()) {
+            String last = uri.getLastPathSegment();
+            name = last == null ? "document" : last;
+        }
+        return name;
+    }
+
+    private byte[] readUriBytes(Uri uri, int maxBytes) throws Exception {
+        try (InputStream in = app.getContentResolver().openInputStream(uri)) {
+            if (in == null) throw new IOException("cannot open document");
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[16 * 1024];
+            int read;
+            while ((read = in.read(buffer)) > 0) {
+                out.write(buffer, 0, read);
+                if (out.size() > maxBytes) throw new IOException("file too large");
+            }
+            return out.toByteArray();
+        }
+    }
+
     // MARK: - Snapshot for UI
 
     public SethuState.UiSnapshot getSnapshot() {
@@ -7462,6 +7790,7 @@ public final class SethuCore {
             snapshot.browserHandoffUrl = browserHandoffUrl;
             snapshot.browserHandoffTitle = browserHandoffTitle;
             snapshot.browserHandoffDevice = browserHandoffDevice;
+            snapshot.privateVaultUnlocked = privateVaultStore != null;
             TunnelSupport.State tunnelCopy = tunnelState;
             snapshot.tunnelActive = tunnelCopy != null && tunnelCopy.active;
             snapshot.tunnelId = tunnelCopy == null ? "" : tunnelCopy.id;

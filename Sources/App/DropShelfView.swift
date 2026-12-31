@@ -191,6 +191,14 @@ struct SethuMenuBarContent: View {
                 }
             }
         }
+        if let device = model.devices.first(where: {
+            $0.state == .connected && $0.isPaired
+                && model.peerSupports(PacketTypes.scannerRequest, deviceId: $0.deviceId)
+        }) {
+            Button("Scan Document with \(device.name)") {
+                model.requestDocumentScan(to: device.deviceId)
+            }
+        }
         Divider()
         Button("Open Drop Shelf") {
             openWindow(id: "drop-shelf")

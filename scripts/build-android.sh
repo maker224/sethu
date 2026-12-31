@@ -124,7 +124,9 @@ for candidate in "$ANDROID_HOME"/build-tools/*/aapt2; do
     fi
 done
 if [ -n "$AAPT2" ]; then
-    BADGING="$("$AAPT2" dump badging "$APK_SOURCE" 2>/dev/null | head -1)"
+    # sed reads the whole stream (unlike head), avoiding SIGPIPE under pipefail
+    # when aapt2 prints many badges for larger dependency sets.
+    BADGING="$("$AAPT2" dump badging "$APK_SOURCE" 2>/dev/null | sed -n '1p')"
     if ! printf '%s\n' "$BADGING" | grep -q "versionCode='$PROJECT_VERSION_CODE'"; then
         echo "APK versionCode mismatch: expected $PROJECT_VERSION_CODE ($BADGING)" >&2
         exit 1

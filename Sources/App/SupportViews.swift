@@ -341,6 +341,16 @@ struct SettingsView: View {
                             set: { model.setHandoffAutoScreenshots($0) }
                         ))
                         .accessibilityLabel("Auto-handoff new screenshots")
+                        Toggle("Auto-copy OCR text from scanned PDFs", isOn: Binding(
+                            get: { model.preferences.autoCopyScannerText },
+                            set: { model.setAutoCopyScannerText($0) }
+                        ))
+                        .accessibilityLabel("Auto-copy OCR text from scanned PDFs")
+                        Toggle("Require phone approval to run Action Deck scripts", isOn: Binding(
+                            get: { model.preferences.phoneApprovalForCommands },
+                            set: { model.setPhoneApprovalForCommands($0) }
+                        ))
+                        .accessibilityLabel("Require phone approval to run Action Deck scripts")
                         Text("Watches the macOS screenshot folder with FSEvents, runs on-device Vision OCR, and queues new screenshots for the paired device.")
                             .font(.caption)
                             .foregroundStyle(.secondary)

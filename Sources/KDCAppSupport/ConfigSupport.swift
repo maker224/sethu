@@ -343,6 +343,10 @@ public struct AppPreferences: Codable, Equatable, Sendable {
     public var handoffFlowlistURLTemplate: String?
     /// Optional JSONL file hook for external Flowlist automation.
     public var handoffFlowlistHookPath: String?
+    /// Copy OCR text extracted from scanned documents to the clipboard automatically.
+    public var autoCopyScannerText: Bool
+    /// Require phone biometric approval before running Action Deck scripts.
+    public var phoneApprovalForCommands: Bool
 
     public init(
         schemaVersion: Int = AppPreferences.currentSchemaVersion,
@@ -352,7 +356,9 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         handoffAutoScreenshots: Bool = false,
         relayEndpoint: String? = nil,
         handoffFlowlistURLTemplate: String? = nil,
-        handoffFlowlistHookPath: String? = nil
+        handoffFlowlistHookPath: String? = nil,
+        autoCopyScannerText: Bool = false,
+        phoneApprovalForCommands: Bool = false
     ) {
         self.schemaVersion = schemaVersion
         self.downloadDirectoryPath = downloadDirectoryPath
@@ -362,6 +368,8 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         self.relayEndpoint = relayEndpoint
         self.handoffFlowlistURLTemplate = handoffFlowlistURLTemplate
         self.handoffFlowlistHookPath = handoffFlowlistHookPath
+        self.autoCopyScannerText = autoCopyScannerText
+        self.phoneApprovalForCommands = phoneApprovalForCommands
     }
 
     enum CodingKeys: String, CodingKey {
@@ -373,6 +381,8 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         case relayEndpoint
         case handoffFlowlistURLTemplate
         case handoffFlowlistHookPath
+        case autoCopyScannerText
+        case phoneApprovalForCommands
     }
 
     public init(from decoder: Decoder) throws {
@@ -386,6 +396,8 @@ public struct AppPreferences: Codable, Equatable, Sendable {
         self.relayEndpoint = try container.decodeIfPresent(String.self, forKey: .relayEndpoint)
         self.handoffFlowlistURLTemplate = try container.decodeIfPresent(String.self, forKey: .handoffFlowlistURLTemplate)
         self.handoffFlowlistHookPath = try container.decodeIfPresent(String.self, forKey: .handoffFlowlistHookPath)
+        self.autoCopyScannerText = try container.decodeIfPresent(Bool.self, forKey: .autoCopyScannerText) ?? false
+        self.phoneApprovalForCommands = try container.decodeIfPresent(Bool.self, forKey: .phoneApprovalForCommands) ?? false
     }
 }
 

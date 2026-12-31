@@ -10,6 +10,8 @@ public sealed class UserPreferences
     public int Version { get; set; } = 2;
     public string Theme { get; set; } = "Catppuccin";
     public string Accent { get; set; } = "White";
+    public bool AutoCopyScannerText { get; set; } = false;
+    public bool PhoneApprovalForHighRisk { get; set; } = false;
 
     public static readonly string[] Themes =
     {
@@ -65,6 +67,8 @@ public sealed class UserPreferences
                     var version = node["version"]?.GetValue<int>() ?? 0;
                     var theme = node["theme"]?.GetValue<string>() ?? "Catppuccin";
                     var accent = node["accent"]?.GetValue<string>() ?? "White";
+                    var autoCopy = node["autoCopyScannerText"]?.GetValue<bool>() ?? false;
+                    var phoneApproval = node["phoneApprovalForHighRisk"]?.GetValue<bool>() ?? false;
                     // Blue was the old built-in accent default; migrate it to the
                     // new White default while preserving explicit non-blue choices.
                     if (version < 2 && string.Equals(accent, "Blue", StringComparison.OrdinalIgnoreCase))
@@ -73,7 +77,9 @@ public sealed class UserPreferences
                     {
                         Version = 2,
                         Theme = NormalizeTheme(theme),
-                        Accent = NormalizeAccent(accent)
+                        Accent = NormalizeAccent(accent),
+                        AutoCopyScannerText = autoCopy,
+                        PhoneApprovalForHighRisk = phoneApproval
                     };
                 }
             }
@@ -89,7 +95,9 @@ public sealed class UserPreferences
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             File.WriteAllText(path, new JsonObject
                 {
-                    ["version"] = 2, ["theme"] = Theme, ["accent"] = Accent
+                    ["version"] = 2, ["theme"] = Theme, ["accent"] = Accent,
+                    ["autoCopyScannerText"] = AutoCopyScannerText,
+                    ["phoneApprovalForHighRisk"] = PhoneApprovalForHighRisk
                 }.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
         }
         catch { }

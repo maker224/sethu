@@ -335,7 +335,11 @@
                         </StackPanel>
                       </Button>
                     </Grid>
-                    <Button x:Name="BrowserHandoffButton" Classes="actionSecondary" Content="Send Browser Tab to Phone" Click="OnBrowserHandoffClick" IsEnabled="False" HorizontalAlignment="Center"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8">
+                      <Button x:Name="BrowserHandoffButton" Classes="actionSecondary" Content="Send Browser Tab to Phone" Click="OnBrowserHandoffClick" IsEnabled="False"/>
+                      <Button x:Name="ScanDocumentButton" Classes="actionSecondary" Content="Scan Document" Click="OnScanDocumentClick" IsEnabled="False"/>
+                    </StackPanel>
+                    <TextBlock x:Name="ScanStatusText" Classes="caption" HorizontalAlignment="Center" TextWrapping="Wrap" TextAlignment="Center" IsVisible="False"/>
 
                     <StackPanel x:Name="PairingActionRow" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8">
                       <Button x:Name="PairButton" Classes="primaryAction" Content="Pair" Click="OnPairClick" IsEnabled="False" IsVisible="False" MinWidth="110" HorizontalAlignment="Center"/>
@@ -576,7 +580,10 @@
                     <TextBlock Text="DROP SHELF" Classes="eyebrow"/>
                     <TextBlock Text="Drop files or text anywhere on this window" Classes="cardTitle"/>
                     <TextBlock Classes="caption" TextWrapping="Wrap" Text="File transfers use the encrypted Sethu side-channel."/>
-                    <Button x:Name="ChooseFileButton" Classes="actionSecondary" Content="Choose file…" Click="OnSendFileClick" HorizontalAlignment="Left" Width="132"/>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <Button x:Name="ChooseFileButton" Classes="actionSecondary" Content="Choose file…" Click="OnSendFileClick" Width="132"/>
+                      <Button x:Name="VaultScanButton" Classes="actionSecondary" Content="Scan Document" Click="OnScanDocumentClick" IsEnabled="False"/>
+                    </StackPanel>
                   </StackPanel>
                 </Border>
                 <Border Grid.Column="1" Classes="card" Margin="7,0,0,0">
@@ -596,6 +603,40 @@
                   </StackPanel>
                   <Button x:Name="GuestDropButton" Grid.Column="1" Classes="primaryAction" Content="Start Guest Drop" Click="OnGuestDropClick" VerticalAlignment="Center" Margin="14,0,0,0" MinWidth="150"/>
                 </Grid>
+              </Border>
+
+              <!-- PRIVATE VAULT -->
+              <Border Classes="card">
+                <StackPanel Spacing="10">
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                      <Border Width="38" Height="38" CornerRadius="19" Background="#1F38BDF8" VerticalAlignment="Center">
+                        <Path Data="M7 11V8a5 5 0 0 1 10 0v3 M6 11h12v9H6z" Width="17" Height="17" Stretch="Uniform"
+                              Stroke="#7DD3FC" StrokeThickness="1.8" StrokeLineCap="Round" StrokeJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                      </Border>
+                      <StackPanel Spacing="1" VerticalAlignment="Center">
+                        <TextBlock Text="PRIVATE VAULT" Classes="eyebrow"/>
+                        <TextBlock Text="AES-256-GCM at rest · auto-locks after 2 minutes idle" FontSize="12" Foreground="{DynamicResource TextMuted}" TextWrapping="Wrap"/>
+                      </StackPanel>
+                    </StackPanel>
+                    <Border x:Name="VaultStateChip" Grid.Column="1" Classes="statusChip" Padding="8,4" VerticalAlignment="Center">
+                      <TextBlock x:Name="VaultStateChipText" Text="LOCKED" FontSize="10.5" FontWeight="SemiBold" Foreground="{DynamicResource TextMuted}"/>
+                    </Border>
+                  </Grid>
+                  <TextBlock x:Name="PrivateVaultStatusText" Classes="caption" TextWrapping="Wrap" Text="Locked · unlock with Windows Hello or phone approval"/>
+                  <StackPanel x:Name="PrivateVaultLockedPanel" Orientation="Horizontal" Spacing="8">
+                    <Button x:Name="VaultUnlockButton" Classes="primaryAction" Content="Unlock with Windows Hello" Click="OnVaultUnlockClick" MinWidth="190"/>
+                    <Button x:Name="VaultPhoneUnlockButton" Classes="actionSecondary" Content="Approve on Phone" Click="OnVaultPhoneUnlockClick" IsEnabled="False" MinWidth="150"/>
+                    <ProgressBar x:Name="VaultApprovalProgress" IsIndeterminate="True" Width="90" Height="4" IsVisible="False" VerticalAlignment="Center"/>
+                  </StackPanel>
+                  <StackPanel x:Name="PrivateVaultUnlockedPanel" Spacing="8" IsVisible="False">
+                    <StackPanel x:Name="PrivateVaultEntriesPanel" Spacing="6"/>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <Button Classes="actionSecondary" Content="Add File…" Click="OnVaultAddFileClick" Width="120"/>
+                      <Button Classes="actionSecondary" Content="Lock Now" Click="OnVaultLockClick" Width="110"/>
+                    </StackPanel>
+                  </StackPanel>
+                </StackPanel>
               </Border>
             </StackPanel>
 
@@ -750,6 +791,25 @@
                   <WrapPanel x:Name="ThemesPanel"/>
                   <TextBlock Text="Accent color" Classes="eyebrow" Margin="0,4,0,0"/>
                   <WrapPanel x:Name="AccentsPanel"/>
+                </StackPanel>
+              </Border>
+              <Border Classes="card">
+                <StackPanel Spacing="8">
+                  <TextBlock Text="PRIVACY &amp; APPROVALS" Classes="eyebrow"/>
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Spacing="1" Margin="0,0,10,0">
+                      <TextBlock Text="Auto-copy OCR text from scanned PDFs" FontSize="13" Foreground="{DynamicResource TextPrimary}"/>
+                      <TextBlock Classes="caption" TextWrapping="Wrap" Text="Copies extracted scanner text to the clipboard when a scan arrives."/>
+                    </StackPanel>
+                    <ToggleSwitch x:Name="AutoCopyScanToggle" Grid.Column="1" IsChecked="False" OnContent="" OffContent="" VerticalAlignment="Center" IsCheckedChanged="OnAutoCopyScanToggle"/>
+                  </Grid>
+                  <Grid ColumnDefinitions="*,Auto">
+                    <StackPanel Spacing="1" Margin="0,0,10,0">
+                      <TextBlock Text="Require phone approval for high-privilege actions" FontSize="13" Foreground="{DynamicResource TextPrimary}"/>
+                      <TextBlock Classes="caption" TextWrapping="Wrap" Text="Step Away lock asks the paired phone for biometric approval first."/>
+                    </StackPanel>
+                    <ToggleSwitch x:Name="PhoneApprovalToggle" Grid.Column="1" IsChecked="False" OnContent="" OffContent="" VerticalAlignment="Center" IsCheckedChanged="OnPhoneApprovalToggle"/>
+                  </Grid>
                 </StackPanel>
               </Border>
               <Border Classes="card">

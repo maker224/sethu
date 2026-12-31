@@ -63,7 +63,21 @@ public final class DeviceIdentity {
             "sethu.handoff.ack",
             "sethu.handoff.sync",
             "sethu.browser.handoff",
-            "sethu.dev.tunnel.announce"
+            "sethu.dev.tunnel.announce",
+            "sethu.scanner",
+            "sethu.scanner.request",
+            "sethu.scanner.status",
+            "sethu.scanner.result",
+            "sethu.scanner.page",
+            "sethu.vault.private",
+            "sethu.vault.private.request",
+            "sethu.vault.private.chunk",
+            "sethu.vault.private.sync",
+            "sethu.auth.approve",
+            "sethu.auth.request",
+            "sethu.auth.response",
+            "sethu.auth.approve.request",
+            "sethu.auth.approve.result"
     };
 
     public static final String[] OUTGOING_CAPABILITIES = new String[] {
@@ -123,7 +137,21 @@ public final class DeviceIdentity {
             "sethu.handoff.ack",
             "sethu.handoff.sync",
             "sethu.browser.handoff",
-            "sethu.dev.tunnel.announce"
+            "sethu.dev.tunnel.announce",
+            "sethu.scanner",
+            "sethu.scanner.request",
+            "sethu.scanner.status",
+            "sethu.scanner.result",
+            "sethu.scanner.page",
+            "sethu.vault.private",
+            "sethu.vault.private.request",
+            "sethu.vault.private.chunk",
+            "sethu.vault.private.sync",
+            "sethu.auth.approve",
+            "sethu.auth.request",
+            "sethu.auth.response",
+            "sethu.auth.approve.request",
+            "sethu.auth.approve.result"
     };
 
     public String deviceId;

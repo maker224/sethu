@@ -69,11 +69,18 @@ public static class SethuConstants
     public const string TunnelResponse = "sethu.dev.tunnel.response";
     public const string TunnelOffer = "sethu.dev.tunnel.offer";
     public const string TunnelAnnounce = "sethu.dev.tunnel.announce";
+    public const string ScannerCapability = "sethu.scanner";
     public const string ScannerRequest = "sethu.scanner.request";
+    public const string ScannerStatus = "sethu.scanner.status";
     public const string ScannerResult = "sethu.scanner.result";
     public const string ScannerPage = "sethu.scanner.page";
+    public const string PrivateVaultCapability = "sethu.vault.private";
     public const string PrivateVaultRequest = "sethu.vault.private.request";
     public const string PrivateVaultChunk = "sethu.vault.private.chunk";
+    public const string PrivateVaultSync = "sethu.vault.private.sync";
+    public const string AuthApprovalCapability = "sethu.auth.approve";
+    public const string AuthRequest = "sethu.auth.request";
+    public const string AuthResponse = "sethu.auth.response";
     public const string AuthApproveRequest = "sethu.auth.approve.request";
     public const string AuthApproveResult = "sethu.auth.approve.result";
     public const string MediaCameraOffer = "sethu.media.camera.offer";
@@ -115,7 +122,13 @@ public static class SethuPacketTypes
         SethuConstants.FindMyPhoneRequest, SethuConstants.Lock,
         SethuConstants.LockRequest, SethuConstants.ServiceState,
         SethuConstants.BrowserHandoff,
-        SethuConstants.TunnelAnnounce
+        SethuConstants.TunnelAnnounce,
+        SethuConstants.ScannerCapability, SethuConstants.ScannerRequest,
+        SethuConstants.ScannerStatus, SethuConstants.ScannerResult, SethuConstants.ScannerPage,
+        SethuConstants.PrivateVaultCapability, SethuConstants.PrivateVaultRequest,
+        SethuConstants.PrivateVaultChunk, SethuConstants.PrivateVaultSync,
+        SethuConstants.AuthApprovalCapability, SethuConstants.AuthRequest, SethuConstants.AuthResponse,
+        SethuConstants.AuthApproveRequest, SethuConstants.AuthApproveResult
     };
 
     public static readonly IReadOnlyList<string> OutgoingCapabilities = new[]
@@ -146,7 +159,13 @@ public static class SethuPacketTypes
         SethuConstants.FindMyPhoneRequest, SethuConstants.Lock,
         SethuConstants.LockRequest, SethuConstants.ServiceState,
         SethuConstants.BrowserHandoff,
-        SethuConstants.TunnelAnnounce
+        SethuConstants.TunnelAnnounce,
+        SethuConstants.ScannerCapability, SethuConstants.ScannerRequest,
+        SethuConstants.ScannerStatus, SethuConstants.ScannerResult, SethuConstants.ScannerPage,
+        SethuConstants.PrivateVaultCapability, SethuConstants.PrivateVaultRequest,
+        SethuConstants.PrivateVaultChunk, SethuConstants.PrivateVaultSync,
+        SethuConstants.AuthApprovalCapability, SethuConstants.AuthRequest, SethuConstants.AuthResponse,
+        SethuConstants.AuthApproveRequest, SethuConstants.AuthApproveResult
     };
 
     public static readonly IReadOnlyList<string> UnpairedAllowedTypes = new[]

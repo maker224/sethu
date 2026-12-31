@@ -20,13 +20,16 @@ public enum SethuProtocolV1 {
     ]
     public static let browserHandoffCapabilities = ["sethu.browser.handoff"]
     public static let scannerCapabilities = [
-        "sethu.scanner.request", "sethu.scanner.result", "sethu.scanner.page"
+        "sethu.scanner", "sethu.scanner.request", "sethu.scanner.status",
+        "sethu.scanner.result", "sethu.scanner.page"
     ]
     public static let privateVaultCapabilities = [
-        "sethu.vault.private.request", "sethu.vault.private.chunk"
+        "sethu.vault.private", "sethu.vault.private.request",
+        "sethu.vault.private.chunk", "sethu.vault.private.sync"
     ]
     public static let authApprovalCapabilities = [
-        "sethu.auth.approve.request", "sethu.auth.approve.result"
+        "sethu.auth.approve", "sethu.auth.approve.request", "sethu.auth.approve.result",
+        "sethu.auth.request", "sethu.auth.response"
     ]
     public static let mediaCapabilities = [
         "sethu.media.camera.offer", "sethu.media.camera.control", "sethu.media.camera.frame"

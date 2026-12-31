@@ -263,6 +263,11 @@ struct FileReceivedGlassHUD: View {
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
                     .accessibilityLabel("Open received file \(confirmation.filename)")
+                if confirmation.ocrText?.isEmpty == false {
+                    Button("Copy Text") { model.copyFileReceivedOCRText() }
+                        .controlSize(.small)
+                        .accessibilityLabel("Copy OCR text from \(confirmation.filename)")
+                }
                 Button("Reveal") { model.revealFileReceivedConfirmation() }
                     .controlSize(.small)
                     .accessibilityLabel("Reveal received file \(confirmation.filename) in Finder")

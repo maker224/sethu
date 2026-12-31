@@ -224,6 +224,7 @@ public final class SethuState {
         public String browserHandoffUrl = "";
         public String browserHandoffTitle = "";
         public String browserHandoffDevice = "";
+        public boolean privateVaultUnlocked = false;
         public boolean tunnelActive = false;
         public String tunnelId = "";
         public String tunnelLabel = "";

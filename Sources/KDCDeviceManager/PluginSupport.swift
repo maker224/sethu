@@ -76,6 +76,10 @@ public enum PluginEvent: Sendable, Equatable {
     case sethuAccessUpdated(deviceId: String, access: [String: String])
     case handoffItemUpdated(deviceId: String, item: HandoffItem)
     case browserHandoffReceived(deviceId: String, url: URL, title: String?, scroll: Double?)
+    case scanStatusReceived(deviceId: String, status: ScannerSupport.Status)
+    case scanResultReceived(deviceId: String, scanId: String, filename: String, ocrText: String?, size: Int?, mime: String?)
+    case authApprovalResponseReceived(deviceId: String, response: AuthApprovalResponse)
+    case privateVaultSyncReceived(deviceId: String, entries: [PrivateVaultEntry])
 
     public var deviceId: String {
         switch self {
@@ -130,6 +134,10 @@ public enum PluginEvent: Sendable, Equatable {
              .sethuServiceStateUpdated(let deviceId, _),
              .sethuAccessUpdated(let deviceId, _),
              .browserHandoffReceived(let deviceId, _, _, _),
+             .scanStatusReceived(let deviceId, _),
+             .scanResultReceived(let deviceId, _, _, _, _, _),
+             .authApprovalResponseReceived(let deviceId, _),
+             .privateVaultSyncReceived(let deviceId, _),
              .handoffItemUpdated(let deviceId, _):
             return deviceId
         }

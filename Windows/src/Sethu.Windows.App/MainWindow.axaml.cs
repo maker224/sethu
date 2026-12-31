@@ -66,6 +66,15 @@ public partial class MainWindow : Window
     private DispatcherTimer? _guestDropTimer;
     private LocalhostTunnelProxy? _tunnelProxy;
     private string _tunnelDeviceId = "";
+    private readonly AuthApprovalCoordinator _authCoordinator = new();
+    private readonly Dictionary<string, TaskCompletionSource<AuthApprovalOutcome>> _pendingApprovals = new();
+    private PrivateVaultStore? _privateVaultStore;
+    private DateTimeOffset _privateVaultLastActivity = DateTimeOffset.MinValue;
+    private DispatcherTimer? _privateVaultTimer;
+    private ScanProgress? _scanProgress;
+    private readonly Dictionary<string, string> _scannerOCRByFilename = new();
+    private Window? _fileReceivedWindow;
+    private readonly Dictionary<string, string> _receivedNameMap = new();
 
     public MainWindow()
     {
@@ -113,6 +122,17 @@ public partial class MainWindow : Window
 
         RebuildThemeControls();
         RefreshFeedUi();
+        AutoCopyScanToggle.IsChecked = _prefs.AutoCopyScannerText;
+        PhoneApprovalToggle.IsChecked = _prefs.PhoneApprovalForHighRisk;
+        _privateVaultTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _privateVaultTimer.Tick += (_, _) => CheckPrivateVaultAutoLock();
+        _privateVaultTimer.Start();
+        PropertyChanged += (_, args) =>
+        {
+            if (args.Property == WindowStateProperty && WindowState == WindowState.Minimized)
+                LockPrivateVault("Locked when the app was minimized");
+        };
+        RefreshPrivateVaultUi();
         _integrationTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(1500) };
         _integrationTimer.Tick += async (_, _) => await IntegrationTickAsync();
         _integrationTimer.Start();
@@ -132,6 +152,9 @@ public partial class MainWindow : Window
         {
             _integrationTimer?.Stop();
             _beamTimer?.Stop();
+            _privateVaultTimer?.Stop();
+            LockPrivateVault("Locked");
+            _fileReceivedWindow?.Close();
             _guestDropTimer?.Stop();
             _guestDropPortal?.Stop();
             _guestDropPortal = null;
@@ -675,6 +698,19 @@ public partial class MainWindow : Window
             case SethuConstants.LockRequest:
                 if (WindowsNative.LockWorkstation()) LogActivity($"Lock requested by {peer}");
                 break;
+            case SethuConstants.ScannerStatus:
+                HandleScanStatus(packet);
+                break;
+            case SethuConstants.ScannerResult:
+                HandleScanResult(packet);
+                break;
+            case SethuConstants.AuthResponse:
+            case SethuConstants.AuthApproveResult:
+                HandleAuthResponse(packet);
+                break;
+            case SethuConstants.PrivateVaultSync:
+                _ = PrivateVaultSyncManifest.TryParse(packet.Body);
+                break;
             case SethuConstants.BrowserHandoff:
                 double? scrollOffset = null;
                 if (packet.Body["scroll"] is JsonValue scrollValue && scrollValue.TryGetValue<double>(out var parsedScroll))
@@ -764,6 +800,9 @@ public partial class MainWindow : Window
     private void UpdateContinuityControls(TransportLink? link)
     {
         BrowserHandoffButton.IsEnabled = LinkSupports(link, SethuConstants.BrowserHandoff);
+        var scannerSupported = LinkSupports(link, SethuConstants.ScannerRequest);
+        RefreshScanButtons(link);
+        VaultPhoneUnlockButton.IsEnabled = _privateVaultStore is null && LinkSupports(link, SethuConstants.AuthRequest);
         var tunnelSupported = LinkSupports(link, SethuConstants.TunnelAnnounce);
         var proxyActive = _tunnelProxy is { IsActive: true };
         if (!tunnelSupported && proxyActive)
@@ -1115,12 +1154,15 @@ public partial class MainWindow : Window
         try
         {
             var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "Sethu");
+            var originalName = packet.GetString("filename") ?? filename;
             var saved = await link.ReceiveFileAsync(packet, directory);
             var name = Path.GetFileName(saved);
+            _receivedNameMap[originalName] = saved;
             IncomingDropText.Text = saved;
             DropStatusText.Text = $"Received {name} from {link.PeerIdentity.DeviceName}";
             ToastNotifier.Show("Sethu file received", name);
             LogActivity($"Received file {name} from {link.PeerIdentity.DeviceName}");
+            ShowFileReceivedActions(saved, name, _scannerOCRByFilename.GetValueOrDefault(name) ?? _scannerOCRByFilename.GetValueOrDefault(originalName));
         }
         catch (Exception ex)
         {
@@ -1655,12 +1697,29 @@ public partial class MainWindow : Window
         catch (Exception ex) { LogActivity("Find phone failed: " + ex.Message); }
     }
 
-    private void OnStepAwayClick(object? sender, RoutedEventArgs e)
+    private async void OnStepAwayClick(object? sender, RoutedEventArgs e)
     {
         if (StepAwayToggle.IsChecked != true)
         {
             LogActivity("Enable Step Away Lock in Context Rules (opt-in) first");
             return;
+        }
+        LockPrivateVault("Locked by Step Away");
+        var link = _node?.Link;
+        if (_prefs.PhoneApprovalForHighRisk)
+        {
+            if (link is not { IsPaired: true } || !LinkSupports(link, SethuConstants.AuthRequest))
+            {
+                LogActivity("Phone approval is required for Step Away lock, but no capable paired phone is connected");
+                return;
+            }
+            LogActivity("Waiting for phone approval to lock this PC…");
+            var outcome = await RequestPhoneApprovalAsync(link, "Step Away lock", "Approve locking " + _identity.DeviceName);
+            if (!outcome.IsApproved)
+            {
+                LogActivity("Step Away lock not approved: " + outcome.Message);
+                return;
+            }
         }
         if (!WindowsNative.IsSupported)
         {
@@ -1670,6 +1729,495 @@ public partial class MainWindow : Window
         if (WindowsNative.LockWorkstation()) LogActivity("Step Away locked Windows");
         else LogActivity("Step Away lock failed");
     }
+
+    // MARK: - Phase 2 continuity modules (Scanner, Private Vault, Phone Approval)
+
+    public void ScanDocumentFromTray() => OnScanDocumentClick(this, new RoutedEventArgs());
+
+    public void LockPrivateVaultFromTray() => LockPrivateVault("Locked");
+
+    private void SetScanStatus(string? message)
+    {
+        ScanStatusText.Text = message ?? "";
+        ScanStatusText.IsVisible = !string.IsNullOrWhiteSpace(message);
+    }
+
+    private void RefreshScanButtons(TransportLink? link)
+    {
+        var canScan = LinkSupports(link, SethuConstants.ScannerRequest) && _scanProgress is null;
+        ScanDocumentButton.IsEnabled = canScan;
+        VaultScanButton.IsEnabled = canScan;
+    }
+
+    private void OnScanDocumentClick(object? sender, RoutedEventArgs e)
+    {
+        if (_node?.Link is not { IsPaired: true } link)
+        {
+            LogActivity("Pair and connect first");
+            return;
+        }
+        if (!LinkSupports(link, SethuConstants.ScannerRequest))
+        {
+            LogActivity("Document Scanner is unavailable for this device — update Sethu on both devices");
+            return;
+        }
+        if (_scanProgress is not null)
+        {
+            LogActivity("A phone scan is already in progress");
+            return;
+        }
+        var request = ScanRequest.TryCreate(Guid.NewGuid().ToString(), "pdf", true);
+        if (request is null) return;
+        _scanProgress = ScanProgress.TryCreate(request.ScanId);
+        SetScanStatus("Waiting for phone scan...");
+        RefreshScanButtons(link);
+        _ = SendScanRequestAsync(link, request);
+    }
+
+    private async Task SendScanRequestAsync(TransportLink link, ScanRequest request)
+    {
+        try
+        {
+            await link.SendAsync(new NetworkPacket(SethuConstants.ScannerRequest, request.ToJsonObject()));
+            LogActivity($"Scan requested from {link.PeerIdentity.DeviceName}");
+        }
+        catch (Exception ex)
+        {
+            _scanProgress = null;
+            SetScanStatus("Scan request failed: " + ex.Message);
+            RefreshScanButtons(_node?.Link);
+        }
+    }
+
+    private void HandleScanStatus(NetworkPacket packet)
+    {
+        var status = ScanStatus.TryParse(packet.Body);
+        if (status is null) return;
+        if (_scanProgress?.ScanId != status.ScanId) _scanProgress = ScanProgress.TryCreate(status.ScanId);
+        if (_scanProgress is null) return;
+        if (!_scanProgress.Apply(status)) return;
+        switch (_scanProgress.Phase)
+        {
+            case ScanProgress.ScanPhase.Scanning:
+                SetScanStatus("Phone is scanning…");
+                break;
+            case ScanProgress.ScanPhase.Processing:
+                SetScanStatus("Processing document on phone…");
+                break;
+            case ScanProgress.ScanPhase.Cancelled:
+                SetScanStatus("Scan cancelled on phone");
+                _scanProgress = null;
+                break;
+            case ScanProgress.ScanPhase.Failed:
+                SetScanStatus("Scan failed: " + (status.Message ?? "unknown error"));
+                _scanProgress = null;
+                break;
+        }
+        RefreshScanButtons(_node?.Link);
+    }
+
+    private void HandleScanResult(NetworkPacket packet)
+    {
+        var scanId = packet.GetString("scanId") ?? "";
+        if (!ScanRequest.IsValidScanId(scanId)) return;
+        var rawName = packet.GetString("filename") ?? "";
+        var filename = PayloadTransfer.SanitizeFilename(rawName);
+        if (string.IsNullOrWhiteSpace(filename)) return;
+        if (_scanProgress?.ScanId == scanId)
+        {
+            _scanProgress.Transition(ScanProgress.ScanPhase.Completed);
+            _scanProgress = null;
+        }
+        var text = packet.GetString("text");
+        var downloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads", "Sethu");
+        var savedPath = _receivedNameMap.TryGetValue(rawName, out var mapped)
+            ? mapped
+            : _receivedNameMap.TryGetValue(filename, out mapped) ? mapped : Path.Combine(downloads, filename);
+        var savedName = Path.GetFileName(savedPath);
+        if (!string.IsNullOrWhiteSpace(text))
+        {
+            _scannerOCRByFilename[savedName] = text!;
+            if (savedName != filename) _scannerOCRByFilename[filename] = text!;
+        }
+        SetScanStatus($"Saved {savedName} to {downloads}");
+        RefreshScanButtons(_node?.Link);
+        if (File.Exists(savedPath))
+        {
+            ShowFileReceivedActions(savedPath, savedName, text);
+            if (_prefs.AutoCopyScannerText && !string.IsNullOrWhiteSpace(text))
+            {
+                _ = CopyTextToClipboardAsync(text!);
+            }
+        }
+        LogActivity($"Scan received: {savedName}");
+    }
+
+    private async Task CopyTextToClipboardAsync(string text)
+    {
+        try
+        {
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            if (clipboard is not null)
+            {
+                await clipboard.SetTextAsync(text);
+                DropStatusText.Text = "OCR text copied to clipboard";
+            }
+        }
+        catch { }
+    }
+
+    private void ShowFileReceivedActions(string filePath, string name, string? ocrText)
+    {
+        try
+        {
+            _fileReceivedWindow?.Close();
+            var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(12) };
+            panel.Children.Add(new TextBlock
+            {
+                Text = $"Received {name}",
+                FontWeight = FontWeight.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center,
+                MaxWidth = 200,
+                TextTrimming = TextTrimming.CharacterEllipsis
+            });
+            Button AddButton(string label)
+            {
+                var button = new Button { Content = label, VerticalAlignment = VerticalAlignment.Center };
+                panel.Children.Add(button);
+                return button;
+            }
+            var open = AddButton("Open");
+            open.Click += (_, _) => { try { Process.Start(new ProcessStartInfo(filePath) { UseShellExecute = true }); } catch { } };
+            if (!string.IsNullOrWhiteSpace(ocrText))
+            {
+                var copy = AddButton("Copy Text");
+                copy.Click += async (_, _) => await CopyTextToClipboardAsync(ocrText!);
+            }
+            var reveal = AddButton("Reveal");
+            reveal.Click += (_, _) =>
+            {
+                try
+                {
+                    if (OperatingSystem.IsWindows()) Process.Start("explorer.exe", $"/select,\"{filePath}\"");
+                    else Process.Start("open", $"-R \"{filePath}\"");
+                }
+                catch { }
+            };
+            var dismiss = AddButton("Dismiss");
+            var window = new Window
+            {
+                Width = 620,
+                Height = 64,
+                CanResize = false,
+                SystemDecorations = SystemDecorations.None,
+                Topmost = true,
+                ShowInTaskbar = false,
+                WindowStartupLocation = WindowStartupLocation.CenterScreen,
+                Content = panel
+            };
+            dismiss.Click += (_, _) => window.Close();
+            _fileReceivedWindow = window;
+            window.Closed += (_, _) => { if (ReferenceEquals(_fileReceivedWindow, window)) _fileReceivedWindow = null; };
+            window.Show();
+            _ = Task.Delay(TimeSpan.FromSeconds(12)).ContinueWith(_ =>
+                Dispatcher.UIThread.Post(() => { try { window.Close(); } catch { } }));
+        }
+        catch { }
+    }
+
+    private async Task<AuthApprovalOutcome> RequestPhoneApprovalAsync(TransportLink link, string actionTitle, string actionDetail)
+    {
+        var request = _authCoordinator.Begin(link.PeerIdentity.DeviceId, actionTitle, actionDetail);
+        if (request is null) return AuthApprovalOutcome.InvalidRequest();
+        var tcs = new TaskCompletionSource<AuthApprovalOutcome>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pendingApprovals[request.RequestId] = tcs;
+        try
+        {
+            await link.SendAsync(new NetworkPacket(SethuConstants.AuthRequest, request.ToJsonObject()));
+        }
+        catch (Exception ex)
+        {
+            _pendingApprovals.Remove(request.RequestId);
+            _authCoordinator.Cancel(request.RequestId);
+            return AuthApprovalOutcome.Denied("Could not reach phone: " + ex.Message);
+        }
+        var timeout = Task.Delay(TimeSpan.FromSeconds(31));
+        if (await Task.WhenAny(tcs.Task, timeout) == timeout)
+        {
+            if (_pendingApprovals.Remove(request.RequestId))
+            {
+                _authCoordinator.Cancel(request.RequestId);
+                return AuthApprovalOutcome.Expired();
+            }
+        }
+        return await tcs.Task;
+    }
+
+    private void HandleAuthResponse(NetworkPacket packet)
+    {
+        var response = AuthApprovalResponse.TryParse(packet.Body);
+        if (response is null) return;
+        var link = _node?.Link;
+        var peerSpki = link?.PeerPublicKeySpki ?? Array.Empty<byte>();
+        var outcome = _authCoordinator.Complete(
+            response.RequestId, response.Nonce, response.Approved, response.Signature, response.Reason,
+            link?.PeerIdentity.DeviceId ?? "", peerSpki);
+        if (_pendingApprovals.Remove(response.RequestId, out var tcs))
+        {
+            tcs.TrySetResult(outcome);
+        }
+        else if (outcome.Kind is AuthApprovalOutcomeKind.Replayed or AuthApprovalOutcomeKind.InvalidSignature)
+        {
+            LogActivity("Rejected phone approval response: " + outcome.Message);
+        }
+    }
+
+    // Private Vault
+
+    private void OnAutoCopyScanToggle(object? sender, RoutedEventArgs e)
+    {
+        if (_prefs is null) return;
+        _prefs.AutoCopyScannerText = AutoCopyScanToggle.IsChecked == true;
+        _prefs.Save(_preferencesPath);
+    }
+
+    private void OnPhoneApprovalToggle(object? sender, RoutedEventArgs e)
+    {
+        if (_prefs is null) return;
+        _prefs.PhoneApprovalForHighRisk = PhoneApprovalToggle.IsChecked == true;
+        _prefs.Save(_preferencesPath);
+    }
+
+    private void CheckPrivateVaultAutoLock()
+    {
+        if (_privateVaultStore is not null &&
+            PrivateVaultAutoLock.IsExpired(_privateVaultLastActivity, DateTimeOffset.UtcNow))
+        {
+            LockPrivateVault("Locked after 2 minutes of inactivity");
+        }
+    }
+
+    private void LockPrivateVault(string reason)
+    {
+        var wasUnlocked = _privateVaultStore is not null;
+        _privateVaultStore = null;
+        _privateVaultLastActivity = DateTimeOffset.MinValue;
+        if (PrivateVaultStatusText is not null)
+            PrivateVaultStatusText.Text = reason is "Locked" or "" ? "Locked · unlock with Windows Hello or phone approval" : reason;
+        if (wasUnlocked) LogActivity("Private Vault locked");
+        RefreshPrivateVaultUi();
+        if (_node?.Link is { } link)
+            VaultPhoneUnlockButton.IsEnabled = LinkSupports(link, SethuConstants.AuthRequest);
+    }
+
+    private void UnlockPrivateVaultNow()
+    {
+        try
+        {
+            var keyPath = Path.Combine(_dataDirectory, "private-vault.key");
+            var vaultDir = Path.Combine(_dataDirectory, "PrivateVault");
+            var key = PrivateVaultKeyStore.LoadOrCreate(keyPath);
+            var store = new PrivateVaultStore(vaultDir, key);
+            _privateVaultStore = store;
+            _privateVaultLastActivity = DateTimeOffset.UtcNow;
+            PrivateVaultStatusText.Text = "Unlocked · auto-locks after 2 minutes idle";
+            RefreshPrivateVaultUi();
+            if (_node?.Link is { } link)
+                VaultPhoneUnlockButton.IsEnabled = false;
+            LogActivity("Private Vault unlocked");
+        }
+        catch (Exception ex)
+        {
+            _privateVaultStore = null;
+            PrivateVaultStatusText.Text = "Private Vault unavailable: " + ex.Message;
+            RefreshPrivateVaultUi();
+            LogActivity("Private Vault error: " + ex.Message);
+        }
+    }
+
+    private static async Task<bool> TryWindowsHelloAsync(string message)
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+        try
+        {
+            var escaped = message.Replace("'", "''");
+            var script = "$ErrorActionPreference='Stop'; $null=[Windows.Security.Credentials.UI.UserConsentVerifier,Windows.Security.Credentials.UI,ContentType=WindowsRuntime]; $op=[Windows.Security.Credentials.UI.UserConsentVerifier]::RequestVerificationAsync('" +
+                         escaped +
+                         "'); $task=[System.WindowsRuntimeSystemExtensions]::AsTask($op); $result=$task.GetAwaiter().GetResult(); [int]$result";
+            var psi = new ProcessStartInfo("powershell.exe",
+                "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"" + script.Replace("\"", "\\\"") + "\"")
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            using var process = Process.Start(psi);
+            if (process is null) return false;
+            var output = await process.StandardOutput.ReadToEndAsync();
+            await process.WaitForExitAsync();
+            return output.Trim() == "0";
+        }
+        catch { return false; }
+    }
+
+    private async void OnVaultUnlockClick(object? sender, RoutedEventArgs e)
+    {
+        if (_privateVaultStore is not null) return;
+        VaultUnlockButton.IsEnabled = false;
+        PrivateVaultStatusText.Text = "Waiting for Windows Hello…";
+        try
+        {
+            var verified = await TryWindowsHelloAsync("Unlock your Sethu Private Vault");
+            if (!verified)
+            {
+                PrivateVaultStatusText.Text = OperatingSystem.IsWindows()
+                    ? "Windows Hello unavailable — use Approve on Phone to unlock."
+                    : "Windows Hello is only available on Windows — use Approve on Phone.";
+                return;
+            }
+            UnlockPrivateVaultNow();
+        }
+        finally
+        {
+            VaultUnlockButton.IsEnabled = true;
+            RefreshPrivateVaultUi();
+        }
+    }
+
+    private async void OnVaultPhoneUnlockClick(object? sender, RoutedEventArgs e)
+    {
+        if (_privateVaultStore is not null) return;
+        if (_node?.Link is not { IsPaired: true } link || !LinkSupports(link, SethuConstants.AuthRequest))
+        {
+            PrivateVaultStatusText.Text = "Connect a paired phone that supports Phone Approval first.";
+            return;
+        }
+        VaultPhoneUnlockButton.IsEnabled = false;
+        VaultApprovalProgress.IsVisible = true;
+        PrivateVaultStatusText.Text = $"Waiting for approval on {link.PeerIdentity.DeviceName}…";
+        try
+        {
+            var outcome = await RequestPhoneApprovalAsync(link, "Unlock Private Vault",
+                "Approve access to encrypted files on " + _identity.DeviceName);
+            if (outcome.IsApproved) UnlockPrivateVaultNow();
+            else PrivateVaultStatusText.Text = outcome.Message;
+        }
+        finally
+        {
+            VaultApprovalProgress.IsVisible = false;
+            VaultPhoneUnlockButton.IsEnabled = _privateVaultStore is null && LinkSupports(_node?.Link, SethuConstants.AuthRequest);
+            RefreshPrivateVaultUi();
+        }
+    }
+
+    private async void OnVaultAddFileClick(object? sender, RoutedEventArgs e)
+    {
+        if (_privateVaultStore is null) return;
+        _privateVaultLastActivity = DateTimeOffset.UtcNow;
+        try
+        {
+            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Encrypt files in Private Vault",
+                AllowMultiple = true
+            });
+            var added = 0;
+            var failed = 0;
+            foreach (var file in files)
+            {
+                var path = file.TryGetLocalPath();
+                if (string.IsNullOrEmpty(path)) { failed++; continue; }
+                if (_privateVaultStore is null) return;
+                try { _privateVaultStore.AddFile(path); added++; }
+                catch { failed++; }
+            }
+            if (added > 0 || failed > 0)
+            {
+                _privateVaultLastActivity = DateTimeOffset.UtcNow;
+                PrivateVaultStatusText.Text = failed == 0
+                    ? $"Encrypted {added} file{(added == 1 ? "" : "s")} into Private Vault"
+                    : $"Encrypted {added} file(s); {failed} rejected";
+                RefreshPrivateVaultUi();
+                LogActivity(PrivateVaultStatusText.Text);
+            }
+        }
+        catch (Exception ex)
+        {
+            PrivateVaultStatusText.Text = "Could not add file: " + ex.Message;
+        }
+    }
+
+    private void OnVaultLockClick(object? sender, RoutedEventArgs e) => LockPrivateVault("Locked");
+
+    private void OnVaultRemoveClick(object? sender, RoutedEventArgs e)
+    {
+        if (_privateVaultStore is null || sender is not Button { Tag: string id }) return;
+        try
+        {
+            _privateVaultStore.RemoveEntry(id);
+            _privateVaultLastActivity = DateTimeOffset.UtcNow;
+            PrivateVaultStatusText.Text = "Removed entry from Private Vault";
+            RefreshPrivateVaultUi();
+        }
+        catch (Exception ex)
+        {
+            PrivateVaultStatusText.Text = "Could not remove entry: " + ex.Message;
+        }
+    }
+
+    private void RefreshPrivateVaultUi()
+    {
+        if (VaultStateChipText is null) return;
+        var unlocked = _privateVaultStore is not null;
+        VaultStateChipText.Text = unlocked ? "UNLOCKED" : "LOCKED";
+        VaultStateChipText.Foreground = ColorBrush(unlocked ? "#34D399" : "#94A3B8");
+        PrivateVaultLockedPanel.IsVisible = !unlocked;
+        PrivateVaultUnlockedPanel.IsVisible = unlocked;
+        PrivateVaultEntriesPanel.Children.Clear();
+        if (!unlocked)
+        {
+            VaultUnlockButton.IsEnabled = true;
+            return;
+        }
+        var entries = _privateVaultStore!.Entries;
+        if (entries.Count == 0)
+        {
+            PrivateVaultEntriesPanel.Children.Add(new TextBlock
+            {
+                Text = "No private files yet. Files added here are encrypted before touching disk and never appear in Guest Drop, SFTP or Downloads.",
+                Classes = { "caption" },
+                TextWrapping = TextWrapping.Wrap
+            });
+            return;
+        }
+        foreach (var entry in entries)
+        {
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+            var info = new StackPanel { Spacing = 1 };
+            info.Children.Add(new TextBlock { Text = entry.Name, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+            info.Children.Add(new TextBlock
+            {
+                Text = $"{FormatBytes(entry.Size)} · SHA-256 {entry.Sha256[..12]}…",
+                Classes = { "caption" }
+            });
+            row.Children.Add(info);
+            var remove = new Button { Content = "Remove", Classes = { "actionSecondary" }, Tag = entry.Id, VerticalAlignment = VerticalAlignment.Center };
+            Grid.SetColumn(remove, 1);
+            remove.Click += OnVaultRemoveClick;
+            row.Children.Add(remove);
+            PrivateVaultEntriesPanel.Children.Add(row);
+        }
+    }
+
+    private static string FormatBytes(int bytes)
+    {
+        if (bytes < 1024) return bytes + " B";
+        if (bytes < 1024 * 1024) return (bytes / 1024.0).ToString("0.#") + " KB";
+        return (bytes / (1024.0 * 1024.0)).ToString("0.#") + " MB";
+    }
+
+
 
     private void OnMediaActionClick(object? sender, RoutedEventArgs e)
     {

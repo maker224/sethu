@@ -224,12 +224,20 @@ struct SharePanel: View {
                         Label("Guest Drop", systemImage: "qrcode")
                     }
                     .help("Start a one-time local web portal for nearby guests")
+                    Button {
+                        model.requestDocumentScan(to: device.deviceId)
+                    } label: {
+                        Label("Scan Document", systemImage: "doc.viewfinder")
+                    }
+                    .disabled(!model.peerSupports(PacketTypes.scannerRequest, deviceId: device.deviceId))
+                    .help("Scan a document with your paired phone's camera and receive a searchable PDF")
                     Text("Incoming files: \(model.downloadDirectoryPath)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
                 }
+                ScannerStatusPill(model: model)
                 if transfers.isEmpty {
                     Text("No transfers yet.")
                         .font(.caption)

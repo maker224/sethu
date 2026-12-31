@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import Foundation
+import LocalAuthentication
 import Observation
 import ServiceManagement
 import UserNotifications
@@ -98,6 +99,13 @@ final class AppModel {
     var guestDropConnected: Bool = false
     var guestDropURL: String = ""
     var showGuestDropSheet: Bool = false
+    // Phase 2 continuity modules (scanner, private vault, phone approval).
+    var scanProgress: ScannerSupport.Progress?
+    var scanStatusMessage: String = ""
+    var privateVaultUnlocked: Bool = false
+    var privateVaultEntries: [PrivateVaultEntry] = []
+    var privateVaultMessage: String = "Locked · unlock with Touch ID or phone approval"
+    var privateVaultApprovalPending: Bool = false
     var activeMacAppName: String = ""
     var activeMacContext: String = "desktop"
     var automationRules: AutomationRules = .allOff
@@ -122,6 +130,14 @@ final class AppModel {
     @ObservationIgnored private var handoffPlugin: HandoffPlugin?
     @ObservationIgnored private var guestDropPortal: GuestDropPortal?
     @ObservationIgnored private var tunnelProxy: LocalhostTunnelProxy?
+    @ObservationIgnored private var privateVaultStore: PrivateVaultStore?
+    @ObservationIgnored private var privateVaultLastActivity: Date?
+    @ObservationIgnored private var privateVaultTickTask: Task<Void, Never>?
+    @ObservationIgnored private var privateVaultObservers: [NSObjectProtocol] = []
+    @ObservationIgnored private let authApprovalCoordinator = AuthApprovalCoordinator()
+    @ObservationIgnored private var pendingApprovalCompletions: [String: @MainActor (AuthApprovalOutcome) -> Void] = [:]
+    @ObservationIgnored private var approvalTimeoutTasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var scannerOCRByFilename: [String: String] = [:]
     @ObservationIgnored private var handoffScreenshotWatcher: HandoffScreenshotWatcher?
     @ObservationIgnored private var clipboardPlugin: ClipboardPlugin?
     @ObservationIgnored private var contextBridgePlugin: ContextBridgePlugin?
@@ -167,6 +183,7 @@ final class AppModel {
         guard manager == nil, !isStarting else { return }
         isStarting = true
         defer { isStarting = false }
+        startPrivateVaultMonitoring()
         let defaultDownloads = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Downloads", isDirectory: true)
         let legacyDownloadPath = defaults.string(forKey: "kdc.downloadDirectory")
@@ -251,6 +268,9 @@ final class AppModel {
                 await manager.registerPlugin(handoff)
                 await manager.registerPlugin(BrowserHandoffPlugin())
                 await manager.registerPlugin(DevTunnelPlugin())
+                await manager.registerPlugin(DocumentScannerPlugin())
+                await manager.registerPlugin(AuthApprovalPlugin())
+                await manager.registerPlugin(PrivateVaultPlugin())
                 let historyStore = FocusFeedStore()
                 self.feedStore = historyStore
                 self.reloadFeedFromStore()
@@ -437,6 +457,9 @@ final class AppModel {
                     automationRules = automationPlugin?.currentRules ?? automationRules
                 }
             case .automationRuntimeUpdated(_, let runtime):
+                if runtime.stepAwayActive {
+                    lockPrivateVault(reason: "Locked by Step Away")
+                }
                 if !runtime.notificationSuppressed, !focusQueuedNotificationIds.isEmpty {
                     focusSummaryPending = true
                 }
@@ -469,6 +492,14 @@ final class AppModel {
                 )
                 manualMessage = "Continue on Mac: \(title ?? url.host ?? url.absoluteString)"
                 log.info("Browser handoff from \(name, privacy: .public): \(url.absoluteString, privacy: .public)")
+            case .scanStatusReceived(_, let status):
+                handleScanStatus(status)
+            case .scanResultReceived(_, let scanId, let filename, let ocrText, _, _):
+                handleScanResult(scanId: scanId, filename: filename, ocrText: ocrText)
+            case .authApprovalResponseReceived(let deviceId, let response):
+                handleAuthApprovalResponse(deviceId: deviceId, response: response)
+            case .privateVaultSyncReceived(_, let entries):
+                log.info("Private Vault sync manifest validated: \(entries.count) entries")
             case .shareTransferUpdated(let deviceId, let transfer):
                 handleShareTransferEvent(deviceId: deviceId, transfer: transfer)
             case .lockResult(let deviceId, let success):
@@ -835,7 +866,8 @@ final class AppModel {
                     transferId: transfer.id,
                     filename: transfer.filename,
                     deviceName: deviceName,
-                    savedURL: savedURL
+                    savedURL: savedURL,
+                    ocrText: scannerOCRByFilename[transfer.filename]
                 )
             )
         case .outgoing:
@@ -1080,6 +1112,345 @@ final class AppModel {
         stopLocalTunnel(notifyPeer: false)
     }
 
+    // MARK: - Phase 2 continuity modules (Scanner, Private Vault, Phone Approval)
+
+    func setAutoCopyScannerText(_ enabled: Bool) {
+        preferences.autoCopyScannerText = enabled
+        try? preferencesStore.save(preferences)
+    }
+
+    func setPhoneApprovalForCommands(_ enabled: Bool) {
+        preferences.phoneApprovalForCommands = enabled
+        try? preferencesStore.save(preferences)
+    }
+
+    func requestDocumentScan(to deviceId: String, format: String = "pdf", enableOcr: Bool = true) {
+        guard peerSupports(PacketTypes.scannerRequest, deviceId: deviceId) else {
+            manualMessage = "Document Scanner is unavailable for this device — update Sethu on both devices."
+            return
+        }
+        let scanId = ScannerSupport.makeScanId()
+        guard let request = ScannerSupport.Request(scanId: scanId, targetFormat: format, enableOcr: enableOcr),
+              let progress = ScannerSupport.Progress(scanId: scanId) else { return }
+        scanProgress = progress
+        scanStatusMessage = "Waiting for phone scan..."
+        manualMessage = scanStatusMessage
+        Task { [weak self] in
+            guard let self else { return }
+            guard let plugin = await self.manager?.plugin(id: "document-scanner") as? DocumentScannerPlugin else {
+                self.failScan(message: "Scanner module unavailable")
+                return
+            }
+            do {
+                try await plugin.sendRequest(to: deviceId, request: request)
+            } catch {
+                self.failScan(message: "Scanner request failed: \(error)")
+            }
+        }
+    }
+
+    private func failScan(message: String) {
+        scanStatusMessage = message
+        scanProgress = nil
+        manualMessage = message
+    }
+
+    private func handleScanStatus(_ status: ScannerSupport.Status) {
+        if scanProgress?.scanId != status.scanId {
+            scanProgress = ScannerSupport.Progress(scanId: status.scanId)
+        }
+        scanProgress?.apply(status: status)
+        switch scanProgress?.phase {
+        case .scanning:
+            scanStatusMessage = "Phone is scanning…"
+        case .processing:
+            scanStatusMessage = "Processing document on phone…"
+        case .cancelled:
+            scanStatusMessage = "Scan cancelled on phone"
+            scanProgress = nil
+        case .failed:
+            scanStatusMessage = "Scan failed: \(status.message ?? "unknown error")"
+            scanProgress = nil
+        default:
+            break
+        }
+        manualMessage = scanStatusMessage
+    }
+
+    private func handleScanResult(scanId: String, filename: String, ocrText: String?) {
+        if let text = ocrText?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty {
+            scannerOCRByFilename[filename] = text
+        }
+        if scanProgress?.scanId == scanId {
+            scanProgress?.transition(to: .completed)
+        }
+        scanProgress = nil
+        scanStatusMessage = "Saved \(filename) to Sethu Downloads"
+        manualMessage = scanStatusMessage
+        let savedURL = URL(fileURLWithPath: downloadDirectoryPath, isDirectory: true)
+            .appendingPathComponent(filename, isDirectory: false)
+        let exists = FileManager.default.fileExists(atPath: savedURL.path)
+        var text = scannerOCRByFilename[filename]
+        if let existing = fileReceivedConfirmation, existing.filename == filename {
+            text = text ?? existing.ocrText
+        }
+        presentFileReceivedConfirmation(FileReceivedConfirmation(
+            transferId: "scan-\(scanId)",
+            filename: filename,
+            deviceName: devices.first(where: { $0.pluginState.shareTransfers.contains(where: { $0.filename == filename }) })?.name ?? "Scanner",
+            savedURL: exists ? savedURL : nil,
+            ocrText: text
+        ))
+        if preferences.autoCopyScannerText, let text, !text.isEmpty {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+            manualMessage = "Scan saved · OCR text copied to clipboard"
+        }
+    }
+
+    func copyFileReceivedOCRText() {
+        guard let text = fileReceivedConfirmation?.ocrText, !text.isEmpty else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+        manualMessage = "OCR text copied to clipboard"
+    }
+
+    // MARK: Private Vault
+
+    private var privateVaultDirectoryURL: URL {
+        IdentityStore.defaultDirectoryURL.appendingPathComponent("PrivateVault", isDirectory: true)
+    }
+
+    private func startPrivateVaultMonitoring() {
+        guard privateVaultTickTask == nil else { return }
+        privateVaultTickTask = Task { @MainActor [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                self?.checkPrivateVaultAutoLock()
+            }
+        }
+        let center = NotificationCenter.default
+        let lockOnBackground: @Sendable (Notification) -> Void = { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.lockPrivateVault(reason: "Locked when the app left the foreground")
+            }
+        }
+        privateVaultObservers.append(center.addObserver(
+            forName: NSApplication.willResignActiveNotification, object: nil, queue: .main, using: lockOnBackground
+        ))
+        privateVaultObservers.append(center.addObserver(
+            forName: NSWorkspace.sessionDidResignActiveNotification, object: nil, queue: .main, using: lockOnBackground
+        ))
+    }
+
+    private func checkPrivateVaultAutoLock() {
+        guard privateVaultUnlocked, let last = privateVaultLastActivity else { return }
+        if PrivateVaultAutoLock.isExpired(lastActivity: last, now: Date()) {
+            lockPrivateVault(reason: "Locked after 2 minutes of inactivity")
+        }
+    }
+
+    func notePrivateVaultActivity() {
+        guard privateVaultUnlocked else { return }
+        privateVaultLastActivity = Date()
+    }
+
+    func lockPrivateVaultNow() {
+        lockPrivateVault(reason: "Locked")
+    }
+
+    private func lockPrivateVault(reason: String) {
+        guard privateVaultUnlocked || privateVaultStore != nil || privateVaultApprovalPending else { return }
+        privateVaultStore = nil
+        privateVaultEntries = []
+        privateVaultLastActivity = nil
+        privateVaultUnlocked = false
+        privateVaultApprovalPending = false
+        privateVaultMessage = reason
+    }
+
+    func unlockPrivateVaultWithBiometrics() {
+        if privateVaultUnlocked {
+            notePrivateVaultActivity()
+            return
+        }
+        let context = LAContext()
+        var error: NSError?
+        let preferred: LAPolicy = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
+            ? .deviceOwnerAuthenticationWithBiometrics : .deviceOwnerAuthentication
+        var canEvaluate = context.canEvaluatePolicy(preferred, error: &error)
+        var policy = preferred
+        if !canEvaluate, preferred != .deviceOwnerAuthentication {
+            policy = .deviceOwnerAuthentication
+            canEvaluate = context.canEvaluatePolicy(policy, error: &error)
+        }
+        guard canEvaluate else {
+            privateVaultMessage = "Touch ID / device password is unavailable — use Approve on Phone to unlock."
+            return
+        }
+        privateVaultMessage = "Waiting for Touch ID…"
+        Task { [weak self] in
+            do {
+                let ok = try await context.evaluatePolicy(policy, localizedReason: "Unlock your Sethu Private Vault")
+                guard let self else { return }
+                if ok { self.unlockPrivateVaultNow() }
+                else { self.privateVaultMessage = "Private Vault unlock was cancelled" }
+            } catch {
+                self?.privateVaultMessage = "Touch ID unavailable — use Approve on Phone to unlock."
+            }
+        }
+    }
+
+    func unlockPrivateVaultWithPhoneApproval() {
+        guard !privateVaultUnlocked else { notePrivateVaultActivity(); return }
+        guard let device = devices.first(where: {
+            $0.state == .connected && $0.isPaired && peerSupports(PacketTypes.authRequest, deviceId: $0.deviceId)
+        }) else {
+            privateVaultMessage = "Connect a paired phone that supports Phone Approval to unlock remotely."
+            return
+        }
+        privateVaultApprovalPending = true
+        privateVaultMessage = "Waiting for approval on \(device.name)…"
+        requestPhoneApproval(
+            deviceId: device.deviceId,
+            actionTitle: "Unlock Private Vault",
+            actionDetail: "Approve access to encrypted files on \(localIdentity?.deviceName ?? "this Mac")"
+        ) { [weak self] outcome in
+            guard let self else { return }
+            self.privateVaultApprovalPending = false
+            if outcome.isApproved { self.unlockPrivateVaultNow() }
+            else { self.privateVaultMessage = outcome.userMessage }
+        }
+    }
+
+    private func unlockPrivateVaultNow() {
+        do {
+            let key = try PrivateVaultKeyStore.loadOrCreate()
+            let store = try PrivateVaultStore(directoryURL: privateVaultDirectoryURL, key: key)
+            privateVaultStore = store
+            privateVaultEntries = store.entries
+            privateVaultUnlocked = true
+            privateVaultApprovalPending = false
+            privateVaultLastActivity = Date()
+            privateVaultMessage = "Unlocked · auto-locks after 2 minutes idle"
+        } catch {
+            privateVaultStore = nil
+            privateVaultEntries = []
+            privateVaultUnlocked = false
+            privateVaultMessage = "Private Vault unavailable: \(error)"
+        }
+    }
+
+    func chooseAndAddFilesToPrivateVault() {
+        guard privateVaultUnlocked, privateVaultStore != nil else { return }
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.prompt = "Encrypt in Vault"
+        guard panel.runModal() == .OK else { return }
+        addFilesToPrivateVault(panel.urls)
+    }
+
+    func addFilesToPrivateVault(_ urls: [URL]) {
+        guard privateVaultUnlocked, let store = privateVaultStore else { return }
+        var added = 0
+        var failures: [String] = []
+        for url in urls {
+            do {
+                _ = try store.addFile(at: url)
+                added += 1
+            } catch {
+                failures.append("\(url.lastPathComponent): \(error)")
+            }
+        }
+        privateVaultEntries = store.entries
+        privateVaultLastActivity = Date()
+        if added > 0 {
+            privateVaultMessage = failures.isEmpty
+                ? "Encrypted \(added) file\(added == 1 ? "" : "s") into Private Vault"
+                : "Encrypted \(added) file(s); \(failures.count) failed"
+        } else if let first = failures.first {
+            privateVaultMessage = "Private Vault rejected file: \(first)"
+        }
+    }
+
+    func removePrivateVaultEntry(_ entry: PrivateVaultEntry) {
+        guard privateVaultUnlocked, let store = privateVaultStore else { return }
+        do {
+            try store.removeEntry(id: entry.id)
+            privateVaultEntries = store.entries
+            privateVaultLastActivity = Date()
+            privateVaultMessage = "Removed \(entry.name) from Private Vault"
+        } catch {
+            privateVaultMessage = "Could not remove \(entry.name): \(error)"
+        }
+    }
+
+    // MARK: Phone Biometric Approval
+
+    func requestPhoneApproval(
+        deviceId: String,
+        actionTitle: String,
+        actionDetail: String,
+        completion: @escaping @MainActor (AuthApprovalOutcome) -> Void
+    ) {
+        guard peerSupports(PacketTypes.authRequest, deviceId: deviceId) else {
+            completion(.denied("Phone Approval is unavailable for this device"))
+            return
+        }
+        guard let request = authApprovalCoordinator.begin(
+            deviceId: deviceId, actionTitle: actionTitle, actionDetail: actionDetail
+        ) else {
+            completion(.invalidRequest)
+            return
+        }
+        pendingApprovalCompletions[request.requestId] = completion
+        manualMessage = "Waiting for phone approval: \(actionTitle)…"
+        Task { [weak self] in
+            guard let self else { return }
+            do {
+                guard let manager = self.manager else { throw PluginError.notActivated }
+                let packet = try NetworkPacket(type: PacketTypes.authRequest, body: request.body)
+                try await manager.send(packet, to: deviceId)
+            } catch {
+                if let pending = self.pendingApprovalCompletions.removeValue(forKey: request.requestId) {
+                    self.authApprovalCoordinator.cancel(requestId: request.requestId)
+                    pending(.denied("Could not reach phone: \(error)"))
+                }
+            }
+        }
+        approvalTimeoutTasks[request.requestId] = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64((AuthApprovalCoordinator.defaultTTL + 1) * 1_000_000_000))
+            guard !Task.isCancelled, let self else { return }
+            if let pending = self.pendingApprovalCompletions.removeValue(forKey: request.requestId) {
+                self.authApprovalCoordinator.cancel(requestId: request.requestId)
+                pending(.expired)
+            }
+        }
+    }
+
+    private func handleAuthApprovalResponse(deviceId: String, response: AuthApprovalResponse) {
+        let peerSPKI = (try? manager?.store.load(deviceId: deviceId))?.publicKeySPKI ?? Data()
+        let outcome = authApprovalCoordinator.complete(
+            requestId: response.requestId,
+            nonce: response.nonce,
+            approved: response.approved,
+            signatureBase64: response.signature,
+            reason: response.reason,
+            deviceId: deviceId,
+            peerSPKI: peerSPKI
+        )
+        guard let completion = pendingApprovalCompletions.removeValue(forKey: response.requestId) else {
+            if outcome == .replayed || outcome == .invalidSignature {
+                log.error("Rejected phone approval response: \(outcome.userMessage, privacy: .public)")
+            }
+            return
+        }
+        approvalTimeoutTasks.removeValue(forKey: response.requestId)?.cancel()
+        completion(outcome)
+    }
+
     func requestPeerLockState(_ deviceId: String) {
         Task {
             guard let plugin = await manager?.plugin(id: "lockdevice") as? LockDevicePlugin else { return }
@@ -1196,6 +1567,7 @@ final class AppModel {
     }
 
     func triggerStepAway(deviceId: String) {
+        lockPrivateVault(reason: "Locked by Step Away")
         Task {
             guard let automation = automationPlugin else { return }
             let ok = await automation.triggerStepAway()
@@ -2051,9 +2423,28 @@ final class AppModel {
     }
 
     func executeRemoteCommand(id: String, deviceId: String) {
-        Task {
-            guard let plugin = await manager?.plugin(id: "runcommand") as? RunCommandPlugin else { return }
-            try? await plugin.executeRemoteCommand(id: id, deviceId: deviceId)
+        let run = { [weak self] in
+            Task {
+                guard let plugin = await self?.manager?.plugin(id: "runcommand") as? RunCommandPlugin else { return }
+                try? await plugin.executeRemoteCommand(id: id, deviceId: deviceId)
+            }
+        }
+        guard preferences.phoneApprovalForCommands else {
+            run()
+            return
+        }
+        guard peerSupports(PacketTypes.authRequest, deviceId: deviceId) else {
+            manualMessage = "Phone approval is unavailable for this device — update Sethu on both devices."
+            return
+        }
+        let name = localCommands.first(where: { $0.id == id })?.name ?? id
+        requestPhoneApproval(
+            deviceId: deviceId,
+            actionTitle: "Run Action Deck script",
+            actionDetail: "Approve running \"\(name)\" on \(localIdentity?.deviceName ?? "this Mac")"
+        ) { [weak self] outcome in
+            if outcome.isApproved { run() }
+            else { self?.manualMessage = outcome.userMessage }
         }
     }
 

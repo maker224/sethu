@@ -204,12 +204,16 @@ struct SpatialBridgeView: View {
                         openWindow(id: "drop-shelf")
                         model.startGuestDrop()
                     }
+                    quickAction("Scan Document", icon: "doc.viewfinder", disabled: !connected || !paired || !model.peerSupports(PacketTypes.scannerRequest, deviceId: device.deviceId)) {
+                        model.requestDocumentScan(to: device.deviceId)
+                    }
                     quickAction("Refresh", icon: "arrow.clockwise", disabled: false) {
                         Task { await model.refresh() }
                     }
                 }
             }
 
+            ScannerStatusPill(model: model)
             LocalhostTunnelSection(model: model, device: device)
         }
         .padding(16)

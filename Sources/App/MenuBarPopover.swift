@@ -142,6 +142,14 @@ struct MenuBarPopoverView: View {
                 iconAction("Push Clipboard", icon: "doc.on.clipboard", disabled: !header.isConnected || !header.isPaired) {
                     if let id = header.deviceId { model.pushClipboardToDevice(id) }
                 }
+                iconAction(
+                    "Scan Document",
+                    icon: "doc.viewfinder",
+                    disabled: !header.isConnected || !header.isPaired || header.deviceId == nil
+                        || !model.peerSupports(PacketTypes.scannerRequest, deviceId: header.deviceId ?? "")
+                ) {
+                    if let id = header.deviceId { model.requestDocumentScan(to: id) }
+                }
                 Spacer()
                 iconAction("Open Full Window", icon: "macwindow") {
                     onOpenWindow(nil)

@@ -48,9 +48,15 @@ public partial class App : Application
                 window.Show();
                 window.Activate();
             });
+            var scan = new NativeMenuItem("Scan Document with Phone");
+            scan.Click += (_, _) => Dispatcher.UIThread.Post(() => window.ScanDocumentFromTray());
+            var lockVault = new NativeMenuItem("Lock Private Vault");
+            lockVault.Click += (_, _) => Dispatcher.UIThread.Post(() => window.LockPrivateVaultFromTray());
             var quit = new NativeMenuItem("Quit Sethu");
             quit.Click += (_, _) => Dispatcher.UIThread.Post(() => desktop.Shutdown());
             menu.Items.Add(open);
+            menu.Items.Add(scan);
+            menu.Items.Add(lockVault);
             menu.Items.Add(new NativeMenuItemSeparator());
             menu.Items.Add(quit);
             tray.Menu = menu;
