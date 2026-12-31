@@ -42,11 +42,13 @@ This release fixes the recurring titlebar/sidebar overlap and Lock Device failur
 
 ## Downloadables
 
-- `Sethu-1.2.3-unsigned.dmg` — macOS app, ad-hoc signed. 3,876,844 bytes. SHA-256 `9b98ef4e8eec71b03d3458c49c6c1c34fd466c2d2d1e98ab90c6f464111a0784`
-- `Sethu-1.2.3-android.apk` — Android companion, release-signed. 1,086,519 bytes. SHA-256 `5ae9c21840830a56976102e0d0259fb4c6e8137ddf67657ad55ab526fa637eda`
-- `Sethu-1.2.3-win-x64-preview.exe` — Windows preview app. __WIN_PREVIEW_SIZE__ bytes. SHA-256 `__WIN_PREVIEW_SHA__`
-- `Sethu-Setup-1.2.3-win-x64.exe` — Windows Inno Setup installer. __WIN_SETUP_SIZE__ bytes. SHA-256 `__WIN_SETUP_SHA__`
+- `Sethu-1.2.3-unsigned.dmg` — macOS app, ad-hoc signed. 3,939,401 bytes. SHA-256 `de30d3aa30135d970d4881e98399c38f81f8e5bbc96194947bd0556d69092d41`
+- `Sethu-1.2.3-android.apk` — Android companion, release-signed. 1,086,519 bytes. SHA-256 `39a498907208ca83a939edff877a3a081b82b289362536e70ce7779e2d6c0ada`
+- `Sethu-1.2.3-win-x64-preview.exe` — Windows preview app. 45,325,669 bytes. SHA-256 `4734598c90033f1061b70592c1634af3b1ae2b89ee3826ae0e0e4d821e0cd73e`
+- `Sethu-Setup-1.2.3-win-x64.exe` — Windows Inno Setup installer. 40,545,349 bytes. SHA-256 `3ee16878135c8f4bc3a28e00d62a6bacc78339cd4053ac69e35c66244f27571d`
 - `SHA256SUMS.txt` — combined checksums for all four files; `SHA256SUMS-windows-preview.txt` for Windows files.
+
+Published by release workflow run `52888229814` (macOS, Android, Windows jobs all succeeded).
 
 Source fingerprint: `a7fbce94f6f3492a2281`.
 
