@@ -20,16 +20,16 @@ Consumers:
 
 ```bash
 # macOS universal DMG + updater ZIP (ad-hoc locally; Developer ID when secrets exist)
-./scripts/package-release.sh 1.3.3
+./scripts/package-release.sh 1.0.0
 
 # Android R8-minified release APK + AAB (uses ~/.android/sethu-release.keystore)
-./scripts/build-android.sh 1.3.3
+./scripts/build-android.sh 1.0.0
 
 # Windows single-file preview EXE + per-user MSI (wixl from msitools) and Setup EXE on Windows
-./Windows/scripts/build-windows.sh 1.3.3
+./Windows/scripts/build-windows.sh 1.0.0
 
 # Checksums + release-manifest.json for a dist directory
-python3 scripts/generate_release_manifest.py --dist dist --tag v1.3.3 --strict
+python3 scripts/generate_release_manifest.py --dist dist --tag v1.0.0 --strict
 ```
 
 ## Artifacts

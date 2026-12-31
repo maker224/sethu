@@ -256,10 +256,10 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           TAG="${{ needs.verify_version.outputs.tag }}"
-          NOTES="docs/release-notes.md"
+          NOTES="docs/RELEASE_NOTES.md"
           if ls dist/release-metadata-*.json >/dev/null 2>&1; then
             python3 scripts/release_metadata.py merge \
-              --notes docs/release-notes.md \
+              --notes docs/RELEASE_NOTES.md \
               --metadata-dir dist \
               --output "$RUNNER_TEMP/release-notes.md"
             NOTES="$RUNNER_TEMP/release-notes.md"

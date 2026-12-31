@@ -171,7 +171,7 @@ echo "==> Writing checksums"
 cat "$DIST_DIR/SHA256SUMS.txt"
 METADATA_ARGS=(--platform android --version "$VERSION" --build "$PROJECT_VERSION_CODE" --fingerprint "$FINGERPRINT" --dist "$DIST_DIR")
 if [ "$DIST_DIR" = "$ROOT/dist" ]; then
-    METADATA_ARGS+=(--notes "$ROOT/docs/release-notes.md")
+    METADATA_ARGS+=(--notes "$ROOT/docs/RELEASE_NOTES.md")
 fi
 python3 "$ROOT/scripts/release_metadata.py" record "${METADATA_ARGS[@]}"
 echo "==> Android artifact ready: $ARTIFACT_PATH and $AAB_PATH"

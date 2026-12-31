@@ -1,131 +1,201 @@
 # Sethu
 
-Sethu is a native macOS + Android continuity suite written in Swift (SwiftUI +
-AppKit) and Java. Both apps speak Sethu's own encrypted LAN protocol v8:
-`"sethu.*"` packets over pinned TLS with UDP/mDNS discovery, verification-code
-pairing, and no external protocol namespace.
+**Sethu** is a private, local-first continuity suite for **macOS, Windows and Android**.
+It connects your own devices directly on your local network — or through an optional
+Tailscale network or self-hosted Sethu relay — using Sethu's independent
+[`sethu.v1`](docs/sethu-protocol.md) protocol over mutually authenticated
+TLS 1.2 with pinned certificates. No cloud account, no telemetry, no ads, no
+third-party data sharing.
 
-**Version:** 1.3.0 (build 37; Android versionCode 37). See
-[`CHANGELOG.md`](CHANGELOG.md) and [`docs/release-notes.md`](docs/release-notes.md).
+**Release:** v1.0.0 (build 40 · Android versionCode 40) — see [`CHANGELOG.md`](CHANGELOG.md)
+and [`docs/RELEASE_NOTES.md`](docs/RELEASE_NOTES.md).  
+**Downloads:** [Latest GitHub Release](https://github.com/maker224/sethu/releases/latest)  
+**Privacy:** [`PRIVACY_POLICY.md`](PRIVACY_POLICY.md) · [hosted web copy](https://maker224.github.io/sethu/privacy-policy.html)  
+**Store kit:** [`docs/PLAY_STORE_LISTING.md`](docs/PLAY_STORE_LISTING.md) · **Release pipeline:** [`docs/release-pipeline.md`](docs/release-pipeline.md)
 
-## Sethu Services
+---
 
-Every capability is negotiated as one of eight Sethu-owned services:
+## Architecture overview
 
-| Service | Surface | What it powers |
-|---|---|---|
-| **Sethu Link** | Bridge | Discovery, pairing trust, encrypted link, presence/ping, service directory |
-| **Sethu Vitals** | Bridge | Battery, cellular signal, connectivity health, keep-awake |
-| **Sethu Clipboard** | Bridge | Live clipboard sync, Pasteboard Timeline, OTP autofill and 60s auto-clear |
-| **Sethu Vault** | Drop | Resumable drops, text/link sharing, Drop Shelf, previews, SFTP and Drop Folder sync |
-| **Sethu Feed** | Feed | App-grouped notifications, inline media previews, quick replies, SMS |
-| **Sethu People** | Feed | Contacts, caller ID, call activity and call audio etiquette |
-| **Sethu Studio** | Remote | Adaptive Studio Remote: media, volume, trackpad/keyboard, presenter, drawing canvas, Action Deck |
-| **Sethu Sentinel** | Safety | Find Phone, remote lock, Step Away, DND mirroring, call auto-mute and Context Rules |
+Sethu is a protocol-first continuity platform. Each platform ships a small native
+runtime that speaks the same encrypted wire protocol:
 
-All packet identifiers are service-scoped under `sethu.<service>.<action>`
-(for example `sethu.link.ping`, `sethu.vitals.battery`,
-`sethu.vault.share.request`, `sethu.feed.notification`,
-`sethu.people.telephony`, `sethu.studio.mpris`,
-`sethu.sentinel.lock.request`, `sethu.service.state`). Richer continuity
-extensions (`sethu.pasteboard.history`, `sethu.otp`,
-`sethu.context.activeApp`, `sethu.vault.sync`, `sethu.automation.event`,
-`sethu.bridge.metrics`, `sethu.notification.media`, `sethu.runcommand.cancel`)
-are negotiated on top of the Sethu core service channels.
+```
+┌──────────────────────────┐        LAN / Tailscale / user-hosted relay        ┌──────────────────────────┐
+│  macOS app               │  ◄─────────── mutual TLS 1.2 (pinned) ───────────► │  Android app              │
+│  SwiftUI + AppKit        │             sethu.v1 JSON/payload packets         │  Java + Android SDK       │
+│  Network.framework TLS   │                                                   │  SSLSocket + AndroidKeyStore
+│  Keychain / Touch ID     │                                                   │  Camera2 / ML Kit / Accessibility
+└──────────────────────────┘                                                   └──────────────────────────┘
+             ▲                                                                              ▲
+             │                          Windows app (C#/.NET 8, Avalonia)                    │
+             └──────────────────────────── TLS 1.2 · DPAPI · Windows Hello ─────────────────┘
+```
 
-## Highlights
+- **Identity & pairing:** each device has a local ID and RSA-2048 TLS identity
+  (CN = device ID). Discovery uses UDP broadcast + mDNS (`_sethu._tcp`, with
+  `_sethu._udp` compatibility), manual IP add, and TCP 1716–1764 fallback.
+  Pairing uses a timestamped 6-digit verification code derived from both
+  certificates; paired certificates are pinned and mismatched certificates are
+  rejected. Self-pairing is rejected on every platform.
+- **Capability negotiation:** modules advertise additive capabilities (for
+  example `sethu.browser.handoff`, `sethu.dev.tunnel.announce`,
+  `sethu.scanner.request`, `sethu.vault.private.sync`, `sethu.auth.request`,
+  `sethu.media.camera.start`, `sethu.input.pointer`). If a peer does not
+  advertise a capability, the corresponding entry is hidden/disabled rather
+  than failing.
+- **Transport:** `sethu.*` JSON line packets plus an encrypted TLS payload side
+  channel for files and media. Optional self-hosted relay splices only TLS
+  bytes end-to-end.
+- **Platform modules:**
+  - **macOS** (`Sources/App`, `Sources/KDC*`): SwiftUI/AppKit UI, plugins for
+    clipboard/OTP, Focus Feed, Drop/Vault, Adaptive Remote, Spatial Bridge,
+    Context Rules, Guest Drop, Localhost Tunnel, Scanner, Private Vault,
+    Phone Approval and Continuity Studio; Keychain + Touch ID; menu bar
+    controller.
+  - **Windows** (`Windows/src/Sethu.Windows.Core`, `Sethu.Windows.App`):
+    .NET 8 Core transport/protocol plus Avalonia Fluent UI with Spatial Bridge,
+    Drop & Vault, Studio Remote, Focus Feed, Continuity Studio, MSI/Setup
+    packaging, DPAPI and Authenticode hooks.
+  - **Android** (`Android/app/src/main/java/com/maker224/sethu`): Java app
+    with Spatial Bridge, Drop & Vault, Adaptive Studio Remote, Focus Feed,
+    Smart Pasteboard/OTP HUD, Quick Settings tile and widgets, ML Kit document
+    scanner/OCR, Camera2 preview sender, Accessibility cursor overlay,
+    BiometricPrompt approval, Private Vault, and R8-minified APK/AAB release
+    build.
+- **Release pipeline:** `version.json` is the single source of truth; signed
+  artifacts are built for macOS (universal DMG + ZIP), Windows (Setup EXE/MSI +
+  preview EXE) and Android (R8 APK + AAB), then published with
+  `release-manifest.json`/`SHA256SUMS.txt`. macOS and Windows updaters fetch the
+  manifest and strictly verify SHA-256 before installing.
 
-- **Sethu Handoff (macOS + Android):** private, local-first unified inbox
-  across paired devices over LAN or Tailscale (100.x) — drag files/folders/
-  images/links or paste text with Cmd+V in the menu-bar Handoff Shelf, share
-  from any Android app to the **Send to Sethu Handoff** target, queue offline
-  in FIFO order until acknowledged, and run on-device Vision OCR on macOS
-  screenshots/images with one-tap **Copy Text (OCR)** and **Send to Flowlist**.
-- **Developer themes (macOS + Android):** eight palettes — **Catppuccin**
-  (Mocha), **Nord**, **Gruvbox**, **Everforest**, **Tokyo Night**, **Rose
-  Pine**, **Liquid Glass** ("Frosted prism & deep translucency") and the
-  cross-platform **Light** ("Clean daylight clarity") theme — with true layered translucency, frosted blur, directional
-  1px specular glass rims, a prism-gradient picker card with luminous cyan
-  selected state, cyan `#38BDF8` accent + indigo `#6366F1` highlight, and
-  automatic legacy theme migration. The other six themes keep 9 selectable
-  accent colors (White default). Windows preview retains the six themes with
-  9 accents, live re-theme, and swatch/button pickers.
-- **Cross-network sync (macOS + Android):** paired devices can sync over different Wi-Fi networks, ISPs, or cellular through an optional self-hosted **Sethu Relay** — **Settings → Remote Sync** on both devices (`host:port`, default port 9443). Run `python3 scripts/sethu-relay.py --host 0.0.0.0 --port 9443` on a public host; the relay only splices TCP bytes while Sethu's mutual TLS and certificate pinning stay end-to-end between your devices. Pair once on the same Wi-Fi/Tailscale, then switch networks and sync automatically.
-- **macOS:** native `NSStatusItem` popover with live status icon and
-  drag-and-drop targeting, spatial Bridge header, Context Rules, Live Drop &
-  Vault, Adaptive Studio Remote controls, Grouped Focus Feed with inline media
-  previews and threaded replies, Sethu Services center, global search/settings.
-- **Android:** frosted 4-surface navigation (`Bridge`, `Drop`, `Remote`,
-  `Feed`) plus Settings, Spatial Bridge canvas, Context Rules, Drop & Vault,
-  Adaptive Studio Remote, Grouped Focus Feed, Sethu Services grid, Quick
-  Settings tile, theme-aware home screen widget, foreground service.
-- **Privacy/security:** mutually authenticated TLS 1.2 with certificate
-  pinning, explicit opt-in for system-level automation, least-privilege
-  permissions, bounded caches with LRU eviction and purge on forget/clear.
-- **Discovery:** UDP broadcast on 1716 and mDNS `_sethu._udp`, manual add-by-IP,
-  TCP listener 1716–1764, automatic reconnect with backoff and sleep/wake
-  handling.
+---
 
-## Build & Test
+## Feature matrix
 
-Requirements: macOS 14+, Xcode 16+, XcodeGen, JDK 17+, Android SDK 35/build-tools 35.
+Legend: **Yes** = implemented and tested; **Host/Remote/Trigger/Approve** =
+role-specific support; **Preview/Partial/Controls** = available with the noted
+limits; **—** = not exposed on that platform.
 
-```sh
-# macOS debug build
-./scripts/build.sh
+| Capability | macOS | Windows | Android |
+|---|---|---|---|
+| Spatial Bridge, `sethu.bridge.metrics`, pairing & pinned TLS | Yes | Yes | Yes |
+| Smart Pasteboard + 20-item timeline + `sethu.otp` HUD (60s auto-clear) | Yes | Yes | Yes |
+| Adaptive Studio Remote (Trackpad / Media / Presenter / Action Deck) | Host | Partial host | Remote |
+| Live Drop & Vault, file sharing, checksums, previews | Yes | Yes | Yes |
+| SFTP Vault sharing | Yes | — | Server |
+| Grouped Focus Feed (previews, replies, dismiss, per-app silence) | Yes | Yes | Yes |
+| Context Rules (DND mirror, Call Auto-Mute, Step Away, LAN-drop grace) | Yes | Partial | Yes |
+| System surfaces | Menu Bar popover | Tray menu | Quick Settings tile + 2×2/4×2 widgets |
+| Guest Drop QR local portal | Yes | Yes | Yes |
+| Localhost Tunnel (`sethu.dev.tunnel`) | Host | Host | Client (Open on Phone) |
+| Browser Tab Handoff (`sethu.browser.handoff`) | Yes | Yes | Yes |
+| Instant Document Scanner + OCR PDF (`sethu.scanner.*`) | Trigger/Receive | Trigger/Receive | Capture + OCR |
+| Private Vault (`sethu.vault.private`, AES-256-GCM) | Yes | Yes | Yes |
+| Phone Biometric Approval (`sethu.auth.approve`) | Request | Request | Approve |
+| Continuity Camera (`sethu.media.camera`) | Preview receiver | Preview receiver | Camera2 preview sender |
+| Universal Cursor & Keyboard (`sethu.input.seamless`) | Global monitor | Window-scoped forwarding | Accessibility overlay |
+| Proximity Auto-Wake (`sethu.proximity.*`) | Hysteresis/controls | Hysteresis/controls | Controls/state sync |
+| Wireless Audio Bridge (`sethu.audio.bridge`) | Controls/volume/Stop | Controls/volume/Stop | Controls/volume/Stop |
 
-# macOS unit tests
+Notes:
+- Full H.264/HEVC + Opus hardware media transport, CoreMediaIO/Windows virtual
+  camera drivers, BLE advertising/scanning for proximity, and Opus audio capture
+  pipelines are follow-up work; the current Phase 3 slice provides working
+  control/preview paths, tested hysteresis/handoff logic, and instant Stop
+  controls with clear in-app indicators.
+- Private Vault is encrypted locally on every platform. `sethu.vault.private.sync`
+  currently validates manifests/checksums and rejects traversal/symlinks;
+  cross-device encrypted blob replication is follow-up work.
+
+---
+
+## Quick start (release builds)
+
+Grab the latest artifacts from [GitHub Releases](https://github.com/maker224/sethu/releases/latest):
+
+- **macOS 14+:** `Sethu-1.0.0-universal.dmg` (drag `Sethu.app` to Applications);
+  `Sethu-1.0.0-universal.zip` is the auto-updater archive.
+- **Windows 10/11 x64:** `Sethu-Setup-1.0.0-win-x64.exe` (Inno Setup; Start Menu
+  shortcut, optional launch-at-login and optional config purge) or
+  `Sethu-Setup-1.0.0-win-x64.msi` (per-user MSI where built); portable
+  `Sethu-1.0.0-win-x64-preview.exe` is also available.
+- **Android 8.0+ (API 26+):** `Sethu-1.0.0-android.apk` for direct/sideload or
+  `Sethu-1.0.0-android.aab` for Google Play Console.
+
+Verify downloads against `release-manifest.json` / `SHA256SUMS.txt` using the
+commands in [`docs/RELEASE_NOTES.md`](docs/RELEASE_NOTES.md).  
+Google Play listing copy, Data Safety answers, permission declarations and a
+reviewer demo checklist are in [`docs/PLAY_STORE_LISTING.md`](docs/PLAY_STORE_LISTING.md).
+
+---
+
+## Building from source
+
+Requirements: macOS 14+ with Xcode 16+ and XcodeGen for the Mac app; .NET 8 SDK
+for Windows; JDK 17+ and Android SDK platform/build-tools 35 for Android.
+
+```bash
+# Versioning (version.json is the single source of truth)
+python3 scripts/sync_version.py --check
+./scripts/bump-version.sh 1.0.1
+
+# macOS tests / release universal DMG + ZIP
 ./scripts/test.sh
+./scripts/package-release.sh 1.0.0
 
-# Release DMG + SHA256SUMS.txt in dist/
-./scripts/package-release.sh 1.1.18
+# Windows tests + preview EXE + MSI (wixl) / Setup EXE (ISCC on Windows)
+./Windows/scripts/build-windows.sh 1.0.0
 
-# Regenerate app icon set
-python3 scripts/make-app-icon.py
+# Android R8-minified release APK + AAB
+./scripts/build-android.sh 1.0.0
 
-# Bump marketing version + build number / versionCode together
-./scripts/bump-version.sh 1.1.18
-
-# Android unit tests + signed release APK + checksum
-./scripts/build-android.sh 1.1.18
+# Local release manifest + checksums (CI uses --strict)
+python3 scripts/generate_release_manifest.py --dist dist --tag v1.0.0
 ```
 
-Direct Android test/build:
+Current verified local baseline: **macOS 303/303 XCTest**, **Windows Core 66/66
+xUnit** (App release build clean), **Android 129/129 debug + 129/129 release
+JVM tests + lint 0 errors**. See [`docs/test-matrix.md`](docs/test-matrix.md)
+for the historical verification log and [`docs/release-pipeline.md`](docs/release-pipeline.md)
+for signing secrets and CI steps.
 
-```sh
-cd Android
-JAVA_HOME=/opt/homebrew/opt/openjdk@17/libexec/openjdk.jdk/Contents/Home \
-  ./gradlew --no-daemon :app:testReleaseUnitTest :app:assembleRelease
-```
+---
 
-macOS tests run through `xcodegen generate && ./scripts/test.sh`. Android unit
-tests run on the JVM with `org.json` and JUnit.
+## Repository layout
 
-## Project Layout
+- `Sources/App/` — macOS SwiftUI/AppKit UI, `AppModel`, menu bar popover,
+  updater, Continuity Studio views.
+- `Sources/KDCProtocol/`, `KDCAppSupport/`, `KDCCrypto/`, `KDCDiscovery/`,
+  `KDCTransport/`, `KDCPairing/`, `KDCDeviceManager/`, `KDCPlugins/` — protocol,
+  crypto/TLS, discovery, pairing, plugin modules, Private Vault/scanner/auth
+  support.
+- `Windows/src/Sethu.Windows.Core/` — .NET protocol, transport, update checker
+  and continuity support; `Windows/src/Sethu.Windows.App/` — Avalonia UI.
+- `Windows/installer/` — WiX-style `sethu.wxs` (MSI via wixl) and Inno Setup
+  `sethu.iss`; `Windows/scripts/build-windows.sh`.
+- `Android/app/src/main/java/com/maker224/sethu/` — Android app; `proguard-rules.pro`;
+  JVM tests in `Android/app/src/test/`.
+- `Tests/SethuTests/` — macOS XCTest suite.
+- `Resources/` — `Info.plist`, entitlements, icon assets.
+- `version.json`, `scripts/sync_version.py`, `scripts/release_metadata.py`,
+  `scripts/generate_release_manifest.py`, `scripts/package-release.sh`,
+  `scripts/build-android.sh` — release tooling.
+- `PRIVACY_POLICY.md`, `docs/privacy-policy.html`, `docs/PLAY_STORE_LISTING.md`,
+  `docs/RELEASE_NOTES.md`, `docs/release-pipeline.md`, `docs/sethu-protocol.md`,
+  `docs/sethu-continuity-architecture.md`.
 
-- `Sources/App/` — SwiftUI/AppKit app entry, `AppDelegate` + status bar
-  controller, views, Sethu Services center, Focus Feed, Drop Shelf, menu bar
-  popover, settings.
-- `Sources/KDCProtocol/`, `KDCCrypto/`, `KDCDiscovery/`, `KDCTransport/`,
-  `KDCPairing/`, `KDCDeviceManager/`, `KDCPlugins/`, `KDCAppSupport/` — Sethu
-  protocol, crypto, discovery, TLS, pairing, device manager, service plugins,
-  persistence.
-- `Tests/SethuTests/` — macOS unit tests.
-- `Android/` — Sethu Android app (native Java, Gradle wrapper, JVM tests).
-- `Resources/` — `Info.plist`, entitlements, asset catalog.
-- `docs/sethu-continuity-architecture.md` — architecture and service catalog.
-- `docs/sethu-protocol.md` — Sethu protocol packet reference.
-- `docs/test-matrix.md`, `docs/release-notes.md` — historical test/release logs.
-- `scripts/` — build, test, packaging and release helpers.
+---
 
-## Security Notes
+## Privacy & security summary
 
-- Pairing uses a timestamped verification code derived from both certificates;
-  paired certificates are pinned for future connections.
-- System-level Context Rules (DND mirroring, call auto-mute, Step Away lock,
-  LAN-drop auto-lock) are opt-in and off by default; triggers are logged in
-  local activity diagnostics.
-- Notification thumbnails are transferred only over the encrypted payload
-  side-channel when both peers advertise `sethu.notification.media`; caches
-  have hard count/byte limits and are cleared when forgetting a device or
-  clearing the feed.
+- **Zero cloud / zero telemetry:** no developer servers, no analytics or ads;
+  direct device-to-device traffic is mutually authenticated TLS 1.2 with pinned
+  certificates. See [`PRIVACY_POLICY.md`](PRIVACY_POLICY.md) for the full policy,
+  permission justifications and retention details.
+- **Local controls:** `0600` history/secret files, OTP 60-second auto-clear
+  (never persisted to history), AES-256-GCM Private Vault with platform
+  keystore/biometrics and auto-lock, bounded LRU caches, and **Forget Device**
+  purge of paired-device data.
+- **Responsible disclosure / questions:** open an issue at
+  [github.com/maker224/sethu/issues](https://github.com/maker224/sethu/issues).

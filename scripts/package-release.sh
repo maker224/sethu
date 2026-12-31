@@ -219,7 +219,7 @@ echo "==> Writing checksums"
 cat "$DIST_DIR/SHA256SUMS.txt"
 METADATA_ARGS=(--platform macos --version "$VERSION" --build "$PROJECT_BUILD_NUMBER" --fingerprint "$FINGERPRINT" --dist "$DIST_DIR")
 if [ "$DIST_DIR" = "$ROOT/dist" ]; then
-    METADATA_ARGS+=(--notes "$ROOT/docs/release-notes.md")
+    METADATA_ARGS+=(--notes "$ROOT/docs/RELEASE_NOTES.md")
 fi
 python3 "$ROOT/scripts/release_metadata.py" record "${METADATA_ARGS[@]}"
 echo "==> Release artifact ready: $ARTIFACT_PATH"

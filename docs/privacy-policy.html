@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sethu Privacy Policy</title>
+  <meta name="description" content="Sethu is a local-first, zero-cloud, zero-telemetry continuity suite for macOS, Windows and Android.">
+  <link rel="canonical" href="https://maker224.github.io/sethu/privacy-policy.html">
+  <style>
+    :root { color-scheme: dark; --bg:#0a0f1a; --card:rgba(255,255,255,.07); --border:rgba(255,255,255,.16); --text:#f1f5f9; --muted:#94a3b8; --accent:#7dd3fc; --link:#93c5fd; }
+    * { box-sizing: border-box; }
+    body { margin:0; min-height:100vh; color:var(--text); font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif; line-height:1.65;
+      background: radial-gradient(circle at 85% 0%, #1e3a5f 0, transparent 42%), radial-gradient(circle at 5% 100%, #312e81 0, transparent 42%), var(--bg); }
+    .wrap { width:100%; max-width:860px; margin:0 auto; padding:32px 20px 64px; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:22px; padding:28px; box-shadow:0 18px 50px rgba(0,0,0,.35); backdrop-filter: blur(18px); }
+    header .badge { display:inline-block; font-size:11px; letter-spacing:.14em; font-weight:700; color:var(--accent); text-transform:uppercase; margin-bottom:10px; }
+    h1 { font-size:32px; line-height:1.2; margin:0 0 8px; }
+    h2 { font-size:20px; margin:30px 0 10px; color:#fff; }
+    h3 { font-size:15px; margin:20px 0 6px; color:#fff; }
+    p, li { color:#dbe4f0; font-size:14.5px; }
+    .meta { color:var(--muted); font-size:13px; margin:0 0 18px; }
+    .lede { font-size:16px; color:#e2e8f0; }
+    ul { padding-left:20px; } li { margin:6px 0; }
+    a { color:var(--link); }
+    .pill { display:inline-block; padding:4px 10px; border-radius:999px; font-size:12px; font-weight:600; background:rgba(56,189,248,.12); border:1px solid rgba(125,211,252,.35); color:#bae6fd; margin:2px 4px 2px 0; }
+    .note { border-left:3px solid var(--accent); padding:10px 14px; background:rgba(56,189,248,.08); border-radius:0 12px 12px 0; }
+    footer { color:var(--muted); font-size:12px; text-align:center; margin-top:22px; }
+    @media (max-width:600px) { .card { padding:20px; } h1 { font-size:26px; } }
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <header>
+      <div class="badge">Sethu · Local-first continuity</div>
+      <h1>Privacy Policy</h1>
+      <p class="meta"><strong>Effective date:</strong> 2026-12-31<br>
+      <strong>Applies to:</strong> Sethu for macOS, Sethu for Windows, and Sethu for Android (package <code>com.maker224.sethu</code>)<br>
+      <strong>Contact:</strong> <a href="https://github.com/maker224/sethu/issues">github.com/maker224/sethu/issues</a></p>
+      <p class="lede">Sethu is a local-first continuity suite. It connects your own devices directly and does not run a cloud backend, analytics service, ad network, or third-party data broker.</p>
+      <p><span class="pill">Zero cloud</span><span class="pill">Zero telemetry</span><span class="pill">No ad SDKs</span><span class="pill">No third-party sharing</span></p>
+    </header>
+
+    <h2>1. How Sethu communicates</h2>
+    <p>Sethu's protocol (<code>sethu.v1</code>) discovers and connects paired devices directly. Device-to-device traffic uses mutually authenticated <strong>TLS 1.2 with pinned certificates</strong>. Pairing uses a verification code derived from both devices' public keys and a timestamp; after pairing each device pins the other's certificate and rejects mismatched certificates.</p>
+    <ul>
+      <li><strong>No Sethu developer servers:</strong> no accounts, cloud sync, analytics, usage metrics, crash uploads, advertising, or tracking identifiers.</li>
+      <li><strong>User-controlled optional paths:</strong> a self-hosted Sethu relay (which only forwards encrypted TLS bytes and holds no keys or plaintext) or a user-managed Tailscale network. Sethu's own end-to-end TLS and pinning remain active.</li>
+      <li><strong>Update checks:</strong> Sethu may contact <code>github.com/maker224/sethu/releases</code> to check for or download updates; GitHub receives standard request metadata (such as IP address) under GitHub's privacy policy. Sethu sends no analytics or identifiers.</li>
+      <li><strong>Store/ML Kit:</strong> Google Play distribution and on-device ML Kit components are governed by Google's terms. Sethu does not upload document images or OCR text.</li>
+    </ul>
+
+    <h2>2. Permissions and why Sethu asks for them</h2>
+    <p>Every sensitive permission is optional, explained in-app, and only used when you choose to enable the corresponding feature. You can revoke permissions in your operating system settings.</p>
+
+    <h3>Notification Access (Android) — Grouped Focus Feed</h3>
+    <p>Mirrors notifications to your paired device, powers grouped notifications, dismiss sync, quick replies and OTP detection for the Smart OTP HUD. Notifications are processed locally and sent only to your paired device over the encrypted link; a bounded local feed cache is retained.</p>
+
+    <h3>SMS, Call Log &amp; Contacts (Android) — Messages, Call Auto-Mute &amp; caller ID</h3>
+    <p>Used only after you grant the runtime permissions: SMS mirroring/replies, call activity mirroring, Call Auto-Mute, and contact matching for caller ID. Data goes only to your paired device over the encrypted link and stays in local caches.</p>
+
+    <h3>Accessibility Service — Remote lock, Step Away &amp; Universal Cursor</h3>
+    <p>Sethu uses the Accessibility Service for two explicit, user-initiated tasks:</p>
+    <ul>
+      <li><strong>Remote screen lock / Step Away:</strong> invokes Android's lock-screen global action when requested from your paired device.</li>
+      <li><strong>Universal Cursor &amp; Keyboard:</strong> while you explicitly hand off your desktop cursor, displays a floating pointer overlay and injects pointer gestures and text from your paired device.</li>
+    </ul>
+    <p>Sethu's Accessibility Service is configured <strong>not to retrieve window content</strong>. It does not read or transmit screen contents, passwords, or keystrokes to any server. A floating indicator and one-tap Stop are shown while active; desktop failsafes (<code>Esc</code> × 3 or <code>Ctrl+Alt+Esc</code>) release control. You can disable it at any time in Android Settings → Accessibility.</p>
+
+    <h3>Camera &amp; Microphone — Document Scanner, Continuity Camera &amp; Audio Bridge</h3>
+    <p>Camera access powers Instant Document Scanner (multi-page capture with on-device OCR and local PDF generation) and Continuity Camera (preview stream to your paired desktop). Microphone access, where requested, is used only for enabled audio features. Android shows a runtime permission prompt. Captured pages, OCR text, camera frames and audio are processed locally and sent only to your paired device over the encrypted link. Nothing is uploaded to Sethu or any cloud/analytics service. Stop controls are available in-app.</p>
+
+    <h3>Storage / All Files Access (<code>MANAGE_EXTERNAL_STORAGE</code>)</h3>
+    <p>Used for Live Drop &amp; Vault file transfers, SFTP sharing of a folder you choose, saving received files to Downloads, and document/PDF handling. Sethu does not scan or upload your files. <strong>Private Vault</strong> files are stored encrypted in app-private storage and are excluded from Guest Drop and SFTP shares.</p>
+
+    <h3>Other permissions</h3>
+    <ul>
+      <li><strong>Local network / Wi-Fi / multicast (Android, macOS, Windows):</strong> discover and connect directly to paired devices on your LAN.</li>
+      <li><strong>Biometric / device credential (Android BiometricPrompt, macOS Touch ID/Keychain, Windows Hello/DPAPI):</strong> unlock Private Vault and approve sensitive actions locally. Biometric data never leaves your device's secure hardware/OS.</li>
+      <li><strong>Notifications, foreground service, wake lock, battery optimization:</strong> keep an optional active sync connection alive and show required status notifications.</li>
+      <li><strong>Install unknown apps (Android):</strong> only for optional in-app APK self-updates you explicitly start; updates are SHA-256 verified before install.</li>
+      <li><strong>Vibration, telephony state, audio settings:</strong> Find/Ring Phone, call state detection for Call Auto-Mute, and media/system volume control.</li>
+    </ul>
+
+    <h2>3. Data retention, security and deletion</h2>
+    <h3>Local storage and permissions</h3>
+    <p>Sethu stores local settings, pairing trust, caches and history in app data directories (macOS <code>~/Library/Application Support/Sethu</code>, Windows <code>%APPDATA%\Sethu-Windows</code>, Android app-private storage). Sensitive local files use restrictive permissions (<code>0600</code>/<code>0700</code> where POSIX modes apply). Keys are protected by macOS Keychain, user-scoped Windows DPAPI, or AndroidKeyStore. Received files stay in Downloads (or your chosen folder) until you delete them.</p>
+
+    <h3>Clipboard and OTPs</h3>
+    <p>The Pasteboard Timeline keeps at most the latest <strong>20</strong> items in a <code>0600</code> local file. OTP codes are <strong>automatically cleared after 60 seconds</strong> if the clipboard still contains that code, and OTPs are <strong>never persisted</strong> to pasteboard history. Copying something else first prevents clearing the newer value.</p>
+
+    <h3>Private Vault</h3>
+    <p>Private Vault files are encrypted at rest with <strong>AES-256-GCM</strong> and an encrypted index. The master key is generated locally and held in macOS Keychain, Windows DPAPI, or AndroidKeyStore. Vault files live in a separate app-private directory, are excluded from Guest Drop and standard SFTP shares, and have no disk thumbnail cache. The vault auto-locks after <strong>2 minutes of inactivity</strong>, when the app goes to the background/minimizes, and immediately on Step Away lock. Access requires platform biometrics/device credential or explicit phone biometric approval.</p>
+
+    <h3>Retention and deletion</h3>
+    <ul>
+      <li><strong>Forget Device</strong> in-app immediately removes data derived from that paired peer: pairing trust/settings, feed notifications/thumbnails/replies, clipboard history, Handoff queue, transfer history and pending resume records on the initiating device. Files already saved to Downloads remain until you delete them; local Private Vault entries remain until you remove them or clear app data.</li>
+      <li><strong>Clear Feed / Clear History</strong> removes cached feed content and thumbnails.</li>
+      <li><strong>Uninstalling / clearing app storage</strong> removes local Sethu data and keys from that device. The Windows installer preserves <code>%APPDATA%\Sethu-Windows</code> by default; the Inno Setup Setup EXE offers a purge-config uninstall task and MSI users can delete that folder manually.</li>
+      <li><strong>No server-side copy:</strong> Sethu has no developer backend, so there is no server data to delete. A self-hosted relay's logs are controlled by its operator (you).</li>
+    </ul>
+
+    <h2>4. Security</h2>
+    <p>Mutual TLS 1.2 with pinned certificates, explicit pairing codes, certificate-mismatch rejection, AES-256-GCM Private Vault, strict filename/path sanitization, bounded LRU caches and purge on Forget Device. No system is perfectly secure: protect your devices with screen locks/biometrics and review paired devices periodically.</p>
+
+    <h2>5. Children, international users and changes</h2>
+    <p>Sethu is a general utility not directed to children under 13 (or the minimum age in your jurisdiction), and does not knowingly collect information from anyone. Because Sethu operates no servers, it does not transfer your data internationally; direct traffic uses networks you control or choose. Material changes to this policy will be reflected here and in release notes. The source code is available at <a href="https://github.com/maker224/sethu">github.com/maker224/sethu</a>.</p>
+
+    <h2>6. Contact</h2>
+    <p>Questions or privacy requests: <a href="https://github.com/maker224/sethu/issues">github.com/maker224/sethu/issues</a>.</p>
+  </div>
+  <footer>Sethu · local-first continuity for macOS, Windows and Android · <a href="https://github.com/maker224/sethu">GitHub</a></footer>
+</div>
+</body>
+</html>

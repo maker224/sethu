@@ -1,12 +1,12 @@
 {
-  "version": "1.3.3",
+  "version": "1.0.0",
   "buildNumber": 40,
   "androidVersionCode": 40,
   "minimumMacOS": "14.0",
   "highlights": [
-    "Sethu Native Protocol (sethu.v1) continuity modules: Guest Drop QR portal, Localhost Tunnel, Live Browser Tab Handoff.",
-    "Trust and documents: ML Kit Document Scanner with searchable OCR PDF, AES-256-GCM Private Vault, Phone Biometric Approval.",
-    "Continuity Studio, Universal Cursor accessibility overlay, proximity hysteresis engine and wireless audio bridge controls.",
-    "Release pipeline: unified version.json, universal macOS DMG + zip, signed Windows MSI/Setup EXE and Android R8 APK + AAB with release-manifest.json auto-updates."
+    "First public launch of Sethu: local-first continuity across macOS, Windows and Android on the independent sethu.v1 protocol.",
+    "Slices 1\u20136: Smart Pasteboard and OTP HUD, Adaptive Studio Remote, Live Drop and Vault, Spatial Bridge and Context Rules, Grouped Focus Feed, and System Surfaces.",
+    "Phases 1\u20133: Guest Drop QR portal, Localhost Tunnel, Browser Handoff, Document Scanner with OCR PDF, AES-256-GCM Private Vault, Phone Biometric Approval, Continuity Studio, Universal Cursor overlay and audio bridge controls.",
+    "Release pipeline: universal macOS DMG + ZIP, Windows MSI/Setup EXE, R8-minified Android APK + AAB, release-manifest.json SHA-256 updater verification."
   ]
 }

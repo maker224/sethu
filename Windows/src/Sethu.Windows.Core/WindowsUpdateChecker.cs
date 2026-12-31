@@ -80,7 +80,7 @@ public static class WindowsUpdateChecker
         return new WindowsReleaseInfo(version, tag, releaseUrl, url, name, "sha256:" + sha, size);
     }
 
-    public const string FallbackVersion = "1.3.3";
+    public const string FallbackVersion = "1.0.0";
 
     /// <summary>Current installed app version, resolved from the app assembly at runtime.</summary>
     public static string CurrentVersion { get; } = ResolveCurrentVersion();
