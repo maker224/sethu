@@ -196,6 +196,9 @@ struct SpatialBridgeView: View {
                     quickAction("Send File", icon: "paperplane", disabled: !connected || !paired) {
                         model.chooseAndSendFiles(to: device.deviceId)
                     }
+                    quickAction("Browser Tab", icon: "safari", disabled: !connected || !paired) {
+                        model.sendBrowserHandoff(device.deviceId)
+                    }
                     quickAction("Refresh", icon: "arrow.clockwise", disabled: false) {
                         Task { await model.refresh() }
                     }

@@ -221,6 +221,9 @@ public final class SethuState {
         public List<String> manualHosts = new ArrayList<>();
         public BridgeUi bridge = new BridgeUi();
         public List<FeedNotificationUi> feedNotifications = new ArrayList<>();
+        public String browserHandoffUrl = "";
+        public String browserHandoffTitle = "";
+        public String browserHandoffDevice = "";
         public boolean feedFocusSummaryPending = false;
         public int feedFocusQueuedCount = 0;
         public long feedRevision = 0L;

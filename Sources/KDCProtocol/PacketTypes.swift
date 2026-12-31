@@ -15,8 +15,8 @@ public enum PacketTypes {
     public static let shareRequest = "sethu.vault.share.request"
     public static let shareRequestUpdate = "sethu.vault.share.request.update"
     public static let shareReceived = "sethu.vault.share.received"
-    public static let legacyLock = "kdeconnect.lock"
-    public static let legacyLockRequest = "kdeconnect.lock.request"
+    public static let legacyLock = LegacyCompatAdapter.lockType
+    public static let legacyLockRequest = LegacyCompatAdapter.lockRequestType
     public static let notification = "sethu.feed.notification"
     public static let notificationAction = "sethu.feed.notification.action"
     public static let notificationReply = "sethu.feed.notification.reply"
@@ -68,4 +68,26 @@ public enum PacketTypes {
     public static let handoffItem = "sethu.handoff.item"
     public static let handoffAck = "sethu.handoff.ack"
     public static let handoffSync = "sethu.handoff.sync"
+
+    // Sethu Native Protocol (sethu.v1) additive modules.
+    public static let browserHandoff = "sethu.browser.handoff"
+    public static let guestDropOffer = "sethu.guestdrop.offer"
+    public static let guestDropRevoke = "sethu.guestdrop.revoke"
+    public static let tunnelRequest = "sethu.dev.tunnel.request"
+    public static let tunnelResponse = "sethu.dev.tunnel.response"
+    public static let tunnelOffer = "sethu.dev.tunnel.offer"
+    public static let scannerRequest = "sethu.scanner.request"
+    public static let scannerResult = "sethu.scanner.result"
+    public static let scannerPage = "sethu.scanner.page"
+    public static let privateVaultRequest = "sethu.vault.private.request"
+    public static let privateVaultChunk = "sethu.vault.private.chunk"
+    public static let authApproveRequest = "sethu.auth.approve.request"
+    public static let authApproveResult = "sethu.auth.approve.result"
+    public static let mediaCameraOffer = "sethu.media.camera.offer"
+    public static let mediaCameraControl = "sethu.media.camera.control"
+    public static let mediaCameraFrame = "sethu.media.camera.frame"
+    public static let inputSeamlessPointer = "sethu.input.seamless.pointer"
+    public static let inputSeamlessKey = "sethu.input.seamless.key"
+    public static let proximitySignal = "sethu.proximity.signal"
+    public static let audioBridgeOffer = "sethu.audio.bridge.offer"
 }

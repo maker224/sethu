@@ -67,7 +67,8 @@ public sealed class NetworkPacket
     }
 
     public static bool IsValidType(string? type) =>
-        !string.IsNullOrEmpty(type) && TypePattern.IsMatch(type);
+        LegacyCompatAdapter.IsValidLegacyType(type)
+        || (!string.IsNullOrEmpty(type) && TypePattern.IsMatch(type));
 
     public string EncodeLine() => EncodeJson() + "\n";
 

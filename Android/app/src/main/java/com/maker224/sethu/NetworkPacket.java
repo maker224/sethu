@@ -49,8 +49,8 @@ public final class NetworkPacket {
     public static final String TYPE_SHARE_REQUEST = "sethu.vault.share.request";
     public static final String TYPE_SHARE_REQUEST_UPDATE = "sethu.vault.share.request.update";
     public static final String TYPE_SHARE_RECEIVED = "sethu.vault.share.received";
-    public static final String TYPE_LEGACY_LOCK = "kdeconnect.lock";
-    public static final String TYPE_LEGACY_LOCK_REQUEST = "kdeconnect.lock.request";
+    public static final String TYPE_LEGACY_LOCK = LegacyCompatAdapter.TYPE_LEGACY_LOCK;
+    public static final String TYPE_LEGACY_LOCK_REQUEST = LegacyCompatAdapter.TYPE_LEGACY_LOCK_REQUEST;
     public static final String TYPE_PRESENTER = "sethu.studio.presenter";
     public static final String TYPE_DIGITIZER = "sethu.studio.digitizer";
     public static final String TYPE_DIGITIZER_SESSION = "sethu.studio.digitizer.session";
@@ -70,6 +70,7 @@ public final class NetworkPacket {
     public static final String TYPE_HANDOFF_ITEM = "sethu.handoff.item";
     public static final String TYPE_HANDOFF_ACK = "sethu.handoff.ack";
     public static final String TYPE_HANDOFF_SYNC = "sethu.handoff.sync";
+    public static final String TYPE_BROWSER_HANDOFF = SethuProtocolV1.BROWSER_HANDOFF;
 
     public long id;
     public String type;
@@ -90,7 +91,7 @@ public final class NetworkPacket {
     public static NetworkPacket parse(String line) throws JSONException {
         JSONObject root = new JSONObject(line);
         String type = root.getString("type");
-        boolean legacyLock = TYPE_LEGACY_LOCK.equals(type) || TYPE_LEGACY_LOCK_REQUEST.equals(type);
+        boolean legacyLock = LegacyCompatAdapter.isLegacyType(type);
         if (!legacyLock && !type.matches("sethu(\\.[a-z][A-Za-z0-9_]*)+")) {
             throw new JSONException("invalid packet type: " + type);
         }

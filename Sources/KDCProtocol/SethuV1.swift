@@ -1,0 +1,98 @@
+import Foundation
+
+/// Sethu Native Protocol (`sethu.v1`) — Sethu's own identity, discovery,
+/// encrypted envelope and capability namespace. All new continuity modules
+/// advertise additive `sethu.<domain>.*` capabilities behind this protocol.
+public enum SethuProtocolV1 {
+    public static let identifier = "sethu.v1"
+    public static let displayName = "Sethu Native Protocol"
+    public static let mdnsService = "_sethu._tcp"
+    public static let legacyMdnsService = "_sethu._udp"
+    public static let tcpPort: UInt16 = 1716
+    public static let packetNamespace = "sethu."
+
+    public static let guestDropCapabilities = [
+        "sethu.guestdrop.offer", "sethu.guestdrop.revoke"
+    ]
+    public static let tunnelCapabilities = [
+        "sethu.dev.tunnel.request", "sethu.dev.tunnel.response", "sethu.dev.tunnel.offer"
+    ]
+    public static let browserHandoffCapabilities = ["sethu.browser.handoff"]
+    public static let scannerCapabilities = [
+        "sethu.scanner.request", "sethu.scanner.result", "sethu.scanner.page"
+    ]
+    public static let privateVaultCapabilities = [
+        "sethu.vault.private.request", "sethu.vault.private.chunk"
+    ]
+    public static let authApprovalCapabilities = [
+        "sethu.auth.approve.request", "sethu.auth.approve.result"
+    ]
+    public static let mediaCapabilities = [
+        "sethu.media.camera.offer", "sethu.media.camera.control", "sethu.media.camera.frame"
+    ]
+    public static let inputCapabilities = ["sethu.input.seamless.pointer", "sethu.input.seamless.key"]
+    public static let proximityCapabilities = [
+        "sethu.proximity.signal", "sethu.audio.bridge.offer"
+    ]
+
+    public static let allCapabilities: [String] =
+        guestDropCapabilities + tunnelCapabilities + browserHandoffCapabilities +
+        scannerCapabilities + privateVaultCapabilities + authApprovalCapabilities +
+        mediaCapabilities + inputCapabilities + proximityCapabilities
+
+    /// Feature-flag helper for incremental rollout. Every module must check the
+    /// peer capability before sending packets and degrade gracefully otherwise.
+    public static func peerSupports(_ packetType: String, peerCapabilities: Set<String>) -> Bool {
+        peerCapabilities.contains(packetType)
+    }
+}
+
+/// Self-contained compatibility island for legacy `kdeconnect.*` lock packets.
+/// Nothing in Sethu's core protocol, UI or new modules depends on this type;
+/// it exists only so older paired peers can still request/ack a lock.
+public enum LegacyCompatAdapter {
+    private static let legacyLockType = "kdeconnect.lock"
+    private static let legacyLockRequestType = "kdeconnect.lock.request"
+
+    public static var lockType: String { legacyLockType }
+    public static var lockRequestType: String { legacyLockRequestType }
+
+    public static func handles(type: String) -> Bool {
+        type == legacyLockType || type == legacyLockRequestType
+    }
+
+    public static func isValidLegacyType(_ type: String) -> Bool {
+        handles(type: type)
+    }
+
+    public static func isLockRequest(_ packet: NetworkPacket) -> Bool {
+        packet.type == legacyLockRequestType
+            && (packet.body["setLocked"]?.boolValue ?? true)
+    }
+}
+
+/// Validated browser-tab handoff payload used by `sethu.browser.handoff`.
+public struct BrowserHandoffPayload: Equatable, Sendable {
+    public let url: URL
+    public let title: String?
+    public let scroll: Double?
+
+    public init?(urlString: String, title: String? = nil, scroll: Double? = nil) {
+        let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URL(string: trimmed),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https",
+              url.host != nil else { return nil }
+        self.url = url
+        let cleanedTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.title = cleanedTitle?.isEmpty == false ? String(cleanedTitle!.prefix(200)) : nil
+        if let scroll, scroll.isFinite, scroll >= 0 { self.scroll = scroll } else { self.scroll = nil }
+    }
+
+    public var body: [String: JSONValue] {
+        var body: [String: JSONValue] = ["url": .string(url.absoluteString)]
+        if let title { body["title"] = .string(title) }
+        if let scroll { body["scroll"] = .number(scroll) }
+        return body
+    }
+}

@@ -191,6 +191,7 @@ struct ContentView: View {
             VStack(alignment: .trailing, spacing: 10) {
                 OTPGlassHUD(model: model)
                 FileReceivedGlassHUD(model: model)
+                BrowserHandoffGlassPill(model: model)
             }
         }
     }
@@ -419,7 +420,7 @@ struct WelcomeView: View {
                     .textSelection(.enabled)
             }
             HStack(spacing: 16) {
-                Label("Protocol v\(AppInfo.protocolVersion)", systemImage: "lock.shield")
+                Label(SethuProtocolV1.identifier, systemImage: "lock.shield")
                 if let port = model.boundPort {
                     Label("TCP \(port)", systemImage: "network")
                 }

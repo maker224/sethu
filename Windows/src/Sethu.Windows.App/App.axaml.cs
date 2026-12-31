@@ -4,6 +4,7 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using Sethu.Windows.Core.Protocol;
 
 namespace Sethu.Windows;
 
@@ -36,7 +37,7 @@ public partial class App : Application
             var tray = new TrayIcon
             {
                 Icon = icon,
-                ToolTipText = "Sethu · protocol v8",
+                ToolTipText = $"Sethu · {SethuProtocolV1.Identifier}",
                 IsVisible = true
             };
             var menu = new NativeMenu();

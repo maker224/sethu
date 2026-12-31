@@ -335,6 +335,7 @@
                         </StackPanel>
                       </Button>
                     </Grid>
+                    <Button x:Name="BrowserHandoffButton" Classes="actionSecondary" Content="Send Browser Tab to Phone" Click="OnBrowserHandoffClick" IsEnabled="False" HorizontalAlignment="Center"/>
 
                     <StackPanel x:Name="PairingActionRow" Orientation="Horizontal" HorizontalAlignment="Center" Spacing="8">
                       <Button x:Name="PairButton" Classes="primaryAction" Content="Pair" Click="OnPairClick" IsEnabled="False" IsVisible="False" MinWidth="110" HorizontalAlignment="Center"/>
@@ -716,7 +717,7 @@
                 <StackPanel Spacing="8">
                   <TextBlock Text="DIAGNOSTICS &amp; CONNECTION" Classes="eyebrow"/>
                   <TextBlock x:Name="UdpStatusText" Classes="caption tabular" TextWrapping="Wrap" Text="Starting transport…"/>
-                  <TextBlock Classes="caption" TextWrapping="Wrap" Text="UDP discovery on 1716, TCP link listener on 1716–1764, protocol v8. Local network and remote-input details live under Permissions &amp; Onboarding."/>
+                  <TextBlock Classes="caption" TextWrapping="Wrap" Text="UDP discovery on 1716, TCP link listener on 1716–1764, sethu.v1. Local network and remote-input details live under Permissions &amp; Onboarding."/>
                   <StackPanel Spacing="3" Margin="0,4,0,0">
                     <TextBlock Text="LATEST ACTIVITY" Classes="eyebrow"/>
                     <TextBlock x:Name="ActivityText" Classes="caption" TextWrapping="Wrap" Text="Ready"/>
@@ -743,7 +744,7 @@
                 <StackPanel Spacing="7">
                   <TextBlock Text="LOCAL NETWORK SERVICE" Classes="eyebrow"/>
                   <TextBlock x:Name="PermissionNetworkText" Classes="cardTitle" TextWrapping="Wrap"/>
-                  <TextBlock Classes="caption" TextWrapping="Wrap" Text="Allow Sethu through Windows Defender Firewall for Private networks so discovery and TLS connections work. Discovery uses UDP 1716 + mDNS _sethu._udp; connections use TCP 1716–1764."/>
+                  <TextBlock Classes="caption" TextWrapping="Wrap" Text="Allow Sethu through Windows Defender Firewall for Private networks so discovery and TLS connections work. Discovery uses UDP 1716 + mDNS _sethu._tcp; connections use TCP 1716–1764."/>
                 </StackPanel>
               </Border>
               <Border Classes="card">

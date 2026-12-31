@@ -99,7 +99,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * Process-wide Sethu protocol v8 engine for the Sethu Android app.
+ * Process-wide Sethu Native Protocol (sethu.v1) engine for the Sethu Android app.
  *
  * Joins UDP discovery, TCP + TLS transport, pairing, and the supported
  * ping / battery / clipboard / notification / findmyphone / telephony plugins. All public
@@ -281,6 +281,9 @@ public final class SethuCore {
     private volatile boolean notificationListenerConnected = false;
     private volatile boolean appInForeground = false;
     private volatile String pendingRemoteClipboard = "";
+    private volatile String browserHandoffUrl = "";
+    private volatile String browserHandoffTitle = "";
+    private volatile String browserHandoffDevice = "";
     private volatile String lastAnnouncedAccess = "";
     private volatile String lastConnectionEvent = "";
     private long lastNotificationPromptMs = 0L;
@@ -2256,7 +2259,9 @@ public final class SethuCore {
                 handleLockRequest(connection, packet.body);
                 break;
             case NetworkPacket.TYPE_LEGACY_LOCK_REQUEST:
-                handleLockRequest(connection, packet.body);
+                if (LegacyCompatAdapter.isLockRequest(packet.type, packet.body)) {
+                    handleLockRequest(connection, packet.body);
+                }
                 break;
             case NetworkPacket.TYPE_LEGACY_LOCK:
             case NetworkPacket.TYPE_LOCK:
@@ -2346,6 +2351,9 @@ public final class SethuCore {
                 break;
             case NetworkPacket.TYPE_SFTP_REQUEST:
                 handleSftpRequest(connection, packet.body);
+                break;
+            case NetworkPacket.TYPE_BROWSER_HANDOFF:
+                handleBrowserHandoff(connection, packet.body);
                 break;
             case NetworkPacket.TYPE_HANDOFF_ITEM:
                 handleHandoffItem(connection, packet);
@@ -6833,6 +6841,72 @@ public final class SethuCore {
         }
     }
 
+    private void handleBrowserHandoff(Connection connection, JSONObject body) {
+        double scroll = body == null ? 0.0 : body.optDouble("scroll", 0.0);
+        BrowserHandoffSupport payload = BrowserHandoffSupport.parse(
+                body == null ? null : body.optString("url", ""),
+                body == null ? "" : body.optString("title", ""),
+                scroll);
+        if (payload == null) {
+            log("Browser handoff ignored: invalid URL");
+            return;
+        }
+        synchronized (lock) {
+            browserHandoffUrl = payload.url;
+            browserHandoffTitle = payload.title;
+            browserHandoffDevice = connection == null || connection.name == null ? "Mac" : connection.name;
+        }
+        log("Browser handoff from " + browserHandoffDevice + ": " + payload.url);
+        notifyChanged();
+    }
+
+    public void clearBrowserHandoff() {
+        synchronized (lock) {
+            browserHandoffUrl = "";
+            browserHandoffTitle = "";
+            browserHandoffDevice = "";
+        }
+        notifyChanged();
+    }
+
+    /** Sends the active browser URL/title to the paired desktop over sethu.browser.handoff. */
+    public boolean sendBrowserHandoff(String url, String title, double scroll) {
+        BrowserHandoffSupport payload = BrowserHandoffSupport.parse(url, title, scroll);
+        if (payload == null) {
+            log("Browser handoff failed: enter an http(s) link");
+            return false;
+        }
+        Connection target = null;
+        synchronized (lock) {
+            for (Connection c : connections.values()) {
+                if (!c.closed && c.isPaired) {
+                    target = c;
+                    break;
+                }
+            }
+        }
+        if (target == null) {
+            log("Browser handoff failed: connect and pair a Mac first");
+            return false;
+        }
+        if (!peerCanReceive(target, NetworkPacket.TYPE_BROWSER_HANDOFF)) {
+            log("Browser handoff unavailable: peer does not advertise sethu.browser.handoff");
+            return false;
+        }
+        try {
+            JSONObject body = new JSONObject();
+            body.put("url", payload.url);
+            if (!payload.title.isEmpty()) body.put("title", payload.title);
+            if (payload.scroll > 0.0) body.put("scroll", payload.scroll);
+            sendToPaired(target, packet(NetworkPacket.TYPE_BROWSER_HANDOFF, body), true);
+            log("Browser tab sent to " + target.name + ": " + payload.url);
+            return true;
+        } catch (Exception e) {
+            log("Browser handoff failed: " + friendlyMessage(e));
+            return false;
+        }
+    }
+
     private void handleHandoffItem(Connection connection, NetworkPacket packet) {
         HandoffSupport.Item item = HandoffSupport.Item.fromWireJson(packet.body, connection.deviceId);
         if (item == null) return;
@@ -7363,6 +7437,9 @@ public final class SethuCore {
             snapshot.fullStorageAccess = hasFullStorageAccess();
             snapshot.contactsPermissionRequested = contactsPermissionRequested;
             snapshot.localClipboard = lastLocalClipboard;
+            snapshot.browserHandoffUrl = browserHandoffUrl;
+            snapshot.browserHandoffTitle = browserHandoffTitle;
+            snapshot.browserHandoffDevice = browserHandoffDevice;
             snapshot.manualHosts.addAll(manualHosts);
             snapshot.events.addAll(events);
             snapshot.otpCode = otpCode;

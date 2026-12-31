@@ -572,6 +572,8 @@ public actor DeviceManager {
                 device.pluginState.remoteSethuAccess = access
             case .handoffItemUpdated:
                 break
+            case .browserHandoffReceived:
+                break
             }
             devices[deviceId] = device
         }

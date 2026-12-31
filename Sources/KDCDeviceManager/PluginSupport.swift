@@ -75,6 +75,7 @@ public enum PluginEvent: Sendable, Equatable {
     case sethuServiceStateUpdated(deviceId: String, modes: [String: String])
     case sethuAccessUpdated(deviceId: String, access: [String: String])
     case handoffItemUpdated(deviceId: String, item: HandoffItem)
+    case browserHandoffReceived(deviceId: String, url: URL, title: String?, scroll: Double?)
 
     public var deviceId: String {
         switch self {
@@ -128,6 +129,7 @@ public enum PluginEvent: Sendable, Equatable {
              .notificationMediaReceived(let deviceId, _, _),
              .sethuServiceStateUpdated(let deviceId, _),
              .sethuAccessUpdated(let deviceId, _),
+             .browserHandoffReceived(let deviceId, _, _, _),
              .handoffItemUpdated(let deviceId, _):
             return deviceId
         }

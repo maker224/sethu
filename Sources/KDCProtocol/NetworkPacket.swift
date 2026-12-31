@@ -56,9 +56,7 @@ public struct NetworkPacket: Sendable, Equatable {
     public static func isValidType(_ type: String) -> Bool {
         // Only the explicitly supported legacy KDE Connect lock fallback
         // packets are accepted outside the `sethu.*` namespace.
-        if type == PacketTypes.legacyLock || type == PacketTypes.legacyLockRequest {
-            return true
-        }
+        if LegacyCompatAdapter.isValidLegacyType(type) { return true }
         let pattern = /^sethu(\.[a-z][A-Za-z0-9_]*)+$/
         return type.wholeMatch(of: pattern) != nil
     }

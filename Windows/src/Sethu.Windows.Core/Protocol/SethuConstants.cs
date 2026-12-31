@@ -62,6 +62,26 @@ public static class SethuConstants
     public const string Lock = "sethu.sentinel.lock";
     public const string LockRequest = "sethu.sentinel.lock.request";
     public const string PayloadInverted = "sethu.vault.payload.inverted";
+    public const string BrowserHandoff = "sethu.browser.handoff";
+    public const string GuestDropOffer = "sethu.guestdrop.offer";
+    public const string GuestDropRevoke = "sethu.guestdrop.revoke";
+    public const string TunnelRequest = "sethu.dev.tunnel.request";
+    public const string TunnelResponse = "sethu.dev.tunnel.response";
+    public const string TunnelOffer = "sethu.dev.tunnel.offer";
+    public const string ScannerRequest = "sethu.scanner.request";
+    public const string ScannerResult = "sethu.scanner.result";
+    public const string ScannerPage = "sethu.scanner.page";
+    public const string PrivateVaultRequest = "sethu.vault.private.request";
+    public const string PrivateVaultChunk = "sethu.vault.private.chunk";
+    public const string AuthApproveRequest = "sethu.auth.approve.request";
+    public const string AuthApproveResult = "sethu.auth.approve.result";
+    public const string MediaCameraOffer = "sethu.media.camera.offer";
+    public const string MediaCameraControl = "sethu.media.camera.control";
+    public const string MediaCameraFrame = "sethu.media.camera.frame";
+    public const string InputSeamlessPointer = "sethu.input.seamless.pointer";
+    public const string InputSeamlessKey = "sethu.input.seamless.key";
+    public const string ProximitySignal = "sethu.proximity.signal";
+    public const string AudioBridgeOffer = "sethu.audio.bridge.offer";
 }
 
 public static class SethuPacketTypes
@@ -92,7 +112,8 @@ public static class SethuPacketTypes
         SethuConstants.RunCommandOutput,
         SethuConstants.ActiveApp, SethuConstants.RunCommandCancel,
         SethuConstants.FindMyPhoneRequest, SethuConstants.Lock,
-        SethuConstants.LockRequest, SethuConstants.ServiceState
+        SethuConstants.LockRequest, SethuConstants.ServiceState,
+        SethuConstants.BrowserHandoff
     };
 
     public static readonly IReadOnlyList<string> OutgoingCapabilities = new[]
@@ -121,7 +142,8 @@ public static class SethuPacketTypes
         SethuConstants.RunCommandOutput,
         SethuConstants.ActiveApp, SethuConstants.RunCommandCancel,
         SethuConstants.FindMyPhoneRequest, SethuConstants.Lock,
-        SethuConstants.LockRequest, SethuConstants.ServiceState
+        SethuConstants.LockRequest, SethuConstants.ServiceState,
+        SethuConstants.BrowserHandoff
     };
 
     public static readonly IReadOnlyList<string> UnpairedAllowedTypes = new[]

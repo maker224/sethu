@@ -30,7 +30,7 @@ struct SethuServicesView: View {
                     Label("SETHU SERVICES", systemImage: "square.grid.2x2.fill")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(.secondary)
-                    Text("Every device capability is negotiated as a Sethu service between Sethu peers, with Sethu core channels as fallback for older Sethu installs. Stock KDE Connect peers are not supported.")
+                    Text("Every device capability is negotiated as a Sethu service between Sethu peers, with Sethu core channels as fallback for older Sethu installs. Non-Sethu peers are not supported.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

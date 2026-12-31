@@ -170,6 +170,9 @@ public final class MainActivity extends Activity {
     private boolean contactsPermissionPromptPending = false;
     private TextView headerConnectionText;
     private TextView headerStatusDot;
+    private LinearLayout browserHandoffPill;
+    private TextView browserHandoffText;
+    private String browserHandoffShownUrl = "";
     private TextView transferTargetText;
     private TextView transferHistoryText;
     private TextView transferReceivedText;
@@ -1223,6 +1226,79 @@ public final class MainActivity extends Activity {
         return SystemSurfacesSupport.tileActionGridLabel(action, type, name);
     }
 
+    private LinearLayout buildBrowserHandoffPill() {
+        LinearLayout pill = new LinearLayout(this);
+        pill.setOrientation(LinearLayout.HORIZONTAL);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setPadding(dp(14), dp(10), dp(14), dp(10));
+        pill.setBackground(modernSurface(blendColor(COLOR_CARD, COLOR_BLUE, 0.12f),
+                alphaColor(COLOR_BLUE, 0.45f), 18));
+        pill.setElevation(dp(10));
+        pill.setClickable(true);
+        pill.setContentDescription("Continue on Android");
+        TextView icon = textView("↗", 16f, COLOR_BLUE, true);
+        pill.addView(icon);
+        browserHandoffText = textView("Continue on Android", 12f, COLOR_TEXT, true);
+        LinearLayout.LayoutParams textParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        textParams.leftMargin = dp(8);
+        pill.addView(browserHandoffText, textParams);
+        pill.setOnClickListener(v -> {
+            String url = browserHandoffShownUrl;
+            if (url != null && !url.isEmpty()) {
+                try {
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+                } catch (Exception e) {
+                    Toast.makeText(this, "No browser available", Toast.LENGTH_SHORT).show();
+                }
+            }
+            browserHandoffShownUrl = "";
+            if (browserHandoffPill != null) browserHandoffPill.setVisibility(View.GONE);
+            if (core != null) core.clearBrowserHandoff();
+        });
+        return pill;
+    }
+
+    private void updateBrowserHandoffPill(SethuState.UiSnapshot snapshot) {
+        if (browserHandoffPill == null || browserHandoffText == null || snapshot == null) return;
+        String url = snapshot.browserHandoffUrl == null ? "" : snapshot.browserHandoffUrl.trim();
+        if (url.isEmpty()) {
+            browserHandoffShownUrl = "";
+            browserHandoffPill.setVisibility(View.GONE);
+            return;
+        }
+        browserHandoffShownUrl = url;
+        String title = snapshot.browserHandoffTitle == null ? "" : snapshot.browserHandoffTitle.trim();
+        String device = snapshot.browserHandoffDevice == null || snapshot.browserHandoffDevice.isEmpty()
+                ? "device" : snapshot.browserHandoffDevice;
+        browserHandoffText.setText(title.isEmpty()
+                ? "Continue on Android · " + device
+                : "Continue on Android · " + title);
+        browserHandoffPill.setContentDescription("Continue on Android: " + (title.isEmpty() ? url : title));
+        browserHandoffPill.setVisibility(View.VISIBLE);
+    }
+
+    private void sendClipboardBrowserHandoff() {
+        if (core == null) return;
+        String url = "";
+        try {
+            ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+            if (clipboard != null && clipboard.hasPrimaryClip()) {
+                ClipData clip = clipboard.getPrimaryClip();
+                if (clip != null && clip.getItemCount() > 0) {
+                    CharSequence text = clip.getItemAt(0).coerceToText(this);
+                    if (text != null) url = text.toString().trim();
+                }
+            }
+        } catch (Exception ignored) {}
+        if (BrowserHandoffSupport.parse(url, "", 0) == null) {
+            Toast.makeText(this, "Copy an http(s) browser link first", Toast.LENGTH_LONG).show();
+            return;
+        }
+        boolean sent = core.sendBrowserHandoff(url, "", 0);
+        Toast.makeText(this, sent ? "Browser tab sent to Mac" : "Connect a paired Mac first", Toast.LENGTH_SHORT).show();
+    }
+
     private View buildRoot() {
         FrameLayout root = new FrameLayout(this);
         View backdrop = new LiquidGlassBackdropView();
@@ -1235,6 +1311,15 @@ public final class MainActivity extends Activity {
         shell.setLayoutParams(new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         root.addView(shell);
+
+        browserHandoffPill = buildBrowserHandoffPill();
+        FrameLayout.LayoutParams handoffPillParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT);
+        handoffPillParams.gravity = Gravity.TOP | Gravity.END;
+        handoffPillParams.topMargin = statusBarHeightPx() + dp(82);
+        handoffPillParams.rightMargin = dp(16);
+        browserHandoffPill.setVisibility(View.GONE);
+        root.addView(browserHandoffPill, handoffPillParams);
 
         LinearLayout.LayoutParams headerParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, frostedHeaderHeight());
@@ -2061,6 +2146,8 @@ public final class MainActivity extends Activity {
                 pickShareFile(peerId);
             }
         });
+        Button browserPill = bridgePill("Browser Link", false, v -> sendClipboardBrowserHandoff());
+        browserPill.setContentDescription("Send browser link from clipboard to Mac");
         Button openRemote = bridgePill("Open Remote", false, v -> showPage(2));
         bridgeStepAwayButton.setContentDescription("Step Away — lock Mac");
         bridgeClipboardButton.setContentDescription("Push Clipboard to Mac");
@@ -2082,6 +2169,10 @@ public final class MainActivity extends Activity {
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         fileParams.rightMargin = dp(8);
         quickStrip.addView(bridgeSendFileButton, fileParams);
+        LinearLayout.LayoutParams browserParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        browserParams.rightMargin = dp(8);
+        quickStrip.addView(browserPill, browserParams);
         quickStrip.addView(openRemote);
         HorizontalScrollView quickScroll = new HorizontalScrollView(this);
         quickScroll.setHorizontalScrollBarEnabled(false);
@@ -2975,7 +3066,7 @@ public final class MainActivity extends Activity {
         LinearLayout servicesCard = cardContainer();
         servicesCard.addView(textView("SETHU SERVICES", 11f, COLOR_MUTED, true));
         servicesCard.addView(textView(
-                "Sethu replaces the flat legacy plugin list with eight owned services. Each negotiates a Sethu-native envelope with a paired Sethu peer and falls back to Sethu core channels when needed. Stock KDE Connect peers are not supported.",
+                "Sethu replaces the flat legacy plugin list with eight owned services. Each negotiates a Sethu-native envelope with a paired Sethu peer and falls back to Sethu core channels when needed. Non-Sethu peers are not supported.",
                 11f, COLOR_MUTED, false));
         for (SethuServicesSupport.Definition service : SethuServicesSupport.definitions()) {
             LinearLayout row = new LinearLayout(this);
@@ -4074,7 +4165,7 @@ public final class MainActivity extends Activity {
 
         LinearLayout aboutCard = cardContainer();
         aboutCard.addView(textView("ABOUT SETHU", 11f, COLOR_MUTED, true));
-        aboutCard.addView(helpText("Sethu runs its own services for link, vitals, clipboard, vault, feed, people, studio and sentinel over an encrypted LAN link between Sethu peers. Stock KDE Connect v8 peers are not supported; Sethu core channels provide fallback for older Sethu installs."));
+        aboutCard.addView(helpText("Sethu runs its own services for link, vitals, clipboard, vault, feed, people, studio and sentinel over an encrypted LAN link between Sethu peers. Non-Sethu peers are not supported; Sethu core channels provide fallback for older Sethu installs."));
         aboutCard.addView(helpText("Version " + currentVersionDisplay()));
         content.addView(aboutCard);
 
@@ -4403,6 +4494,7 @@ public final class MainActivity extends Activity {
         versionText.setText("Current version: " + currentVersionDisplay());
         stopRingingButton.setVisibility(snapshot.ringing ? View.VISIBLE : View.GONE);
         updateHeaderAndTransfer(snapshot);
+        updateBrowserHandoffPill(snapshot);
         if (snapshot.contactsPermissionRequested && !snapshot.contactsPermission
                 && !contactsPermissionPromptPending && hasWindowFocus()) {
             if (core.consumeContactsPermissionRequest()) {
@@ -6003,7 +6095,7 @@ public final class MainActivity extends Activity {
             servicesHeader.addView(servicesSummary);
             addView(servicesHeader, servicesHeaderParams);
             TextView servicesHint = textView(
-                    "Every capability is negotiated as a Sethu service between Sethu peers, with Sethu core compatibility channels as fallback. Stock KDE Connect peers are not supported. Tap a service for details.",
+                    "Every capability is negotiated as a Sethu service between Sethu peers, with Sethu core compatibility channels as fallback. Non-Sethu peers are not supported. Tap a service for details.",
                     11f, COLOR_MUTED, false);
             LinearLayout.LayoutParams servicesHintParams = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);

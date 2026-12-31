@@ -205,7 +205,7 @@ public partial class MainWindow : Window
         }
         LocalBatteryText.Text = WindowsNative.GetBattery() is { } localBattery ? $"{localBattery.Percent}%" : "—";
         LocalStatusText.Text = $"Online  •  LAN {LocalLanAddress()}";
-        UdpStatusText.Text = $"UDP {_udpPort}  •  TCP {node.BoundTcpPort}  •  protocol v8  •  mDNS _sethu._udp active";
+        UdpStatusText.Text = $"UDP {_udpPort}  •  TCP {node.BoundTcpPort}  •  {SethuProtocolV1.Identifier}  •  mDNS {SethuProtocolV1.MdnsService} active";
         PermissionNetworkText.Text = $"UDP {_udpPort} listening · TCP {node.BoundTcpPort} listening · mDNS _sethu._udp active";
         var pairedCount = devices.Count(d => d.IsPaired || d.State == "connected");
         var onlineCount = devices.Count(d => d.State == "connected");
@@ -231,6 +231,7 @@ public partial class MainWindow : Window
             DisconnectButton.IsEnabled = false;
             FindPhoneButton.IsEnabled = false;
             StepAwayButton.IsEnabled = false;
+            BrowserHandoffButton.IsEnabled = false;
             PairButton.IsEnabled = false;
             PairButton.IsVisible = false;
             UnpairButton.IsVisible = false;
@@ -257,6 +258,7 @@ public partial class MainWindow : Window
         UnpairButton.IsEnabled = link.IsPaired;
         FindPhoneButton.IsEnabled = link.IsPaired;
         StepAwayButton.IsEnabled = link.IsPaired;
+        BrowserHandoffButton.IsEnabled = link.IsPaired;
         DisconnectButton.IsEnabled = true;
         UnpairButton.IsVisible = link.IsPaired;
 
@@ -659,10 +661,78 @@ public partial class MainWindow : Window
             case SethuConstants.LockRequest:
                 if (WindowsNative.LockWorkstation()) LogActivity($"Lock requested by {peer}");
                 break;
+            case SethuConstants.BrowserHandoff:
+                double? scrollOffset = null;
+                if (packet.Body["scroll"] is JsonValue scrollValue && scrollValue.TryGetValue<double>(out var parsedScroll))
+                    scrollOffset = parsedScroll;
+                var handoff = BrowserHandoffPayload.TryParse(
+                    packet.GetString("url"),
+                    packet.GetString("title"),
+                    scrollOffset);
+                if (handoff is not null) ShowBrowserHandoff(handoff, peer);
+                break;
             case SethuConstants.AutomationEvent:
                 HandleAutomation(packet, peer);
                 break;
         }
+    }
+
+    private void ShowBrowserHandoff(BrowserHandoffPayload payload, string peer)
+    {
+        LogActivity($"Browser handoff from {peer}: {payload.Url}");
+        ToastNotifier.Show("Continue on Windows", payload.Title ?? payload.Url.ToString());
+        try
+        {
+            var button = new Button
+            {
+                Content = $"Continue on Windows  ·  {payload.Title ?? payload.Url.Host}",
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                HorizontalContentAlignment = HorizontalAlignment.Center
+            };
+            var pill = new Window
+            {
+                Width = 420,
+                Height = 64,
+                CanResize = false,
+                SystemDecorations = SystemDecorations.None,
+                Topmost = true,
+                ShowInTaskbar = false,
+                WindowStartupLocation = WindowStartupLocation.Manual,
+                Content = button
+            };
+            button.Click += (_, _) =>
+            {
+                try { Process.Start(new ProcessStartInfo(payload.Url.ToString()) { UseShellExecute = true }); } catch { }
+                pill.Close();
+            };
+            pill.Show();
+            _ = Task.Delay(TimeSpan.FromSeconds(12)).ContinueWith(_ =>
+                Dispatcher.UIThread.Post(() => { try { pill.Close(); } catch { } }));
+        }
+        catch { }
+    }
+
+    private async void OnBrowserHandoffClick(object? sender, RoutedEventArgs e)
+    {
+        if (_node?.Link is not { IsPaired: true } link) { LogActivity("Pair and connect first"); return; }
+        try
+        {
+            var clipboard = TopLevel.GetTopLevel(this)?.Clipboard;
+            var raw = clipboard is null ? null : await clipboard.GetTextAsync();
+            var payload = BrowserHandoffPayload.TryParse(raw);
+            if (payload is null)
+            {
+                LogActivity("Copy an http(s) browser link first");
+                return;
+            }
+            await link.SendAsync(new NetworkPacket(SethuConstants.BrowserHandoff, new JsonObject
+            {
+                ["url"] = payload.Url.ToString(),
+                ["title"] = payload.Title ?? ""
+            }));
+            LogActivity($"Browser tab sent to {link.PeerIdentity.DeviceName}");
+        }
+        catch (Exception ex) { LogActivity("Browser handoff failed: " + ex.Message); }
     }
 
     private async Task RequestPeerPeopleAndMessagesAsync(TransportLink link)

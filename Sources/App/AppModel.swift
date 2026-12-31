@@ -13,6 +13,15 @@ struct OTPBanner: Identifiable, Equatable {
     let expiresAt: Date
 }
 
+struct BrowserHandoffBanner: Identifiable, Equatable {
+    let id = UUID()
+    let deviceId: String
+    let deviceName: String
+    let url: URL
+    let title: String?
+    let scroll: Double?
+}
+
 struct PendingPairing: Identifiable, Equatable {
     let id = UUID()
     let deviceId: String
@@ -72,6 +81,7 @@ final class AppModel {
     var handoffItems: [HandoffItem] = []
     var otpBanner: OTPBanner?
     var fileReceivedConfirmation: FileReceivedConfirmation?
+    var browserHandoffBanner: BrowserHandoffBanner?
     var activeMacAppName: String = ""
     var activeMacContext: String = "desktop"
     var automationRules: AutomationRules = .allOff
@@ -221,6 +231,7 @@ final class AppModel {
                 self.handoffPlugin = handoff
                 self.handoffItems = handoff.visibleItems
                 await manager.registerPlugin(handoff)
+                await manager.registerPlugin(BrowserHandoffPlugin())
                 let historyStore = FocusFeedStore()
                 self.feedStore = historyStore
                 self.reloadFeedFromStore()
@@ -425,6 +436,17 @@ final class AppModel {
                 if item.status == .delivered, item.sourceDeviceId != localIdentity?.deviceId {
                     manualMessage = "Handoff received: \(item.title)"
                 }
+            case .browserHandoffReceived(let deviceId, let url, let title, let scroll):
+                let name = devices.first(where: { $0.deviceId == deviceId })?.name ?? "device"
+                browserHandoffBanner = BrowserHandoffBanner(
+                    deviceId: deviceId,
+                    deviceName: name,
+                    url: url,
+                    title: title,
+                    scroll: scroll
+                )
+                manualMessage = "Continue on Mac: \(title ?? url.host ?? url.absoluteString)"
+                log.info("Browser handoff from \(name, privacy: .public): \(url.absoluteString, privacy: .public)")
             case .shareTransferUpdated(let deviceId, let transfer):
                 handleShareTransferEvent(deviceId: deviceId, transfer: transfer)
             case .lockResult(let deviceId, let success):
@@ -855,6 +877,38 @@ final class AppModel {
         }
         NSWorkspace.shared.activateFileViewerSelecting([url])
         dismissFileReceivedConfirmation()
+    }
+
+    /// Pushes the active browser tab (or an http(s) URL on the clipboard) to a
+    /// paired device through the capability-gated `sethu.browser.handoff` module.
+    func sendBrowserHandoff(_ deviceId: String) {
+        guard let source = BrowserHandoffSource.currentTab() else {
+            manualMessage = "Open a browser tab or copy an http(s) link first."
+            return
+        }
+        Task {
+            guard let plugin = await manager?.plugin(id: "browser-handoff") as? BrowserHandoffPlugin else {
+                manualMessage = "Browser Handoff module unavailable."
+                return
+            }
+            let name = devices.first(where: { $0.deviceId == deviceId })?.name ?? "device"
+            do {
+                try await plugin.sendHandoff(to: deviceId, urlString: source.url, title: source.title)
+                manualMessage = "Browser tab sent to \(name)"
+            } catch {
+                manualMessage = "Browser Handoff failed: \(error)"
+            }
+        }
+    }
+
+    func openBrowserHandoff() {
+        guard let banner = browserHandoffBanner else { return }
+        NSWorkspace.shared.open(banner.url)
+        browserHandoffBanner = nil
+    }
+
+    func dismissBrowserHandoff() {
+        browserHandoffBanner = nil
     }
 
     func requestPeerLockState(_ deviceId: String) {

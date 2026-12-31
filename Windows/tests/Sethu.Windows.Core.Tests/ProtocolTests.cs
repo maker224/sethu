@@ -158,4 +158,23 @@ public class IdentityAndPairingTests
             try { Directory.Delete(dir, recursive: true); } catch { }
         }
     }
+
+    [Fact]
+    public void SethuV1ProtocolCapabilitiesAndBrowserPayloadAreValidated()
+    {
+        Assert.Equal("sethu.v1", SethuProtocolV1.Identifier);
+        Assert.Equal("_sethu._tcp", SethuProtocolV1.MdnsService);
+        Assert.Contains(SethuConstants.BrowserHandoff, SethuProtocolV1.AllCapabilities);
+        Assert.Equal(SethuProtocolV1.AllCapabilities.Count, SethuProtocolV1.AllCapabilities.Distinct().Count());
+        Assert.True(NetworkPacket.IsValidType(SethuConstants.BrowserHandoff));
+        Assert.True(NetworkPacket.IsValidType(LegacyCompatAdapter.LegacyLockRequestType));
+        Assert.False(NetworkPacket.IsValidType("kdeconnect.other"));
+        var payload = BrowserHandoffPayload.TryParse(" https://example.com/page ", " Example ", 12.5);
+        Assert.NotNull(payload);
+        Assert.Equal("https://example.com/page", payload!.Url.ToString());
+        Assert.Equal("Example", payload.Title);
+        Assert.Equal(12.5, payload.Scroll);
+        Assert.Null(BrowserHandoffPayload.TryParse("javascript:alert(1)"));
+        Assert.Null(BrowserHandoffPayload.TryParse("file:///etc/passwd"));
+    }
 }
