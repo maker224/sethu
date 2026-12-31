@@ -2,6 +2,13 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.3.0] - 2026-12-31
+
+- **Android UI redesigned from scratch (1.3.0):** new top app bar with custom Sethu gradient brand mark + icon History/Refresh actions; new 5-item bottom nav with vector icons, active capsule highlight and page transitions; layered theme-driven ink backdrop with accent glows; modern gradient surfaces, 24–30 pt radii, typography scale, hero page headers, gradient primary buttons and soft secondary buttons; redesigned Bridge hero/rules, Drop/Remote hero cards, service tiles and inputs. All Sethu protocol/services/permissions/theme catalogue behavior retained.
+- **Toolchain:** Android Studio 2026.2 project + Gradle wrapper; debug/release compilation and lint clean.
+- **Tests:** Android **110/110** JVM tests, lint 0 errors; macOS **267/267** XCTest retained.
+- **Version:** macOS 1.3.0 build 37 / Android 1.3.0 versionCode 37 / Windows 1.3.0.37; fingerprint `cea0baf262fdd24270ca`.
+
 ## [1.2.6] - 2026-12-31
 
 - **Shortcuts live in Help:** removed the duplicate `Shortcuts` section and `shortcutRow` helper from the macOS sidebar; Help → Shortcuts is now the single home for Settings (⌘,), Refresh devices (⇧⌘R), Ping selected device (⇧⌘P), Ring/Lock quick actions and Send file/text guidance.

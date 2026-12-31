@@ -55,6 +55,7 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.Button;
 import android.widget.EditText;
+import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
@@ -152,7 +153,16 @@ public final class MainActivity extends Activity {
     private ScrollView pageSettings;
     private ScrollView pageHelp;
     private LinearLayout bottomNav;
-    private final List<Button> navButtons = new ArrayList<>();
+    private final List<LinearLayout> navItems = new ArrayList<>();
+    private final List<ImageView> navIcons = new ArrayList<>();
+    private final List<TextView> navLabels = new ArrayList<>();
+    private static final int[] NAV_ICONS = new int[] {
+            R.drawable.ic_nav_bridge, R.drawable.ic_nav_drop, R.drawable.ic_nav_remote,
+            R.drawable.ic_nav_feed, R.drawable.ic_nav_settings
+    };
+    private static final String[] NAV_LABELS = new String[] {
+            "Bridge", "Drop", "Remote", "Feed", "Settings"
+    };
     private boolean contactsPermissionPromptPending = false;
     private TextView headerConnectionText;
     private TextView headerStatusDot;
@@ -629,7 +639,7 @@ public final class MainActivity extends Activity {
     }
 
     private int frostedHeaderHeight() {
-        return statusBarHeightPx() + dp(56);
+        return statusBarHeightPx() + dp(74);
     }
 
     private Drawable rounded(int color, int strokeColor, int radiusDp) {
@@ -754,23 +764,17 @@ public final class MainActivity extends Activity {
         }
     }
 
-    /** Deep obsidian-blue canvas with radial midnight gradient and ambient glows. */
+    /** Modern ink canvas with soft accent glows derived from the active theme. */
     private final class LiquidGlassBackdropView extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private int cachedWidth = -1;
         private int cachedHeight = -1;
+        private int cachedBg = 0;
+        private int cachedAccent = 0;
+        private int cachedAccent2 = 0;
         private Shader baseShader;
-        private Shader cyanShader;
-        private Shader indigoShader;
-        private Shader hazeShader;
-        private static final int[] BASE_COLORS = new int[] {0xFF0F172A, 0xFF080D18};
-        private static final float[] BASE_POSITIONS = new float[] {0f, 1f};
-        private static final int[] CYAN_COLORS = new int[] {0x3038BDF8, 0x1438BDF8, 0x0038BDF8};
-        private static final float[] CYAN_POSITIONS = new float[] {0f, 0.5f, 1f};
-        private static final int[] INDIGO_COLORS = new int[] {0x336366F1, 0x146366F1, 0x006366F1};
-        private static final float[] INDIGO_POSITIONS = new float[] {0f, 0.55f, 1f};
-        private static final int[] HAZE_COLORS = new int[] {0x1F38BDF8, 0x0038BDF8};
-        private static final float[] HAZE_POSITIONS = new float[] {0f, 1f};
+        private Shader glowA;
+        private Shader glowB;
 
         LiquidGlassBackdropView() {
             super(MainActivity.this);
@@ -782,25 +786,29 @@ public final class MainActivity extends Activity {
             int height = getHeight();
             float w = Math.max(1f, width);
             float h = Math.max(1f, height);
-            if (cachedWidth != width || cachedHeight != height || baseShader == null) {
+            if (cachedWidth != width || cachedHeight != height || cachedBg != COLOR_BG
+                    || cachedAccent != COLOR_BLUE || cachedAccent2 != COLOR_ACCENT_2 || baseShader == null) {
                 cachedWidth = width;
                 cachedHeight = height;
-                baseShader = new RadialGradient(w * 0.5f, h * 0.30f, Math.max(w, h) * 0.95f,
-                        BASE_COLORS, BASE_POSITIONS, Shader.TileMode.CLAMP);
-                cyanShader = new RadialGradient(w * 0.86f, h * 0.12f, w * 0.62f,
-                        CYAN_COLORS, CYAN_POSITIONS, Shader.TileMode.CLAMP);
-                indigoShader = new RadialGradient(w * 0.10f, h * 0.78f, w * 0.68f,
-                        INDIGO_COLORS, INDIGO_POSITIONS, Shader.TileMode.CLAMP);
-                hazeShader = new RadialGradient(w * 0.70f, h * 0.92f, w * 0.50f,
-                        HAZE_COLORS, HAZE_POSITIONS, Shader.TileMode.CLAMP);
+                cachedBg = COLOR_BG;
+                cachedAccent = COLOR_BLUE;
+                cachedAccent2 = COLOR_ACCENT_2;
+                baseShader = new LinearGradient(0f, 0f, w * 0.25f, h,
+                        new int[] {blendColor(COLOR_BG, COLOR_BLUE, 0.08f), COLOR_BG,
+                                blendColor(COLOR_BG, 0xFF000000, 0.22f)},
+                        new float[] {0f, 0.42f, 1f}, Shader.TileMode.CLAMP);
+                glowA = new RadialGradient(w * 0.92f, h * 0.04f, w * 0.78f,
+                        new int[] {alphaColor(COLOR_BLUE, 0.22f), alphaColor(COLOR_BLUE, 0.06f), alphaColor(COLOR_BLUE, 0f)},
+                        new float[] {0f, 0.45f, 1f}, Shader.TileMode.CLAMP);
+                glowB = new RadialGradient(w * 0.04f, h * 0.72f, w * 0.72f,
+                        new int[] {alphaColor(COLOR_ACCENT_2, 0.17f), alphaColor(COLOR_ACCENT_2, 0.04f), alphaColor(COLOR_ACCENT_2, 0f)},
+                        new float[] {0f, 0.5f, 1f}, Shader.TileMode.CLAMP);
             }
             paint.setShader(baseShader);
             canvas.drawRect(0, 0, w, h, paint);
-            paint.setShader(cyanShader);
+            paint.setShader(glowA);
             canvas.drawRect(0, 0, w, h, paint);
-            paint.setShader(indigoShader);
-            canvas.drawRect(0, 0, w, h, paint);
-            paint.setShader(hazeShader);
+            paint.setShader(glowB);
             canvas.drawRect(0, 0, w, h, paint);
             paint.setShader(null);
         }
@@ -809,12 +817,25 @@ public final class MainActivity extends Activity {
     private LinearLayout cardContainer() {
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
-        layout.setPadding(dp(16), dp(16), dp(16), dp(16));
-        layout.setBackground(rounded(COLOR_CARD, COLOR_BORDER, 22));
-        layout.setElevation(dp(2));
+        layout.setPadding(dp(18), dp(18), dp(18), dp(18));
+        layout.setBackground(modernSurface(COLOR_CARD, alphaColor(COLOR_BORDER, 0.85f), 24));
+        layout.setElevation(0);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        params.bottomMargin = dp(12);
+        params.bottomMargin = dp(14);
+        layout.setLayoutParams(params);
+        return layout;
+    }
+
+    private LinearLayout heroCardContainer() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        layout.setPadding(dp(20), dp(20), dp(20), dp(20));
+        layout.setBackground(heroSurface(26));
+        layout.setElevation(0);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        params.bottomMargin = dp(14);
         layout.setLayoutParams(params);
         return layout;
     }
@@ -881,9 +902,61 @@ public final class MainActivity extends Activity {
         view.setText(text);
         view.setTextSize(sp);
         view.setTextColor(color);
-        if (bold) view.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        view.setLineSpacing(0f, 1.12f);
+        view.setTypeface(Typeface.create(bold ? "sans-serif-medium" : "sans-serif",
+                bold ? Typeface.BOLD : Typeface.NORMAL));
+        view.setLineSpacing(0f, 1.14f);
+        view.setIncludeFontPadding(false);
         return view;
+    }
+
+    private int alphaColor(int color, float alpha) {
+        int a = Math.max(0, Math.min(255, Math.round(alpha * 255f)));
+        return (a << 24) | (color & 0x00FFFFFF);
+    }
+
+    private Drawable modernSurface(int fill, int strokeColor, int radiusDp) {
+        if (liquidGlass) {
+            return new GlassSurfaceDrawable(fill, dp(radiusDp), dp(1), false, true);
+        }
+        int top = blendColor(fill, 0xFFFFFFFF, 0.035f);
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] {top, fill});
+        g.setCornerRadius(dp(radiusDp));
+        g.setStroke(dp(1), strokeColor);
+        return g;
+    }
+
+    private Drawable heroSurface(int radiusDp) {
+        int top = blendColor(COLOR_CARD, COLOR_BLUE, 0.16f);
+        int bottom = blendColor(COLOR_CARD, COLOR_BG, 0.16f);
+        GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR, new int[] {top, bottom});
+        g.setCornerRadius(dp(radiusDp));
+        g.setStroke(dp(1), alphaColor(COLOR_BLUE, 0.32f));
+        return g;
+    }
+
+    private LinearLayout pageHeader(String eyebrow, String title, String subtitle) {
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.VERTICAL);
+        header.setPadding(dp(2), dp(6), dp(2), dp(12));
+        header.setLayoutParams(new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        TextView eyebrowView = textView(eyebrow, 10f, COLOR_BLUE, true);
+        eyebrowView.setLetterSpacing(0.18f);
+        header.addView(eyebrowView);
+        TextView titleView = textView(title, 28f, COLOR_TEXT, true);
+        titleView.setLetterSpacing(-0.02f);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        titleParams.topMargin = dp(2);
+        header.addView(titleView, titleParams);
+        if (subtitle != null && !subtitle.isEmpty()) {
+            TextView subView = textView(subtitle, 13f, COLOR_MUTED, false);
+            LinearLayout.LayoutParams subParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            subParams.topMargin = dp(4);
+            header.addView(subView, subParams);
+        }
+        return header;
     }
 
     private Button button(String label, boolean primary, boolean danger) {
@@ -891,66 +964,59 @@ public final class MainActivity extends Activity {
         button.setText(label);
         button.setTextSize(13f);
         button.setAllCaps(false);
-        button.setTypeface(Typeface.DEFAULT, primary ? Typeface.BOLD : Typeface.NORMAL);
+        button.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
         button.setMinHeight(0);
         button.setMinimumHeight(0);
-        button.setPadding(dp(16), dp(10), dp(16), dp(10));
+        button.setMinWidth(0);
+        button.setMinimumWidth(0);
+        button.setPadding(dp(18), dp(11), dp(18), dp(11));
         button.setStateListAnimator(null);
-        button.setElevation(primary ? dp(2) : 0);
+        button.setElevation(0);
+        button.setGravity(Gravity.CENTER);
+        button.setIncludeFontPadding(false);
         if (primary) {
             button.setTextColor(0xFFFFFFFF);
         } else if (danger) {
             button.setTextColor(COLOR_RED);
         } else {
-            button.setTextColor(COLOR_BLUE);
+            button.setTextColor(COLOR_TEXT);
         }
         button.setBackground(smoothButtonBackground(primary, danger));
         return button;
     }
 
     private RippleDrawable smoothButtonBackground(boolean primary, boolean danger) {
-        if (liquidGlass) {
-            Drawable content;
-            int rippleColor;
-            if (primary) {
-                // Cyan -> indigo primary action, darkened just enough for AA
-                // contrast with the white button label.
-                GradientDrawable gradient = new GradientDrawable(
-                        GradientDrawable.Orientation.TL_BR,
-                        new int[] {0xFF0A6FA8, 0xFF4F46E5});
-                gradient.setCornerRadius(dp(20));
-                if (Build.VERSION.SDK_INT >= 29) {
-                    gradient.setPadding(dp(10), dp(6), dp(10), dp(6));
-                }
-                gradient.setStroke(dp(1), 0x66E0F2FE);
-                content = gradient;
-                rippleColor = 0x44FFFFFF;
-            } else if (danger) {
-                content = new GlassSurfaceDrawable(0x33FB7185, dp(20), dp(1), false, true);
-                rippleColor = 0x33FB7185;
-            } else {
-                content = new GlassSurfaceDrawable(COLOR_BLUE_SOFT, dp(20), dp(1), false, true);
-                rippleColor = (COLOR_BLUE & 0x00FFFFFF) | 0x44000000;
-            }
-            return new RippleDrawable(ColorStateList.valueOf(rippleColor), content, null);
-        }
-        GradientDrawable content = new GradientDrawable();
-        content.setCornerRadius(dp(20));
-        if (Build.VERSION.SDK_INT >= 29) {
-            content.setPadding(dp(10), dp(6), dp(10), dp(6));
-        }
+        Drawable content;
+        int rippleColor;
         if (primary) {
-            content.setOrientation(GradientDrawable.Orientation.TL_BR);
-            content.setColors(new int[] {COLOR_BLUE, blendColor(COLOR_BLUE, 0xFF000000, 0.18f)});
-            content.setStroke(dp(1), 0x33FFFFFF);
+            int start = COLOR_BLUE;
+            int end = blendColor(COLOR_ACCENT_2, COLOR_BLUE, 0.30f);
+            GradientDrawable gradient = new GradientDrawable(
+                    GradientDrawable.Orientation.TL_BR,
+                    new int[] {blendColor(start, 0xFFFFFFFF, 0.08f), end});
+            gradient.setCornerRadius(dp(17));
+            gradient.setStroke(dp(1), alphaColor(0xFFFFFFFF, 0.22f));
+            content = gradient;
+            rippleColor = 0x44FFFFFF;
         } else if (danger) {
-            content.setColor(COLOR_RED_SOFT);
-            content.setStroke(dp(1), blendColor(COLOR_RED, 0xFFFFFFFF, 0.35f));
+            GradientDrawable soft = new GradientDrawable();
+            soft.setColor(alphaColor(COLOR_RED, 0.13f));
+            soft.setCornerRadius(dp(17));
+            soft.setStroke(dp(1), alphaColor(COLOR_RED, 0.36f));
+            content = soft;
+            rippleColor = alphaColor(COLOR_RED, 0.22f);
         } else {
-            content.setColor(COLOR_BLUE_SOFT);
-            content.setStroke(dp(1), blendColor(COLOR_BLUE, COLOR_BLUE_SOFT, 0.55f));
+            if (liquidGlass) {
+                content = new GlassSurfaceDrawable(COLOR_BLUE_SOFT, dp(17), dp(1), false, true);
+            } else {
+                GradientDrawable soft = new GradientDrawable();
+                soft.setColor(blendColor(COLOR_CARD, COLOR_BLUE, 0.07f));
+                soft.setCornerRadius(dp(17));
+                soft.setStroke(dp(1), alphaColor(COLOR_BORDER, 0.9f));
+                content = soft;
+            }
+            rippleColor = alphaColor(COLOR_BLUE, 0.20f);
         }
-        int rippleColor = primary ? 0x44FFFFFF : blendColor(COLOR_BLUE, 0xFFFFFFFF, 0.7f) & 0x66FFFFFF;
         return new RippleDrawable(ColorStateList.valueOf(rippleColor), content, null);
     }
 
@@ -985,10 +1051,11 @@ public final class MainActivity extends Activity {
     private ScrollView wrapPage(LinearLayout content) {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
-        scroll.setBackgroundColor(liquidGlass ? Color.TRANSPARENT : COLOR_BG);
+        scroll.setBackgroundColor(Color.TRANSPARENT);
         scroll.setLayoutParams(new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.MATCH_PARENT));
         scroll.setVerticalScrollBarEnabled(false);
+        scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
         scroll.addView(content);
         return scroll;
     }
@@ -996,56 +1063,48 @@ public final class MainActivity extends Activity {
     private LinearLayout pageContent() {
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(16), dp(16), dp(16), dp(24));
+        content.setPadding(dp(20), dp(12), dp(20), dp(32));
         content.setLayoutParams(new ScrollView.LayoutParams(
                 ScrollView.LayoutParams.MATCH_PARENT, ScrollView.LayoutParams.WRAP_CONTENT));
         return content;
     }
 
     private TextView sectionTitle(String text) {
-        TextView title = textView(text, 12f, COLOR_MUTED, true);
+        TextView title = textView(text, 11f, blendColor(COLOR_MUTED, COLOR_TEXT, 0.25f), true);
+        title.setLetterSpacing(0.14f);
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        params.topMargin = dp(6);
-        params.bottomMargin = dp(8);
-        params.leftMargin = dp(4);
+        params.topMargin = dp(8);
+        params.bottomMargin = dp(10);
+        params.leftMargin = dp(2);
         title.setLayoutParams(params);
         return title;
     }
 
     private void styleInput(EditText input) {
         input.setTextColor(COLOR_TEXT);
-        input.setHintTextColor(COLOR_MUTED);
-        input.setBackground(rounded(COLOR_CARD, COLOR_BORDER, 14));
-        input.setPadding(dp(14), dp(10), dp(14), dp(10));
+        input.setHintTextColor(alphaColor(COLOR_MUTED, 0.9f));
+        input.setBackground(modernSurface(blendColor(COLOR_CARD, COLOR_BG, 0.18f),
+                alphaColor(COLOR_BORDER, 0.85f), 16));
+        input.setPadding(dp(16), dp(13), dp(16), dp(13));
+        input.setMinHeight(dp(48));
     }
 
     private View buildRoot() {
         FrameLayout root = new FrameLayout(this);
-        if (liquidGlass) {
-            View backdrop = new LiquidGlassBackdropView();
-            root.addView(backdrop, new FrameLayout.LayoutParams(
-                    FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-            if (Build.VERSION.SDK_INT >= 31) {
-                try {
-                    backdrop.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(
-                            26f, 26f, Shader.TileMode.CLAMP));
-                } catch (Exception ignored) {}
-            }
-        } else {
-            root.setBackgroundColor(COLOR_BG);
-        }
+        View backdrop = new LiquidGlassBackdropView();
+        root.addView(backdrop, new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
 
         LinearLayout shell = new LinearLayout(this);
         shell.setOrientation(LinearLayout.VERTICAL);
-        shell.setBackgroundColor(liquidGlass ? Color.TRANSPARENT : COLOR_BG);
+        shell.setBackgroundColor(Color.TRANSPARENT);
         shell.setLayoutParams(new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
         root.addView(shell);
 
         LinearLayout.LayoutParams headerParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, frostedHeaderHeight());
-        headerParams.setMargins(dp(10), dp(2), dp(10), dp(4));
         shell.addView(buildFrostedHeader(), headerParams);
 
         pageHost = new LinearLayout(this);
@@ -1068,8 +1127,10 @@ public final class MainActivity extends Activity {
         shell.addView(pageHost);
 
         bottomNav = buildBottomNav();
-        shell.addView(bottomNav, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams navParams = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        navParams.setMargins(dp(14), 0, dp(14), dp(12));
+        shell.addView(bottomNav, navParams);
 
         showPage(activeTab);
         return root;
@@ -1079,97 +1140,125 @@ public final class MainActivity extends Activity {
         FrameLayout header = new FrameLayout(this);
         header.setLayoutParams(new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, frostedHeaderHeight()));
-        header.setClipToOutline(true);
-        header.setBackground(headerCornerDrawable(Color.TRANSPARENT, 0));
-        header.setElevation(dp(6));
-
-        View backdrop = new FrostedBackdropView();
-        if (Build.VERSION.SDK_INT >= 31) {
-            try {
-                backdrop.setRenderEffect(android.graphics.RenderEffect.createBlurEffect(
-                        34f, 34f, android.graphics.Shader.TileMode.CLAMP));
-            } catch (Exception ignored) {}
-        }
-        header.addView(backdrop, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-
-        View glass = new View(this);
-        float radius = dp(24);
-        if (liquidGlass) {
-            glass.setBackground(new GlassSurfaceDrawable(COLOR_HEADER_GLASS, radius, dp(1), false, false));
-        } else {
-            GradientDrawable glassDrawable = new GradientDrawable();
-            glassDrawable.setColor(COLOR_HEADER_GLASS);
-            glassDrawable.setCornerRadius(radius);
-            glassDrawable.setStroke(dp(1), COLOR_HEADER_BORDER);
-            glass.setBackground(glassDrawable);
-        }
-        header.addView(glass, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-
-        // Frosted glass scrim: subtle top highlight + hairline divider so
-        // content scrolling beneath the translucent header never mixes with
-        // the fixed Sethu/Connection title, History and Refresh controls.
-        View headerHighlight = new View(this);
-        GradientDrawable highlightDrawable = new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[] {0x38FFFFFF, 0x06FFFFFF});
-        highlightDrawable.setCornerRadius(radius);
-        headerHighlight.setBackground(highlightDrawable);
-        header.addView(headerHighlight, new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
-
-        View headerDivider = new View(this);
-        headerDivider.setBackgroundColor(blendColor(COLOR_HEADER_BORDER, COLOR_HEADER_GLASS, 0.45f));
-        FrameLayout.LayoutParams dividerParams = new FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)));
-        dividerParams.gravity = Gravity.BOTTOM;
-        header.addView(headerDivider, dividerParams);
+        header.setBackgroundColor(Color.TRANSPARENT);
 
         LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(14), statusBarHeightPx() + dp(4), dp(14), dp(6));
+        content.setOrientation(LinearLayout.HORIZONTAL);
+        content.setGravity(Gravity.CENTER_VERTICAL);
+        content.setPadding(dp(20), statusBarHeightPx() + dp(10), dp(14), dp(8));
 
-        LinearLayout topRow = new LinearLayout(this);
-        topRow.setOrientation(LinearLayout.HORIZONTAL);
-        topRow.setGravity(Gravity.CENTER_VERTICAL);
+        BrandMarkView mark = new BrandMarkView();
+        content.addView(mark, new LinearLayout.LayoutParams(dp(42), dp(42)));
 
         LinearLayout titleColumn = new LinearLayout(this);
         titleColumn.setOrientation(LinearLayout.VERTICAL);
-        TextView title = textView("Sethu", 21f, COLOR_TEXT, true);
+        LinearLayout.LayoutParams titleColParams = new LinearLayout.LayoutParams(
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        titleColParams.leftMargin = dp(12);
+        TextView title = textView("Sethu", 23f, COLOR_TEXT, true);
+        title.setLetterSpacing(-0.015f);
         titleColumn.addView(title);
         LinearLayout statusRow = new LinearLayout(this);
         statusRow.setOrientation(LinearLayout.HORIZONTAL);
         statusRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams statusRowParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        statusRowParams.topMargin = 0;
-        headerStatusDot = textView("●", 9f, COLOR_GREEN, false);
+        statusRowParams.topMargin = dp(2);
+        headerStatusDot = textView("●", 8f, COLOR_GREEN, false);
         statusRow.addView(headerStatusDot);
-        headerConnectionText = textView("Connection: Waiting for Mac…", 11f, COLOR_TEXT, false);
+        headerConnectionText = textView("Waiting for Mac…", 11f, COLOR_MUTED, false);
+        headerConnectionText.setSingleLine(true);
+        headerConnectionText.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams connParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        connParams.leftMargin = dp(5);
+                0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        connParams.leftMargin = dp(6);
         statusRow.addView(headerConnectionText, connParams);
         titleColumn.addView(statusRow, statusRowParams);
-        topRow.addView(titleColumn, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        content.addView(titleColumn, titleColParams);
 
-        Button historyButton = headerActionButton("History");
-        historyButton.setOnClickListener(v -> showHistoryDialog());
-        topRow.addView(historyButton);
-        Button refreshButton = headerActionButton("Refresh");
-        LinearLayout.LayoutParams refreshParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        refreshParams.leftMargin = dp(6);
-        refreshButton.setOnClickListener(v -> {
-            core.refreshNow();
-            Toast.makeText(this, "Refreshing connection…", Toast.LENGTH_SHORT).show();
-        });
-        topRow.addView(refreshButton, refreshParams);
-        content.addView(topRow);
+        ImageButton historyButton = actionIconButton(R.drawable.ic_history, "Open activity history",
+                v -> showHistoryDialog());
+        content.addView(historyButton);
+        ImageButton refreshButton = actionIconButton(R.drawable.ic_refresh, "Refresh connection",
+                v -> {
+                    core.refreshNow();
+                    Toast.makeText(this, "Refreshing connection…", Toast.LENGTH_SHORT).show();
+                });
+        LinearLayout.LayoutParams refreshParams = new LinearLayout.LayoutParams(dp(40), dp(40));
+        refreshParams.leftMargin = dp(8);
+        content.addView(refreshButton, refreshParams);
+
         header.addView(content, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT));
+
+        View hairline = new View(this);
+        hairline.setBackgroundColor(alphaColor(COLOR_BORDER, 0.42f));
+        FrameLayout.LayoutParams hairParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT, Math.max(1, dp(1)));
+        hairParams.gravity = Gravity.BOTTOM;
+        hairParams.leftMargin = dp(20);
+        hairParams.rightMargin = dp(20);
+        header.addView(hairline, hairParams);
         return header;
+    }
+
+    private ImageButton actionIconButton(int iconRes, String description, View.OnClickListener listener) {
+        ImageButton button = new ImageButton(this);
+        button.setImageResource(iconRes);
+        button.setColorFilter(COLOR_TEXT);
+        button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        button.setPadding(dp(9), dp(9), dp(9), dp(9));
+        button.setContentDescription(description);
+        button.setMinimumWidth(0);
+        button.setMinimumHeight(0);
+        GradientDrawable circle = new GradientDrawable();
+        circle.setShape(GradientDrawable.OVAL);
+        circle.setColor(blendColor(COLOR_CARD, COLOR_BG, 0.05f));
+        circle.setStroke(dp(1), alphaColor(COLOR_BORDER, 0.85f));
+        button.setBackground(new RippleDrawable(ColorStateList.valueOf(alphaColor(COLOR_BLUE, 0.25f)), circle, null));
+        button.setOnClickListener(listener);
+        return button;
+    }
+
+    private final class BrandMarkView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rect = new RectF();
+        private final Path path = new Path();
+
+        BrandMarkView() {
+            super(MainActivity.this);
+            setContentDescription("Sethu logo");
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float r = Math.min(w, h) * 0.30f;
+            rect.set(0, 0, w, h);
+            paint.setShader(new LinearGradient(0, 0, w, h,
+                    new int[] {blendColor(COLOR_BLUE, 0xFFFFFFFF, 0.14f), COLOR_ACCENT_2},
+                    null, Shader.TileMode.CLAMP));
+            canvas.drawRoundRect(rect, r, r, paint);
+            paint.setShader(null);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(1f, w * 0.085f));
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setColor(0xFFFFFFFF);
+            float cx = w * 0.50f;
+            float cy = h * 0.50f;
+            float base = w * 0.16f;
+            path.reset();
+            path.moveTo(cx - base, cy + base * 0.75f);
+            path.lineTo(cx + base, cy - base * 0.75f);
+            path.moveTo(cx - base * 0.55f, cy);
+            path.lineTo(cx + base * 0.55f, cy);
+            canvas.drawPath(path, paint);
+            paint.setStyle(Paint.Style.FILL);
+            canvas.drawCircle(cx - base * 1.15f, cy, w * 0.075f, paint);
+            canvas.drawCircle(cx + base * 1.15f, cy, w * 0.075f, paint);
+        }
     }
 
     private GradientDrawable headerCornerDrawable(int fill, int stroke) {
@@ -1204,7 +1293,7 @@ public final class MainActivity extends Activity {
 
     private ScrollView buildFeedPage() {
         LinearLayout content = pageContent();
-        content.addView(sectionTitle("GROUPED FOCUS FEED"));
+        content.addView(pageHeader("FEED", "Focus Feed", "Notifications grouped by app and conversation."));
 
         LinearLayout topCard = cardContainer();
         topCard.addView(textView("GROUPED BY APP & CONVERSATION", 11f, COLOR_MUTED, true));
@@ -1751,9 +1840,7 @@ public final class MainActivity extends Activity {
     }
 
     private void addSpatialBridgeSurface(LinearLayout content) {
-        content.addView(sectionTitle("SPATIAL BRIDGE"));
-
-        LinearLayout bridgeCard = cardContainer();
+        LinearLayout bridgeCard = heroCardContainer();
         LinearLayout header = new LinearLayout(this);
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
@@ -1768,8 +1855,8 @@ public final class MainActivity extends Activity {
 
         bridgeBeamView = new BridgeBeamView();
         LinearLayout.LayoutParams beamParams = new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, dp(136));
-        beamParams.topMargin = dp(10);
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(118));
+        beamParams.topMargin = dp(8);
         bridgeCard.addView(bridgeBeamView, beamParams);
 
         LinearLayout linkRow = new LinearLayout(this);
@@ -1778,7 +1865,7 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams linkParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         linkParams.topMargin = dp(10);
-        bridgeLinkText = textView("Waiting for Mac…", 12f, COLOR_TEXT, true);
+        bridgeLinkText = textView("Waiting for Mac…", 16f, COLOR_TEXT, true);
         bridgeLinkText.setSingleLine(true);
         bridgeLinkText.setEllipsize(TextUtils.TruncateAt.END);
         linkRow.addView(bridgeLinkText, new LinearLayout.LayoutParams(
@@ -1946,6 +2033,14 @@ public final class MainActivity extends Activity {
                 0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         Switch toggle = new Switch(this);
         toggle.setContentDescription(title);
+        if (Build.VERSION.SDK_INT >= 23) {
+            toggle.setThumbTintList(new ColorStateList(
+                    new int[][] {{-android.R.attr.state_checked}, {android.R.attr.state_checked}},
+                    new int[] {blendColor(COLOR_MUTED, COLOR_BG, 0.25f), COLOR_BLUE}));
+            toggle.setTrackTintList(new ColorStateList(
+                    new int[][] {{-android.R.attr.state_checked}, {android.R.attr.state_checked}},
+                    new int[] {alphaColor(COLOR_BORDER, 0.65f), alphaColor(COLOR_BLUE, 0.45f)}));
+        }
         toggle.setOnCheckedChangeListener((buttonView, isChecked) -> {
             if (updatingBridgeUi) return;
             core.setAutomationRule(rule, isChecked);
@@ -2194,6 +2289,7 @@ public final class MainActivity extends Activity {
 
     private ScrollView buildDevicesPage() {
         LinearLayout content = pageContent();
+        content.addView(pageHeader("OVERVIEW", "Bridge", "Live link, context rules and quick actions."));
         addSpatialBridgeSurface(content);
 
         LinearLayout statusCard = cardContainer();
@@ -2313,7 +2409,7 @@ public final class MainActivity extends Activity {
 
     private ScrollView buildTransferPage() {
         LinearLayout content = pageContent();
-        content.addView(sectionTitle("LIVE DROP & VAULT"));
+        content.addView(pageHeader("VAULT", "Drop", "Send files, links and clipboard between phone and Mac."));
 
         LinearLayout activeCard = cardContainer();
         activeCard.addView(textView("ACTIVE TRANSFERS", 11f, COLOR_MUTED, true));
@@ -2325,8 +2421,8 @@ public final class MainActivity extends Activity {
         activeCard.addView(activeTransfersContainer, activeParams);
         content.addView(activeCard);
 
-        LinearLayout transferCard = cardContainer();
-        transferCard.addView(textView("SEND TO MAC", 11f, COLOR_MUTED, true));
+        LinearLayout transferCard = heroCardContainer();
+        transferCard.addView(textView("SEND TO MAC", 10f, COLOR_BLUE, true));
         transferTargetText = textView("No paired Mac connected", 16f, COLOR_TEXT, true);
         LinearLayout.LayoutParams targetParams = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -2450,7 +2546,7 @@ public final class MainActivity extends Activity {
 
     private ScrollView buildSettingsPage() {
         LinearLayout content = pageContent();
-        content.addView(sectionTitle("SETTINGS"));
+        content.addView(pageHeader("SETHU", "Settings", "Identity, appearance, permissions and updates."));
 
         LinearLayout identityCard = cardContainer();
         identityCard.addView(textView("THIS PHONE", 11f, COLOR_MUTED, true));
@@ -3017,9 +3113,9 @@ public final class MainActivity extends Activity {
 
     private ScrollView buildRemotePage() {
         LinearLayout content = pageContent();
-        content.addView(sectionTitle("ADAPTIVE STUDIO REMOTE"));
+        content.addView(pageHeader("STUDIO", "Remote", "Trackpad, media, presenter and action deck."));
 
-        LinearLayout headerCard = cardContainer();
+        LinearLayout headerCard = heroCardContainer();
         remoteHeaderTitle = textView("Mac • Trackpad Mode", 19f, COLOR_TEXT, true);
         remoteHeaderTitle.setMaxLines(1);
         remoteHeaderTitle.setEllipsize(TextUtils.TruncateAt.END);
@@ -3778,7 +3874,7 @@ public final class MainActivity extends Activity {
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         backParams.bottomMargin = dp(6);
         content.addView(backToSettings, backParams);
-        content.addView(sectionTitle("HELP & ABOUT"));
+        content.addView(pageHeader("SUPPORT", "Help & About", "Setup, permissions, themes and version."));
 
         LinearLayout startCard = cardContainer();
         startCard.addView(textView("GETTING STARTED", 11f, COLOR_MUTED, true));
@@ -3829,28 +3925,86 @@ public final class MainActivity extends Activity {
         LinearLayout nav = new LinearLayout(this);
         nav.setOrientation(LinearLayout.HORIZONTAL);
         nav.setGravity(Gravity.CENTER_VERTICAL);
-        nav.setPadding(dp(10), dp(8), dp(10), dp(12));
-        nav.setBackground(rounded(COLOR_CARD, COLOR_BORDER, 24));
-        nav.setElevation(dp(10));
-        navButtons.clear();
-        String[] labels = new String[] {"Bridge", "Drop", "Remote", "Feed", "Settings"};
-        for (int i = 0; i < labels.length; i++) {
+        nav.setPadding(dp(6), dp(6), dp(6), dp(6));
+        nav.setBackground(modernSurface(blendColor(COLOR_CARD, COLOR_BG, 0.10f),
+                alphaColor(COLOR_BORDER, 0.85f), 30));
+        nav.setElevation(dp(8));
+        navItems.clear();
+        navIcons.clear();
+        navLabels.clear();
+        for (int i = 0; i < NAV_LABELS.length; i++) {
             final int index = i;
-            Button tab = button(labels[i], false, false);
-            tab.setTextSize(11f);
-            tab.setPadding(dp(4), dp(9), dp(4), dp(9));
-            tab.setOnClickListener(v -> showPage(index));
-            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0,
-                    LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
-            params.setMargins(dp(3), 0, dp(3), 0);
-            nav.addView(tab, params);
-            navButtons.add(tab);
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setGravity(Gravity.CENTER);
+            item.setPadding(dp(4), dp(8), dp(4), dp(7));
+            item.setClickable(true);
+            item.setFocusable(true);
+            item.setContentDescription("Open " + NAV_LABELS[i]);
+            item.setOnClickListener(v -> showPage(index));
+
+            ImageView icon = new ImageView(this);
+            icon.setImageResource(NAV_ICONS[i]);
+            icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            item.addView(icon, new LinearLayout.LayoutParams(dp(22), dp(22)));
+
+            TextView label = textView(NAV_LABELS[i], 10.5f, COLOR_MUTED, false);
+            label.setGravity(Gravity.CENTER);
+            label.setSingleLine(true);
+            LinearLayout.LayoutParams labelParams = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            labelParams.topMargin = dp(4);
+            item.addView(label, labelParams);
+
+            LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+            params.setMargins(dp(2), 0, dp(2), 0);
+            nav.addView(item, params);
+            navItems.add(item);
+            navIcons.add(icon);
+            navLabels.add(label);
         }
         return nav;
     }
 
+    private View pageAtIndex(int index) {
+        switch (index) {
+            case 0: return pageDevices;
+            case 1: return pageTransfer;
+            case 2: return pageRemote;
+            case 3: return pageFeed;
+            case 4: return pageSettings;
+            default: return pageHelp;
+        }
+    }
+
+    private void updateNavSelection() {
+        int highlight = activeTab == 5 ? 4 : activeTab;
+        for (int i = 0; i < navItems.size(); i++) {
+            boolean selected = i == highlight;
+            LinearLayout item = navItems.get(i);
+            if (selected) {
+                item.setBackground(modernSurface(blendColor(COLOR_BLUE, COLOR_CARD, 0.80f),
+                        alphaColor(COLOR_BLUE, 0.35f), 23));
+            } else {
+                GradientDrawable clear = new GradientDrawable();
+                clear.setColor(Color.TRANSPARENT);
+                clear.setCornerRadius(dp(23));
+                item.setBackground(clear);
+            }
+            ImageView icon = navIcons.get(i);
+            icon.setColorFilter(selected ? COLOR_BLUE : alphaColor(COLOR_MUTED, 0.88f));
+            TextView label = navLabels.get(i);
+            label.setTextColor(selected ? COLOR_TEXT : COLOR_MUTED);
+            label.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            item.setSelected(selected);
+            item.setContentDescription((selected ? "Selected " : "Open ") + NAV_LABELS[i]);
+        }
+    }
+
     private void showPage(int index) {
         if (pageDevices == null) return;
+        int previous = activeTab;
         activeTab = Math.max(0, Math.min(5, index));
         getSharedPreferences("sethu_ui", MODE_PRIVATE).edit().putInt("tab", activeTab).apply();
         pageDevices.setVisibility(activeTab == 0 ? View.VISIBLE : View.GONE);
@@ -3859,13 +4013,14 @@ public final class MainActivity extends Activity {
         pageFeed.setVisibility(activeTab == 3 ? View.VISIBLE : View.GONE);
         pageSettings.setVisibility(activeTab == 4 ? View.VISIBLE : View.GONE);
         pageHelp.setVisibility(activeTab == 5 ? View.VISIBLE : View.GONE);
-        int highlight = activeTab == 5 ? 4 : activeTab;
-        for (int i = 0; i < navButtons.size(); i++) {
-            Button tab = navButtons.get(i);
-            boolean selected = i == highlight;
-            tab.setBackground(smoothButtonBackground(selected, false));
-            tab.setTextColor(selected ? 0xFFFFFFFF : COLOR_BLUE);
-            tab.setTypeface(Typeface.DEFAULT, selected ? Typeface.BOLD : Typeface.NORMAL);
+        updateNavSelection();
+        if (previous != activeTab) {
+            View current = pageAtIndex(activeTab);
+            if (current != null) {
+                current.setAlpha(0f);
+                current.setTranslationY(dp(10));
+                current.animate().alpha(1f).translationY(0f).setDuration(180).start();
+            }
         }
         if (core != null) refresh();
     }
@@ -4139,16 +4294,16 @@ public final class MainActivity extends Activity {
         if (headerConnectionText != null && headerStatusDot != null) {
             if (connectedPaired != null) {
                 headerStatusDot.setTextColor(COLOR_GREEN);
-                headerConnectionText.setText("Connection: Connected to " + connectedPaired.name);
+                headerConnectionText.setText("Connected to " + connectedPaired.name);
             } else if (connectedAny != null) {
                 headerStatusDot.setTextColor(COLOR_BLUE);
-                headerConnectionText.setText("Connection: Connected to " + connectedAny.name);
+                headerConnectionText.setText("Connected to " + connectedAny.name);
             } else if (offlinePaired != null) {
                 headerStatusDot.setTextColor(COLOR_MUTED);
-                headerConnectionText.setText("Connection: " + offlinePaired.name + " offline — waiting");
+                headerConnectionText.setText(offlinePaired.name + " offline · waiting");
             } else {
                 headerStatusDot.setTextColor(COLOR_MUTED);
-                headerConnectionText.setText("Connection: Waiting for Mac…");
+                headerConnectionText.setText("Waiting for Mac…");
             }
         }
         if (transferTargetText != null) {
@@ -5623,9 +5778,9 @@ public final class MainActivity extends Activity {
         DeviceCard() {
             super(MainActivity.this);
             setOrientation(VERTICAL);
-            setPadding(dp(16), dp(14), dp(16), dp(14));
-            setBackground(rounded(COLOR_CARD, COLOR_BORDER, 22));
-            setElevation(dp(2));
+            setPadding(dp(18), dp(16), dp(18), dp(16));
+            setBackground(modernSurface(COLOR_CARD, alphaColor(COLOR_BORDER, 0.85f), 24));
+            setElevation(0);
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             params.bottomMargin = dp(10);
@@ -5878,17 +6033,17 @@ public final class MainActivity extends Activity {
             int tint = serviceTint(status.mode);
             LinearLayout tile = new LinearLayout(MainActivity.this);
             tile.setOrientation(LinearLayout.VERTICAL);
-            tile.setPadding(dp(8), dp(8), dp(8), dp(8));
-            tile.setBackground(rounded(blendColor(COLOR_CARD, tint, 0.09f),
-                    blendColor(COLOR_BORDER, tint, 0.24f), 12));
+            tile.setPadding(dp(10), dp(10), dp(10), dp(10));
+            tile.setBackground(modernSurface(blendColor(COLOR_CARD, tint, 0.07f),
+                    blendColor(COLOR_BORDER, tint, 0.22f), 16));
 
             LinearLayout top = new LinearLayout(MainActivity.this);
             top.setOrientation(LinearLayout.HORIZONTAL);
             top.setGravity(Gravity.CENTER_VERTICAL);
             TextView badge = textView(status.service.badge, 12f, 0xFFFFFFFF, true);
             badge.setGravity(Gravity.CENTER);
-            badge.setBackground(rounded(tint, 0, 8));
-            top.addView(badge, new LinearLayout.LayoutParams(dp(24), dp(24)));
+            badge.setBackground(rounded(tint, 0, 10));
+            top.addView(badge, new LinearLayout.LayoutParams(dp(26), dp(26)));
             TextView modeView = textView(status.modeTitle(), 9f, tint, true);
             LinearLayout.LayoutParams modeParams = new LinearLayout.LayoutParams(
                     0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);

@@ -1,34 +1,36 @@
-# Sethu 1.2.6 — Keep Shortcuts in Help; Cleaner Sidebar Flow
+# Sethu 1.3.0 — Android UI Redesign From Scratch
 
 **Release date:** 2026-12-31
 **Requires:** macOS 14 or newer (Apple silicon or Intel); Android 8.0+ (API 26+) for the Android companion; Windows 10/11 x64 for the Windows app
-**Version:** macOS 1.2.6 (build 36) · Android 1.2.6 (versionCode 36) · Windows 1.2.6 (build 36)
+**Version:** macOS 1.3.0 (build 37) · Android 1.3.0 (versionCode 37) · Windows 1.3.0 (build 37)
 
-## What changed
+## Android UI rebuilt from the ground up
 
-- Removed the `Shortcuts` section from the macOS sidebar so the sidebar contains only `Devices`, `Library` and the compact scrollable `Add device by IP` / `Manual endpoints` flow.
-- Kept shortcuts inside **Help → Shortcuts**, expanded with icons and full descriptions: Settings (⌘,), Refresh devices (⇧⌘R), Ping selected device (⇧⌘P), Ring/Lock via Sethu Quick Actions, and Send file/text via Share panel.
-- Removed the now-unused sidebar `shortcutRow` helper and its duplicate shortcut labels.
-- Native `NavigationSplitView` top safe area and compact in-flow add-device/manual-endpoint layout from 1.2.5 are unchanged.
+- **New shell & navigation:** replaced the floating frosted header pill and text-only tab bar with a clean top app bar, custom gradient Sethu brand mark, icon action buttons (History / Refresh), and a compact 5-item bottom navigation bar with vector icons, active capsule highlight, labels and animated page transitions.
+- **New visual system:** layer-cake ink backdrop derived from the active theme (linear base + soft accent/secondary radial glows), modern 24–30 pt radii, subtle gradient surfaces, cleaner borders, tighter typography (sans-serif / sans-serif-medium, tracked eyebrow labels, 28 pt page titles), gradient primary buttons and soft secondary/destructive buttons.
+- **Page headers:** every screen now opens with a hero title/subtitle (Bridge, Drop, Remote, Focus Feed, Settings, Help & About) instead of raw uppercase section dumps.
+- **Bridge page redesign:** gradient hero link card with live status chip, beam, prominent link state, metrics/battery and quick-action buttons; Context Rules switches now use accent-tinted Material controls and a cleaner activity block.
+- **Drop / Remote / Feed:** Send-to-Mac and Remote header use hero gradient cards; search, filters, cards, inputs and service tiles share the new visual language.
+- **Device cards:** modern gradient surfaces, compact service tiles with tinted icon badges and clearer pairing/actions; all existing Sethu services, pairing, transfers, remote modes, feeds, permissions, update flow and protocol behaviour are unchanged.
+- **Theme catalogue preserved:** all seven developer themes remain and now drive the redesigned neon/gradient backdrop and surfaces.
+- **Toolchain:** rebuilt with the installed Android Studio 2026.2 project + Gradle wrapper (AGP 8.9.2, compile/target SDK 35, min SDK 26).
 
 ## Verification
 
-- macOS: **267/267** XCTest pass.
-- Android: **110/110** JVM tests pass; release build re-verified.
-- Release workflow run / assets updated below after publish.
+- Android JVM tests: **110/110** pass; `lintDebug`/`lintRelease` **0 errors**.
+- Android debug + release APK compiled from the redesigned source; APK versionName 1.3.0, versionCode 37.
+- No Android emulator/ADB is available on this host for a live screenshot; verification is compile/lint/JVM tests/APK packaging.
 
 ## Downloadables
 
-- `Sethu-1.2.6-unsigned.dmg` — macOS app, ad-hoc signed. 3,927,580 bytes. SHA-256 `b9668fe118b6ac2a96f29eea9992ef68d3574c1179349b06daadb050a00ed582`
-- `Sethu-1.2.6-android.apk` — Android companion, release-signed. 1,086,515 bytes. SHA-256 `cd34e87c2291e09915ce01c3b3b72cbec7c2ce7d182feed6adfb3143a23d1849`
-- `Sethu-1.2.6-win-x64-preview.exe` — Windows preview app. 45,325,660 bytes. SHA-256 `d8cd8ba8a63ed6cf16468b832c4fd8c1dc9afc578e300b90ed4b0365cf2fe384`
-- `Sethu-Setup-1.2.6-win-x64.exe` — Windows Inno Setup installer. 40,545,918 bytes. SHA-256 `94b145796afaf4250c40c36a7ab318cac6c0efc13fdda6a8ed9b8db3cfefc5b1`
+- `Sethu-1.3.0-unsigned.dmg` — macOS app, ad-hoc signed. 3,882,931 bytes. SHA-256 `a13ce420934fe72905a48c761bdf13ab5c87442876b85886eeafbf3cd635ded5`
+- `Sethu-1.3.0-android.apk` — Android companion, release-signed. 1,092,199 bytes. SHA-256 `8bae9ffbe8be2208a56499431f7b042319145b7507edcbc33a4aa3f08a63e2a1`
+- `Sethu-1.3.0-win-x64-preview.exe` — Windows preview app. __WIN_PREVIEW_SIZE__ bytes. SHA-256 `__WIN_PREVIEW_SHA__`
+- `Sethu-Setup-1.3.0-win-x64.exe` — Windows Inno Setup installer. __WIN_SETUP_SIZE__ bytes. SHA-256 `__WIN_SETUP_SHA__`
 - `SHA256SUMS.txt` — combined checksums for all four files; `SHA256SUMS-windows-preview.txt` for Windows files.
 
-Published by release workflow run `52914040269` (macOS, Android, Windows and publish jobs all succeeded).
+Source fingerprint: `cea0baf262fdd24270ca`.
 
-Source fingerprint: `a7a165d52d38079ffb98`.
+Verification marker: `cea0baf262fdd24270ca`
 
-Verification marker: `a7a165d52d38079ffb98`
-
-<!-- sethu-release: {"android":{"build":36,"fingerprint":"a7a165d52d38079ffb98","version":"1.2.6"},"macos":{"build":36,"fingerprint":"a7a165d52d38079ffb98","version":"1.2.6"}} -->
+<!-- sethu-release: {"android":{"build":37,"fingerprint":"cea0baf262fdd24270ca","version":"1.3.0"},"macos":{"build":37,"fingerprint":"cea0baf262fdd24270ca","version":"1.3.0"}} -->

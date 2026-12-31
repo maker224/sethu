@@ -1540,3 +1540,10 @@ error response (no bundled SFTP server).
 - **Tests/build:** macOS **267/267** XCTest PASS; Android **110/110** JVM tests PASS (no Android source change), lintRelease 0 errors.
 - **Version:** macOS 1.2.6 build 36 / Android 1.2.6 versionCode 36 / Windows 1.2.6.36; fingerprint `a7a165d52d38079ffb98`.
 - **Release workflow run `52914040269`:** macOS, Android, Windows and publish jobs all SUCCESS; published `v1.2.6`. Published assets: DMG 3,927,580 B `b9668fe118b6ac2a96f29eea9992ef68d3574c1179349b06daadb050a00ed582`; APK 1,086,515 B `cd34e87c2291e09915ce01c3b3b72cbec7c2ce7d182feed6adfb3143a23d1849`; preview 45,325,660 B `d8cd8ba8a63ed6cf16468b832c4fd8c1dc9afc578e300b90ed4b0365cf2fe384`; setup 40,545,918 B `94b145796afaf4250c40c36a7ab318cac6c0efc13fdda6a8ed9b8db3cfefc5b1`. Local builds: DMG 3,882,922 B `26c58f5e88014d14af7dd5083b81207bc125cffea2188c713b0efc38dc900ced`; APK 1,086,515 B `98b5528fef20477c3d900e56b55f41534fab145b682a8d482e69a8b25a16880f`; fingerprint `a7a165d52d38079ffb98`; `/Applications/Sethu.app` 1.2.6 (36); APK copied/served.
+
+## v1.3.0 — Android UI redesign from scratch (2026-12-31)
+
+- **Android redesign:** new top app bar (brand mark, icon History/Refresh), 5-item icon bottom nav with active capsule + page transitions, theme-driven ink backdrop with accent glows, modern surfaces/radii/typography, hero page headers, gradient hero cards for Bridge/Send/Remote, restyled service tiles, switches, inputs and buttons. Added vector drawables ic_history, ic_refresh, ic_nav_bridge/drop/remote/feed/settings.
+- **Verification:** Android Studio 2026.2 installed; built via project Gradle wrapper. `:app:testDebugUnitTest` **110/110 PASS**; `:app:lintDebug` **0 errors** (172 warnings); debug/release compile clean; APK versionName 1.3.0 versionCode 37. No emulator/ADB/device available on host for live screenshots.
+- **Version:** macOS 1.3.0 build 37 / Android 1.3.0 versionCode 37 / Windows 1.3.0.37; fingerprint `cea0baf262fdd24270ca`.
+- **CI/assets:** pending publish.

@@ -5,7 +5,7 @@ AppKit) and Java. Both apps speak Sethu's own encrypted LAN protocol v8:
 `"sethu.*"` packets over pinned TLS with UDP/mDNS discovery, verification-code
 pairing, and no external protocol namespace.
 
-**Version:** 1.2.6 (build 36; Android versionCode 36). See
+**Version:** 1.3.0 (build 37; Android versionCode 37). See
 [`CHANGELOG.md`](CHANGELOG.md) and [`docs/release-notes.md`](docs/release-notes.md).
 
 ## Sethu Services
