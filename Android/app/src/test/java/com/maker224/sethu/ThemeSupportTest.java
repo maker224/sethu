@@ -12,7 +12,7 @@ import java.util.Set;
 
 import org.junit.Test;
 
-/** Pure JVM tests for the seven developer themes and legacy-key migration. */
+/** Pure JVM tests for the eight developer themes and legacy-key migration. */
 public final class ThemeSupportTest {
     private static double luminance(int color) {
         double[] channels = new double[] {
@@ -45,11 +45,11 @@ public final class ThemeSupportTest {
     }
 
     @Test
-    public void exposesExactlyTheSevenRequestedThemes() {
-        assertEquals(7, ThemeSupport.KEYS.length);
-        assertEquals(7, ThemeSupport.NAMES.length);
-        assertEquals(7, ThemeSupport.SUBTITLES.length);
-        assertEquals(7, ThemeSupport.SWATCHES.length);
+    public void exposesExactlyTheRequestedThemesIncludingLight() {
+        assertEquals(8, ThemeSupport.KEYS.length);
+        assertEquals(8, ThemeSupport.NAMES.length);
+        assertEquals(8, ThemeSupport.SUBTITLES.length);
+        assertEquals(8, ThemeSupport.SWATCHES.length);
         assertEquals("catppuccin", ThemeSupport.DEFAULT_KEY);
         assertEquals("Catppuccin", ThemeSupport.NAMES[0]);
         assertEquals("Nord", ThemeSupport.NAMES[1]);
@@ -61,6 +61,14 @@ public final class ThemeSupportTest {
         assertEquals("liquidGlass", ThemeSupport.KEYS[6]);
         assertEquals("Frosted prism & deep translucency", ThemeSupport.SUBTITLES[6]);
         assertEquals(0xFF38BDF8, ThemeSupport.SWATCHES[6]);
+        assertEquals("Light", ThemeSupport.NAMES[7]);
+        assertEquals("light", ThemeSupport.KEYS[7]);
+        assertEquals("Clean daylight clarity", ThemeSupport.SUBTITLES[7]);
+        assertEquals(0xFFF8FAFC, ThemeSupport.SWATCHES[7]);
+        assertEquals("Light", ThemeSupport.displayName("light"));
+        assertTrue(ThemeSupport.isLight("light"));
+        assertTrue(ThemeSupport.isLight("LIGHT"));
+        assertTrue(!ThemeSupport.isLight("catppuccin"));
         assertEquals("Catppuccin", ThemeSupport.displayName("catppuccin"));
         assertEquals("Tokyo Night", ThemeSupport.displayName("tokyoNight"));
         assertEquals("Rose Pine", ThemeSupport.displayName("rosePine"));
@@ -74,12 +82,12 @@ public final class ThemeSupportTest {
     @Test
     public void migratesLegacyThemeKeysWithoutLosingSelection() {
         Object[][] mappings = new Object[][] {
-                {"system", "catppuccin"}, {"light", "catppuccin"}, {"dark", "catppuccin"},
+                {"system", "catppuccin"}, {"light", "light"}, {"dark", "catppuccin"},
                 {"glass", "catppuccin"}, {"midnight", "catppuccin"}, {"ocean", "nord"},
                 {"sunset", "gruvbox"}, {"forest", "everforest"}, {"aurora", "tokyoNight"},
                 {"rose", "rosePine"}, {"liquidGlass", "liquidGlass"}, {"liquid glass", "liquidGlass"},
                 {"LIQUID_GLASS", "liquidGlass"}, {"liquid-glass", "liquidGlass"},
-                {"NORD", "nord"}, {"Tokyo_Night", "tokyoNight"},
+                {"NORD", "nord"}, {"Tokyo_Night", "tokyoNight"}, {"daylight", "light"},
                 {"rose pine", "rosePine"}, {"bogus", "catppuccin"}, {null, "catppuccin"}
         };
         for (Object[] mapping : mappings) {
@@ -99,7 +107,13 @@ public final class ThemeSupportTest {
             assertEquals(key, 3, p.headerGradient.length);
             backgrounds.add(p.bg);
             accents.add(p.blue);
-            assertTrue(key + " background should be dark", luminance(p.bg) < 0.08);
+            if ("light".equals(key)) {
+                assertTrue(key + " background should be light", luminance(p.bg) > 0.7);
+                assertTrue(ThemeSupport.isLight(key));
+            } else {
+                assertTrue(key + " background should be dark", luminance(p.bg) < 0.08);
+                assertTrue(!ThemeSupport.isLight(key));
+            }
             assertTrue(key + " text contrast", contrast(p.text, p.bg) >= 7.0);
             assertTrue(key + " muted contrast", contrast(p.muted, p.bg) >= 4.5);
             if ("liquidGlass".equals(key)) {
@@ -123,8 +137,8 @@ public final class ThemeSupportTest {
                 assertTrue(key + " header glass is mostly opaque", glassAlpha >= 0xC0);
             }
         }
-        assertEquals("all seven themes should have distinct backgrounds", 7, backgrounds.size());
-        assertEquals("all seven themes should have distinct primary colors", 7, accents.size());
+        assertEquals("all themes should have distinct backgrounds", 8, backgrounds.size());
+        assertEquals("all themes should have distinct primary colors", 8, accents.size());
         // Unknown or null keys fall back to Catppuccin without crashing.
         assertEquals(ThemeSupport.palette("catppuccin").bg, ThemeSupport.palette("unknown").bg);
         assertEquals(ThemeSupport.palette("catppuccin").blue, ThemeSupport.palette(null).blue);

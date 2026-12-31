@@ -1547,3 +1547,10 @@ error response (no bundled SFTP server).
 - **Verification:** Android Studio 2026.2 installed; built via project Gradle wrapper. `:app:testDebugUnitTest` **110/110 PASS**; `:app:lintDebug` **0 errors** (172 warnings); debug/release compile clean; APK versionName 1.3.0 versionCode 37. No emulator/ADB/device available on host for live screenshots.
 - **Version:** macOS 1.3.0 build 37 / Android 1.3.0 versionCode 37 / Windows 1.3.0.37; fingerprint `cea0baf262fdd24270ca`.
 - **Release workflow run `52916259431`:** macOS, Android, Windows, publish all SUCCESS; published `v1.3.0`. Published assets: DMG 3,927,579 B `128f133b1ccd95563b14e2cbc884399366456ec514136b1c50fb5f3e03224a1a`; APK 1,092,199 B `0b7dd11410589088a094e5c95e6a54bbb547c969c7bd3fc6ceca55c9771ac9b1`; preview 45,325,664 B `4ab4f3eea1ae78e15e574fc97fdef8b0be299f4ff46ee6e9be51675dac89d677`; setup 40,545,399 B `070da6a4c5d61e53bd3beabbb98c6b16a040497614acf3baff83ca4d75e1daac`. Local builds: DMG 3,882,931 B `a13ce420934fe72905a48c761bdf13ab5c87442876b85886eeafbf3cd635ded5`; APK 1,092,199 B `8bae9ffbe8be2208a56499431f7b042319145b7507edcbc33a4aa3f08a63e2a1`; fingerprint `cea0baf262fdd24270ca`; local app 1.3.0 (37).
+
+## v1.3.1 — Android Light theme (2026-12-31)
+
+- **Android:** added 8th theme `Light` / "Clean daylight clarity" palette (`#F4F6FB` bg, `#FFFFFF` card, `#D8E0EE` border, `#101828` text, `#5B677A` muted, `#2563EB` blue, `#DBEAFE` blueSoft, `#047857` green, `#DC2626` red, `#FEE2E2` redSoft, `#475467` secondary, `#4F46E5` accent2). `ThemeSupport.isLight`, `light`/`daylight` normalization; MainActivity sets light status/nav bar icons and daylight backdrop glows; theme swatch bordered.
+- **Tests:** Android **110/110** JVM PASS (ThemeSupportTest updated to 8 themes, light contrast, light/daylight mapping), lint 0 errors; macOS 267/267 XCTest retained.
+- **Version:** 1.3.1 build 38 / versionCode 38 / Windows 1.3.1.38; fingerprint `a05643fa2b614f8ec4c6`.
+- **CI/assets:** pending publish.

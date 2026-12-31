@@ -1,20 +1,20 @@
 package com.maker224.sethu;
 
 /**
- * Pure-Java theme catalogue and palettes for the seven developer themes:
+ * Pure-Java theme catalogue and palettes for the developer themes:
  * Catppuccin (Mocha), Nord, Gruvbox (Dark), Everforest (Dark), Tokyo Night
- * (Night), Rose Pine and Liquid Glass. Kept free of Android framework classes
- * so palette completeness and legacy preference migration can be unit-tested
- * on the JVM.
+ * (Night), Rose Pine, Liquid Glass and Light. Kept free of Android framework
+ * classes so palette completeness and legacy preference migration can be
+ * unit-tested on the JVM.
  */
 public final class ThemeSupport {
     public static final String DEFAULT_KEY = "catppuccin";
 
     public static final String[] KEYS = new String[] {
-            "catppuccin", "nord", "gruvbox", "everforest", "tokyoNight", "rosePine", "liquidGlass"
+            "catppuccin", "nord", "gruvbox", "everforest", "tokyoNight", "rosePine", "liquidGlass", "light"
     };
     public static final String[] NAMES = new String[] {
-            "Catppuccin", "Nord", "Gruvbox", "Everforest", "Tokyo Night", "Rose Pine", "Liquid Glass"
+            "Catppuccin", "Nord", "Gruvbox", "Everforest", "Tokyo Night", "Rose Pine", "Liquid Glass", "Light"
     };
     public static final String[] SUBTITLES = new String[] {
             "Soothing pastel mocha",
@@ -23,10 +23,11 @@ public final class ThemeSupport {
             "Calm forest green dark",
             "Neon city night blue",
             "Muted rose, pine & iris",
-            "Frosted prism & deep translucency"
+            "Frosted prism & deep translucency",
+            "Clean daylight clarity"
     };
     public static final int[] SWATCHES = new int[] {
-            0xFFCBA6F7, 0xFF88C0D0, 0xFFFE8019, 0xFFA7C080, 0xFF7AA2F7, 0xFFC4A7E7, 0xFF38BDF8
+            0xFFCBA6F7, 0xFF88C0D0, 0xFFFE8019, 0xFFA7C080, 0xFF7AA2F7, 0xFFC4A7E7, 0xFF38BDF8, 0xFFF8FAFC
     };
 
     private ThemeSupport() {}
@@ -84,6 +85,11 @@ public final class ThemeSupport {
         return "liquidGlass".equals(normalizeKey(raw));
     }
 
+    /** True for light palettes that need dark system-bar icons. */
+    public static boolean isLight(String raw) {
+        return "light".equals(normalizeKey(raw));
+    }
+
     public static String subtitle(String raw) {
         String key = normalizeKey(raw);
         for (int i = 0; i < KEYS.length; i++) {
@@ -116,8 +122,10 @@ public final class ThemeSupport {
                 return "rosePine";
             case "liquidglass":
                 return "liquidGlass";
-            case "system":
             case "light":
+            case "daylight":
+                return "light";
+            case "system":
             case "dark":
             case "glass":
             case "midnight":
@@ -172,6 +180,15 @@ public final class ThemeSupport {
                         0xFFC4A7E7, 0xFF26233A, 0xFF9CCFD8, 0xFFEB6F92, 0xFF3A2330,
                         0xCC1F1D2E, 0x80C4A7E7,
                         new int[] {0xFF191724, 0xFF26233A, 0xFF31748F});
+            case "light":
+                // Light — crisp daylight surfaces with ink typography and a
+                // strong blue accent for AA contrast on cards and background.
+                return new Palette(
+                        0xFFF4F6FB, 0xFFFFFFFF, 0xFFD8E0EE, 0xFF101828, 0xFF5B677A,
+                        0xFF2563EB, 0xFFDBEAFE, 0xFF047857, 0xFFDC2626, 0xFFFEE2E2,
+                        0xCCFFFFFF, 0x802563EB,
+                        new int[] {0xFFFFFFFF, 0xFFF1F5FD, 0xFF2563EB},
+                        0xFF475467, 0xFF4F46E5);
             case "liquidGlass":
                 // Liquid Glass — frosted prism & deep translucency. bg is the
                 // #0A0F1A canvas; card is #FFFFFF at 8% alpha; border is the

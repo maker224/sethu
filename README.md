@@ -41,10 +41,10 @@ are negotiated on top of the Sethu core service channels.
   from any Android app to the **Send to Sethu Handoff** target, queue offline
   in FIFO order until acknowledged, and run on-device Vision OCR on macOS
   screenshots/images with one-tap **Copy Text (OCR)** and **Send to Flowlist**.
-- **Developer themes (macOS + Android):** seven dark palettes — **Catppuccin**
+- **Developer themes (macOS + Android):** eight palettes — **Catppuccin**
   (Mocha), **Nord**, **Gruvbox**, **Everforest**, **Tokyo Night**, **Rose
-  Pine**, and the new flagship **Liquid Glass** ("Frosted prism & deep
-  translucency") — with true layered translucency, frosted blur, directional
+  Pine**, **Liquid Glass** ("Frosted prism & deep translucency") and the
+  Android **Light** ("Clean daylight clarity") theme — with true layered translucency, frosted blur, directional
   1px specular glass rims, a prism-gradient picker card with luminous cyan
   selected state, cyan `#38BDF8` accent + indigo `#6366F1` highlight, and
   automatic legacy theme migration. The other six themes keep 9 selectable

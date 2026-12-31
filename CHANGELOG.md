@@ -2,6 +2,12 @@
 
 All notable changes to Sethu are documented here.
 
+## [1.3.1] - 2026-12-31
+
+- **Android Light theme:** added `Light` ("Clean daylight clarity") to Settings → Appearance — `#F4F6FB` background, white cards, `#101828` ink text, `#5B677A` muted, `#2563EB` blue accent, `#4F46E5` secondary; automatic dark system-bar icons, daylight-aware backdrop glows and bordered Light swatch. Legacy `light`/`daylight` prefs map to Light; ThemeSupport tests updated for 8 themes and light contrast.
+- **Tests:** Android **110/110** JVM tests + lint 0 errors; macOS **267/267** retained.
+- **Version:** macOS 1.3.1 build 38 / Android 1.3.1 versionCode 38 / Windows 1.3.1.38; fingerprint `a05643fa2b614f8ec4c6`.
+
 ## [1.3.0] - 2026-12-31
 
 - **Android UI redesigned from scratch (1.3.0):** new top app bar with custom Sethu gradient brand mark + icon History/Refresh actions; new 5-item bottom nav with vector icons, active capsule highlight and page transitions; layered theme-driven ink backdrop with accent glows; modern gradient surfaces, 24–30 pt radii, typography scale, hero page headers, gradient primary buttons and soft secondary buttons; redesigned Bridge hero/rules, Drop/Remote hero cards, service tiles and inputs. All Sethu protocol/services/permissions/theme catalogue behavior retained.

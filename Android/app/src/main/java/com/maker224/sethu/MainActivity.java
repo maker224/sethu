@@ -49,6 +49,7 @@ import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.Window;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.view.animation.OvershootInterpolator;
 import android.view.inputmethod.EditorInfo;
@@ -112,6 +113,7 @@ public final class MainActivity extends Activity {
     private int COLOR_HEADER_BORDER = 0x80CBA6F7;
     private int[] COLOR_HEADER_GRADIENT = new int[] {0xFF1E1E2E, 0xFF313244, 0xFFCBA6F7};
     private boolean liquidGlass = false;
+    private boolean lightTheme = false;
     private String currentTheme = ThemeSupport.DEFAULT_KEY;
     private int activeTab = 0;
 
@@ -340,9 +342,7 @@ public final class MainActivity extends Activity {
             else if (activeTab == 4) activeTab = 5;
             uiPrefs.edit().putInt("tab", activeTab).putBoolean("tab_v3_feed", true).apply();
         }
-        try {
-            getWindow().setStatusBarColor(COLOR_BG);
-        } catch (Exception ignored) {}
+        applySystemBarStyle();
         core = SethuCore.get(this);
         currentVersionName = resolveVersionName();
         currentVersionCode = resolveVersionCode();
@@ -610,6 +610,30 @@ public final class MainActivity extends Activity {
         COLOR_HEADER_BORDER = p.headerBorder;
         COLOR_HEADER_GRADIENT = p.headerGradient;
         liquidGlass = "liquidGlass".equals(ThemeSupport.normalizeKey(palette));
+        lightTheme = ThemeSupport.isLight(palette);
+        applySystemBarStyle();
+    }
+
+    private void applySystemBarStyle() {
+        try {
+            Window window = getWindow();
+            window.setStatusBarColor(COLOR_BG);
+            window.setNavigationBarColor(COLOR_BG);
+            if (Build.VERSION.SDK_INT >= 30) {
+                WindowInsetsController controller = window.getInsetsController();
+                if (controller != null) {
+                    int mask = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                            | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                    controller.setSystemBarsAppearance(lightTheme ? mask : 0, mask);
+                }
+            } else {
+                int flags = lightTheme
+                        ? (View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR)
+                        : 0;
+                window.getDecorView().setSystemUiVisibility(flags);
+            }
+        } catch (Exception ignored) {
+        }
     }
 
     private void selectTheme(String theme) {
@@ -772,6 +796,7 @@ public final class MainActivity extends Activity {
         private int cachedBg = 0;
         private int cachedAccent = 0;
         private int cachedAccent2 = 0;
+        private boolean cachedLight = false;
         private Shader baseShader;
         private Shader glowA;
         private Shader glowB;
@@ -787,21 +812,28 @@ public final class MainActivity extends Activity {
             float w = Math.max(1f, width);
             float h = Math.max(1f, height);
             if (cachedWidth != width || cachedHeight != height || cachedBg != COLOR_BG
-                    || cachedAccent != COLOR_BLUE || cachedAccent2 != COLOR_ACCENT_2 || baseShader == null) {
+                    || cachedAccent != COLOR_BLUE || cachedAccent2 != COLOR_ACCENT_2
+                    || cachedLight != lightTheme || baseShader == null) {
                 cachedWidth = width;
                 cachedHeight = height;
                 cachedBg = COLOR_BG;
                 cachedAccent = COLOR_BLUE;
                 cachedAccent2 = COLOR_ACCENT_2;
+                cachedLight = lightTheme;
+                int baseBottom = lightTheme
+                        ? blendColor(COLOR_BG, COLOR_BLUE, 0.04f)
+                        : blendColor(COLOR_BG, 0xFF000000, 0.22f);
                 baseShader = new LinearGradient(0f, 0f, w * 0.25f, h,
-                        new int[] {blendColor(COLOR_BG, COLOR_BLUE, 0.08f), COLOR_BG,
-                                blendColor(COLOR_BG, 0xFF000000, 0.22f)},
+                        new int[] {blendColor(COLOR_BG, COLOR_BLUE, lightTheme ? 0.03f : 0.08f),
+                                COLOR_BG, baseBottom},
                         new float[] {0f, 0.42f, 1f}, Shader.TileMode.CLAMP);
+                float glowAAlpha = lightTheme ? 0.11f : 0.22f;
+                float glowBAlpha = lightTheme ? 0.08f : 0.17f;
                 glowA = new RadialGradient(w * 0.92f, h * 0.04f, w * 0.78f,
-                        new int[] {alphaColor(COLOR_BLUE, 0.22f), alphaColor(COLOR_BLUE, 0.06f), alphaColor(COLOR_BLUE, 0f)},
+                        new int[] {alphaColor(COLOR_BLUE, glowAAlpha), alphaColor(COLOR_BLUE, glowAAlpha * 0.28f), alphaColor(COLOR_BLUE, 0f)},
                         new float[] {0f, 0.45f, 1f}, Shader.TileMode.CLAMP);
                 glowB = new RadialGradient(w * 0.04f, h * 0.72f, w * 0.72f,
-                        new int[] {alphaColor(COLOR_ACCENT_2, 0.17f), alphaColor(COLOR_ACCENT_2, 0.04f), alphaColor(COLOR_ACCENT_2, 0f)},
+                        new int[] {alphaColor(COLOR_ACCENT_2, glowBAlpha), alphaColor(COLOR_ACCENT_2, glowBAlpha * 0.25f), alphaColor(COLOR_ACCENT_2, 0f)},
                         new float[] {0f, 0.5f, 1f}, Shader.TileMode.CLAMP);
             }
             paint.setShader(baseShader);
@@ -3078,7 +3110,7 @@ public final class MainActivity extends Activity {
             top.addView(swatch, new LinearLayout.LayoutParams(dp(36), dp(28)));
         } else {
             swatch = new View(this);
-            swatch.setBackground(rounded(THEME_SWATCHES[index], 0, 20));
+            swatch.setBackground(rounded(THEME_SWATCHES[index], alphaColor(COLOR_BORDER, 0.75f), 20));
             top.addView(swatch, new LinearLayout.LayoutParams(dp(28), dp(28)));
         }
         View spacer = new View(this);
